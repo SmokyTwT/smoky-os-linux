@@ -49,7 +49,10 @@ for vmlinuz in /usr/lib/modules/*/vmlinuz; do
   kver=$(basename "$(dirname "$vmlinuz")")
   DRACUT_NO_XATTR=1 dracut --no-hostonly --kver "$kver" --reproducible --zstd --add "ostree plymouth" \
     -f "/usr/lib/modules/$kver/initramfs.img"
-  lsinitrd "/usr/lib/modules/$kver/initramfs.img" | grep -q "plymouth/themes/smoky/smoky.script" \
+  # Liste complète d'abord (un « grep -q » en direct coupe lsinitrd, et pipefail le compte en échec)
+  contenu=$(lsinitrd "/usr/lib/modules/$kver/initramfs.img")
+  grep "plymouth/themes/smoky" <<<"$contenu" || true
+  grep -q "plymouth/themes/smoky/smoky.script" <<<"$contenu" \
     || { echo "ERREUR : thème SMOKY absent de l'image de démarrage ($kver)"; exit 1; }
   chmod 0600 "/usr/lib/modules/$kver/initramfs.img"
   noyaux=$((noyaux + 1))
