@@ -8,6 +8,12 @@ SMOKY_VERSION=${SMOKY_VERSION:-locale}
 # 1. Pas d'asusctl ni de supergfxctl : SMOKY Helper (smokyd + fenêtre) parle directement au
 #    noyau, comme G-Helper sous Windows. PySide6 sert à la fenêtre SMOKY Helper.
 #    --skip-unavailable seulement pour les paquets facultatifs.
+#    La base Universal Blue fournit déjà supergfxctl : on le retire, sinon son service
+#    se battrait avec smoky-boot pour piloter les cartes graphiques.
+for pkg in supergfxctl asusctl; do
+  if rpm -q "$pkg" >/dev/null 2>&1; then dnf5 -y remove "$pkg"; fi
+done
+systemctl mask supergfxd.service asusd.service 2>/dev/null || true
 dnf5 -y install python3-pyside6 plymouth-plugin-script
 dnf5 -y install --skip-unavailable maliit-keyboard powertop
 python3 -c "import PySide6.QtQuick" # la fenêtre ne s'ouvrirait pas sans ça
