@@ -12,8 +12,8 @@ Image Fedora atomique (bootc) avec KDE Plasma / KWin, pilote NVIDIA et SMOKY Hel
 | Partie | Rôle |
 | --- | --- |
 | `Containerfile` | Recette de l'image : base Kinoite + NVIDIA, puis smokyd et l'identité SMOKY |
-| `build/build.sh` | asusctl, supergfxctl, services, nom « SMOKY OS », thème de démarrage |
-| `smokyd/` | Service Rust : lit batterie, secteur, XG Mobile, CPU ; applique le profil d'énergie |
+| `build/build.sh` | PySide6, services, nom « SMOKY OS », thème de démarrage |
+| `smokyd/` | Moteur Rust de SMOKY Helper : batterie, GPU, XG Mobile, ventilateurs, charge |
 | `system/` | Fichiers copiés tels quels : Plymouth SMOKY, fond d'écran, réglages KDE, service |
 | `tests/verifier-image.sh` | Vérifications lancées dans l'image avant chaque publication |
 | `iso.toml`, `.github/workflows/iso.yml` | ISO d'installation (clé USB) |
