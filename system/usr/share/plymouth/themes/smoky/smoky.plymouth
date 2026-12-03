@@ -1,0 +1,8 @@
+[Plymouth Theme]
+Name=SMOKY
+Description=Écran de démarrage SMOKY OS : la fumée argentée qui respire sur fond noir
+ModuleName=script
+
+[script]
+ImageDir=/usr/share/plymouth/themes/smoky
+ScriptFile=/usr/share/plymouth/themes/smoky/smoky.script

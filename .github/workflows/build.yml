@@ -1,0 +1,78 @@
+name: build
+# Construit l'image SMOKY OS, la vérifie, puis la publie sur ghcr.io/smokytwt/smoky-os-linux.
+# - à chaque envoi sur main (sauf si seuls des .md changent) ;
+# - chaque lundi (mises à jour de sécurité de Fedora) ;
+# - à la demande (Actions → build → Run workflow).
+# Sur une autre branche que main, l'image part sur l'étiquette « test », jamais sur « latest ».
+on:
+  push:
+    branches: ['**']
+    paths-ignore: ['**.md', 'docs/**']
+  schedule:
+    - cron: '20 4 * * 1'
+  workflow_dispatch:
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Tests de smokyd (Rust)
+        run: cd smokyd && cargo test
+
+      - name: Libérer de l'espace disque
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL /usr/local/share/boost
+          sudo docker image prune -af || true
+          df -h /
+
+      - name: Étiquette de publication
+        run: |
+          IMAGE="ghcr.io/${GITHUB_REPOSITORY,,}"
+          if [[ "$GITHUB_REF" == refs/heads/main ]]; then TAG=latest; else TAG=test; fi
+          { echo "IMAGE=$IMAGE"; echo "TAG=$TAG"; } >> "$GITHUB_ENV"
+          echo "Publication prévue : $IMAGE:$TAG"
+
+      - name: Choisir la base (Universal Blue, sinon BlueBuild)
+        run: |
+          for base in ghcr.io/ublue-os/kinoite-nvidia:latest ghcr.io/blue-build/base-images/fedora-kinoite-nvidia:latest; do
+            if sudo podman pull "$base"; then echo "BASE=$base" >> "$GITHUB_ENV"; echo "Base : $base" >> "$GITHUB_STEP_SUMMARY"; exit 0; fi
+            echo "::warning::Base indisponible : $base"
+          done
+          echo "::error::Aucune base Kinoite + NVIDIA disponible"; exit 1
+
+      - name: Construire l'image
+        run: |
+          sudo podman build --pull=missing \
+            --build-arg "BASE=$BASE" \
+            --build-arg "SMOKY_VERSION=$(git rev-parse --short=7 HEAD) du $(date -u +%d/%m/%Y)" \
+            --label org.opencontainers.image.source="https://github.com/${GITHUB_REPOSITORY}" \
+            --label org.opencontainers.image.revision="$GITHUB_SHA" \
+            --label org.opencontainers.image.title="SMOKY OS" \
+            -t localhost/smoky-os:build .
+
+      - name: Vérifier l'image avant de la publier
+        run: |
+          set -o pipefail
+          sudo podman run --rm --network=none -v "$PWD/tests:/tests:ro" localhost/smoky-os:build \
+            bash /tests/verifier-image.sh | tee /tmp/verif.txt
+          { echo '### Vérification'; echo '```'; cat /tmp/verif.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Publier sur ghcr.io
+        run: |
+          echo "${{ secrets.GITHUB_TOKEN }}" | sudo podman login ghcr.io -u "${{ github.actor }}" --password-stdin
+          sudo podman push localhost/smoky-os:build "docker://$IMAGE:$TAG"
+          if [[ "$TAG" == latest ]]; then
+            sudo podman push localhost/smoky-os:build "docker://$IMAGE:$(date -u +%Y%m%d)"
+          fi
+          echo "Publiée : $IMAGE:$TAG" >> "$GITHUB_STEP_SUMMARY"

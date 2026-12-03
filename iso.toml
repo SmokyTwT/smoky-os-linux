@@ -1,0 +1,31 @@
+# SMOKY OS — réglages de l'installateur (Anaconda), utilisés par le workflow « iso ».
+# - Installateur en français, fuseau Europe/Paris.
+# - Clavier QWERTY US par défaut (clavier Bluetooth prévu), AZERTY en second : Super+Espace bascule.
+# - Le module Users est indispensable : l'image n'a pas d'assistant de premier démarrage,
+#   sans lui une installation neuve n'aurait aucun compte.
+# - Le module Localization est indispensable pour que lang/keyboard soient pris en compte.
+# - %post : le PC installé suivra l'image publiée sur GitHub pour ses mises à jour.
+# @IMAGE@ est remplacé par le workflow.
+[customizations.installer.kickstart]
+contents = """
+lang fr_FR.UTF-8
+keyboard --vckeymap=us --xlayouts=us,fr
+timezone Europe/Paris --utc
+%post
+bootc switch --mutate-in-place --transport registry @IMAGE@
+%end
+"""
+
+[customizations.installer.modules]
+enable = [
+  "org.fedoraproject.Anaconda.Modules.Localization",
+  "org.fedoraproject.Anaconda.Modules.Storage",
+  "org.fedoraproject.Anaconda.Modules.Users",
+  "org.fedoraproject.Anaconda.Modules.Timezone"
+]
+disable = [
+  "org.fedoraproject.Anaconda.Modules.Network",
+  "org.fedoraproject.Anaconda.Modules.Security",
+  "org.fedoraproject.Anaconda.Modules.Services",
+  "org.fedoraproject.Anaconda.Modules.Subscription"
+]

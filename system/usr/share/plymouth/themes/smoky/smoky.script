@@ -1,0 +1,79 @@
+# SMOKY OS — écran de démarrage (module « script » de Plymouth)
+# Le logo apparaît en se condensant, puis « respire » doucement ; trois points marquent l'avancée.
+# Si le disque est chiffré, un champ de saisie apparaît sous le logo.
+
+Window.SetBackgroundTopColor(0.02, 0.02, 0.024);
+Window.SetBackgroundBottomColor(0.02, 0.02, 0.024);
+
+W = Window.GetWidth();
+H = Window.GetHeight();
+
+# Logo : 46 % de la largeur de l'écran
+logo_src = Image("logo.png");
+lw = W * 0.46;
+lh = lw * logo_src.GetHeight() / logo_src.GetWidth();
+logo = Sprite(logo_src.Scale(lw, lh));
+logo.SetX(W / 2 - lw / 2);
+logo.SetY(H * 0.42 - lh / 2);
+logo.SetOpacity(0);
+
+# Trois points de progression
+dot_img = Image.Text("•", 0.85, 0.85, 0.88, 1, "Sans 22");
+for (i = 0; i < 3; i++) {
+  dots[i] = Sprite(dot_img);
+  dots[i].SetX(W / 2 - 24 + i * 22 - dot_img.GetWidth() / 2);
+  dots[i].SetY(H * 0.42 + lh / 2 + H * 0.06);
+  dots[i].SetOpacity(0);
+}
+
+t = 0;
+fun refresh_callback() {
+  t++;
+  # 0 → 1 en environ 1,2 s (Plymouth rafraîchit ~50 fois par seconde)
+  appear = Math.Min(t / 60, 1);
+  breathe = 0.86 + 0.14 * Math.Sin(t / 38);
+  logo.SetOpacity(appear * breathe);
+  for (i = 0; i < 3; i++) {
+    dots[i].SetOpacity(appear * (0.25 + 0.75 * Math.Max(0, Math.Sin(t / 14 - i * 0.9))));
+  }
+}
+Plymouth.SetRefreshFunction(refresh_callback);
+
+# --- Mot de passe du disque chiffré (LUKS) ---
+prompt_sprite = Sprite();
+bullets_sprite = Sprite();
+
+fun display_password_callback(prompt, bullets) {
+  txt = "Mot de passe du disque";
+  p = Image.Text(txt, 0.75, 0.75, 0.8, 1, "Sans 13");
+  prompt_sprite.SetImage(p);
+  prompt_sprite.SetX(W / 2 - p.GetWidth() / 2);
+  prompt_sprite.SetY(H * 0.72);
+  prompt_sprite.SetOpacity(1);
+  s = "";
+  for (i = 0; i < bullets; i++) s = s + "● ";
+  if (bullets == 0) s = "_";
+  b = Image.Text(s, 0.95, 0.95, 0.97, 1, "Sans 16");
+  bullets_sprite.SetImage(b);
+  bullets_sprite.SetX(W / 2 - b.GetWidth() / 2);
+  bullets_sprite.SetY(H * 0.72 + 34);
+  bullets_sprite.SetOpacity(1);
+}
+
+fun display_normal_callback() {
+  prompt_sprite.SetOpacity(0);
+  bullets_sprite.SetOpacity(0);
+}
+
+Plymouth.SetDisplayPasswordFunction(display_password_callback);
+Plymouth.SetDisplayNormalFunction(display_normal_callback);
+
+# --- Messages (erreurs de démarrage) ---
+msg_sprite = Sprite();
+fun message_callback(text) {
+  m = Image.Text(text, 0.6, 0.6, 0.65, 1, "Sans 11");
+  msg_sprite.SetImage(m);
+  msg_sprite.SetX(W / 2 - m.GetWidth() / 2);
+  msg_sprite.SetY(H - 48);
+}
+Plymouth.SetMessageFunction(message_callback);

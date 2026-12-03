@@ -1,0 +1,562 @@
+//! Cœur de smokyd : lecture de l'état du matériel (batterie, secteur, XG Mobile, CPU)
+//! et choix du mode SMOKY (SILENT, SECTEUR, BEAST).
+//!
+//! Tout passe par `Sys`, qui lit /sys sous une racine configurable : en production la racine
+//! est « / », dans les tests c'est un faux /sys construit dans un dossier temporaire.
+
+use std::fs;
+use std::path::{Path, PathBuf};
+
+/// Dossier où smokyd publie son état (lisible par tous, écrit par root).
+pub const RUN_DIR: &str = "/run/smoky";
+/// Fichier de réglages.
+pub const CONF_FILE: &str = "/etc/smoky/smokyd.conf";
+
+/// Les attributs ASUS (asus-wmi) se trouvent à l'un de ces deux endroits selon le noyau.
+const ASUS_DIRS: [&str; 2] = [
+    "sys/devices/platform/asus-nb-wmi",
+    "sys/bus/platform/devices/asus-nb-wmi",
+];
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Mode {
+    /// Sur batterie, sans XG Mobile : autonomie d'abord.
+    Silent,
+    /// Sur secteur, sans XG Mobile : équilibré.
+    Secteur,
+    /// XG Mobile actif : performances.
+    Beast,
+}
+
+impl Mode {
+    pub fn name(self) -> &'static str {
+        match self {
+            Mode::Silent => "SILENT",
+            Mode::Secteur => "SECTEUR",
+            Mode::Beast => "BEAST",
+        }
+    }
+    /// Profil power-profiles-daemon (ou tuned-ppd, même interface) associé au mode.
+    pub fn power_profile(self) -> &'static str {
+        match self {
+            Mode::Silent => "power-saver",
+            Mode::Secteur => "balanced",
+            Mode::Beast => "performance",
+        }
+    }
+    /// Profil asusctl équivalent, utilisé si powerprofilesctl n'est pas disponible.
+    pub fn asus_profile(self) -> &'static str {
+        match self {
+            Mode::Silent => "Quiet",
+            Mode::Secteur => "Balanced",
+            Mode::Beast => "Performance",
+        }
+    }
+    pub fn parse(s: &str) -> Option<Mode> {
+        match s.trim().to_ascii_lowercase().as_str() {
+            "silent" => Some(Mode::Silent),
+            "secteur" => Some(Mode::Secteur),
+            "beast" => Some(Mode::Beast),
+            _ => None,
+        }
+    }
+}
+
+/// Ce que smokyd veut signaler à l'interface (le futur smoky-shell affichera une carte).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Hint {
+    Rien,
+    /// Le XG Mobile est branché et verrouillé, mais pas encore activé : proposer BEAST.
+    XgDetecte,
+    /// L'eGPU est activé alors que le XG Mobile n'est plus là : situation à corriger.
+    XgAbsentMaisActive,
+}
+
+impl Hint {
+    pub fn code(self) -> &'static str {
+        match self {
+            Hint::Rien => "none",
+            Hint::XgDetecte => "xg_detected",
+            Hint::XgAbsentMaisActive => "xg_enabled_but_absent",
+        }
+    }
+    pub fn message(self) -> &'static str {
+        match self {
+            Hint::Rien => "",
+            Hint::XgDetecte => "XG Mobile détecté : lance « smokyctl beast » pour passer en BEAST",
+            Hint::XgAbsentMaisActive => {
+                "eGPU activé mais XG Mobile absent : lance « smokyctl eco » puis redémarre la session"
+            }
+        }
+    }
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Battery {
+    pub percent: u8,
+    pub status: String,
+    pub watts: Option<f32>,
+    pub minutes_left: Option<u32>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Snapshot {
+    pub on_ac: bool,
+    pub battery: Option<Battery>,
+    /// XG Mobile physiquement branché et verrouillé (attribut egpu_connected).
+    pub egpu_connected: Option<bool>,
+    /// eGPU activé côté firmware (attribut egpu_enable, piloté par supergfxctl).
+    pub egpu_enabled: Option<bool>,
+    /// RTX 3050 Ti interne coupée (attribut dgpu_disable).
+    pub dgpu_disabled: Option<bool>,
+    pub cpu_temp_c: Option<f32>,
+    pub cpu_mhz: Option<u32>,
+}
+
+/// Accès en lecture à /sys sous une racine donnée.
+pub struct Sys {
+    root: PathBuf,
+}
+
+impl Sys {
+    pub fn new<P: Into<PathBuf>>(root: P) -> Sys {
+        Sys { root: root.into() }
+    }
+
+    /// Racine réelle, ou celle de la variable SMOKY_SYSFS_ROOT (tests, diagnostic).
+    pub fn from_env() -> Sys {
+        Sys::new(std::env::var("SMOKY_SYSFS_ROOT").unwrap_or_else(|_| "/".to_string()))
+    }
+
+    fn path(&self, rel: &str) -> PathBuf {
+        self.root.join(rel.trim_start_matches('/'))
+    }
+
+    fn read(&self, p: &Path) -> Option<String> {
+        fs::read_to_string(p).ok().map(|s| s.trim().to_string())
+    }
+
+    fn read_num(&self, p: &Path) -> Option<f64> {
+        self.read(p)?.parse::<f64>().ok()
+    }
+
+    fn list(&self, rel: &str) -> Vec<PathBuf> {
+        let mut v: Vec<PathBuf> = fs::read_dir(self.path(rel))
+            .map(|it| it.filter_map(|e| e.ok().map(|e| e.path())).collect())
+            .unwrap_or_default();
+        v.sort();
+        v
+    }
+
+    fn asus_flag(&self, name: &str) -> Option<bool> {
+        ASUS_DIRS
+            .iter()
+            .find_map(|d| self.read(&self.path(d).join(name)))
+            .map(|v| v == "1")
+    }
+
+    pub fn snapshot(&self) -> Snapshot {
+        let mut s = Snapshot::default();
+        let mut mains_online = false;
+
+        for ps in self.list("sys/class/power_supply") {
+            let kind = self.read(&ps.join("type")).unwrap_or_default();
+            match kind.as_str() {
+                "Mains" => {
+                    if self.read(&ps.join("online")).as_deref() == Some("1") {
+                        mains_online = true;
+                    }
+                }
+                "Battery" if s.battery.is_none() => s.battery = Some(self.battery(&ps)),
+                _ => {}
+            }
+        }
+
+        // Sur secteur si une alimentation « Mains » est en ligne, ou si la batterie
+        // ne se décharge pas (chargeur USB-C, qui n'apparaît pas toujours comme « Mains »).
+        let charging = s
+            .battery
+            .as_ref()
+            .map(|b| b.status != "Discharging" && b.status != "Unknown")
+            .unwrap_or(false);
+        s.on_ac = mains_online || charging;
+
+        s.egpu_connected = self.asus_flag("egpu_connected");
+        s.egpu_enabled = self.asus_flag("egpu_enable");
+        s.dgpu_disabled = self.asus_flag("dgpu_disable");
+
+        for tz in self.list("sys/class/thermal") {
+            if self.read(&tz.join("type")).as_deref() == Some("x86_pkg_temp") {
+                s.cpu_temp_c = self.read_num(&tz.join("temp")).map(|m| (m / 1000.0) as f32);
+                break;
+            }
+        }
+
+        let freqs: Vec<f64> = self
+            .list("sys/devices/system/cpu")
+            .iter()
+            .filter(|p| {
+                p.file_name()
+                    .and_then(|n| n.to_str())
+                    .map(|n| n.starts_with("cpu") && n[3..].chars().all(|c| c.is_ascii_digit()) && n.len() > 3)
+                    .unwrap_or(false)
+            })
+            .filter_map(|p| self.read_num(&p.join("cpufreq/scaling_cur_freq")))
+            .collect();
+        if !freqs.is_empty() {
+            let avg_khz = freqs.iter().sum::<f64>() / freqs.len() as f64;
+            s.cpu_mhz = Some((avg_khz / 1000.0).round() as u32);
+        }
+        s
+    }
+
+    fn battery(&self, dir: &Path) -> Battery {
+        let percent = self.read_num(&dir.join("capacity")).unwrap_or(0.0).clamp(0.0, 100.0) as u8;
+        let status = self.read(&dir.join("status")).unwrap_or_else(|| "Unknown".to_string());
+
+        // Puissance en µW : power_now, sinon courant (µA) × tension (µV).
+        let volt = self.read_num(&dir.join("voltage_now"));
+        let micro_w = self.read_num(&dir.join("power_now")).or_else(|| {
+            let cur = self.read_num(&dir.join("current_now"))?;
+            Some(cur * volt? / 1e6)
+        });
+        // Énergie restante en µWh : energy_now, sinon charge (µAh) × tension (µV).
+        let micro_wh = self.read_num(&dir.join("energy_now")).or_else(|| {
+            let ch = self.read_num(&dir.join("charge_now"))?;
+            Some(ch * volt? / 1e6)
+        });
+
+        let watts = micro_w.filter(|w| *w > 0.0).map(|w| (w / 1e6) as f32);
+        let minutes_left = match (status.as_str(), micro_w, micro_wh) {
+            ("Discharging", Some(p), Some(e)) if p > 100_000.0 => Some((e / p * 60.0).round() as u32),
+            _ => None,
+        };
+        Battery { percent, status, watts, minutes_left }
+    }
+}
+
+/// Le mode découle uniquement de l'état du matériel :
+/// eGPU actif → BEAST ; sinon secteur → SECTEUR ; sinon SILENT.
+pub fn decide(s: &Snapshot) -> Mode {
+    if s.egpu_enabled == Some(true) && s.egpu_connected != Some(false) {
+        Mode::Beast
+    } else if s.on_ac {
+        Mode::Secteur
+    } else {
+        Mode::Silent
+    }
+}
+
+pub fn hint(s: &Snapshot) -> Hint {
+    match (s.egpu_connected, s.egpu_enabled) {
+        (Some(true), Some(false)) => Hint::XgDetecte,
+        (Some(false), Some(true)) => Hint::XgAbsentMaisActive,
+        _ => Hint::Rien,
+    }
+}
+
+fn opt<T: ToString>(v: Option<T>) -> String {
+    v.map(|x| x.to_string()).unwrap_or_else(|| "null".to_string())
+}
+
+fn json_str(s: &str) -> String {
+    let mut o = String::from("\"");
+    for c in s.chars() {
+        match c {
+            '"' => o.push_str("\\\""),
+            '\\' => o.push_str("\\\\"),
+            '\n' => o.push_str("\\n"),
+            c if (c as u32) < 0x20 => o.push_str(&format!("\\u{:04x}", c as u32)),
+            c => o.push(c),
+        }
+    }
+    o.push('"');
+    o
+}
+
+/// État publié pour l'interface, en JSON (écrit à la main : aucune dépendance).
+pub fn state_json(s: &Snapshot, mode: Mode, forced: bool, h: Hint, unix_time: u64) -> String {
+    let bat = match &s.battery {
+        Some(b) => format!(
+            "{{\"percent\":{},\"status\":{},\"watts\":{},\"minutes_left\":{}}}",
+            b.percent,
+            json_str(&b.status),
+            opt(b.watts.map(|w| format!("{:.1}", w))),
+            opt(b.minutes_left)
+        ),
+        None => "null".to_string(),
+    };
+    format!(
+        "{{\"version\":1,\"time\":{},\"mode\":{},\"forced\":{},\"on_ac\":{},\"battery\":{},\
+\"egpu_connected\":{},\"egpu_enabled\":{},\"dgpu_disabled\":{},\"cpu_temp_c\":{},\"cpu_mhz\":{},\
+\"hint\":{},\"hint_message\":{}}}\n",
+        unix_time,
+        json_str(mode.name()),
+        forced,
+        s.on_ac,
+        bat,
+        opt(s.egpu_connected),
+        opt(s.egpu_enabled),
+        opt(s.dgpu_disabled),
+        opt(s.cpu_temp_c.map(|t| format!("{:.0}", t))),
+        opt(s.cpu_mhz),
+        json_str(h.code()),
+        json_str(h.message())
+    )
+}
+
+/// Même état en « clé=valeur », facile à lire depuis un script ou smokyctl.
+pub fn state_env(s: &Snapshot, mode: Mode, forced: bool, h: Hint) -> String {
+    let b = s.battery.clone().unwrap_or_default();
+    let yn = |v: Option<bool>| match v {
+        Some(true) => "1",
+        Some(false) => "0",
+        None => "?",
+    };
+    format!(
+        "MODE={}\nFORCED={}\nON_AC={}\nBATTERY_PERCENT={}\nBATTERY_STATUS={}\nBATTERY_WATTS={}\n\
+MINUTES_LEFT={}\nEGPU_CONNECTED={}\nEGPU_ENABLED={}\nDGPU_DISABLED={}\nCPU_TEMP_C={}\nCPU_MHZ={}\nHINT={}\n",
+        mode.name(),
+        if forced { 1 } else { 0 },
+        if s.on_ac { 1 } else { 0 },
+        b.percent,
+        b.status,
+        b.watts.map(|w| format!("{:.1}", w)).unwrap_or_default(),
+        b.minutes_left.map(|m| m.to_string()).unwrap_or_default(),
+        yn(s.egpu_connected),
+        yn(s.egpu_enabled),
+        yn(s.dgpu_disabled),
+        s.cpu_temp_c.map(|t| format!("{:.0}", t)).unwrap_or_default(),
+        s.cpu_mhz.map(|m| m.to_string()).unwrap_or_default(),
+        h.code()
+    )
+}
+
+/// Réglages de /etc/smoky/smokyd.conf (format clé=valeur, lignes # ignorées).
+#[derive(Clone, Debug, PartialEq)]
+pub struct Config {
+    pub poll_secs: u64,
+    /// Appliquer les profils d'énergie automatiquement (sinon smokyd observe seulement).
+    pub apply_profiles: bool,
+}
+
+impl Default for Config {
+    fn default() -> Self {
+        Config { poll_secs: 3, apply_profiles: true }
+    }
+}
+
+impl Config {
+    pub fn parse(text: &str) -> Config {
+        let mut c = Config::default();
+        for line in text.lines() {
+            let line = line.trim();
+            if line.starts_with('#') {
+                continue;
+            }
+            if let Some((k, v)) = line.split_once('=') {
+                match (k.trim(), v.trim()) {
+                    ("poll_secs", v) => {
+                        if let Ok(n) = v.parse::<u64>() {
+                            c.poll_secs = n.clamp(1, 60);
+                        }
+                    }
+                    ("apply_profiles", v) => c.apply_profiles = !matches!(v, "0" | "false" | "non" | "no"),
+                    _ => {}
+                }
+            }
+        }
+        c
+    }
+
+    pub fn load(path: &str) -> Config {
+        fs::read_to_string(path).map(|t| Config::parse(&t)).unwrap_or_default()
+    }
+}
+
+/// Écrit un fichier de façon atomique (fichier temporaire puis renommage).
+pub fn write_atomic(path: &Path, content: &str) -> std::io::Result<()> {
+    let tmp = path.with_extension("tmp");
+    fs::write(&tmp, content)?;
+    fs::rename(&tmp, path)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    struct FakeSys {
+        dir: PathBuf,
+    }
+
+    impl FakeSys {
+        fn new(name: &str) -> FakeSys {
+            let dir = std::env::temp_dir().join(format!("smokyd-test-{}-{}", name, std::process::id()));
+            let _ = fs::remove_dir_all(&dir);
+            fs::create_dir_all(&dir).unwrap();
+            FakeSys { dir }
+        }
+        fn put(&self, rel: &str, val: &str) {
+            let p = self.dir.join(rel);
+            fs::create_dir_all(p.parent().unwrap()).unwrap();
+            fs::write(p, format!("{}\n", val)).unwrap();
+        }
+        fn sys(&self) -> Sys {
+            Sys::new(&self.dir)
+        }
+        fn z13_on_battery(&self) {
+            self.put("sys/class/power_supply/AC0/type", "Mains");
+            self.put("sys/class/power_supply/AC0/online", "0");
+            self.put("sys/class/power_supply/BAT0/type", "Battery");
+            self.put("sys/class/power_supply/BAT0/capacity", "78");
+            self.put("sys/class/power_supply/BAT0/status", "Discharging");
+            self.put("sys/class/power_supply/BAT0/power_now", "8000000"); // 8 W
+            self.put("sys/class/power_supply/BAT0/energy_now", "40000000"); // 40 Wh
+            self.put("sys/devices/platform/asus-nb-wmi/egpu_connected", "0");
+            self.put("sys/devices/platform/asus-nb-wmi/egpu_enable", "0");
+            self.put("sys/devices/platform/asus-nb-wmi/dgpu_disable", "1");
+            self.put("sys/class/thermal/thermal_zone0/type", "acpitz");
+            self.put("sys/class/thermal/thermal_zone0/temp", "30000");
+            self.put("sys/class/thermal/thermal_zone5/type", "x86_pkg_temp");
+            self.put("sys/class/thermal/thermal_zone5/temp", "46000");
+            self.put("sys/devices/system/cpu/cpu0/cpufreq/scaling_cur_freq", "1200000");
+            self.put("sys/devices/system/cpu/cpu1/cpufreq/scaling_cur_freq", "1600000");
+            self.put("sys/devices/system/cpu/cpufreq/policy0/scaling_cur_freq", "9999999");
+        }
+    }
+
+    impl Drop for FakeSys {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.dir);
+        }
+    }
+
+    #[test]
+    fn batterie_donne_silent() {
+        let f = FakeSys::new("bat");
+        f.z13_on_battery();
+        let s = f.sys().snapshot();
+        assert!(!s.on_ac);
+        let b = s.battery.clone().unwrap();
+        assert_eq!(b.percent, 78);
+        assert_eq!(b.minutes_left, Some(300));
+        assert_eq!(b.watts, Some(8.0));
+        assert_eq!(s.cpu_temp_c, Some(46.0));
+        assert_eq!(s.cpu_mhz, Some(1400));
+        assert_eq!(s.dgpu_disabled, Some(true));
+        assert_eq!(decide(&s), Mode::Silent);
+        assert_eq!(hint(&s), Hint::Rien);
+    }
+
+    #[test]
+    fn secteur_donne_secteur() {
+        let f = FakeSys::new("ac");
+        f.z13_on_battery();
+        f.put("sys/class/power_supply/AC0/online", "1");
+        f.put("sys/class/power_supply/BAT0/status", "Charging");
+        let s = f.sys().snapshot();
+        assert!(s.on_ac);
+        assert_eq!(s.battery.unwrap().minutes_left, None);
+        assert_eq!(decide(&f.sys().snapshot()), Mode::Secteur);
+    }
+
+    #[test]
+    fn chargeur_usb_c_sans_mains() {
+        let f = FakeSys::new("usbc");
+        f.z13_on_battery();
+        f.put("sys/class/power_supply/BAT0/status", "Not charging");
+        assert!(f.sys().snapshot().on_ac);
+    }
+
+    #[test]
+    fn xg_branche_non_active_propose_beast() {
+        let f = FakeSys::new("xg1");
+        f.z13_on_battery();
+        f.put("sys/devices/platform/asus-nb-wmi/egpu_connected", "1");
+        let s = f.sys().snapshot();
+        assert_eq!(hint(&s), Hint::XgDetecte);
+        assert_eq!(decide(&s), Mode::Silent);
+    }
+
+    #[test]
+    fn xg_active_donne_beast() {
+        let f = FakeSys::new("xg2");
+        f.z13_on_battery();
+        f.put("sys/class/power_supply/AC0/online", "1");
+        f.put("sys/devices/platform/asus-nb-wmi/egpu_connected", "1");
+        f.put("sys/devices/platform/asus-nb-wmi/egpu_enable", "1");
+        let s = f.sys().snapshot();
+        assert_eq!(decide(&s), Mode::Beast);
+        assert_eq!(hint(&s), Hint::Rien);
+    }
+
+    #[test]
+    fn egpu_active_mais_absent_ne_donne_pas_beast() {
+        let f = FakeSys::new("xg3");
+        f.z13_on_battery();
+        f.put("sys/devices/platform/asus-nb-wmi/egpu_enable", "1");
+        let s = f.sys().snapshot();
+        assert_eq!(decide(&s), Mode::Silent);
+        assert_eq!(hint(&s), Hint::XgAbsentMaisActive);
+    }
+
+    #[test]
+    fn chemin_asus_alternatif() {
+        let f = FakeSys::new("alt");
+        f.put("sys/bus/platform/devices/asus-nb-wmi/egpu_connected", "1");
+        assert_eq!(f.sys().snapshot().egpu_connected, Some(true));
+    }
+
+    #[test]
+    fn machine_sans_attributs_asus() {
+        let f = FakeSys::new("vide");
+        let s = f.sys().snapshot();
+        assert_eq!(s.egpu_connected, None);
+        assert_eq!(s.battery, None);
+        assert_eq!(decide(&s), Mode::Silent);
+    }
+
+    #[test]
+    fn courant_et_charge_au_lieu_de_puissance() {
+        let f = FakeSys::new("charge");
+        f.put("sys/class/power_supply/BAT1/type", "Battery");
+        f.put("sys/class/power_supply/BAT1/status", "Discharging");
+        f.put("sys/class/power_supply/BAT1/capacity", "50");
+        f.put("sys/class/power_supply/BAT1/current_now", "1000000"); // 1 A
+        f.put("sys/class/power_supply/BAT1/voltage_now", "15000000"); // 15 V
+        f.put("sys/class/power_supply/BAT1/charge_now", "2000000"); // 2 Ah
+        let b = f.sys().snapshot().battery.unwrap();
+        assert_eq!(b.watts, Some(15.0));
+        assert_eq!(b.minutes_left, Some(120));
+    }
+
+    #[test]
+    fn json_et_env() {
+        let f = FakeSys::new("json");
+        f.z13_on_battery();
+        let s = f.sys().snapshot();
+        let j = state_json(&s, Mode::Silent, false, Hint::Rien, 42);
+        assert!(j.contains("\"mode\":\"SILENT\""));
+        assert!(j.contains("\"minutes_left\":300"));
+        assert!(j.contains("\"egpu_connected\":false"));
+        let e = state_env(&s, Mode::Silent, false, Hint::Rien);
+        assert!(e.contains("MODE=SILENT\n"));
+        assert!(e.contains("MINUTES_LEFT=300\n"));
+        assert_eq!(json_str("a\"b\\c\n"), "\"a\\\"b\\\\c\\n\"");
+    }
+
+    #[test]
+    fn config() {
+        let c = Config::parse("# commentaire\npoll_secs = 10\napply_profiles=non\nautre=1\n");
+        assert_eq!(c, Config { poll_secs: 10, apply_profiles: false });
+        assert_eq!(Config::parse("poll_secs=0").poll_secs, 1);
+        assert_eq!(Config::parse("poll_secs=abc"), Config::default());
+    }
+
+    #[test]
+    fn modes() {
+        assert_eq!(Mode::parse(" Beast "), Some(Mode::Beast));
+        assert_eq!(Mode::parse("auto"), None);
+        assert_eq!(Mode::Silent.power_profile(), "power-saver");
+    }
+}

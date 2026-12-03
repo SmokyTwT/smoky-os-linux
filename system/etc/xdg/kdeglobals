@@ -1,0 +1,11 @@
+# SMOKY OS : réglages KDE par défaut (chaque utilisateur peut les changer dans Paramètres)
+[General]
+ColorScheme=BreezeDark
+AccentColor=159,184,255
+
+[KDE]
+LookAndFeelPackage=org.kde.breezedark.desktop
+AnimationDurationFactor=0.7
+
+[Icons]
+Theme=breeze-dark
