@@ -1,189 +1,129 @@
-//! smokyctl : commande pour l'utilisateur.
+//! smokyctl : SMOKY Helper en ligne de commande (sans sudo pour les comptes administrateurs).
 //!
-//!   smokyctl                 état actuel (mode, batterie, XG Mobile…)
-//!   smokyctl beast           activer le XG Mobile RTX 3080 (puis fermer la session)
-//!   smokyctl retirer         préparer le débranchement du XG Mobile
-//!   smokyctl eco             couper la RTX 3050 Ti interne (autonomie maximale)
-//!   smokyctl hybride         RTX 3050 Ti disponible à la demande
-//!   smokyctl profil <auto|silent|secteur|beast>   forcer un profil d'énergie (sudo)
+//!   smokyctl                          état : mode, batterie, cartes graphiques, réglages
+//!   smokyctl profil <auto|silent|secteur|beast>
+//!   smokyctl gpu <eco|standard|ultimate|xg>   appliqué au prochain redémarrage
+//!   smokyctl beast                    = gpu xg (XG Mobile au prochain démarrage)
+//!   smokyctl retirer                  = gpu standard (avant de débrancher le XG Mobile)
+//!   smokyctl charge <20-100>          limite de charge de la batterie
+//!   smokyctl ventilos <auto|silencieux|perf>
 
-use smokyd::*;
+use smokyd::RUN_DIR;
 use std::fs;
-use std::io::{self, Write};
-use std::path::Path;
-use std::process::{exit, Command};
+use std::io::{BufRead, BufReader, ErrorKind, Write};
+use std::os::unix::net::UnixStream;
+use std::path::PathBuf;
+use std::process::exit;
+use std::time::Duration;
 
-fn run_dir() -> String {
-    std::env::var("SMOKY_RUN_DIR").unwrap_or_else(|_| RUN_DIR.to_string())
+fn run_dir() -> PathBuf {
+    PathBuf::from(std::env::var("SMOKY_RUN_DIR").unwrap_or_else(|_| RUN_DIR.to_string()))
 }
 
-fn confirm(question: &str) -> bool {
-    print!("{} [o/N] ", question);
-    let _ = io::stdout().flush();
-    let mut s = String::new();
-    if io::stdin().read_line(&mut s).is_err() {
-        return false;
+/// Envoie une commande à smokyd et renvoie sa réponse (« ok … » ou « err … »).
+fn send(cmd: &str) -> String {
+    let sock = run_dir().join("control.sock");
+    let mut s = match UnixStream::connect(&sock) {
+        Ok(s) => s,
+        Err(e) if e.kind() == ErrorKind::PermissionDenied => {
+            eprintln!("Accès refusé : ton compte doit être administrateur (groupe wheel).");
+            exit(1);
+        }
+        Err(_) => {
+            eprintln!("smokyd ne répond pas. Vérifie : systemctl status smokyd");
+            exit(1);
+        }
+    };
+    let _ = s.set_read_timeout(Some(Duration::from_secs(5)));
+    if writeln!(s, "{}", cmd).is_err() {
+        eprintln!("smokyd ne répond pas.");
+        exit(1);
     }
-    matches!(s.trim().to_lowercase().as_str(), "o" | "oui" | "y" | "yes")
+    let mut line = String::new();
+    let _ = BufReader::new(&s).read_line(&mut line);
+    line.trim().to_string()
 }
 
-fn supergfx(mode: &str) -> bool {
-    match Command::new("supergfxctl").args(["-m", mode]).status() {
-        Ok(s) if s.success() => true,
-        Ok(_) => {
-            eprintln!("supergfxctl a refusé le mode {}. Détails : journalctl -u supergfxd -b", mode);
-            false
+fn print_reply(r: &str) {
+    if let Some(msg) = r.strip_prefix("ok ") {
+        println!("OK : {}", msg);
+        if msg.contains("redémarrage") {
+            println!("Redémarre le PC quand tu veux : le changement se fera avant l'écran de connexion.");
         }
-        Err(e) => {
-            eprintln!("supergfxctl introuvable ({}). Le service supergfxd est-il installé ?", e);
-            false
-        }
+    } else {
+        eprintln!("{}", r.strip_prefix("err ").unwrap_or(r));
+        exit(1);
     }
 }
 
 fn status() {
-    let path = Path::new(&run_dir()).join("state.env");
-    let txt = match fs::read_to_string(&path) {
-        Ok(t) => t,
-        Err(_) => {
-            eprintln!("smokyd ne tourne pas (pas de {}). Vérifie : systemctl status smokyd", path.display());
-            exit(1);
-        }
-    };
-    let get = |k: &str| {
-        txt.lines()
-            .find_map(|l| l.strip_prefix(&format!("{}=", k)))
-            .unwrap_or("")
-            .to_string()
-    };
-    let mode = get("MODE");
-    let forced = if get("FORCED") == "1" { " (forcé)" } else { "" };
-    println!("SMOKY OS — mode {}{}", mode, forced);
-    let alim = if get("ON_AC") == "1" { "secteur" } else { "batterie" };
+    let path = run_dir().join("state.env");
+    let txt = fs::read_to_string(&path).unwrap_or_else(|_| {
+        eprintln!("smokyd ne tourne pas (pas de {}). Vérifie : systemctl status smokyd", path.display());
+        exit(1);
+    });
+    let get = |k: &str| txt.lines().find_map(|l| l.strip_prefix(&format!("{}=", k))).unwrap_or("").to_string();
+    let or_q = |v: String| if v.is_empty() { "?".to_string() } else { v };
+
+    let choix = if get("PROFILE") == "auto" { "automatique".to_string() } else { format!("choisi : {}", get("PROFILE")) };
+    println!("SMOKY OS — mode {} ({})", get("MODE"), choix);
+
     let mut bat = format!("{} %", get("BATTERY_PERCENT"));
-    let mins = get("MINUTES_LEFT");
-    if let Ok(m) = mins.parse::<u32>() {
+    if let Ok(m) = get("MINUTES_LEFT").parse::<u32>() {
         bat.push_str(&format!(", environ {} h {:02} restantes", m / 60, m % 60));
     }
-    let w = get("BATTERY_WATTS");
-    if !w.is_empty() {
-        bat.push_str(&format!(", {} W", w));
+    if !get("BATTERY_WATTS").is_empty() {
+        bat.push_str(&format!(", {} W", get("BATTERY_WATTS")));
     }
+    let limite = get("CHARGE_LIMIT");
+    if !limite.is_empty() {
+        bat.push_str(&format!(" (limite {} %)", limite));
+    }
+    let alim = if get("ON_AC") == "1" { "secteur" } else { "batterie" };
     println!("  Alimentation : {} · Batterie : {}", alim, bat);
-    let cpu_t = get("CPU_TEMP_C");
-    let cpu_f = get("CPU_MHZ");
-    println!(
-        "  Processeur   : {} °C · {} MHz",
-        if cpu_t.is_empty() { "?" } else { &cpu_t },
-        if cpu_f.is_empty() { "?" } else { &cpu_f }
-    );
-    let xg = match (get("EGPU_CONNECTED").as_str(), get("EGPU_ENABLED").as_str()) {
-        ("1", "1") => "branché et actif (RTX 3080)",
-        ("1", _) => "branché, pas encore activé → smokyctl beast",
-        ("0", "1") => "absent mais encore activé → smokyctl eco puis fermer la session",
-        ("0", _) => "non branché",
-        _ => "inconnu (attribut ASUS absent sur ce noyau)",
+    println!("  Processeur   : {} °C · {} MHz", or_q(get("CPU_TEMP_C")), or_q(get("CPU_MHZ")));
+
+    let label = |g: &str| match g {
+        "eco" => "Éco (RTX 3050 Ti coupée)",
+        "standard" => "Standard (RTX 3050 Ti à la demande)",
+        "ultimate" => "Ultimate",
+        "xg" => "XG Mobile RTX 3080",
+        _ => "inconnu",
+    };
+    let cur = get("GPU_CURRENT");
+    let tgt = get("GPU_TARGET");
+    println!("  Graphique    : {}", label(&cur));
+    if !tgt.is_empty() && tgt != cur {
+        println!("                 → {} au prochain redémarrage", label(&tgt));
+    }
+    let xg = match get("EGPU_CONNECTED").as_str() {
+        "1" => "branché",
+        "0" => "non branché",
+        _ => "inconnu",
     };
     println!("  XG Mobile    : {}", xg);
-    let dgpu = match get("DGPU_DISABLED").as_str() {
-        "1" => "coupée (économie)",
-        "0" => "disponible",
-        _ => "inconnue",
-    };
-    println!("  RTX 3050 Ti  : {}", dgpu);
+    println!("  Ventilateurs : {}", get("FANS"));
 }
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
+    let a1 = args.get(1).map(|s| s.as_str()).unwrap_or("");
     match args.first().map(|s| s.as_str()) {
         None | Some("status") | Some("etat") => status(),
-
-        Some("beast") => {
-            let s = Sys::from_env().snapshot();
-            match s.egpu_connected {
-                Some(true) => {}
-                Some(false) => {
-                    eprintln!("XG Mobile non détecté. Branche-le et ferme bien le verrou du câble, puis réessaie.");
-                    exit(1);
-                }
-                None => eprintln!("Attention : ce noyau n'indique pas si le XG Mobile est branché. On tente quand même."),
-            }
-            println!("Passage en BEAST : la RTX 3080 du XG Mobile sera activée.");
-            println!("Il faudra ensuite fermer la session (tes fenêtres seront fermées).");
-            if !confirm("Continuer ?") {
-                println!("Annulé.");
-                return;
-            }
-            if supergfx("AsusEgpu") {
-                println!("C'est prêt. Enregistre ton travail, puis Déconnexion → reconnexion pour démarrer sur la RTX 3080.");
-            } else {
-                exit(1);
-            }
-        }
-
+        Some("profil") => print_reply(&send(&format!("profil {}", a1))),
+        Some("gpu") => print_reply(&send(&format!("gpu {}", a1))),
+        Some("beast") => print_reply(&send("gpu xg")),
         Some("retirer") => {
-            println!("Préparation du débranchement : retour sur la carte graphique intégrée.");
-            println!("Les applis qui utilisent la RTX 3080 seront fermées avec la session.");
-            if !confirm("Continuer ?") {
-                println!("Annulé.");
-                return;
-            }
-            if supergfx("Integrated") {
-                println!("Ferme la session, reconnecte-toi, puis seulement ensuite ouvre le verrou et débranche le XG Mobile.");
-            } else {
-                exit(1);
-            }
+            print_reply(&send("gpu standard"));
+            println!("Après le redémarrage, tu pourras ouvrir le verrou et débrancher le XG Mobile.");
         }
-
-        Some("eco") => {
-            if supergfx("Integrated") {
-                println!("RTX 3050 Ti coupée. Ferme la session pour terminer le changement.");
-            } else {
-                exit(1);
-            }
-        }
-
-        Some("hybride") => {
-            if supergfx("Hybrid") {
-                println!("RTX 3050 Ti disponible à la demande. Ferme la session pour terminer le changement.");
-            } else {
-                exit(1);
-            }
-        }
-
-        Some("profil") => {
-            let what = args.get(1).map(|s| s.as_str()).unwrap_or("");
-            let path = Path::new(&run_dir()).join("override");
-            let res = if what == "auto" {
-                match fs::remove_file(&path) {
-                    Err(e) if e.kind() != io::ErrorKind::NotFound => Err(e),
-                    _ => Ok(()),
-                }
-            } else if let Some(m) = Mode::parse(what) {
-                fs::write(&path, m.name().to_lowercase())
-            } else {
-                eprintln!("Utilisation : smokyctl profil <auto|silent|secteur|beast>");
-                exit(2);
-            };
-            match res {
-                Ok(()) => println!("Profil : {} (appliqué dans quelques secondes)", what),
-                Err(e) if e.kind() == io::ErrorKind::PermissionDenied => {
-                    eprintln!("Il faut les droits administrateur : sudo smokyctl profil {}", what);
-                    exit(1);
-                }
-                Err(e) => {
-                    eprintln!("Impossible d'écrire {} : {}", path.display(), e);
-                    exit(1);
-                }
-            }
-        }
-
-        Some("-h") | Some("--help") | Some("aide") => {
-            println!(
-                "smokyctl — modes SMOKY OS\n\n  smokyctl                 état actuel\n  smokyctl beast           activer le XG Mobile RTX 3080\n  smokyctl retirer         préparer le débranchement du XG Mobile\n  smokyctl eco             couper la RTX 3050 Ti (autonomie)\n  smokyctl hybride         RTX 3050 Ti à la demande\n  sudo smokyctl profil <auto|silent|secteur|beast>   forcer un profil d'énergie"
-            );
-        }
-
+        Some("eco") => print_reply(&send("gpu eco")),
+        Some("hybride") | Some("standard") => print_reply(&send("gpu standard")),
+        Some("charge") => print_reply(&send(&format!("charge {}", a1))),
+        Some("ventilos") => print_reply(&send(&format!("ventilos {}", a1))),
+        Some("-h") | Some("--help") | Some("aide") => println!(
+            "smokyctl — SMOKY Helper en ligne de commande\n\n  smokyctl                               état\n  smokyctl profil <auto|silent|secteur|beast>\n  smokyctl gpu <eco|standard|ultimate|xg>  (au prochain redémarrage)\n  smokyctl beast | retirer               XG Mobile : activer / préparer le débranchement\n  smokyctl charge <20-100>               limite de charge\n  smokyctl ventilos <auto|silencieux|perf>"
+        ),
         Some(other) => {
             eprintln!("Commande inconnue : {}. Voir : smokyctl --help", other);
             exit(2);

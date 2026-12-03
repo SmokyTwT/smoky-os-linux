@@ -1,0 +1,19 @@
+[Unit]
+Description=SMOKY OS : mode graphique et limite de charge (avant l'écran de connexion)
+Documentation=https://github.com/SmokyTwT/smoky-os-linux
+# Tôt dans le démarrage : avant l'affichage graphique et avant les services NVIDIA,
+# pour que la carte puisse être détachée sans qu'aucune application ne l'utilise.
+DefaultDependencies=no
+Wants=systemd-udev-trigger.service
+After=systemd-udev-trigger.service local-fs.target
+Before=display-manager.service graphical.target nvidia-persistenced.service nvidia-powerd.service smokyd.service
+Conflicts=shutdown.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/smokyd boot
+RemainAfterExit=yes
+TimeoutStartSec=40
+
+[Install]
+WantedBy=multi-user.target

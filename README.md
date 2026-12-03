@@ -1,7 +1,7 @@
 # SMOKY OS
 
 Système d'exploitation personnel pour **ASUS ROG Flow Z13 (GZ301ZE)** et **XG Mobile RTX 3080 (GC31S)**.
-Image Fedora atomique (bootc) avec KDE Plasma / KWin, pilote NVIDIA, outils ASUS et smokyd.
+Image Fedora atomique (bootc) avec KDE Plasma / KWin, pilote NVIDIA et SMOKY Helper.
 
 > Version 0.1 : base démarrable + modes SILENT / SECTEUR / BEAST + identité au démarrage.
 > Le bureau SMOKY (smoky-shell) et les applications SMOKY arrivent dans les versions suivantes.
@@ -18,27 +18,35 @@ Image Fedora atomique (bootc) avec KDE Plasma / KWin, pilote NVIDIA, outils ASUS
 | `tests/verifier-image.sh` | Vérifications lancées dans l'image avant chaque publication |
 | `iso.toml`, `.github/workflows/iso.yml` | ISO d'installation (clé USB) |
 
-## Les modes
+## SMOKY Helper (l'équivalent de G-Helper)
 
-| Mode | Quand | Profil d'énergie |
+Pas d'asusctl ni de supergfxctl : comme G-Helper sous Windows, SMOKY Helper parle directement au
+firmware ASUS par le noyau (pilote `asus-armoury`, ou `asus-nb-wmi` sur les noyaux plus anciens).
+
+| Réglage | Choix | Effet |
 | --- | --- | --- |
-| **SILENT** | sur batterie | power-saver |
-| **SECTEUR** | sur secteur, sans XG Mobile | balanced |
-| **BEAST** | XG Mobile activé | performance |
+| Mode | Auto · Silent · Équilibré · Beast | profil d'énergie (Auto : selon la prise et le XG Mobile) |
+| Carte graphique | Éco · Standard · Ultimate (si MUX) · XG Mobile | appliqué au **prochain redémarrage**, avant l'écran de connexion |
+| Écran | 60 Hz · 120 Hz | via KDE (kscreen-doctor) |
+| Limite de charge | 60 · 80 · 100 % | réappliquée à chaque démarrage |
+| Ventilateurs | Auto · Silencieux · Perf | courbes à 8 points, CPU et GPU |
 
-smokyd ne change **jamais** tout seul de carte graphique : il faut fermer la session pour ça,
-donc c'est toujours toi qui décides.
+- `smokyd` : service root, seul à toucher au matériel. Reçoit les commandes sur
+  `/run/smoky/control.sock` (comptes administrateurs = groupe wheel), publie `/run/smoky/state.json`.
+- `smokyd boot` (service `smoky-boot`) : au démarrage, détache la carte NVIDIA, applique le mode
+  graphique, puis la limite de charge. Si le XG Mobile a été débranché pendant l'arrêt, repasse en Standard.
+- Fenêtre : menu des applications → **SMOKY Helper** (PySide6 / QML).
 
 ```
-smokyctl                 état : mode, batterie, autonomie, XG Mobile
-smokyctl beast           activer le XG Mobile (puis Déconnexion → reconnexion)
-smokyctl retirer         avant de débrancher le XG Mobile
-smokyctl eco             couper la RTX 3050 Ti (autonomie maximale)
-smokyctl hybride         RTX 3050 Ti à la demande
-sudo smokyctl profil <auto|silent|secteur|beast>   forcer un profil
+smokyctl                              état complet
+smokyctl profil <auto|silent|secteur|beast>
+smokyctl gpu <eco|standard|ultimate|xg>   au prochain redémarrage
+smokyctl beast | retirer              XG Mobile : activer / préparer le débranchement
+smokyctl charge <20-100>
+smokyctl ventilos <auto|silencieux|perf>
 ```
 
-État lisible par les futures applis : `/run/smoky/state.json`. Journal : `journalctl -u smokyd`.
+Journal : `journalctl -u smokyd -u smoky-boot` · choix enregistrés : `/etc/smoky/helper.conf`.
 
 ## Construire
 
@@ -66,6 +74,9 @@ En local : `podman build -t smoky-os .` · tests de smokyd : `cd smokyd && cargo
 - [ ] `smokyctl` : batterie, autonomie, température cohérentes
 - [ ] SILENT appliqué sur batterie (`powerprofilesctl get` → power-saver)
 - [ ] `egpu_connected` présent : `cat /sys/devices/platform/asus-nb-wmi/egpu_connected`
-- [ ] `smokyctl beast` puis reconnexion : `nvidia-smi` voit la RTX 3080
-- [ ] `smokyctl retirer`, reconnexion, débranchement sans plantage
+- [ ] Attributs présents : `ls /sys/class/firmware-attributes/asus-armoury/attributes/`
+- [ ] Courbes ventilateurs : `grep -l asus_custom_fan_curve /sys/class/hwmon/*/name`
+- [ ] SMOKY Helper → Éco, redémarrage : RTX 3050 Ti absente de `lspci`, autonomie en hausse
+- [ ] SMOKY Helper → XG Mobile, redémarrage : `nvidia-smi` voit la RTX 3080
+- [ ] `smokyctl retirer`, redémarrage, débranchement sans plantage
 - [ ] Veille / réveil sur batterie

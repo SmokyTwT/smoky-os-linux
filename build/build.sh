@@ -5,19 +5,19 @@ set -euxo pipefail
 FEDORA=$(rpm -E %fedora)
 SMOKY_VERSION=${SMOKY_VERSION:-locale}
 
-# 1. Outils ASUS (asusctl : profils et ventilateurs ; supergfxctl : cartes graphiques et XG Mobile)
-#    Dépôt COPR officiel du projet asus-linux.
-curl -fsSL --retry 3 -o /etc/yum.repos.d/asus-linux.repo \
-  "https://copr.fedorainfracloud.org/coprs/lukenukem/asus-linux/repo/fedora-${FEDORA}/lukenukem-asus-linux-fedora-${FEDORA}.repo"
-dnf5 -y install asusctl supergfxctl
+# 1. Pas d'asusctl ni de supergfxctl : SMOKY Helper (smokyd + fenêtre) parle directement au
+#    noyau, comme G-Helper sous Windows. PySide6 sert à la fenêtre SMOKY Helper.
+#    --skip-unavailable seulement pour les paquets facultatifs.
+dnf5 -y install python3-pyside6 plymouth-plugin-script
+dnf5 -y install --skip-unavailable maliit-keyboard powertop
+python3 -c "import PySide6.QtQuick" # la fenêtre ne s'ouvrirait pas sans ça
 
-# 2. Thème de démarrage (module script de Plymouth), clavier à l'écran, mesure d'énergie.
-#    --skip-unavailable : un paquet absent de cette version de Fedora ne casse pas la construction.
-dnf5 -y install --skip-unavailable plymouth-plugin-script maliit-keyboard powertop
+# 2. Droits : la fenêtre et le lanceur sont exécutables
+chmod 0755 /usr/bin/smoky-helper /usr/libexec/smoky-helper/smoky_helper.py
+gtk-update-icon-cache -f /usr/share/icons/hicolor 2>/dev/null || true
 
-# 3. Services : smokyd (modes SMOKY), supergfxd (cartes graphiques), asusd (fonctions ASUS)
-systemctl enable smokyd.service supergfxd.service
-systemctl enable asusd.service || true
+# 3. Services : smoky-boot (mode graphique au démarrage) et smokyd (moteur de SMOKY Helper)
+systemctl enable smoky-boot.service smokyd.service
 
 # 4. Nom du système : le menu de démarrage et « À propos » afficheront SMOKY OS.
 #    ID=fedora est gardé exprès : les outils de Fedora en dépendent.

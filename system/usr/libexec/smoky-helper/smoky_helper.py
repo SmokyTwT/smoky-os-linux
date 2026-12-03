@@ -1,0 +1,174 @@
+#!/usr/bin/python3
+"""SMOKY Helper — l'équivalent de G-Helper pour SMOKY OS.
+
+La fenêtre (main.qml) affiche l'état publié par smokyd (/run/smoky/state.json) et lui envoie
+les choix de l'utilisateur par son socket (/run/smoky/control.sock). Rien ici n'a besoin des
+droits root : c'est smokyd qui touche au matériel.
+
+La fréquence de l'écran (60/120 Hz) se règle côté utilisateur avec kscreen-doctor (KDE).
+"""
+
+import json
+import os
+import socket
+import subprocess
+import sys
+from pathlib import Path
+
+from PySide6.QtCore import Property, QObject, QTimer, QUrl, Signal, Slot
+from PySide6.QtGui import QGuiApplication, QIcon
+from PySide6.QtQml import QQmlApplicationEngine
+
+RUN_DIR = Path(os.environ.get("SMOKY_RUN_DIR", "/run/smoky"))
+HERE = Path(__file__).resolve().parent
+LOGO = Path(os.environ.get("SMOKY_LOGO", "/usr/share/plymouth/themes/smoky/logo.png"))
+
+
+class Helper(QObject):
+    stateChanged = Signal()
+    messageChanged = Signal()
+    displayChanged = Signal()
+
+    def __init__(self):
+        super().__init__()
+        self._state = {}
+        self._message = ""
+        self._display = {"output": "", "current": 0, "rates": []}
+        self._timer = QTimer(self)
+        self._timer.timeout.connect(self.refresh)
+        self._timer.start(2000)
+        self.refresh()
+        self.refreshDisplay()
+
+    # ---------------------------------------------------------------- état de smokyd
+    @Slot()
+    def refresh(self):
+        try:
+            data = json.loads((RUN_DIR / "state.json").read_text())
+        except (OSError, ValueError):
+            data = {}
+        if data != self._state:
+            self._state = data
+            self.stateChanged.emit()
+
+    def _get_state(self):
+        return self._state
+
+    state = Property("QVariantMap", _get_state, notify=stateChanged)
+
+    def _get_message(self):
+        return self._message
+
+    message = Property(str, _get_message, notify=messageChanged)
+
+    def _set_message(self, text):
+        self._message = text
+        self.messageChanged.emit()
+
+    @Slot(str, result=str)
+    def send(self, command):
+        """Envoie une commande à smokyd ; la réponse s'affiche en bas de la fenêtre."""
+        try:
+            with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as s:
+                s.settimeout(5)
+                s.connect(str(RUN_DIR / "control.sock"))
+                s.sendall((command + "\n").encode())
+                reply = s.makefile().readline().strip()
+        except PermissionError:
+            reply = "err ton compte doit être administrateur (groupe wheel)"
+        except OSError:
+            reply = "err smokyd ne répond pas (systemctl status smokyd)"
+        if reply.startswith("ok "):
+            self._set_message(reply[3:])
+        else:
+            self._set_message(reply.removeprefix("err ") or "pas de réponse")
+        self.refresh()
+        QTimer.singleShot(700, self.refresh)
+        return reply
+
+    @Slot()
+    def reboot(self):
+        subprocess.Popen(["systemctl", "reboot"])
+
+    # ---------------------------------------------------------------- écran (KDE)
+    def _get_display(self):
+        return self._display
+
+    display = Property("QVariantMap", _get_display, notify=displayChanged)
+
+    def _kscreen(self):
+        out = subprocess.run(["kscreen-doctor", "-j"], capture_output=True, text=True, timeout=5)
+        outputs = json.loads(out.stdout).get("outputs", [])
+        internal = [o for o in outputs if o.get("connected") and o.get("enabled")
+                    and str(o.get("name", "")).startswith(("eDP", "LVDS", "DSI"))]
+        return internal[0] if internal else None
+
+    @Slot()
+    def refreshDisplay(self):
+        try:
+            o = self._kscreen()
+        except (OSError, ValueError, subprocess.SubprocessError):
+            o = None
+        if not o:
+            self._display = {"output": "", "current": 0, "rates": []}
+        else:
+            modes = o.get("modes", [])
+            cur = next((m for m in modes if str(m.get("id")) == str(o.get("currentModeId"))), None)
+            size = cur.get("size") if cur else None
+            rates = sorted({round(m.get("refreshRate", 0)) for m in modes if m.get("size") == size})
+            self._display = {
+                "output": o.get("name", ""),
+                "current": round(cur.get("refreshRate", 0)) if cur else 0,
+                "rates": [r for r in rates if r >= 48],
+            }
+        self.displayChanged.emit()
+
+    @Slot(int)
+    def setRefresh(self, hz):
+        try:
+            o = self._kscreen()
+            modes = o.get("modes", [])
+            cur = next(m for m in modes if str(m.get("id")) == str(o.get("currentModeId")))
+            target = min((m for m in modes if m.get("size") == cur.get("size")),
+                         key=lambda m: abs(m.get("refreshRate", 0) - hz))
+            subprocess.run(["kscreen-doctor", f"output.{o['name']}.mode.{target['id']}"],
+                           check=True, capture_output=True, timeout=10)
+            self._set_message(f"écran à {round(target.get('refreshRate', hz))} Hz")
+        except Exception:  # écran introuvable, kscreen-doctor absent…
+            self._set_message("fréquence d'écran non modifiable ici")
+        self.refreshDisplay()
+
+
+def main():
+    app = QGuiApplication(sys.argv)
+    app.setApplicationName("SMOKY Helper")
+    app.setDesktopFileName("smoky-helper")
+    app.setWindowIcon(QIcon.fromTheme("smoky-helper"))
+    helper = Helper()
+    engine = QQmlApplicationEngine()
+    engine.rootContext().setContextProperty("helper", helper)
+    engine.rootContext().setContextProperty("logoUrl", QUrl.fromLocalFile(str(LOGO)) if LOGO.exists() else "")
+    engine.load(QUrl.fromLocalFile(str(HERE / "main.qml")))
+    if not engine.rootObjects():
+        return 1
+    shot = os.environ.get("SMOKY_HELPER_SCREENSHOT")
+    if shot:  # pour les tests : capture de la fenêtre puis sortie
+        from PySide6.QtQuick import QQuickWindow
+        from shiboken6 import Shiboken
+
+        def capture():
+            try:
+                root = engine.rootObjects()[0]
+                qw = Shiboken.wrapInstance(Shiboken.getCppPointer(root)[0], QQuickWindow)
+                qw.grabWindow().save(shot)
+            finally:
+                app.quit()
+
+        QTimer.singleShot(800, capture)
+    code = app.exec()
+    del engine  # la fenêtre disparaît avant l'objet helper qu'elle utilise
+    return code
+
+
+if __name__ == "__main__":
+    sys.exit(main())

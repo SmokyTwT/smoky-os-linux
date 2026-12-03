@@ -1,0 +1,315 @@
+// SMOKY Helper — fenêtre de réglages (style « Chrome Smoke » : noir, verre fumé, accents par mode)
+import QtQuick
+import QtQuick.Controls.Basic
+import QtQuick.Layouts
+import QtQuick.Window
+
+ApplicationWindow {
+    id: win
+    width: 460
+    height: 860
+    minimumWidth: 400
+    minimumHeight: 600
+    visible: true
+    title: "SMOKY Helper"
+    color: "#050506"
+
+    readonly property var st: helper.state
+    readonly property var hp: st.helper || ({})
+    readonly property var bat: st.battery || ({})
+    readonly property string mode: st.mode || "—"
+    readonly property color accent: mode === "BEAST" ? "#FF6A45" : mode === "SILENT" ? "#9FB8FF" : "#E8E8EC"
+    readonly property color ink: "#F2F2F4"
+    readonly property color dim: "#9A9AA2"
+    readonly property bool online: st.mode !== undefined
+
+    // Carte en verre fumé
+    component Card: Rectangle {
+        default property alias content: inner.data
+        property string title: ""
+        Layout.fillWidth: true
+        implicitHeight: inner.implicitHeight + 40 + (title ? 22 : 0)
+        radius: 18
+        color: "#0F0F12"
+        border.color: "#1E1E24"
+        Rectangle { // liseré lumineux en haut, à l'intérieur des coins arrondis
+            anchors { left: parent.left; right: parent.right; top: parent.top; leftMargin: 18; rightMargin: 18; topMargin: 1 }
+            height: 1; color: "#2C2C34"
+        }
+        Text {
+            visible: parent.title !== ""
+            text: parent.title.toUpperCase()
+            color: win.dim; font.pixelSize: 11; font.letterSpacing: 2; font.weight: Font.DemiBold
+            x: 20; y: 18
+        }
+        ColumnLayout {
+            id: inner
+            x: 20; y: parent.title ? 42 : 20
+            width: parent.width - 40
+            spacing: 10
+        }
+    }
+
+    // Boutons segmentés (un seul choix actif)
+    component Segmented: RowLayout {
+        id: seg
+        property var options: []        // [{key, label, sub, enabled}]
+        property string current: ""
+        signal picked(string key)
+        Layout.fillWidth: true
+        spacing: 8
+        Repeater {
+            model: seg.options
+            delegate: Button {
+                id: b
+                required property var modelData
+                readonly property bool active: modelData.key === seg.current
+                Layout.fillWidth: true
+                Layout.preferredHeight: modelData.sub ? 58 : 44
+                enabled: modelData.enabled !== false && win.online
+                onClicked: seg.picked(modelData.key)
+                Accessible.name: modelData.label
+                background: Rectangle {
+                    radius: 12
+                    color: b.active ? Qt.rgba(win.accent.r, win.accent.g, win.accent.b, 0.16)
+                                    : (b.hovered ? "#1A1A20" : "#141418")
+                    border.width: b.active ? 1.5 : 1
+                    border.color: b.active ? win.accent : "#24242B"
+                    Behavior on color { ColorAnimation { duration: 180 } }
+                }
+                contentItem: Column {
+                    spacing: 2
+                    anchors.centerIn: parent
+                    Text {
+                        anchors.horizontalCenter: parent.horizontalCenter
+                        text: b.modelData.label
+                        color: b.enabled ? win.ink : "#55555C"
+                        font.pixelSize: 14; font.weight: b.active ? Font.DemiBold : Font.Normal
+                    }
+                    Text {
+                        visible: !!b.modelData.sub
+                        anchors.horizontalCenter: parent.horizontalCenter
+                        text: b.modelData.sub || ""
+                        color: b.enabled ? win.dim : "#45454C"; font.pixelSize: 11
+                    }
+                }
+            }
+        }
+    }
+
+    component Stat: Column {
+        property string label
+        property string value
+        Layout.fillWidth: true
+        spacing: 2
+        Text { text: parent.label; color: win.dim; font.pixelSize: 11 }
+        Text { text: parent.value; color: win.ink; font.pixelSize: 17; font.weight: Font.DemiBold }
+    }
+
+    function fr(x, d) { return Number(x).toFixed(d).replace(".", ",") }
+    function hm(m) { return m === null || m === undefined ? "—" : Math.floor(m / 60) + " h " + ("0" + (m % 60)).slice(-2) }
+    function has(list, k) { return (list || []).indexOf(k) >= 0 }
+
+    ScrollView {
+        anchors.fill: parent
+        contentWidth: availableWidth
+        ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
+
+        ColumnLayout {
+            width: parent.width
+            spacing: 14
+            anchors.margins: 18
+
+            Item { Layout.preferredHeight: 4 }
+
+            // En-tête : logo + mode
+            RowLayout {
+                Layout.fillWidth: true
+                Layout.leftMargin: 18; Layout.rightMargin: 18
+                Image {
+                    source: logoUrl
+                    visible: logoUrl !== ""
+                    Layout.preferredHeight: 44
+                    Layout.preferredWidth: 112
+                    fillMode: Image.PreserveAspectFit
+                    smooth: true
+                    mipmap: true
+                }
+                Text { visible: logoUrl === ""; text: "smoky"; color: win.ink; font.pixelSize: 26; font.weight: Font.Bold }
+                Text { text: "helper"; color: win.dim; font.pixelSize: 15; Layout.alignment: Qt.AlignBottom; Layout.bottomMargin: 8 }
+                Item { Layout.fillWidth: true }
+                Rectangle {
+                    implicitWidth: pill.implicitWidth + 30; implicitHeight: 30; radius: 15
+                    color: Qt.rgba(win.accent.r, win.accent.g, win.accent.b, 0.12)
+                    border.color: Qt.rgba(win.accent.r, win.accent.g, win.accent.b, 0.55)
+                    Behavior on color { ColorAnimation { duration: 400 } }
+                    Row {
+                        id: pill
+                        anchors.centerIn: parent
+                        spacing: 8
+                        Rectangle {
+                            width: 7; height: 7; radius: 4; color: win.accent
+                            anchors.verticalCenter: parent.verticalCenter
+                            SequentialAnimation on opacity {
+                                running: win.mode === "BEAST"; loops: Animation.Infinite
+                                NumberAnimation { to: 0.3; duration: 800 } NumberAnimation { to: 1; duration: 800 }
+                            }
+                        }
+                        Text { text: win.mode; color: win.ink; font.pixelSize: 12; font.letterSpacing: 2; font.weight: Font.DemiBold }
+                    }
+                }
+            }
+
+            ColumnLayout {
+                Layout.fillWidth: true
+                Layout.leftMargin: 18; Layout.rightMargin: 18
+                spacing: 14
+
+                Card {
+                    visible: !win.online
+                    Text {
+                        Layout.fillWidth: true; wrapMode: Text.WordWrap; color: win.ink; font.pixelSize: 14
+                        text: "Le service smokyd ne répond pas.\nVérifie dans un terminal : systemctl status smokyd"
+                    }
+                }
+
+                // État en direct
+                Card {
+                    visible: win.online
+                    RowLayout {
+                        Layout.fillWidth: true
+                        Text {
+                            text: (win.bat.percent !== undefined ? win.bat.percent : "—") + " %"
+                            color: win.ink; font.pixelSize: 40; font.weight: Font.Light
+                        }
+                        Column {
+                            Layout.leftMargin: 8
+                            Text { text: win.st.on_ac ? "Sur secteur" : "Sur batterie"; color: win.ink; font.pixelSize: 14 }
+                            Text {
+                                text: win.st.on_ac ? (win.hp.charge_limit ? "limite " + win.hp.charge_limit + " %" : "")
+                                                   : "≈ " + win.hm(win.bat.minutes_left) + " restantes"
+                                color: win.dim; font.pixelSize: 12
+                            }
+                        }
+                        Item { Layout.fillWidth: true }
+                    }
+                    Rectangle {
+                        Layout.fillWidth: true; height: 6; radius: 3; color: "#1C1C22"
+                        Rectangle {
+                            width: parent.width * Math.max(0, Math.min(1, (win.bat.percent || 0) / 100)); height: 6; radius: 3
+                            gradient: Gradient { orientation: Gradient.Horizontal
+                                GradientStop { position: 0; color: "#7C7C84" } GradientStop { position: 1; color: win.accent } }
+                            Behavior on width { NumberAnimation { duration: 600 } }
+                        }
+                    }
+                    RowLayout {
+                        Layout.fillWidth: true; Layout.topMargin: 4
+                        Stat { label: "Consommation"; value: win.bat.watts !== null && win.bat.watts !== undefined ? win.fr(win.bat.watts, 1) + " W" : "—" }
+                        Stat { label: "Processeur"; value: win.st.cpu_temp_c !== null && win.st.cpu_temp_c !== undefined ? win.st.cpu_temp_c + " °C" : "—" }
+                        Stat { label: "Fréquence"; value: win.st.cpu_mhz ? win.fr(win.st.cpu_mhz / 1000, 1) + " GHz" : "—" }
+                    }
+                }
+
+                Card {
+                    title: "Mode"
+                    visible: win.online
+                    Segmented {
+                        current: win.hp.profile || "auto"
+                        options: [
+                            { key: "auto", label: "Auto", sub: "selon la prise" },
+                            { key: "silent", label: "Silent", sub: "autonomie" },
+                            { key: "secteur", label: "Équilibré", sub: "polyvalent" },
+                            { key: "beast", label: "Beast", sub: "performances" }
+                        ]
+                        onPicked: (k) => helper.send("profil " + k)
+                    }
+                }
+
+                Card {
+                    title: "Carte graphique"
+                    visible: win.online
+                    Segmented {
+                        current: win.hp.gpu_target || win.hp.gpu_current || ""
+                        options: [
+                            { key: "eco", label: "Éco", sub: "3050 Ti coupée", enabled: win.has(win.hp.gpu_supported, "eco") },
+                            { key: "standard", label: "Standard", sub: "à la demande", enabled: win.has(win.hp.gpu_supported, "standard") },
+                            { key: "ultimate", label: "Ultimate", sub: "MUX", enabled: win.has(win.hp.gpu_supported, "ultimate") },
+                            { key: "xg", label: "XG Mobile", sub: win.st.egpu_connected ? "RTX 3080" : "non branché",
+                              enabled: win.has(win.hp.gpu_supported, "xg") && win.st.egpu_connected !== false }
+                        ]
+                        onPicked: (k) => helper.send("gpu " + k)
+                    }
+                    RowLayout {
+                        Layout.fillWidth: true
+                        visible: win.hp.gpu_pending_reboot === true
+                        Text {
+                            Layout.fillWidth: true; wrapMode: Text.WordWrap
+                            text: "Changement prêt : il se fera au prochain redémarrage, avant l'écran de connexion."
+                            color: win.accent; font.pixelSize: 12
+                        }
+                        Button {
+                            text: "Redémarrer"
+                            onClicked: helper.reboot()
+                            background: Rectangle { radius: 10; color: "#1A1A20"; border.color: win.accent }
+                            contentItem: Text { text: "Redémarrer"; color: win.ink; font.pixelSize: 13; horizontalAlignment: Text.AlignHCenter }
+                        }
+                    }
+                    Text {
+                        visible: win.st.hint === "xg_detected"
+                        Layout.fillWidth: true; wrapMode: Text.WordWrap
+                        text: "XG Mobile branché : choisis « XG Mobile » puis redémarre pour passer en BEAST."
+                        color: "#FF8A6B"; font.pixelSize: 12
+                    }
+                }
+
+                Card {
+                    title: "Écran"
+                    visible: win.online && helper.display.rates.length > 1
+                    Segmented {
+                        current: String(helper.display.current)
+                        options: helper.display.rates.map(r => ({ key: String(r), label: r + " Hz",
+                                     sub: r <= 60 ? "économie" : "fluide" }))
+                        onPicked: (k) => helper.setRefresh(parseInt(k))
+                    }
+                }
+
+                Card {
+                    title: "Limite de charge"
+                    visible: win.online
+                    Segmented {
+                        current: String(win.hp.charge_limit || 100)
+                        options: [
+                            { key: "60", label: "60 %", sub: "branché en permanence" },
+                            { key: "80", label: "80 %", sub: "recommandé" },
+                            { key: "100", label: "100 %", sub: "avant un départ" }
+                        ]
+                        onPicked: (k) => helper.send("charge " + k)
+                    }
+                }
+
+                Card {
+                    title: "Ventilateurs"
+                    visible: win.online
+                    Segmented {
+                        current: win.hp.fans || "auto"
+                        options: [
+                            { key: "auto", label: "Auto", sub: "courbe d'usine" },
+                            { key: "silencieux", label: "Silencieux", sub: "cours, lecture", enabled: win.hp.fan_curves === true },
+                            { key: "perf", label: "Perf", sub: "jeux, rendu", enabled: win.hp.fan_curves === true }
+                        ]
+                        onPicked: (k) => helper.send("ventilos " + k)
+                    }
+                }
+
+                Text {
+                    Layout.fillWidth: true; Layout.topMargin: 2
+                    horizontalAlignment: Text.AlignHCenter; wrapMode: Text.WordWrap
+                    text: helper.message !== "" ? helper.message
+                          : (win.online ? "Pilote ASUS : " + (win.hp.attributes || "?") : "")
+                    color: win.dim; font.pixelSize: 12
+                }
+                Item { Layout.preferredHeight: 10 }
+            }
+        }
+    }
+}

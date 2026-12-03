@@ -1,48 +1,47 @@
-//! smokyd : service système (root) qui surveille le matériel toutes les quelques secondes,
-//! choisit le mode SMOKY et applique le profil d'énergie correspondant.
+//! smokyd : service système de SMOKY OS (root). C'est le « moteur » de SMOKY Helper.
 //!
-//! Ce qu'il fait :            ce qu'il ne fait JAMAIS tout seul :
-//! - lire batterie, secteur,   - changer le mode de la carte graphique (supergfxctl),
-//!   XG Mobile, CPU             car cela demande de fermer la session : c'est
-//! - appliquer power-saver /    toujours l'utilisateur qui décide (smokyctl beast/eco).
-//!   balanced / performance
-//! - publier l'état dans /run/smoky/
+//!   smokyd          service permanent : lit le matériel, choisit le mode, applique le profil
+//!                   d'énergie et les ventilateurs, répond aux commandes de SMOKY Helper
+//!                   sur /run/smoky/control.sock (réservé au groupe wheel = administrateurs).
+//!   smokyd boot     lancé une fois au démarrage, AVANT l'écran de connexion : applique le mode
+//!                   graphique choisi (Éco / Standard / Ultimate / XG Mobile) et la limite de charge.
+//!   smokyd --once   une seule lecture, état affiché (tests, diagnostic).
+//!
+//! Le mode graphique n'est jamais changé pendant une session : il est enregistré, puis appliqué
+//! au démarrage suivant (c'est la manière sûre de détacher une carte NVIDIA).
 
+use smokyd::asus::{self, FanPreset, GpuMode};
+use smokyd::settings::{Settings, SETTINGS_FILE};
 use smokyd::*;
 use std::fs;
-use std::path::Path;
+use std::io::{BufRead, BufReader, Write};
+use std::os::unix::fs::PermissionsExt;
+use std::os::unix::net::UnixListener;
+use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
 use std::thread::sleep;
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 fn log(msg: &str) {
-    // journald récupère la sortie d'erreur : `journalctl -u smokyd`
-    eprintln!("{}", msg);
+    eprintln!("{}", msg); // journalctl -u smokyd
 }
 
 fn run(cmd: &str, args: &[&str]) -> bool {
     match Command::new(cmd).args(args).output() {
         Ok(o) if o.status.success() => true,
         Ok(o) => {
-            log(&format!(
-                "{} {} : échec ({})",
-                cmd,
-                args.join(" "),
-                String::from_utf8_lossy(&o.stderr).trim()
-            ));
+            log(&format!("{} {} : échec ({})", cmd, args.join(" "), String::from_utf8_lossy(&o.stderr).trim()));
             false
         }
-        Err(e) => {
-            log(&format!("{} introuvable : {}", cmd, e));
-            false
-        }
+        Err(_) => false,
     }
 }
 
+/// Profil d'énergie par power-profiles-daemon ou tuned-ppd (même interface D-Bus).
 fn apply_profile(mode: Mode) {
     let p = mode.power_profile();
-    // 1) powerprofilesctl (power-profiles-daemon) ; 2) même réglage par D-Bus avec busctl,
-    // qui marche aussi avec tuned-ppd (Fedora KDE) ; 3) asusctl en dernier recours.
     let dbus = |service: &str, path: &str| {
         run("busctl", &["set-property", service, path, service, "ActiveProfile", "s", p])
     };
@@ -51,55 +50,281 @@ fn apply_profile(mode: Mode) {
         || dbus("net.hadess.PowerProfiles", "/net/hadess/PowerProfiles")
     {
         log(&format!("profil d'énergie : {}", p));
-    } else if run("asusctl", &["profile", "-P", mode.asus_profile()]) {
-        log(&format!("profil asusctl : {}", mode.asus_profile()));
     } else {
-        log("aucun outil de profil d'énergie disponible");
+        log("aucun service de profils d'énergie joignable");
     }
 }
 
-/// Mode forcé par l'utilisateur (`smokyctl profil beast`), sinon None = automatique.
-fn read_override(dir: &Path) -> Option<Mode> {
-    fs::read_to_string(dir.join("override")).ok().and_then(|s| Mode::parse(&s))
+fn apply_fans(root: &Path, preset: FanPreset) {
+    match asus::apply_fans(root, preset) {
+        Ok(lines) => lines.iter().for_each(|l| log(l)),
+        Err(e) if preset == FanPreset::Auto && e.kind() == std::io::ErrorKind::NotFound => {}
+        Err(e) => log(&format!("ventilateurs : {}", e)),
+    }
+}
+
+fn settings_path() -> PathBuf {
+    PathBuf::from(std::env::var("SMOKY_SETTINGS").unwrap_or_else(|_| SETTINGS_FILE.to_string()))
+}
+
+fn run_dir() -> PathBuf {
+    PathBuf::from(std::env::var("SMOKY_RUN_DIR").unwrap_or_else(|_| RUN_DIR.to_string()))
+}
+
+fn now() -> u64 {
+    SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0)
+}
+
+/// Partie « SMOKY Helper » de l'état publié.
+fn helper_json(root: &Path, s: &Settings) -> String {
+    let cur = asus::current_gpu(root);
+    let supported: Vec<String> = asus::supported_gpu(root).iter().map(|g| format!("\"{}\"", g.name())).collect();
+    let pending = matches!((s.gpu, cur), (Some(t), Some(c)) if t != c);
+    format!(
+        "{{\"profile\":\"{}\",\"gpu_current\":{},\"gpu_target\":{},\"gpu_pending_reboot\":{},\"gpu_supported\":[{}],\
+\"charge_limit\":{},\"fans\":\"{}\",\"fan_curves\":{},\"attributes\":\"{}\"}}",
+        s.profile.map(|m| m.name().to_lowercase()).unwrap_or_else(|| "auto".into()),
+        cur.map(|g| format!("\"{}\"", g.name())).unwrap_or_else(|| "null".into()),
+        s.gpu.map(|g| format!("\"{}\"", g.name())).unwrap_or_else(|| "null".into()),
+        pending,
+        supported.join(","),
+        asus::charge_limit(root).map(|c| c.to_string()).unwrap_or_else(|| "null".into()),
+        s.fans.name(),
+        asus::fan_hwmon(root).is_some(),
+        if root.join("sys/class/firmware-attributes/asus-armoury").exists() { "asus-armoury" } else { "asus-nb-wmi" }
+    )
+}
+
+fn helper_env(root: &Path, s: &Settings) -> String {
+    format!(
+        "PROFILE={}\nGPU_CURRENT={}\nGPU_TARGET={}\nCHARGE_LIMIT={}\nFANS={}\n",
+        s.profile.map(|m| m.name().to_lowercase()).unwrap_or_else(|| "auto".into()),
+        asus::current_gpu(root).map(|g| g.name()).unwrap_or(""),
+        s.gpu.map(|g| g.name()).unwrap_or(""),
+        asus::charge_limit(root).map(|c| c.to_string()).unwrap_or_default(),
+        s.fans.name()
+    )
+}
+
+struct Shared {
+    settings: Settings,
+    state_json: String,
+}
+
+/// Traite une commande reçue sur le socket. Réponse sur une ligne : « ok … » ou « err … ».
+fn handle(cmd: &str, root: &Path, shared: &Mutex<Shared>, wake: &AtomicBool) -> String {
+    let mut parts = cmd.split_whitespace();
+    let verb = parts.next().unwrap_or("");
+    let arg = parts.next().unwrap_or("");
+    let path = settings_path();
+    let mut g = shared.lock().unwrap();
+
+    let reply = match verb {
+        "etat" | "état" | "status" => return g.state_json.trim_end().to_string(),
+        "profil" => {
+            if arg == "auto" {
+                g.settings.profile = None;
+            } else if let Some(m) = Mode::parse(arg) {
+                g.settings.profile = Some(m);
+            } else {
+                return "err profil attendu : auto, silent, secteur ou beast".into();
+            }
+            wake.store(true, Ordering::SeqCst);
+            format!("ok profil {}", arg)
+        }
+        "gpu" => {
+            let Some(target) = GpuMode::parse(arg) else {
+                return "err mode attendu : eco, standard, ultimate ou xg".into();
+            };
+            if !asus::supported_gpu(root).contains(&target) {
+                return format!("err le mode {} n'est pas disponible sur ce PC", target.label());
+            }
+            if target == GpuMode::Xg && asus::read_flag(root, "egpu_connected") == Some(false) {
+                return "err XG Mobile non branché : branche-le et ferme le verrou du câble".into();
+            }
+            g.settings.gpu = Some(target);
+            if asus::current_gpu(root) == Some(target) {
+                format!("ok gpu {} (déjà actif)", target.name())
+            } else {
+                format!("ok gpu {} au prochain redémarrage", target.name())
+            }
+        }
+        "charge" => match arg.parse::<u8>() {
+            Ok(c) => match asus::set_charge_limit(root, c) {
+                Ok(()) => {
+                    g.settings.charge = Some(c);
+                    format!("ok charge {}", c)
+                }
+                Err(e) => return format!("err {}", e),
+            },
+            Err(_) => return "err pourcentage attendu, par exemple : charge 80".into(),
+        },
+        "ventilos" => {
+            let Some(p) = FanPreset::parse(arg) else {
+                return "err préréglage attendu : auto, silencieux ou perf".into();
+            };
+            if let Err(e) = asus::apply_fans(root, p) {
+                return format!("err {}", e);
+            }
+            g.settings.fans = p;
+            format!("ok ventilos {}", p.name())
+        }
+        _ => return "err commandes : etat, profil, gpu, charge, ventilos".into(),
+    };
+
+    if let Err(e) = g.settings.save(&path) {
+        log(&format!("enregistrement de {} impossible : {}", path.display(), e));
+    }
+    log(&format!("commande : {} → {}", cmd.trim(), reply));
+    reply
+}
+
+fn group_id(name: &str) -> Option<u32> {
+    let text = fs::read_to_string("/etc/group").ok()?;
+    text.lines().find_map(|l| {
+        let mut f = l.split(':');
+        if f.next()? == name {
+            f.next();
+            f.next()?.parse().ok()
+        } else {
+            None
+        }
+    })
+}
+
+fn serve(sock: PathBuf, root: PathBuf, shared: Arc<Mutex<Shared>>, wake: Arc<AtomicBool>) {
+    let _ = fs::remove_file(&sock);
+    let listener = match UnixListener::bind(&sock) {
+        Ok(l) => l,
+        Err(e) => {
+            log(&format!("socket {} impossible : {}", sock.display(), e));
+            return;
+        }
+    };
+    // Accès réservé à root et au groupe wheel (comptes administrateurs).
+    let _ = fs::set_permissions(&sock, fs::Permissions::from_mode(0o660));
+    match group_id("wheel") {
+        Some(gid) => {
+            if let Err(e) = std::os::unix::fs::chown(&sock, None, Some(gid)) {
+                log(&format!("socket : groupe wheel non appliqué ({})", e));
+            }
+        }
+        None => log("socket : groupe wheel introuvable, accès root uniquement"),
+    }
+    for conn in listener.incoming() {
+        let Ok(mut stream) = conn else { continue };
+        let _ = stream.set_read_timeout(Some(Duration::from_secs(2)));
+        let mut line = String::new();
+        if BufReader::new(&stream).read_line(&mut line).is_ok() && !line.trim().is_empty() {
+            let reply = handle(&line, &root, &shared, &wake);
+            let _ = writeln!(stream, "{}", reply);
+        }
+    }
+}
+
+/// Démarrage : mode graphique et limite de charge, avant l'écran de connexion.
+fn boot(root: &Path) {
+    let s = Settings::load(&settings_path());
+    // Le pilote ASUS peut arriver un peu après nous : on l'attend jusqu'à 15 s.
+    let t0 = Instant::now();
+    while asus::attr_path(root, "dgpu_disable").is_none() && t0.elapsed() < Duration::from_secs(15) {
+        sleep(Duration::from_millis(250));
+    }
+    let mut lines = vec![format!("smokyd boot {}", env!("CARGO_PKG_VERSION"))];
+
+    let target = s.gpu.or_else(|| asus::boot_sanity(root));
+    if let Some(t) = target {
+        if asus::boot_sanity(root).is_some() && s.gpu == Some(GpuMode::Xg) {
+            lines.push("XG Mobile débranché pendant l'arrêt".into());
+        }
+        let (log_lines, got) = asus::apply_gpu_at_boot(root, t);
+        lines.extend(log_lines);
+        lines.push(format!("mode graphique : {}", got.map(|g| g.label()).unwrap_or("inconnu")));
+    } else {
+        lines.push("aucun changement de mode graphique demandé".into());
+    }
+
+    if let Some(c) = s.charge {
+        match asus::set_charge_limit(root, c) {
+            Ok(()) => lines.push(format!("limite de charge : {} %", c)),
+            Err(e) => lines.push(format!("limite de charge : {}", e)),
+        }
+    }
+
+    for l in &lines {
+        log(l);
+    }
+    let dir = run_dir();
+    let _ = fs::create_dir_all(&dir);
+    let _ = fs::write(dir.join("boot.log"), lines.join("\n") + "\n");
 }
 
 fn main() {
-    let once = std::env::args().any(|a| a == "--once");
-    let conf = Config::load(CONF_FILE);
+    let args: Vec<String> = std::env::args().skip(1).collect();
     let sys = Sys::from_env();
-    let run_dir = std::env::var("SMOKY_RUN_DIR").unwrap_or_else(|_| RUN_DIR.to_string());
-    let run_dir = Path::new(&run_dir);
-    if let Err(e) = fs::create_dir_all(run_dir) {
-        log(&format!("impossible de créer {} : {}", run_dir.display(), e));
+    let root = sys.root().to_path_buf();
+
+    if args.first().map(|s| s.as_str()) == Some("boot") {
+        boot(&root);
+        return;
     }
 
-    log(&format!(
-        "smokyd {} démarré (toutes les {} s, profils {})",
-        env!("CARGO_PKG_VERSION"),
-        conf.poll_secs,
-        if conf.apply_profiles { "appliqués" } else { "observés seulement" }
-    ));
+    let once = args.iter().any(|a| a == "--once");
+    let conf = Config::load(CONF_FILE);
+    let dir = run_dir();
+    if let Err(e) = fs::create_dir_all(&dir) {
+        log(&format!("impossible de créer {} : {}", dir.display(), e));
+    }
+
+    let settings = Settings::load(&settings_path());
+    let shared = Arc::new(Mutex::new(Shared { settings, state_json: String::new() }));
+    let wake = Arc::new(AtomicBool::new(false));
+
+    if !once {
+        log(&format!(
+            "smokyd {} démarré (toutes les {} s, profils {})",
+            env!("CARGO_PKG_VERSION"),
+            conf.poll_secs,
+            if conf.apply_profiles { "appliqués" } else { "observés seulement" }
+        ));
+        let (sock, r, sh, w) = (dir.join("control.sock"), root.clone(), shared.clone(), wake.clone());
+        std::thread::spawn(move || serve(sock, r, sh, w));
+    }
 
     let mut last_mode: Option<Mode> = None;
+    let mut last_fans: Option<FanPreset> = None;
     let mut last_hint = Hint::Rien;
 
     loop {
         let snap = sys.snapshot();
-        let forced = read_override(run_dir);
-        let mode = forced.unwrap_or_else(|| decide(&snap));
+        let settings = shared.lock().unwrap().settings.clone();
+        let mode = settings.profile.unwrap_or_else(|| decide(&snap));
+        let forced = settings.profile.is_some();
         let h = hint(&snap);
 
-        if last_mode != Some(mode) {
+        let mode_changed = last_mode != Some(mode);
+        if mode_changed {
             log(&format!(
                 "mode {} → {}{}",
                 last_mode.map(|m| m.name()).unwrap_or("(démarrage)"),
                 mode.name(),
-                if forced.is_some() { " (forcé)" } else { "" }
+                if forced { " (choisi dans SMOKY Helper)" } else { "" }
             ));
-            if conf.apply_profiles {
+            if conf.apply_profiles && !once {
                 apply_profile(mode);
             }
             last_mode = Some(mode);
+        }
+        // Le noyau remet la courbe d'usine à chaque changement de profil : on réapplique la nôtre.
+        if !once && (mode_changed || last_fans != Some(settings.fans)) {
+            let was_custom = last_fans.is_some_and(|f| f != FanPreset::Auto);
+            if settings.fans != FanPreset::Auto || was_custom {
+                if mode_changed {
+                    sleep(Duration::from_millis(500));
+                }
+                apply_fans(&root, settings.fans);
+            }
+            last_fans = Some(settings.fans);
         }
         if h != last_hint {
             if h != Hint::Rien {
@@ -108,12 +333,15 @@ fn main() {
             last_hint = h;
         }
 
-        let now = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
-        let json = state_json(&snap, mode, forced.is_some(), h, now);
-        let env = state_env(&snap, mode, forced.is_some(), h);
-        if let Err(e) = write_atomic(&run_dir.join("state.json"), &json)
-            .and_then(|_| write_atomic(&run_dir.join("state.env"), &env))
-        {
+        let mut json = state_json(&snap, mode, forced, h, now());
+        let helper = helper_json(&root, &settings);
+        if json.ends_with("}\n") {
+            json.truncate(json.len() - 2);
+            json.push_str(&format!(",\"helper\":{}}}\n", helper));
+        }
+        let env = state_env(&snap, mode, forced, h) + &helper_env(&root, &settings);
+        shared.lock().unwrap().state_json = json.clone();
+        if let Err(e) = write_atomic(&dir.join("state.json"), &json).and_then(|_| write_atomic(&dir.join("state.env"), &env)) {
             log(&format!("écriture de l'état impossible : {}", e));
         }
 
@@ -121,6 +349,10 @@ fn main() {
             print!("{}", json);
             break;
         }
-        sleep(Duration::from_secs(conf.poll_secs));
+        // Attente fractionnée : une commande de SMOKY Helper est prise en compte tout de suite.
+        let t0 = Instant::now();
+        while t0.elapsed() < Duration::from_secs(conf.poll_secs) && !wake.swap(false, Ordering::SeqCst) {
+            sleep(Duration::from_millis(200));
+        }
     }
 }

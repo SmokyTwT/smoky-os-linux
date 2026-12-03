@@ -11,9 +11,12 @@ echo "== Vérification de l'image SMOKY OS =="
 check "smokyd présent et exécutable"        test -x /usr/bin/smokyd
 check "smokyctl répond"                      /usr/bin/smokyctl --help
 check "service smokyd activé"                test -L /etc/systemd/system/multi-user.target.wants/smokyd.service
-check "service supergfxd activé"             systemctl is-enabled supergfxd.service
-check "supergfxctl installé"                 command -v supergfxctl
-check "asusctl installé"                     command -v asusctl
+check "service smoky-boot activé"            systemctl is-enabled smoky-boot.service
+check "pas d'asusctl (remplacé)"             bash -c '! command -v asusctl'
+check "pas de supergfxctl (remplacé)"        bash -c '! command -v supergfxctl'
+check "SMOKY Helper installé"                test -x /usr/bin/smoky-helper
+check "raccourci SMOKY Helper"               test -s /usr/share/applications/smoky-helper.desktop
+check "kscreen-doctor (écran 60/120 Hz)"     command -v kscreen-doctor
 check "pilote NVIDIA présent"                bash -c 'ls /usr/lib/modules/*/extra/nvidia*/nvidia*.ko* /usr/lib/modules/*/kernel/drivers/video/nvidia*.ko* 2>/dev/null | grep -q . || modinfo -k "$(ls /usr/lib/modules | sort -V | tail -1)" nvidia'
 check "thème Plymouth SMOKY par défaut"      bash -c 'grep -q "Theme=smoky" /etc/plymouth/plymouthd.conf || plymouth-set-default-theme | grep -qx smoky'
 check "fond d'écran SMOKY"                   test -s /usr/share/wallpapers/Smoky/contents/images/2576x1438.jpg
@@ -35,6 +38,21 @@ if grep -q '"mode":"SILENT"' <<<"$sortie"; then
 else
   ko "smokyd calcule le mode SILENT"
 fi
+rm -rf "$tmp"
+
+# La fenêtre SMOKY Helper s'ouvre vraiment (sans écran) avec un état d'exemple, et se capture
+tmp=$(mktemp -d)
+cat > "$tmp/state.json" <<'JSON'
+{"mode":"SILENT","on_ac":false,"battery":{"percent":70,"watts":8.0,"minutes_left":300},"cpu_temp_c":45,"cpu_mhz":1400,"egpu_connected":false,"hint":"none","helper":{"profile":"auto","gpu_current":"standard","gpu_target":null,"gpu_pending_reboot":false,"gpu_supported":["eco","standard","xg"],"charge_limit":80,"fans":"auto","fan_curves":true,"attributes":"asus-armoury"}}
+JSON
+if SMOKY_RUN_DIR="$tmp" SMOKY_HELPER_SCREENSHOT="$tmp/fenetre.png" QT_QPA_PLATFORM=offscreen HOME="$tmp" \
+   timeout 60 /usr/bin/smoky-helper >"$tmp/log" 2>&1 && test -s "$tmp/fenetre.png"; then
+  ok "fenêtre SMOKY Helper affichée"
+  if [[ -n "${CAPTURE_DIR:-}" ]]; then cp "$tmp/fenetre.png" "$CAPTURE_DIR/smoky-helper.png"; fi
+else
+  ko "fenêtre SMOKY Helper affichée"; tail -20 "$tmp/log"
+fi
+if grep -q "qml.*Error\|TypeError\|ReferenceError" "$tmp/log"; then ko "QML sans erreur"; grep -m5 "Error" "$tmp/log"; else ok "QML sans erreur"; fi
 rm -rf "$tmp"
 
 if [[ $echec -eq 0 ]]; then echo "RÉSULTAT : image valide"; else echo "RÉSULTAT : image REFUSÉE"; fi

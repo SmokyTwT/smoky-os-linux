@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128">
+  <defs>
+    <linearGradient id="chrome" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#ffffff"/>
+      <stop offset="0.35" stop-color="#9a9aa2"/>
+      <stop offset="0.55" stop-color="#ececf0"/>
+      <stop offset="0.8" stop-color="#5e5e66"/>
+      <stop offset="1" stop-color="#d8d8de"/>
+    </linearGradient>
+    <linearGradient id="glass" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#1b1b20"/>
+      <stop offset="1" stop-color="#070708"/>
+    </linearGradient>
+  </defs>
+  <rect x="6" y="6" width="116" height="116" rx="28" fill="url(#glass)" stroke="#2c2c34" stroke-width="2"/>
+  <!-- jauge : de SILENT (bleu glacier) à BEAST (braise) -->
+  <path d="M30 86 A38 38 0 1 1 98 86" fill="none" stroke="#222228" stroke-width="10" stroke-linecap="round"/>
+  <path d="M30 86 A38 38 0 0 1 46 36" fill="none" stroke="#9FB8FF" stroke-width="10" stroke-linecap="round"/>
+  <path d="M82 36 A38 38 0 0 1 98 86" fill="none" stroke="#FF6A45" stroke-width="10" stroke-linecap="round"/>
+  <!-- volute de fumée chromée -->
+  <path d="M64 92 C52 80 74 70 62 58 C54 50 66 42 70 36" fill="none" stroke="url(#chrome)" stroke-width="7" stroke-linecap="round"/>
+  <circle cx="64" cy="96" r="6" fill="url(#chrome)"/>
+</svg>

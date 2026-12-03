@@ -12,11 +12,8 @@ pub const RUN_DIR: &str = "/run/smoky";
 /// Fichier de réglages.
 pub const CONF_FILE: &str = "/etc/smoky/smokyd.conf";
 
-/// Les attributs ASUS (asus-wmi) se trouvent à l'un de ces deux endroits selon le noyau.
-const ASUS_DIRS: [&str; 2] = [
-    "sys/devices/platform/asus-nb-wmi",
-    "sys/bus/platform/devices/asus-nb-wmi",
-];
+pub mod asus;
+pub mod settings;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Mode {
@@ -148,11 +145,12 @@ impl Sys {
         v
     }
 
+    pub fn root(&self) -> &Path {
+        &self.root
+    }
+
     fn asus_flag(&self, name: &str) -> Option<bool> {
-        ASUS_DIRS
-            .iter()
-            .find_map(|d| self.read(&self.path(d).join(name)))
-            .map(|v| v == "1")
+        asus::read_flag(&self.root, name)
     }
 
     pub fn snapshot(&self) -> Snapshot {

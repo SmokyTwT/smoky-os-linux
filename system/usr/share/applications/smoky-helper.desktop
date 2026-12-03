@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=SMOKY Helper
+GenericName=Réglages du PC
+Comment=Modes SILENT / BEAST, carte graphique, XG Mobile, écran, batterie et ventilateurs
+Exec=smoky-helper
+Icon=smoky-helper
+Terminal=false
+Categories=Settings;HardwareSettings;System;
+Keywords=asus;gpu;xg;mobile;batterie;ventilateur;performance;g-helper;
+StartupNotify=true

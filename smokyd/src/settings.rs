@@ -1,0 +1,88 @@
+//! Choix de l'utilisateur dans SMOKY Helper, gardés d'un démarrage à l'autre
+//! dans /etc/smoky/helper.conf (écrit uniquement par smokyd, en root).
+
+use crate::asus::{FanPreset, GpuMode};
+use crate::Mode;
+use std::fs;
+use std::path::Path;
+
+pub const SETTINGS_FILE: &str = "/etc/smoky/helper.conf";
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Settings {
+    /// None = automatique (SILENT sur batterie, SECTEUR sur secteur, BEAST avec le XG Mobile).
+    pub profile: Option<Mode>,
+    /// Mode graphique voulu ; appliqué au prochain démarrage s'il diffère de l'actuel.
+    pub gpu: Option<GpuMode>,
+    /// Limite de charge de la batterie en %, réappliquée à chaque démarrage.
+    pub charge: Option<u8>,
+    pub fans: FanPreset,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Settings { profile: None, gpu: None, charge: None, fans: FanPreset::Auto }
+    }
+}
+
+impl Settings {
+    pub fn parse(text: &str) -> Settings {
+        let mut s = Settings::default();
+        for line in text.lines() {
+            let line = line.trim();
+            if line.starts_with('#') {
+                continue;
+            }
+            let Some((k, v)) = line.split_once('=') else { continue };
+            let v = v.trim();
+            match k.trim() {
+                "profile" => s.profile = Mode::parse(v),
+                "gpu" => s.gpu = GpuMode::parse(v),
+                "charge" => s.charge = v.parse::<u8>().ok().filter(|c| (20..=100).contains(c)),
+                "fans" => s.fans = FanPreset::parse(v).unwrap_or(FanPreset::Auto),
+                _ => {}
+            }
+        }
+        s
+    }
+
+    pub fn to_text(&self) -> String {
+        format!(
+            "# SMOKY Helper — choix enregistrés (modifiés par la fenêtre SMOKY Helper ou smokyctl)\n\
+profile={}\ngpu={}\ncharge={}\nfans={}\n",
+            self.profile.map(|m| m.name().to_lowercase()).unwrap_or_else(|| "auto".into()),
+            self.gpu.map(|g| g.name()).unwrap_or(""),
+            self.charge.map(|c| c.to_string()).unwrap_or_default(),
+            self.fans.name()
+        )
+    }
+
+    pub fn load(path: &Path) -> Settings {
+        fs::read_to_string(path).map(|t| Settings::parse(&t)).unwrap_or_default()
+    }
+
+    pub fn save(&self, path: &Path) -> std::io::Result<()> {
+        if let Some(dir) = path.parent() {
+            fs::create_dir_all(dir)?;
+        }
+        crate::write_atomic(path, &self.to_text())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn aller_retour() {
+        let s = Settings { profile: Some(Mode::Beast), gpu: Some(GpuMode::Eco), charge: Some(80), fans: FanPreset::Silencieux };
+        assert_eq!(Settings::parse(&s.to_text()), s);
+        assert_eq!(Settings::parse(&Settings::default().to_text()), Settings::default());
+    }
+
+    #[test]
+    fn valeurs_invalides_ignorees() {
+        let s = Settings::parse("profile=turbo\ngpu=??\ncharge=5\nfans=bruyant\n");
+        assert_eq!(s, Settings::default());
+    }
+}
