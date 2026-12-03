@@ -29,7 +29,8 @@ mkdir -p "$tmp/sys/class/power_supply/BAT0" "$tmp/run"
 echo Battery > "$tmp/sys/class/power_supply/BAT0/type"
 echo Discharging > "$tmp/sys/class/power_supply/BAT0/status"
 echo 50 > "$tmp/sys/class/power_supply/BAT0/capacity"
-if SMOKY_SYSFS_ROOT="$tmp" SMOKY_RUN_DIR="$tmp/run" /usr/bin/smokyd --once 2>/dev/null | grep -q '"mode":"SILENT"'; then
+sortie=$(SMOKY_SYSFS_ROOT="$tmp" SMOKY_RUN_DIR="$tmp/run" /usr/bin/smokyd --once 2>/dev/null)
+if grep -q '"mode":"SILENT"' <<<"$sortie"; then
   ok "smokyd calcule le mode SILENT"
 else
   ko "smokyd calcule le mode SILENT"
