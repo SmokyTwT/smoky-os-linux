@@ -15,15 +15,27 @@ for pkg in supergfxctl asusctl; do
 done
 systemctl mask supergfxd.service asusd.service 2>/dev/null || true
 dnf5 -y install python3-pyside6 plymouth-plugin-script
-dnf5 -y install --skip-unavailable maliit-keyboard powertop
+dnf5 -y install --skip-unavailable maliit-keyboard powertop grub2-tools-extra efibootmgr
 python3 -c "import PySide6.QtQuick" # la fenêtre ne s'ouvrirait pas sans ça
+
+# 1b. Polices du menu de démarrage SMOKY (GRUB ne lit que son propre format .pf2).
+#     Sans elles, custom.cfg garde le menu texte habituel : jamais de menu cassé.
+police=$(fc-match -f '%{file}' 'Noto Sans:style=Regular' 2>/dev/null || true)
+if command -v grub2-mkfont >/dev/null && [[ -f "$police" ]]; then
+  for taille in 16 20; do
+    grub2-mkfont -n Smoky -s "$taille" -o "/usr/share/smoky/grub/themes/smoky/smoky-$taille.pf2" "$police"
+  done
+else
+  echo "AVERTISSEMENT : polices du menu de démarrage non générées (menu texte)"
+fi
+chmod 0755 /usr/libexec/smoky/grub-sync
 
 # 2. Droits : la fenêtre et le lanceur sont exécutables
 chmod 0755 /usr/bin/smoky-helper /usr/libexec/smoky-helper/smoky_helper.py /usr/libexec/smoky-helper/smoky_notify.py
 gtk-update-icon-cache -f /usr/share/icons/hicolor 2>/dev/null || true
 
 # 3. Services : smoky-boot (mode graphique au démarrage) et smokyd (moteur de SMOKY Helper)
-systemctl enable smoky-boot.service smokyd.service
+systemctl enable smoky-boot.service smokyd.service smoky-grub.service
 # Notifications (XG Mobile détecté → BEAST), lancées dans chaque session graphique
 systemctl --global enable smoky-notify.service
 
@@ -31,7 +43,7 @@ systemctl --global enable smoky-notify.service
 #    ID=fedora est gardé exprès : les outils de Fedora en dépendent.
 sed -i \
   -e 's/^NAME=.*/NAME="SMOKY OS"/' \
-  -e "s/^PRETTY_NAME=.*/PRETTY_NAME=\"SMOKY OS 0.1 (Fedora ${FEDORA})\"/" \
+  -e "s/^PRETTY_NAME=.*/PRETTY_NAME=\"SMOKY OS 0.4 (Fedora ${FEDORA})\"/" \
   -e '/^VARIANT=/d' -e '/^VARIANT_ID=/d' \
   /usr/lib/os-release
 {

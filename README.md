@@ -57,6 +57,16 @@ Journal : `journalctl -u smokyd -u smoky-boot` · choix enregistrés : `/etc/smo
 - **Notifications** : XG Mobile branché → « Passer en BEAST » / « Plus tard », puis « Redémarrer maintenant ».
 - La disposition n'est posée qu'une fois par compte : si tu la modifies, elle n'est jamais écrasée.
 
+## Démarrage double (v0.4)
+
+- **Menu de démarrage SMOKY** : fond noir avec le logo, SMOKY OS par défaut, **Windows 11** ajouté
+  automatiquement si son chargeur est trouvé, démarrage automatique au bout de 3 s.
+  Installé dans `/boot/grub2` par `smoky-grub` (fichiers copiés à côté puis mis en place d'un coup).
+- **Redémarrer sous Windows sans clavier** : SMOKY Helper → Démarrage → « Redémarrer sous Windows »
+  (toucher deux fois), ou `smokyctl windows`. Utilise la consigne UEFI BootNext : une seule fois,
+  le démarrage suivant revient sur SMOKY OS.
+- Pour revenir de Windows : redémarrer, SMOKY OS démarre tout seul.
+
 ## Construire
 
 GitHub Actions construit, vérifie et publie l'image à chaque envoi sur `main`

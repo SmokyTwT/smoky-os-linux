@@ -301,6 +301,38 @@ ApplicationWindow {
                     }
                 }
 
+                Card {
+                    title: "Démarrage"
+                    visible: win.online && win.hp.windows === true
+                    Button {
+                        id: winBtn
+                        property bool armed: false
+                        Layout.fillWidth: true
+                        Layout.preferredHeight: 48
+                        Accessible.name: "Redémarrer sous Windows"
+                        onClicked: {
+                            if (armed) { armed = false; helper.send("windows") }
+                            else { armed = true; disarm.restart() }
+                        }
+                        Timer { id: disarm; interval: 4000; onTriggered: winBtn.armed = false }
+                        background: Rectangle {
+                            radius: 12
+                            color: winBtn.armed ? "#2A1712" : (winBtn.hovered ? "#1A1A20" : "#141418")
+                            border.color: winBtn.armed ? "#FF6A45" : "#24242B"
+                        }
+                        contentItem: Text {
+                            text: winBtn.armed ? "Toucher encore pour redémarrer sous Windows" : "Redémarrer sous Windows"
+                            color: win.ink; font.pixelSize: 14
+                            horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter
+                        }
+                    }
+                    Text {
+                        Layout.fillWidth: true; wrapMode: Text.WordWrap
+                        text: "Une seule fois : au démarrage suivant, SMOKY OS revient par défaut."
+                        color: win.dim; font.pixelSize: 12
+                    }
+                }
+
                 Text {
                     Layout.fillWidth: true; Layout.topMargin: 2
                     horizontalAlignment: Text.AlignHCenter; wrapMode: Text.WordWrap

@@ -14,6 +14,7 @@ pub const CONF_FILE: &str = "/etc/smoky/smokyd.conf";
 
 pub mod asus;
 pub mod settings;
+pub mod windows;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Mode {

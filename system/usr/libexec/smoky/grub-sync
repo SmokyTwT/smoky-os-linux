@@ -1,0 +1,44 @@
+#!/usr/bin/bash
+# SMOKY OS — installe l'entrée Windows et le thème SMOKY dans /boot/grub2.
+# Lancé à chaque démarrage par smoky-grub.service ; ne fait rien si tout est déjà à jour.
+# Les fichiers sont d'abord copiés à côté, puis mis en place d'un coup : une coupure de courant
+# au mauvais moment laisse l'ancienne version, jamais un fichier à moitié écrit.
+set -euo pipefail
+
+SRC=${SMOKY_GRUB_SRC:-/usr/share/smoky/grub}
+DST=${SMOKY_GRUB_DIR:-/boot/grub2}
+
+if [[ ! -d "$DST" ]]; then
+  echo "pas de $DST : rien à faire"
+  exit 0
+fi
+
+a_jour() {
+  cmp -s "$SRC/custom.cfg" "$DST/custom.cfg" && diff -rq "$SRC/themes/smoky" "$DST/themes/smoky" >/dev/null 2>&1
+}
+if a_jour; then
+  echo "menu de démarrage SMOKY déjà à jour"
+  exit 0
+fi
+
+# /boot peut être monté en lecture seule : on l'ouvre le temps de la copie.
+remonte=0
+if [[ -z "${SMOKY_GRUB_DIR:-}" ]] && findmnt -no OPTIONS /boot 2>/dev/null | tr ',' '\n' | grep -qx ro; then
+  mount -o remount,rw /boot
+  remonte=1
+fi
+remettre() { if [[ $remonte -eq 1 ]]; then mount -o remount,ro /boot || true; fi; }
+trap remettre EXIT
+
+mkdir -p "$DST/themes"
+rm -rf "$DST/themes/smoky.nouveau"
+cp -r "$SRC/themes/smoky" "$DST/themes/smoky.nouveau"
+rm -rf "$DST/themes/smoky.ancien"
+if [[ -d "$DST/themes/smoky" ]]; then mv "$DST/themes/smoky" "$DST/themes/smoky.ancien"; fi
+mv "$DST/themes/smoky.nouveau" "$DST/themes/smoky"
+rm -rf "$DST/themes/smoky.ancien"
+
+cp "$SRC/custom.cfg" "$DST/custom.cfg.nouveau"
+mv "$DST/custom.cfg.nouveau" "$DST/custom.cfg"
+sync
+echo "menu de démarrage SMOKY installé (entrée Windows + thème)"

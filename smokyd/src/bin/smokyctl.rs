@@ -47,7 +47,7 @@ fn send(cmd: &str) -> String {
 fn print_reply(r: &str) {
     if let Some(msg) = r.strip_prefix("ok ") {
         println!("OK : {}", msg);
-        if msg.contains("redémarrage") {
+        if msg.contains("prochain redémarrage") {
             println!("Redémarre le PC quand tu veux : le changement se fera avant l'écran de connexion.");
         }
     } else {
@@ -119,10 +119,11 @@ fn main() {
         }
         Some("eco") => print_reply(&send("gpu eco")),
         Some("hybride") | Some("standard") => print_reply(&send("gpu standard")),
+        Some("windows") => print_reply(&send("windows")),
         Some("charge") => print_reply(&send(&format!("charge {}", a1))),
         Some("ventilos") => print_reply(&send(&format!("ventilos {}", a1))),
         Some("-h") | Some("--help") | Some("aide") => println!(
-            "smokyctl — SMOKY Helper en ligne de commande\n\n  smokyctl                               état\n  smokyctl profil <auto|silent|secteur|beast>\n  smokyctl gpu <eco|standard|ultimate|xg>  (au prochain redémarrage)\n  smokyctl beast | retirer               XG Mobile : activer / préparer le débranchement\n  smokyctl charge <20-100>               limite de charge\n  smokyctl ventilos <auto|silencieux|perf>"
+            "smokyctl — SMOKY Helper en ligne de commande\n\n  smokyctl                               état\n  smokyctl profil <auto|silent|secteur|beast>\n  smokyctl gpu <eco|standard|ultimate|xg>  (au prochain redémarrage)\n  smokyctl beast | retirer               XG Mobile : activer / préparer le débranchement\n  smokyctl charge <20-100>               limite de charge\n  smokyctl ventilos <auto|silencieux|perf>\n  smokyctl windows                       redémarrer une fois sous Windows"
         ),
         Some(other) => {
             eprintln!("Commande inconnue : {}. Voir : smokyctl --help", other);

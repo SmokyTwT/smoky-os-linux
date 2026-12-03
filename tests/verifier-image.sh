@@ -23,6 +23,10 @@ check "disposition SMOKY (barre + dock)"     test -s /usr/share/plasma/shells/or
 check "couleurs SmokyDark"                   test -s /usr/share/color-schemes/SmokyDark.colors
 check "notifications activées"               test -L /etc/systemd/user/graphical-session.target.wants/smoky-notify.service
 check "notify-send (boutons d'action)"       bash -c 'notify-send --help | grep -q -- --action'
+check "efibootmgr (redémarrer sous Windows)" command -v efibootmgr
+check "service smoky-grub activé"            systemctl is-enabled smoky-grub.service
+check "polices du menu de démarrage"         test -s /usr/share/smoky/grub/themes/smoky/smoky-20.pf2
+check "menu de démarrage : syntaxe GRUB"     bash -c 'command -v grub2-script-check >/dev/null || exit 0; grub2-script-check /usr/share/smoky/grub/custom.cfg'
 check "script de notifications valide"       python3 -m py_compile /usr/libexec/smoky-helper/smoky_notify.py
 check "pilote NVIDIA présent"                bash -c 'ls /usr/lib/modules/*/extra/nvidia*/nvidia*.ko* /usr/lib/modules/*/kernel/drivers/video/nvidia*.ko* 2>/dev/null | grep -q . || modinfo -k "$(ls /usr/lib/modules | sort -V | tail -1)" nvidia'
 check "thème Plymouth SMOKY par défaut"      bash -c 'grep -q "Theme=smoky" /etc/plymouth/plymouthd.conf || plymouth-set-default-theme | grep -qx smoky'
@@ -44,6 +48,18 @@ if grep -q '"mode":"SILENT"' <<<"$sortie"; then
   ok "smokyd calcule le mode SILENT"
 else
   ko "smokyd calcule le mode SILENT"
+fi
+rm -rf "$tmp"
+
+# Copie du menu de démarrage dans un faux /boot/grub2, deux fois (la 2e ne doit rien changer)
+tmp=$(mktemp -d)
+mkdir -p "$tmp/grub2"
+if SMOKY_GRUB_DIR="$tmp/grub2" /usr/libexec/smoky/grub-sync >/dev/null \
+   && test -s "$tmp/grub2/custom.cfg" && test -s "$tmp/grub2/themes/smoky/theme.txt" \
+   && SMOKY_GRUB_DIR="$tmp/grub2" /usr/libexec/smoky/grub-sync | grep -q "déjà à jour"; then
+  ok "installation du menu de démarrage"
+else
+  ko "installation du menu de démarrage"
 fi
 rm -rf "$tmp"
 

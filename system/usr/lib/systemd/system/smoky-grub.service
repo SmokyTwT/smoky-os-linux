@@ -1,0 +1,12 @@
+[Unit]
+Description=SMOKY OS : menu de démarrage (entrée Windows et thème SMOKY)
+Documentation=https://github.com/SmokyTwT/smoky-os-linux
+After=local-fs.target boot.mount
+RequiresMountsFor=/boot
+
+[Service]
+Type=oneshot
+ExecStart=/usr/libexec/smoky/grub-sync
+
+[Install]
+WantedBy=multi-user.target
