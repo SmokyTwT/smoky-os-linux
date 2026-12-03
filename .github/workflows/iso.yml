@@ -19,8 +19,10 @@ jobs:
       - name: Libérer de l'espace disque
         run: |
           sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL /usr/local/share/boost
+          sudo rm -rf /opt/microsoft /opt/google /usr/local/lib/node_modules /usr/share/swift /usr/local/julia* /opt/az || true
           sudo docker image prune -af || true
-          df -h /
+          sudo mkdir -p /mnt/smoky/output /mnt/smoky/store && sudo chmod 777 /mnt/smoky
+          df -h / /mnt
 
       - name: Construire l'ISO
         run: |
@@ -28,26 +30,29 @@ jobs:
           sed -i "s|@IMAGE@|$IMAGE|" iso.toml
           echo "${{ secrets.GITHUB_TOKEN }}" | sudo podman login ghcr.io -u "${{ github.actor }}" --password-stdin
           sudo podman pull "$IMAGE"
-          mkdir -p output
           sudo podman run --rm --privileged --pull=newer \
             --security-opt label=type:unconfined_t \
             -v ./iso.toml:/config.toml:ro \
-            -v ./output:/output \
+            -v /mnt/smoky/output:/output \
+            -v /mnt/smoky/store:/store \
             -v /var/lib/containers/storage:/var/lib/containers/storage \
             quay.io/centos-bootc/bootc-image-builder:latest \
             --type anaconda-iso --rootfs btrfs --use-librepo=True \
             "$IMAGE"
-          sudo mv output/bootiso/install.iso smoky-os.iso
-          sudo chown "$USER" smoky-os.iso
-          sha256sum smoky-os.iso | tee smoky-os.iso.sha256
-          ls -lh smoky-os.iso
+          sudo rm -rf /mnt/smoky/store
+          # L'ISO reste sur /mnt (le disque principal est trop petit pour une copie de plus)
+          sudo mkdir -p /mnt/smoky/iso
+          sudo mv /mnt/smoky/output/bootiso/install.iso /mnt/smoky/iso/smoky-os.iso
+          sudo chown -R "$USER" /mnt/smoky/iso
+          (cd /mnt/smoky/iso && sha256sum smoky-os.iso | tee smoky-os.iso.sha256)
+          ls -lh /mnt/smoky/iso; df -h / /mnt
 
       - name: Mettre l'ISO à disposition
         uses: actions/upload-artifact@v4
         with:
           name: smoky-os-iso
           path: |
-            smoky-os.iso
-            smoky-os.iso.sha256
+            /mnt/smoky/iso/smoky-os.iso
+            /mnt/smoky/iso/smoky-os.iso.sha256
           compression-level: 0
           retention-days: 14
