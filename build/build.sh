@@ -40,11 +40,14 @@ fi
 
 # 6. Écran de démarrage SMOKY, puis image de démarrage (initramfs) refaite pour l'inclure
 plymouth-set-default-theme smoky
+# Dans une image bootc, /root pointe vers /var/roothome, qui n'existe pas pendant la
+# construction : sans ce dossier, dracut échoue en silence et le thème n'est pas inclus.
+mkdir -p /var/roothome
 noyaux=0
 for vmlinuz in /usr/lib/modules/*/vmlinuz; do
   [[ -f "$vmlinuz" ]] || continue
   kver=$(basename "$(dirname "$vmlinuz")")
-  DRACUT_NO_XATTR=1 dracut --no-hostonly --kver "$kver" --reproducible --zstd --add ostree \
+  DRACUT_NO_XATTR=1 dracut --no-hostonly --kver "$kver" --reproducible --zstd --add "ostree plymouth" \
     -f "/usr/lib/modules/$kver/initramfs.img"
   lsinitrd "/usr/lib/modules/$kver/initramfs.img" | grep -q "plymouth/themes/smoky/smoky.script" \
     || { echo "ERREUR : thème SMOKY absent de l'image de démarrage ($kver)"; exit 1; }
