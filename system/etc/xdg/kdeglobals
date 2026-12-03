@@ -1,6 +1,6 @@
 # SMOKY OS : réglages KDE par défaut (chaque utilisateur peut les changer dans Paramètres)
 [General]
-ColorScheme=BreezeDark
+ColorScheme=SmokyDark
 AccentColor=159,184,255
 
 [KDE]

@@ -1,0 +1,14 @@
+{
+    "KPackageStructure": "Plasma/Applet",
+    "KPlugin": {
+        "Authors": [{ "Name": "Smoky" }],
+        "Category": "System Information",
+        "Description": "Mode SMOKY (SILENT, SECTEUR, BEAST) et batterie ; clic : SMOKY Helper",
+        "Icon": "smoky-helper",
+        "Id": "org.smoky.mode",
+        "License": "MIT",
+        "Name": "Mode SMOKY",
+        "Version": "0.3"
+    },
+    "X-Plasma-API-Minimum-Version": "6.0"
+}

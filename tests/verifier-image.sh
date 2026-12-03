@@ -17,6 +17,13 @@ check "pas de supergfxctl (remplacé)"        bash -c '! command -v supergfxctl'
 check "SMOKY Helper installé"                test -x /usr/bin/smoky-helper
 check "raccourci SMOKY Helper"               test -s /usr/share/applications/smoky-helper.desktop
 check "kscreen-doctor (écran 60/120 Hz)"     command -v kscreen-doctor
+check "widget Mode SMOKY"                    test -s /usr/share/plasma/plasmoids/org.smoky.mode/contents/ui/main.qml
+check "moteur de widgets Plasma (exécutable)" bash -c 'find /usr/lib64/qt6/qml /usr/lib/qt6/qml -path "*org/kde/plasma/plasma5support*" 2>/dev/null | grep -q .'
+check "disposition SMOKY (barre + dock)"     test -s /usr/share/plasma/shells/org.kde.plasma.desktop/contents/updates/smoky-disposition.js
+check "couleurs SmokyDark"                   test -s /usr/share/color-schemes/SmokyDark.colors
+check "notifications activées"               test -L /etc/systemd/user/graphical-session.target.wants/smoky-notify.service
+check "notify-send (boutons d'action)"       bash -c 'notify-send --help | grep -q -- --action'
+check "script de notifications valide"       python3 -m py_compile /usr/libexec/smoky-helper/smoky_notify.py
 check "pilote NVIDIA présent"                bash -c 'ls /usr/lib/modules/*/extra/nvidia*/nvidia*.ko* /usr/lib/modules/*/kernel/drivers/video/nvidia*.ko* 2>/dev/null | grep -q . || modinfo -k "$(ls /usr/lib/modules | sort -V | tail -1)" nvidia'
 check "thème Plymouth SMOKY par défaut"      bash -c 'grep -q "Theme=smoky" /etc/plymouth/plymouthd.conf || plymouth-set-default-theme | grep -qx smoky'
 check "fond d'écran SMOKY"                   test -s /usr/share/wallpapers/Smoky/contents/images/2576x1438.jpg

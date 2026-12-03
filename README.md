@@ -48,6 +48,15 @@ smokyctl ventilos <auto|silencieux|perf>
 
 Journal : `journalctl -u smokyd -u smoky-boot` · choix enregistrés : `/etc/smoky/helper.conf`.
 
+## Bureau SMOKY (v0.3)
+
+- **Barre du haut** : lanceur, menu de l'application, pastille **Mode SMOKY** (bleu glacier =
+  SILENT, braise = BEAST, batterie ; clic = SMOKY Helper), icônes système, date et heure.
+- **Dock** centré et flottant en bas : Fichiers, Firefox, SMOKY Helper, Terminal, Paramètres.
+- **Couleurs SmokyDark** : noirs profonds, accent bleu glacier, alertes couleur braise.
+- **Notifications** : XG Mobile branché → « Passer en BEAST » / « Plus tard », puis « Redémarrer maintenant ».
+- La disposition n'est posée qu'une fois par compte : si tu la modifies, elle n'est jamais écrasée.
+
 ## Construire
 
 GitHub Actions construit, vérifie et publie l'image à chaque envoi sur `main`

@@ -1,0 +1,12 @@
+[Unit]
+Description=SMOKY OS : notifications (XG Mobile détecté, mode BEAST)
+PartOf=graphical-session.target
+After=graphical-session.target
+
+[Service]
+ExecStart=/usr/bin/python3 /usr/libexec/smoky-helper/smoky_notify.py
+Restart=on-failure
+RestartSec=10
+
+[Install]
+WantedBy=graphical-session.target

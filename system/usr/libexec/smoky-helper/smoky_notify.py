@@ -1,0 +1,112 @@
+#!/usr/bin/python3
+"""Notifications SMOKY OS (service utilisateur smoky-notify).
+
+- XG Mobile branché mais pas activé → notification « Passer en BEAST » avec boutons.
+  Si tu acceptes : le mode XG Mobile est enregistré, puis on propose de redémarrer.
+- Arrivée en mode BEAST → courte notification de confirmation.
+
+Lit /run/smoky/state.json (publié par smokyd) ; parle à smokyd par son socket.
+Les notifications passent par notify-send (boutons : option --action).
+"""
+
+import json
+import os
+import socket
+import subprocess
+import threading
+import time
+from pathlib import Path
+
+RUN_DIR = Path(os.environ.get("SMOKY_RUN_DIR", "/run/smoky"))
+POLL = float(os.environ.get("SMOKY_NOTIFY_POLL", "3"))
+APP = ["-a", "SMOKY OS", "-i", "smoky-helper"]
+
+
+def read_state():
+    try:
+        return json.loads((RUN_DIR / "state.json").read_text())
+    except (OSError, ValueError):
+        return {}
+
+
+def send(command):
+    try:
+        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as s:
+            s.settimeout(5)
+            s.connect(str(RUN_DIR / "control.sock"))
+            s.sendall((command + "\n").encode())
+            return s.makefile().readline().strip()
+    except OSError as e:
+        return f"err {e}"
+
+
+def notify(title, body, actions=None, urgency="normal", wait=600):
+    """Affiche une notification ; renvoie la clé du bouton choisi (ou "")."""
+    cmd = ["notify-send", *APP, "-u", urgency]
+    for key, label in (actions or []):
+        cmd.append(f"--action={key}={label}")
+    cmd += [title, body]
+    try:
+        r = subprocess.run(cmd, capture_output=True, text=True, timeout=wait if actions else 10)
+        return r.stdout.strip()
+    except (OSError, subprocess.SubprocessError):
+        return ""
+
+
+def propose_beast():
+    choice = notify(
+        "XG Mobile RTX 3080 détecté",
+        "Passer en BEAST ? La RTX 3080 sera activée au prochain redémarrage.",
+        actions=[("beast", "Passer en BEAST"), ("plus-tard", "Plus tard")],
+        urgency="critical",
+    )
+    if choice != "beast":
+        return
+    reply = send("gpu xg")
+    if not reply.startswith("ok"):
+        notify("BEAST impossible", reply.removeprefix("err ").strip())
+        return
+    if notify(
+        "Prêt pour BEAST",
+        "Enregistre ton travail, puis redémarre : la RTX 3080 s'active avant l'écran de connexion.",
+        actions=[("reboot", "Redémarrer maintenant"), ("plus-tard", "Plus tard")],
+    ) == "reboot":
+        subprocess.Popen(["systemctl", "reboot"])
+
+
+def main():
+    last_hint = None
+    last_mode = None
+    asking = threading.Event()
+    while True:
+        st = read_state()
+        hint, mode = st.get("hint"), st.get("mode")
+
+        if hint == "xg_detected" and last_hint != "xg_detected" and not asking.is_set():
+            asking.set()
+
+            def ask():
+                try:
+                    propose_beast()
+                finally:
+                    asking.clear()
+
+            threading.Thread(target=ask, daemon=True).start()
+
+        if mode == "BEAST" and last_mode not in (None, "BEAST") or (last_mode is None and mode == "BEAST" and st.get("egpu_enabled")):
+            notify("Mode BEAST", "XG Mobile RTX 3080 actif · profil performances")
+
+        if st:
+            last_hint, last_mode = hint, mode
+        if os.environ.get("SMOKY_NOTIFY_ONCE"):
+            # pour les tests : attendre la fin d'une éventuelle question puis sortir
+            for _ in range(50):
+                if not asking.is_set():
+                    break
+                time.sleep(0.1)
+            return
+        time.sleep(POLL)
+
+
+if __name__ == "__main__":
+    main()

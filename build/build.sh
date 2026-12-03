@@ -19,11 +19,13 @@ dnf5 -y install --skip-unavailable maliit-keyboard powertop
 python3 -c "import PySide6.QtQuick" # la fenêtre ne s'ouvrirait pas sans ça
 
 # 2. Droits : la fenêtre et le lanceur sont exécutables
-chmod 0755 /usr/bin/smoky-helper /usr/libexec/smoky-helper/smoky_helper.py
+chmod 0755 /usr/bin/smoky-helper /usr/libexec/smoky-helper/smoky_helper.py /usr/libexec/smoky-helper/smoky_notify.py
 gtk-update-icon-cache -f /usr/share/icons/hicolor 2>/dev/null || true
 
 # 3. Services : smoky-boot (mode graphique au démarrage) et smokyd (moteur de SMOKY Helper)
 systemctl enable smoky-boot.service smokyd.service
+# Notifications (XG Mobile détecté → BEAST), lancées dans chaque session graphique
+systemctl --global enable smoky-notify.service
 
 # 4. Nom du système : le menu de démarrage et « À propos » afficheront SMOKY OS.
 #    ID=fedora est gardé exprès : les outils de Fedora en dépendent.
