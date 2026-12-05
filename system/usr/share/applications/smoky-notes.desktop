@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=SMOKY NOTES
+GenericName=Notes manuscrites
+Comment=Prendre des notes au stylet, annoter des PDF de cours
+Exec=smoky-notes
+Icon=smoky-notes
+Terminal=false
+Categories=Office;Education;Graphics;
+Keywords=notes;stylet;manuscrit;pdf;annoter;cours;goodnotes;
+MimeType=application/pdf;
+StartupNotify=true

@@ -31,7 +31,7 @@ fi
 chmod 0755 /usr/libexec/smoky/grub-sync
 
 # 2. Droits : la fenêtre et le lanceur sont exécutables
-chmod 0755 /usr/bin/smoky-helper /usr/libexec/smoky-helper/smoky_helper.py /usr/libexec/smoky-helper/smoky_notify.py
+chmod 0755 /usr/bin/smoky-notes /usr/bin/smoky-helper /usr/libexec/smoky-helper/smoky_helper.py /usr/libexec/smoky-helper/smoky_notify.py
 gtk-update-icon-cache -f /usr/share/icons/hicolor 2>/dev/null || true
 
 # 3. Services : smoky-boot (mode graphique au démarrage) et smokyd (moteur de SMOKY Helper)

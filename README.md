@@ -67,6 +67,23 @@ Journal : `journalctl -u smokyd -u smoky-boot` · choix enregistrés : `/etc/smo
   le démarrage suivant revient sur SMOKY OS.
 - Pour revenir de Windows : redémarrer, SMOKY OS démarre tout seul.
 
+## SMOKY NOTES (v0.5)
+
+Notes manuscrites au stylet, dans le menu des applis et le dock.
+
+- **Stylo** sensible à la pression (4 couleurs, 3 épaisseurs), **surligneur** (toujours sous l'encre),
+  **gomme** (outil ou bout gomme du stylet), **lasso** pour entourer puis déplacer ou supprimer.
+- **Annuler / rétablir** (Ctrl+Z, Ctrl+Maj+Z), zoom (pincement, Ctrl+molette, boutons).
+- **Doigt = défiler / zoomer** : la main peut se poser sur l'écran sans tracer
+  (bouton main pour dessiner au doigt si besoin). Les clics imités juste après le stylet sont ignorés.
+- **Papier** ligné, quadrillé, à points ou blanc ; pages A4 ; **cahiers** dans `~/Documents/SMOKY Notes/`.
+- **Importer un PDF** : chaque page devient une page à annoter (PDF copié dans le cahier).
+- **Exporter en PDF** (Ctrl+E) : vectoriel, papier clair et encre foncée pour imprimer ou partager.
+- **Sauvegarde automatique** 1 s après chaque trait, fichiers écrits en entier puis remplacés,
+  avec une copie de secours relue si un fichier est abîmé.
+
+Pas encore : reconnaissance d'écriture, formules mathématiques, pages infinies.
+
 ## Construire
 
 GitHub Actions construit, vérifie et publie l'image à chaque envoi sur `main`

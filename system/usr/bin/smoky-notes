@@ -1,0 +1,4 @@
+#!/usr/bin/sh
+# SMOKY NOTES : notes manuscrites au stylet
+export PYTHONPATH=/usr/lib/smoky-notes${PYTHONPATH:+:$PYTHONPATH}
+exec /usr/bin/python3 -m smoky_notes.main "$@"

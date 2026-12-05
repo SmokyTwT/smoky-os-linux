@@ -1,0 +1,545 @@
+"""SMOKY NOTES — fenêtre principale : cahiers, outils, pages, import / export PDF."""
+
+from __future__ import annotations
+
+import os
+import sys
+from pathlib import Path
+
+from PySide6.QtCore import QByteArray, QEvent, QMarginsF, QPointF, QRectF, QSize, Qt, QTimer
+from PySide6.QtGui import (QAction, QColor, QIcon, QImage, QKeySequence, QPageSize, QPainter,
+                           QPdfWriter, QPixmap, QShortcut)
+from PySide6.QtWidgets import (QApplication, QButtonGroup, QFileDialog, QFrame, QHBoxLayout,
+                               QInputDialog, QLabel, QListWidget, QListWidgetItem, QMainWindow,
+                               QMenu, QMessageBox, QPinchGesture, QScrollArea, QScroller,
+                               QSizePolicy, QToolButton, QVBoxLayout, QWidget)
+
+from . import model as m
+from .canvas import PageWidget, ToolState, draw_paper, draw_stroke
+
+try:
+    from PySide6.QtPdf import QPdfDocument
+except ImportError:          # QtPdf absent : l'import de PDF est simplement désactivé
+    QPdfDocument = None
+
+APP_NAME = "SMOKY NOTES"
+
+# ---------------------------------------------------------------- icônes (traits fins, style SMOKY)
+_ICONS = {
+    "cahiers": '<path d="M4 5h6v14H4zM14 5h6v14h-6z"/>',
+    "stylo": '<path d="M4 20l1-5L16 4l4 4L9 19zM14 6l4 4"/>',
+    "surligneur": '<path d="M5 19h6M7 15l8-11 5 4-8 11H7z"/>',
+    "gomme": '<path d="M8 20h12M5 15l9-10 6 6-7 8H9z"/>',
+    "lasso": '<path d="M12 4c5 0 8 2.5 8 5.5S16 15 12 15s-8-2.5-8-5.5S7 4 12 4zM7 14c-1 2 0 4 2 5"/>',
+    "annuler": '<path d="M9 7L4 12l5 5M4 12h10a6 6 0 0 1 0 12"/>',
+    "retablir": '<path d="M15 7l5 5-5 5M20 12H10a6 6 0 0 0 0 12"/>',
+    "page": '<path d="M6 3h9l4 4v14H6zM12 10v7M8.5 13.5h7"/>',
+    "papier": '<path d="M5 4h14v16H5zM5 9h14M5 14h14"/>',
+    "doigt": '<path d="M9 11V5a1.5 1.5 0 0 1 3 0v5M12 10V4a1.5 1.5 0 0 1 3 0v6M15 10V6a1.5 1.5 0 0 1 3 0v7c0 4-2.5 7-6 7-2.5 0-4-1-5.5-3L4 13c-.8-1 .5-2.5 1.7-1.7L9 14"/>',
+    "export": '<path d="M12 3v12M7 10l5 5 5-5M5 20h14"/>',
+    "pdf": '<path d="M6 3h9l4 4v14H6zM9 13h6M9 17h4"/>',
+    "plus": '<path d="M12 5v14M5 12h14"/>',
+    "zoomin": '<path d="M10 4a6 6 0 1 1 0 12 6 6 0 0 1 0-12zM15 15l5 5M7.5 10h5M10 7.5v5"/>',
+    "zoomout": '<path d="M10 4a6 6 0 1 1 0 12 6 6 0 0 1 0-12zM15 15l5 5M7.5 10h5"/>',
+    "suppr": '<path d="M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13"/>',
+}
+
+
+def icon(name, color="#E6E6EA"):
+    svg = ('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="%s" '
+           'stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">%s</svg>') % (color, _ICONS[name])
+    pm = QPixmap()
+    pm.loadFromData(QByteArray(svg.encode()), "SVG")
+    return QIcon(pm)
+
+
+STYLE = """
+QMainWindow, QWidget#fond { background: #050506; }
+QWidget { color: #F2F2F4; font-size: 13px; }
+QFrame#barre { background: #0E0E11; border-bottom: 1px solid #1E1E24; }
+QFrame#cote { background: #0B0B0E; border-right: 1px solid #1E1E24; }
+QToolButton { background: transparent; border: 1px solid transparent; border-radius: 10px; padding: 6px; }
+QToolButton:hover { background: #18181D; }
+QToolButton:checked { background: rgba(159,184,255,0.14); border: 1px solid rgba(159,184,255,0.6); }
+QToolButton#couleur { border-radius: 14px; }
+QToolButton#couleur:checked { border: 2px solid #F2F2F4; }
+QLabel#titre { font-size: 15px; font-weight: 600; }
+QLabel#sous { color: #8E8E96; font-size: 11px; letter-spacing: 1px; }
+QListWidget { background: transparent; border: none; outline: none; }
+QListWidget::item { padding: 10px 12px; border-radius: 10px; margin: 2px 6px; }
+QListWidget::item:selected { background: #17171C; color: #FFFFFF; }
+QListWidget::item:hover { background: #121216; }
+QScrollArea { background: #050506; border: none; }
+QScrollBar:vertical { background: transparent; width: 10px; margin: 4px; }
+QScrollBar::handle:vertical { background: #2A2A31; border-radius: 3px; min-height: 40px; }
+QScrollBar:horizontal { background: transparent; height: 10px; margin: 4px; }
+QScrollBar::handle:horizontal { background: #2A2A31; border-radius: 3px; min-width: 40px; }
+QScrollBar::add-line, QScrollBar::sub-line { height: 0; width: 0; }
+QScrollBar::add-page, QScrollBar::sub-page { background: transparent; }
+QMenu { background: #121216; border: 1px solid #24242B; border-radius: 10px; padding: 6px; }
+QMenu::item { padding: 8px 18px; border-radius: 6px; }
+QMenu::item:selected { background: #1E1E25; }
+"""
+
+PEN_COLORS = [("auto", "Encre"), ("#6ea8ff", "Bleu"), ("#ff6a45", "Rouge"), ("#6fd3a0", "Vert")]
+HL_COLORS = [("#ffe14d", "Jaune"), ("#7fd4ff", "Bleu clair"), ("#ff8fc8", "Rose"), ("#9cf08a", "Vert clair")]
+WIDTHS = [(1.6, "Fin"), (2.6, "Moyen"), (4.2, "Épais")]
+
+
+class PdfCache:
+    """Pages de PDF rendues en images, gardées en mémoire par taille d'affichage."""
+
+    def __init__(self):
+        self.docs, self.images = {}, {}
+
+    def doc(self, path: Path):
+        if QPdfDocument is None:
+            return None
+        key = str(path)
+        if key not in self.docs:
+            d = QPdfDocument(None)
+            d.load(key)
+            self.docs[key] = d if d.pageCount() > 0 else None
+        return self.docs[key]
+
+    def page_count(self, path: Path):
+        d = self.doc(path)
+        return d.pageCount() if d else 0
+
+    def image(self, path: Path, n: int, size: QSize):
+        key = (str(path), n, size.width(), size.height())
+        if key not in self.images:
+            d = self.doc(path)
+            if d is None or n >= d.pageCount():
+                return None
+            if len(self.images) > 40:
+                self.images.clear()
+            self.images[key] = d.render(n, QSize(int(size.width()), int(size.height())))
+        return self.images[key]
+
+
+def export_pdf(nb: m.Notebook, out: Path, pdf_cache: PdfCache, dark_theme=True):
+    """Export vectoriel : papier clair, encre foncée (lisible et imprimable)."""
+    w = QPdfWriter(str(out))
+    w.setPageSize(QPageSize(QPageSize.A4))
+    w.setPageMargins(QMarginsF(0, 0, 0, 0))
+    w.setResolution(96)          # 1 unité page = 1 point à 96 ppp : A4 = 794 × 1123
+    w.setTitle(nb.name)
+    w.setCreator(APP_NAME)
+    p = QPainter(w)
+    p.setRenderHint(QPainter.Antialiasing)
+    vp = p.viewport()
+    scale = min(vp.width() / m.PAGE_W, vp.height() / m.PAGE_H)
+    for i, page in enumerate(nb.pages):
+        if i:
+            w.newPage()
+        rect = QRectF(0, 0, m.PAGE_W * scale, m.PAGE_H * scale)
+        img = None
+        src = page.pdf_source
+        if src:
+            img = pdf_cache.image(nb.path / src[0], src[1], QSize(int(m.PAGE_W * 2.5), int(m.PAGE_H * 2.5)))
+        draw_paper(p, page, rect, scale, dark_theme=False, pdf_image=img)
+        for tool in ("surligneur", "stylo"):
+            for s in page.strokes:
+                if s.tool == tool:
+                    draw_stroke(p, s, scale, light=True)
+    p.end()
+
+
+class NotesWindow(QMainWindow):
+    def __init__(self):
+        super().__init__()
+        self.setWindowTitle(APP_NAME)
+        self.setWindowIcon(QIcon.fromTheme("smoky-notes"))
+        self.resize(1180, 820)
+        self.tools = ToolState()
+        self.history = m.History()
+        self.pdf_cache = PdfCache()
+        self.nb = None
+        self.pages = []
+        self.zoom = 1.0
+        self.fit_width = True
+
+        self.save_timer = QTimer(self, singleShot=True, interval=1200, timeout=self.save)
+
+        fond = QWidget(objectName="fond")
+        root = QHBoxLayout(fond)
+        root.setContentsMargins(0, 0, 0, 0)
+        root.setSpacing(0)
+        self.setCentralWidget(fond)
+
+        # --- colonne des cahiers
+        self.side = QFrame(objectName="cote")
+        self.side.setFixedWidth(250)
+        sl = QVBoxLayout(self.side)
+        sl.setContentsMargins(10, 16, 10, 12)
+        lab = QLabel("CAHIERS", objectName="sous")
+        lab.setContentsMargins(10, 0, 0, 6)
+        sl.addWidget(lab)
+        self.list = QListWidget()
+        self.list.itemClicked.connect(lambda it: self.open_notebook(Path(it.data(Qt.UserRole))))
+        self.list.setContextMenuPolicy(Qt.CustomContextMenu)
+        self.list.customContextMenuRequested.connect(self.notebook_menu)
+        sl.addWidget(self.list, 1)
+        for text, ic, slot in (("Nouveau cahier", "plus", self.new_notebook),
+                               ("Importer un PDF", "pdf", self.import_pdf)):
+            b = QToolButton(text=text, icon=icon(ic))
+            b.setToolButtonStyle(Qt.ToolButtonTextBesideIcon)
+            b.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
+            b.setMinimumHeight(44)
+            b.clicked.connect(slot)
+            if ic == "pdf" and QPdfDocument is None:
+                b.setEnabled(False)
+                b.setToolTip("Module QtPdf absent")
+            sl.addWidget(b)
+        root.addWidget(self.side)
+
+        # --- zone principale : barre d'outils + pages
+        main = QVBoxLayout()
+        main.setContentsMargins(0, 0, 0, 0)
+        main.setSpacing(0)
+        root.addLayout(main, 1)
+        main.addWidget(self._toolbar())
+
+        self.scroll = QScrollArea()
+        self.scroll.setWidgetResizable(True)
+        self.scroll.setAlignment(Qt.AlignHCenter)
+        self.column = QWidget(objectName="fond")
+        self.col_layout = QVBoxLayout(self.column)
+        self.col_layout.setContentsMargins(24, 24, 24, 48)
+        self.col_layout.setSpacing(24)
+        self.col_layout.setAlignment(Qt.AlignHCenter | Qt.AlignTop)
+        self.scroll.setWidget(self.column)
+        main.addWidget(self.scroll, 1)
+        # Doigt : défilement « à l'inertie » et pincement pour zoomer
+        QScroller.grabGesture(self.scroll.viewport(), QScroller.TouchGesture)
+        self.scroll.viewport().grabGesture(Qt.PinchGesture)
+        self.scroll.viewport().installEventFilter(self)
+
+        for seq, slot in ((QKeySequence.Undo, self.undo), (QKeySequence.Redo, self.redo),
+                          (QKeySequence("Ctrl+Shift+Z"), self.redo), (QKeySequence.Delete, self.delete_selection),
+                          (QKeySequence.ZoomIn, lambda: self.set_zoom(self.zoom * 1.15, False)),
+                          (QKeySequence.ZoomOut, lambda: self.set_zoom(self.zoom / 1.15, False)),
+                          (QKeySequence("Ctrl+E"), self.export)):
+            QShortcut(seq, self, activated=slot)
+
+        self.refresh_list()
+        books = m.list_notebooks()
+        if books:
+            self.open_notebook(books[0][0])
+        else:
+            self.open_notebook(m.Notebook.create("Mon premier cahier").path)
+
+    # ------------------------------------------------------------ barre d'outils
+    def _btn(self, ic, tip, slot=None, checkable=False):
+        b = QToolButton(icon=icon(ic), toolTip=tip, checkable=checkable)
+        b.setIconSize(QSize(22, 22))
+        b.setFixedSize(44, 44)
+        b.setAccessibleName(tip)
+        if slot:
+            b.clicked.connect(slot)
+        return b
+
+    def _toolbar(self):
+        bar = QFrame(objectName="barre")
+        bar.setFixedHeight(64)
+        lay = QHBoxLayout(bar)
+        lay.setContentsMargins(10, 8, 14, 8)
+        lay.setSpacing(4)
+        lay.addWidget(self._btn("cahiers", "Afficher / masquer les cahiers",
+                                lambda: self.side.setVisible(not self.side.isVisible())))
+        self.title = QLabel(objectName="titre")
+        self.title.setMinimumWidth(80)
+        self.title.setMaximumWidth(260)
+        self.title.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Fixed)
+        lay.addWidget(self.title)
+        lay.addStretch(1)
+
+        self.tool_group = QButtonGroup(self)
+        for name, tip in (("stylo", "Stylo"), ("surligneur", "Surligneur"), ("gomme", "Gomme"),
+                          ("lasso", "Sélection (lasso) : entourer puis déplacer")):
+            b = self._btn(name, tip, checkable=True)
+            b.clicked.connect(lambda _=False, n=name: self.set_tool(n))
+            self.tool_group.addButton(b)
+            lay.addWidget(b)
+            if name == "stylo":
+                b.setChecked(True)
+        lay.addSpacing(12)
+
+        self.color_group = QButtonGroup(self)
+        self.color_buttons = []
+        for i in range(4):
+            b = QToolButton(objectName="couleur", checkable=True)
+            b.setFixedSize(30, 30)
+            b.clicked.connect(lambda _=False, k=i: self.set_color(k))
+            self.color_group.addButton(b)
+            self.color_buttons.append(b)
+            lay.addWidget(b)
+        lay.addSpacing(8)
+        self.width_btn = QToolButton(text="Moyen")
+        self.width_btn.setFixedHeight(44)
+        self.width_btn.setPopupMode(QToolButton.InstantPopup)
+        menu = QMenu(self)
+        for w, label in WIDTHS:
+            menu.addAction(label, lambda w=w, label=label: self.set_width(w, label))
+        self.width_btn.setMenu(menu)
+        lay.addWidget(self.width_btn)
+        lay.addSpacing(12)
+
+        lay.addWidget(self._btn("annuler", "Annuler (Ctrl+Z)", self.undo))
+        lay.addWidget(self._btn("retablir", "Rétablir (Ctrl+Maj+Z)", self.redo))
+        lay.addWidget(self._btn("suppr", "Supprimer la sélection", self.delete_selection))
+        lay.addSpacing(12)
+        lay.addWidget(self._btn("zoomout", "Dézoomer", lambda: self.set_zoom(self.zoom / 1.15, False)))
+        lay.addWidget(self._btn("zoomin", "Zoomer", lambda: self.set_zoom(self.zoom * 1.15, False)))
+        pb = self._btn("page", "Ajouter une page")
+        pmenu = QMenu(self)
+        for kind, label in (("lignes", "Page lignée"), ("quadrillage", "Page quadrillée"),
+                            ("points", "Page à points"), ("blanc", "Page blanche")):
+            pmenu.addAction(label, lambda k=kind: self.add_page(k))
+        pmenu.addSeparator()
+        pmenu.addAction("Supprimer la dernière page vide", self.remove_last_empty_page)
+        pb.setMenu(pmenu)
+        pb.setPopupMode(QToolButton.InstantPopup)
+        lay.addWidget(pb)
+        self.finger_btn = self._btn("doigt", "Dessiner au doigt (sinon le doigt fait défiler)", checkable=True)
+        self.finger_btn.toggled.connect(lambda on: setattr(self.tools, "finger_draws", on))
+        lay.addWidget(self.finger_btn)
+        lay.addWidget(self._btn("export", "Exporter en PDF (Ctrl+E)", self.export))
+        self._paint_colors()
+        return bar
+
+    def _paint_colors(self):
+        hl = self.tools.tool == "surligneur"
+        palette = HL_COLORS if hl else PEN_COLORS
+        current = self.tools.highlight_color if hl else self.tools.color
+        for b, (c, label) in zip(self.color_buttons, palette):
+            shown = "#F2F2F4" if c == "auto" else c
+            b.setStyleSheet(f"QToolButton#couleur {{ background: {shown}; }}")
+            b.setToolTip(label)
+            b.setAccessibleName(label)
+            b.setChecked(c == current)
+            b.setEnabled(self.tools.tool in ("stylo", "surligneur"))
+
+    # ------------------------------------------------------------ actions des outils
+    def set_tool(self, name):
+        self.tools.tool = name
+        if name != "lasso":
+            for w in self.pages:
+                w.clear_selection()
+        self._paint_colors()
+
+    def set_color(self, k):
+        if self.tools.tool == "surligneur":
+            self.tools.highlight_color = HL_COLORS[k][0]
+        else:
+            self.tools.color = PEN_COLORS[k][0]
+        self._paint_colors()
+
+    def set_width(self, w, label):
+        self.tools.width = w
+        self.width_btn.setText(label)
+
+    def undo(self):
+        page = self.history.undo()
+        self._after_history(page)
+
+    def redo(self):
+        page = self.history.redo()
+        self._after_history(page)
+
+    def _after_history(self, page):
+        if page is None:
+            return
+        for w in self.pages:
+            if w.page is page:
+                w.clear_selection()
+                w.invalidate()
+        self.schedule_save()
+
+    def delete_selection(self):
+        for w in self.pages:
+            if w.delete_selection():
+                return
+
+    # ------------------------------------------------------------ cahiers
+    def _set_title(self):
+        fm = self.title.fontMetrics()
+        self.title.setText(fm.elidedText(self.nb.name, Qt.ElideRight, 250))
+        self.title.setToolTip(self.nb.name)
+
+    def refresh_list(self):
+        self.list.clear()
+        for path, name, n, _ in m.list_notebooks():
+            it = QListWidgetItem(f"{name}\n{n} page{'s' if n > 1 else ''}")
+            it.setData(Qt.UserRole, str(path))
+            self.list.addItem(it)
+            if self.nb and Path(path) == self.nb.path:
+                it.setSelected(True)
+
+    def notebook_menu(self, pos):
+        it = self.list.itemAt(pos)
+        if not it:
+            return
+        menu = QMenu(self)
+        menu.addAction("Renommer", lambda: self.rename_notebook(Path(it.data(Qt.UserRole))))
+        menu.exec(self.list.mapToGlobal(pos))
+
+    def rename_notebook(self, path):
+        nb = self.nb if self.nb and self.nb.path == path else m.Notebook.open(path)
+        name, ok = QInputDialog.getText(self, "Renommer", "Nouveau nom :", text=nb.name)
+        if ok and name.strip():
+            nb.name = name.strip()
+            nb.save(only_dirty=True)
+            if nb is self.nb:
+                self._set_title()
+            self.refresh_list()
+
+    def new_notebook(self):
+        name, ok = QInputDialog.getText(self, "Nouveau cahier", "Nom du cahier :", text="Nouveau cahier")
+        if ok and name.strip():
+            nb = m.Notebook.create(name.strip())
+            self.open_notebook(nb.path)
+
+    def open_notebook(self, path: Path):
+        self.save()
+        self.nb = m.Notebook.open(path)
+        self.history = m.History()
+        self._set_title()
+        self._rebuild_pages()
+        self.refresh_list()
+
+    def _rebuild_pages(self):
+        for w in self.pages:
+            w.setParent(None)
+            w.deleteLater()
+        self.pages = []
+        for page in self.nb.pages:
+            self._add_widget(page)
+        self._fit()
+
+    def _add_widget(self, page, index=None):
+        w = PageWidget(self.nb, page, self.tools, self.history, self.pdf_cache)
+        w.changed.connect(lambda _p: self.schedule_save())
+        w.set_zoom(self.zoom)
+        if index is None:
+            self.col_layout.addWidget(w, 0, Qt.AlignHCenter)
+            self.pages.append(w)
+        else:
+            self.col_layout.insertWidget(index, w, 0, Qt.AlignHCenter)
+            self.pages.insert(index, w)
+        return w
+
+    def add_page(self, kind):
+        page = self.nb.add_page(kind)
+        w = self._add_widget(page)
+        self.schedule_save()
+        QTimer.singleShot(50, lambda: self.scroll.ensureWidgetVisible(w, 0, 40))
+
+    def remove_last_empty_page(self):
+        if len(self.nb.pages) > 1 and not self.nb.pages[-1].strokes:
+            page = self.nb.pages[-1]
+            self.nb.remove_page(page)
+            w = self.pages.pop()
+            w.setParent(None)
+            w.deleteLater()
+            self.schedule_save()
+
+    def import_pdf(self):
+        if QPdfDocument is None:
+            return
+        f, _ = QFileDialog.getOpenFileName(self, "Importer un PDF", str(Path.home()), "PDF (*.pdf)")
+        if not f:
+            return
+        n = self.pdf_cache.page_count(Path(f))
+        if n == 0:
+            QMessageBox.warning(self, APP_NAME, "Ce PDF n'a pas pu être ouvert.")
+            return
+        name = Path(f).stem
+        nb = m.Notebook.create(name)
+        nb.import_pdf_file(Path(f), n)
+        nb.save(only_dirty=False)
+        self.open_notebook(nb.path)
+
+    def export(self):
+        if not self.nb:
+            return
+        self.save()
+        default = str(Path.home() / "Documents" / f"{self.nb.name}.pdf")
+        f, _ = QFileDialog.getSaveFileName(self, "Exporter en PDF", default, "PDF (*.pdf)")
+        if f:
+            if not f.lower().endswith(".pdf"):
+                f += ".pdf"
+            export_pdf(self.nb, Path(f), self.pdf_cache)
+            self.statusBar().showMessage(f"Exporté : {f}", 5000)
+
+    # ------------------------------------------------------------ zoom et gestes
+    def _fit(self):
+        if self.fit_width:
+            sb = self.scroll.verticalScrollBar().sizeHint().width()
+            avail = max(300, self.scroll.width() - 48 - sb - 6)
+            self.set_zoom(min(1.6, avail / m.PAGE_W), True)
+
+    def set_zoom(self, z, fit):
+        self.fit_width = fit
+        z = max(0.4, min(3.0, z))
+        if abs(z - self.zoom) < 1e-3 and self.pages and self.pages[0].zoom == z:
+            return
+        self.zoom = z
+        for w in self.pages:
+            w.set_zoom(z)
+
+    def resizeEvent(self, e):
+        super().resizeEvent(e)
+        QTimer.singleShot(0, self._fit)
+
+    def eventFilter(self, obj, ev):
+        if ev.type() == QEvent.Gesture:
+            pinch = ev.gesture(Qt.PinchGesture)
+            if pinch is not None:
+                f = pinch.scaleFactor()
+                if f > 0:
+                    self.set_zoom(self.zoom * f, False)
+                return True
+        if ev.type() == QEvent.Wheel and ev.modifiers() & Qt.ControlModifier:
+            self.set_zoom(self.zoom * (1.1 if ev.angleDelta().y() > 0 else 1 / 1.1), False)
+            return True
+        return super().eventFilter(obj, ev)
+
+    # ------------------------------------------------------------ sauvegarde automatique
+    def schedule_save(self):
+        self.save_timer.start()
+
+    def save(self):
+        if self.nb is not None:
+            try:
+                changed = any(p.dirty for p in self.nb.pages)
+                n_before = getattr(self, "_listed_pages", None)
+                self.nb.save()
+                if changed or n_before != len(self.nb.pages):
+                    self._listed_pages = len(self.nb.pages)
+                    self.refresh_list()
+            except OSError as e:
+                self.statusBar().showMessage(f"Enregistrement impossible : {e}", 8000)
+
+    def closeEvent(self, e):
+        self.save()
+        super().closeEvent(e)
+
+
+def main():
+    app = QApplication(sys.argv)
+    app.setApplicationName(APP_NAME)
+    app.setDesktopFileName("smoky-notes")
+    app.setStyleSheet(STYLE)
+    win = NotesWindow()
+    win.show()
+    shot = os.environ.get("SMOKY_NOTES_SCREENSHOT")
+    if shot:
+        QTimer.singleShot(int(os.environ.get("SMOKY_NOTES_SHOT_DELAY", "600")),
+                          lambda: (win.grab().save(shot), app.quit()))
+    return app.exec()
+
+
+if __name__ == "__main__":
+    sys.exit(main())

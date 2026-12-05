@@ -27,6 +27,10 @@ check "efibootmgr (redémarrer sous Windows)" command -v efibootmgr
 check "service smoky-grub activé"            systemctl is-enabled smoky-grub.service
 check "polices du menu de démarrage"         test -s /usr/share/smoky/grub/themes/smoky/smoky-20.pf2
 check "menu de démarrage : syntaxe GRUB"     bash -c 'command -v grub2-script-check >/dev/null || exit 0; grub2-script-check /usr/share/smoky/grub/custom.cfg'
+check "SMOKY NOTES installé"                  test -x /usr/bin/smoky-notes
+check "raccourci SMOKY NOTES"                test -s /usr/share/applications/smoky-notes.desktop
+check "QtPdf (import et annotation de PDF)"  python3 -c "import PySide6.QtPdf"
+check "QtTest (tests de SMOKY NOTES)"        python3 -c "import PySide6.QtTest"
 check "script de notifications valide"       python3 -m py_compile /usr/libexec/smoky-helper/smoky_notify.py
 check "pilote NVIDIA présent"                bash -c 'ls /usr/lib/modules/*/extra/nvidia*/nvidia*.ko* /usr/lib/modules/*/kernel/drivers/video/nvidia*.ko* 2>/dev/null | grep -q . || modinfo -k "$(ls /usr/lib/modules | sort -V | tail -1)" nvidia'
 check "thème Plymouth SMOKY par défaut"      bash -c 'grep -q "Theme=smoky" /etc/plymouth/plymouthd.conf || plymouth-set-default-theme | grep -qx smoky'
@@ -60,6 +64,19 @@ if SMOKY_GRUB_DIR="$tmp/grub2" /usr/libexec/smoky/grub-sync >/dev/null \
   ok "installation du menu de démarrage"
 else
   ko "installation du menu de démarrage"
+fi
+rm -rf "$tmp"
+
+# SMOKY NOTES : tests du modèle et de l'interface (stylet simulé, gomme, lasso, export PDF)
+tmp=$(mktemp -d)
+if [[ -d /tests/notes ]]; then
+  if (cd "$tmp" && HOME="$tmp" QT_QPA_PLATFORM=offscreen SMOKY_NOTES_LIB=/usr/lib/smoky-notes \
+        PYTHONDONTWRITEBYTECODE=1 SMOKY_NOTES_CAPTURE="${CAPTURE_DIR:+$CAPTURE_DIR/smoky-notes.png}" \
+        timeout 180 python3 -m unittest discover -s /tests/notes) >"$tmp/log" 2>&1; then
+    ok "SMOKY NOTES : $(grep -o 'Ran [0-9]* tests' "$tmp/log")"
+  else
+    ko "SMOKY NOTES : tests"; grep -v propagateSizeHints "$tmp/log" | tail -25
+  fi
 fi
 rm -rf "$tmp"
 
