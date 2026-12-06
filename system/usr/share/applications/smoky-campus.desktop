@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=SMOKY CAMPUS
+GenericName=Moodle de l'université
+Comment=Cours, documents hors ligne, devoirs à rendre et notes
+Exec=smoky-campus %u
+Icon=smoky-campus
+Terminal=false
+Categories=Education;Network;
+Keywords=moodle;cours;université;devoirs;notes;campus;
+MimeType=x-scheme-handler/smokycampus;
+StartupNotify=true

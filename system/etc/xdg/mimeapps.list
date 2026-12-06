@@ -1,0 +1,3 @@
+# SMOKY OS : applications par défaut (chaque utilisateur peut les changer)
+[Default Applications]
+x-scheme-handler/smokycampus=smoky-campus.desktop

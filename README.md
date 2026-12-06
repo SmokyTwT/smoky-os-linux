@@ -113,6 +113,24 @@ Emploi du temps étudiant, dans le menu des applis et le dock.
   (service `smoky-planner-rappels`, sans doublon).
 - Données : `~/.local/share/smoky-planner/planner.json` (écrit en entier, copie de secours).
 
+## SMOKY CAMPUS (v0.7)
+
+La Moodle de l'université, dans le menu des applis et le dock.
+
+- **Connexion** par identifiant ou par la **page de l'université** (CAS, Shibboleth… : le navigateur s'ouvre,
+  puis l'adresse `smokycampus://` ramène dans l'appli, retour signé et à usage unique).
+- **Le mot de passe n'est jamais enregistré** : seul le jeton Moodle est gardé, dans le trousseau chiffré
+  (Secret Service / KWallet). Sans trousseau, connexion le temps de la session seulement.
+- **Cours et ressources**, téléchargement des fichiers dans `~/Documents/SMOKY Campus/<cours>/`,
+  ouverture **hors ligne** des documents déjà téléchargés ; tout le contenu est consultable sans réseau.
+- **À rendre** : devoirs de tous les cours (proches en orange, en retard en rouge), bouton **→ Planner**
+  qui les ajoute aux devoirs de SMOKY PLANNER (et donc à ses rappels).
+- **Mes notes** du cours affiché.
+- Utilise le service web « appli mobile » de Moodle : il doit être activé par l'université
+  (c'est le cas si l'appli Moodle officielle fonctionne).
+
+Pas encore : notifications Moodle, dépôt de devoirs, forums.
+
 ## Construire
 
 GitHub Actions construit, vérifie et publie l'image à chaque envoi sur `main`

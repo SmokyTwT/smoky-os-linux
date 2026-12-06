@@ -1,0 +1,4 @@
+#!/usr/bin/sh
+# SMOKY CAMPUS : la Moodle de l'université (reçoit aussi le retour de connexion smokycampus://)
+export PYTHONPATH=/usr/lib/smoky-campus${PYTHONPATH:+:$PYTHONPATH}
+exec /usr/bin/python3 -m smoky_campus.app "$@"

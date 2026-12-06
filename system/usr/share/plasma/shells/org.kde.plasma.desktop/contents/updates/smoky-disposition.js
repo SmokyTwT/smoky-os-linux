@@ -37,6 +37,7 @@
             "applications:org.mozilla.firefox.desktop",
             "applications:smoky-notes.desktop",
             "applications:smoky-planner.desktop",
+            "applications:smoky-campus.desktop",
             "applications:smoky-helper.desktop",
             "applications:org.kde.konsole.desktop",
             "applications:systemsettings.desktop"

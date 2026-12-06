@@ -34,6 +34,10 @@ check "QtTest (tests de SMOKY NOTES)"        python3 -c "import PySide6.QtTest"
 check "SMOKY PLANNER installé"                test -x /usr/bin/smoky-planner
 check "rappels SMOKY PLANNER activés"        test -L /etc/systemd/user/graphical-session.target.wants/smoky-planner-rappels.service
 check "fuseaux horaires (import ICS)"        python3 -c "from zoneinfo import ZoneInfo; ZoneInfo('Europe/Paris')"
+check "SMOKY CAMPUS installé"                 test -x /usr/bin/smoky-campus
+check "retour de connexion smokycampus://"   grep -q "x-scheme-handler/smokycampus" /usr/share/applications/smoky-campus.desktop
+check "trousseau (secret-tool)"              command -v secret-tool
+check "QtNetwork (fenêtre unique)"           python3 -c "import PySide6.QtNetwork"
 check "script de notifications valide"       python3 -m py_compile /usr/libexec/smoky-helper/smoky_notify.py
 check "pilote NVIDIA présent"                bash -c 'ls /usr/lib/modules/*/extra/nvidia*/nvidia*.ko* /usr/lib/modules/*/kernel/drivers/video/nvidia*.ko* 2>/dev/null | grep -q . || modinfo -k "$(ls /usr/lib/modules | sort -V | tail -1)" nvidia'
 check "thème Plymouth SMOKY par défaut"      bash -c 'grep -q "Theme=smoky" /etc/plymouth/plymouthd.conf || plymouth-set-default-theme | grep -qx smoky'
@@ -92,6 +96,20 @@ if [[ -d /tests/planner ]]; then
     ok "SMOKY PLANNER : $(grep -o 'Ran [0-9]* tests' "$tmp/log")"
   else
     ko "SMOKY PLANNER : tests"; grep -v propagateSizeHints "$tmp/log" | tail -25
+  fi
+fi
+rm -rf "$tmp"
+
+# SMOKY CAMPUS : client Moodle contre un faux Moodle, trousseau simulé, fenêtre
+tmp=$(mktemp -d)
+if [[ -d /tests/campus ]]; then
+  if (cd "$tmp" && HOME="$tmp" QT_QPA_PLATFORM=offscreen SMOKY_CAMPUS_LIB=/usr/lib/smoky-campus \
+        SMOKY_PLANNER_LIB=/usr/lib/smoky-planner PYTHONDONTWRITEBYTECODE=1 \
+        SMOKY_CAMPUS_CAPTURE="${CAPTURE_DIR:+$CAPTURE_DIR/smoky-campus.png}" \
+        timeout 240 python3 -m unittest discover -s /tests/campus) >"$tmp/log" 2>&1; then
+    ok "SMOKY CAMPUS : $(grep -o 'Ran [0-9]* tests' "$tmp/log")"
+  else
+    ko "SMOKY CAMPUS : tests"; grep -v propagateSizeHints "$tmp/log" | tail -25
   fi
 fi
 rm -rf "$tmp"
