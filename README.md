@@ -7,6 +7,19 @@ Image Fedora atomique (bootc) avec KDE Plasma / KWin, pilote NVIDIA et SMOKY Hel
 > Le bureau SMOKY (smoky-shell) et les applications SMOKY arrivent dans les versions suivantes.
 > **Rien n'est encore testé sur le vrai Z13.**
 
+## Aperçu
+
+| SMOKY NOTES | SMOKY PLANNER |
+| --- | --- |
+| ![SMOKY NOTES](docs/captures/smoky-notes.png) | ![SMOKY PLANNER](docs/captures/smoky-planner.png) |
+
+| SMOKY Helper (SILENT / BEAST) | Menu de démarrage (aperçu de mise en page) |
+| --- | --- |
+| ![SMOKY Helper](docs/captures/smoky-helper.png) | ![Menu de démarrage](docs/captures/menu-demarrage-apercu.png) |
+
+Captures faites sans écran pendant les tests, avec des données d'exemple.
+Architecture détaillée : [docs/architecture.md](docs/architecture.md) · maquette du bureau : [docs/maquette/](docs/maquette/).
+
 ## Ce qu'il y a dedans
 
 | Partie | Rôle |

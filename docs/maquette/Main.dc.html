@@ -1,0 +1,209 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>Bureau SMOKY OS</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&amp;family=Unbounded:wght@300;500;700&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#050506}
+.wall{background:url(./assets/smoky-wallpaper.jpg) center/cover no-repeat}
+.glass{background:rgba(16,16,20,.58);backdrop-filter:blur(40px) saturate(.7);-webkit-backdrop-filter:blur(40px) saturate(.7);border:1px solid rgba(255,255,255,.10);box-shadow:inset 0 1px 0 rgba(255,255,255,.18),0 24px 60px rgba(0,0,0,.55)}
+.chrome{background:linear-gradient(100deg,#fff 0%,#9a9aa2 30%,#ececf0 52%,#5e5e66 78%,#d8d8de 100%);-webkit-background-clip:text;background-clip:text;color:transparent}
+.tile{background:linear-gradient(160deg,rgba(255,255,255,.16),rgba(255,255,255,.03));border:1px solid rgba(255,255,255,.13);box-shadow:inset 0 1px 0 rgba(255,255,255,.22)}
+.tile:hover{transform:translateY(-6px) scale(1.06)}
+button{font:inherit;color:inherit;cursor:pointer}
+@keyframes smkFade{0%{opacity:0}14%{opacity:1}86%{opacity:1}100%{opacity:0}}
+@keyframes smkLogo{0%{transform:scale(.88);filter:blur(10px) brightness(.5)}50%{transform:scale(1.03);filter:blur(0) brightness(1.45)}100%{transform:scale(1.14);filter:blur(16px) brightness(.7);opacity:0}}
+@keyframes smkEmber{0%{opacity:0;transform:scale(.5)}55%{opacity:.95}100%{opacity:0;transform:scale(1.7)}}
+@keyframes smkPulse{0%,100%{opacity:1}50%{opacity:.35}}
+@keyframes smkDrop{from{opacity:0;transform:translateY(-10px) scale(.97);filter:blur(6px)}to{opacity:1;transform:none;filter:none}}
+</style>
+</helmet>
+<div style="position: relative; width: 1440px; height: 900px; overflow: hidden; background: #050506; font-family: Inter, system-ui, sans-serif; color: #F2F2F4">
+
+<div class="wall" style="position: absolute; inset: 0; opacity: {{wallOpacity}}; transition: opacity .8s"></div>
+<div style="position: absolute; inset: 0; background: {{ambient}}; transition: background .8s; pointer-events: none"></div>
+
+<header class="glass" style="position: absolute; left: 0; right: 0; top: 0; height: 38px; border-width: 0 0 1px 0; border-radius: 0; display: flex; align-items: center; gap: 22px; padding: 0 18px; font-size: 13px">
+<span class="chrome" style="font-family: Unbounded, sans-serif; font-weight: 700; font-size: 15px; letter-spacing: .02em">smoky</span>
+<span style="font-weight: 600">Bureau</span>
+<span style="color: #A4A4AC">Fichiers</span>
+<span style="color: #A4A4AC">Affichage</span>
+<span style="color: #A4A4AC">Fenêtre</span>
+<div style="flex-grow: 1"></div>
+<span style="display: flex; align-items: center; gap: 8px; padding: 4px 12px 4px 10px; border-radius: 999px; border: 1px solid {{accentSoft}}; background: {{accentBg}}; font-family: Unbounded, sans-serif; font-size: 11px; letter-spacing: .12em">
+<span style="width: 7px; height: 7px; border-radius: 50%; background: {{accent}}; box-shadow: 0 0 10px {{accent}}; animation: {{pulse}}"></span>{{modeLabel}}</span>
+<span style="color: #C8C8CE">{{barStat}}</span>
+<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#E6E6EA" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M2 9a15 15 0 0 1 20 0M5.5 12.5a10 10 0 0 1 13 0M9 16a5 5 0 0 1 6 0M12 19.5h.01"></path></svg>
+<span style="color: #E6E6EA">{{battery}}</span>
+<span style="font-weight: 500">jeu. 3 déc. 01:42</span>
+<button aria-label="Centre de contrôle" onClick="{{toggleCC}}" style="width: 30px; height: 26px; border-radius: 8px; border: 1px solid rgba(255,255,255,.12); background: rgba(255,255,255,.06); display: flex; align-items: center; justify-content: center; padding: 0">
+<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#F2F2F4" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h2M10 17h10M16 4v6M8 14v6"></path></svg></button>
+</header>
+
+<section class="glass" style="position: absolute; left: 32px; top: 70px; width: 300px; border-radius: 22px; padding: 20px; display: flex; flex-direction: column; gap: 14px">
+<div style="display: flex; justify-content: space-between; align-items: baseline">
+<span style="font-family: Unbounded, sans-serif; font-size: 13px; letter-spacing: .1em; color: {{accent}}">{{panelTitle}}</span>
+<span style="font-size: 11px; color: #8E8E96">données simulées</span></div>
+<div style="display: flex; align-items: baseline; gap: 10px">
+<span style="font-family: Unbounded, sans-serif; font-weight: 300; font-size: 44px">{{bigValue}}</span>
+<span style="font-size: 13px; color: #A4A4AC">{{bigCaption}}</span></div>
+<div style="height: 6px; border-radius: 6px; background: rgba(255,255,255,.08); overflow: hidden"><div style="height: 100%; width: {{barWidth}}; border-radius: 6px; background: linear-gradient(90deg, #8a8a92, {{accent}}); transition: width .8s"></div></div>
+<div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px">
+<sc-for list="{{stats}}" as="s" hint-placeholder-count="4">
+<div style="padding: 10px 12px; border-radius: 12px; background: rgba(255,255,255,.05)">
+<div style="font-size: 11px; color: #8E8E96">{{s.label}}</div>
+<div style="font-size: 16px; font-weight: 600; margin-top: 2px">{{s.value}}</div></div>
+</sc-for></div>
+<div style="font-size: 11px; color: #8E8E96; letter-spacing: .06em">{{listTitle}}</div>
+<sc-for list="{{apps}}" as="a" hint-placeholder-count="3">
+<div style="display: flex; justify-content: space-between; font-size: 13px"><span>{{a.name}}</span><span style="color: #A4A4AC">{{a.val}}</span></div>
+</sc-for>
+</section>
+
+<section class="glass" style="position: absolute; left: 32px; top: 520px; width: 300px; border-radius: 22px; padding: 18px 20px; display: flex; flex-direction: column; gap: 10px">
+<span style="font-family: Unbounded, sans-serif; font-size: 13px; letter-spacing: .1em; color: #C8C8CE">AUJOURD’HUI</span>
+<div style="display: flex; gap: 12px; align-items: center"><span style="font-size: 13px; color: #8E8E96; width: 44px">08:00</span><div><div style="font-size: 14px; font-weight: 600">CM · [Matière]</div><div style="font-size: 12px; color: #8E8E96">Amphi [X] · [Enseignant]</div></div></div>
+<div style="display: flex; gap: 12px; align-items: center"><span style="font-size: 13px; color: #8E8E96; width: 44px">10:15</span><div><div style="font-size: 14px; font-weight: 600">TD · Allemand</div><div style="font-size: 12px; color: #8E8E96">Salle [X]</div></div></div>
+<div style="display: flex; gap: 12px; align-items: center"><span style="font-size: 13px; color: {{accent}}; width: 44px">23:59</span><div><div style="font-size: 14px; font-weight: 600">Devoir · Anglais</div><div style="font-size: 12px; color: #8E8E96">Dépôt Moodle</div></div></div>
+</section>
+
+<sc-if value="{{showPlug}}" hint-placeholder-val="{{ true }}">
+<button onClick="{{plugXG}}" class="glass" style="position: absolute; left: 32px; bottom: 32px; height: 48px; padding: 0 18px; border-radius: 14px; display: flex; align-items: center; gap: 10px; font-size: 13px; font-weight: 500">
+<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#F2F2F4" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M9 2v6M15 2v6M6 8h12v4a6 6 0 0 1-12 0zM12 18v4"></path></svg>Brancher le XG Mobile (simulation)</button>
+</sc-if>
+
+<nav class="glass" aria-label="Dock" style="position: absolute; left: 50%; bottom: 22px; transform: translateX(-50%); display: flex; gap: 12px; padding: 12px 14px; border-radius: 26px; border-color: {{dockRim}}; box-shadow: inset 0 1px 0 rgba(255,255,255,.2), 0 0 40px {{dockGlow}}, 0 24px 60px rgba(0,0,0,.6); transition: box-shadow .8s, border-color .8s">
+<sc-for list="{{dock}}" as="d" hint-placeholder-count="8">
+<div style="display: flex; flex-direction: column; align-items: center; gap: 6px">
+<button class="tile" aria-label="{{d.name}}" title="{{d.name}}" style="width: 56px; height: 56px; border-radius: 16px; display: flex; align-items: center; justify-content: center; padding: 0; transition: transform .2s">
+<svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="#EDEDF0" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="{{d.icon}}"></path></svg></button>
+<span style="width: 4px; height: 4px; border-radius: 50%; background: {{d.dot}}"></span></div>
+</sc-for>
+</nav>
+
+<sc-if value="{{xgPrompt}}" hint-placeholder-val="{{ false }}">
+<div class="glass" role="alertdialog" aria-label="XG Mobile détecté" style="position: absolute; right: 24px; top: 54px; width: 360px; border-radius: 20px; padding: 18px; display: flex; flex-direction: column; gap: 12px; animation: smkDrop .35s ease-out">
+<div style="display: flex; gap: 12px; align-items: center">
+<div style="width: 40px; height: 40px; border-radius: 12px; background: rgba(255,106,69,.16); border: 1px solid rgba(255,106,69,.5); display: flex; align-items: center; justify-content: center">
+<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#FF8A6B" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16v10H4zM8 7V4M16 7V4M8 12h8"></path></svg></div>
+<div><div style="font-size: 14px; font-weight: 600">XG Mobile RTX 3080 détecté</div><div style="font-size: 12px; color: #A4A4AC">La session redémarre (≈ 8 s) sur la RTX 3080</div></div></div>
+<div style="display: flex; gap: 8px; justify-content: flex-end">
+<button onClick="{{dismiss}}" style="height: 36px; padding: 0 14px; border-radius: 10px; border: 1px solid rgba(255,255,255,.14); background: rgba(255,255,255,.05); font-size: 13px">Plus tard</button>
+<button onClick="{{goBeast}}" style="height: 36px; padding: 0 16px; border-radius: 10px; border: 1px solid rgba(255,106,69,.7); background: rgba(255,106,69,.22); font-size: 13px; font-weight: 600">Passer en BEAST</button></div>
+</div>
+</sc-if>
+
+<sc-if value="{{ccOpen}}" hint-placeholder-val="{{ false }}">
+<div class="glass" aria-label="Centre de contrôle" style="position: absolute; right: 24px; top: 54px; width: 340px; border-radius: 22px; padding: 16px; display: flex; flex-direction: column; gap: 12px; animation: smkDrop .3s ease-out">
+<div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px">
+<div style="padding: 12px; border-radius: 14px; background: rgba(255,255,255,.08)"><div style="font-size: 13px; font-weight: 600">Wi-Fi</div><div style="font-size: 12px; color: #A4A4AC">eduroam</div></div>
+<div style="padding: 12px; border-radius: 14px; background: rgba(255,255,255,.08)"><div style="font-size: 13px; font-weight: 600">Bluetooth</div><div style="font-size: 12px; color: #A4A4AC">Clavier QWERTY</div></div>
+<div style="padding: 12px; border-radius: 14px; background: {{accentBg}}; border: 1px solid {{accentSoft}}"><div style="font-size: 13px; font-weight: 600">Mode</div><div style="font-size: 12px; color: {{accent}}">{{modeLabel}}</div></div>
+<div style="padding: 12px; border-radius: 14px; background: rgba(255,255,255,.08)"><div style="font-size: 13px; font-weight: 600">Écran</div><div style="font-size: 12px; color: #A4A4AC">{{hz}}</div></div></div>
+<div style="padding: 12px; border-radius: 14px; background: rgba(255,255,255,.06); display: flex; flex-direction: column; gap: 8px">
+<span style="font-size: 12px; color: #A4A4AC">Luminosité</span>
+<div style="height: 22px; border-radius: 11px; background: rgba(255,255,255,.08); overflow: hidden"><div style="height: 100%; width: {{bright}}; background: linear-gradient(90deg, #6a6a72, #f2f2f4)"></div></div></div>
+<sc-if value="{{isBeast}}" hint-placeholder-val="{{ false }}">
+<button onClick="{{removeXG}}" style="height: 44px; border-radius: 12px; border: 1px solid rgba(255,106,69,.6); background: rgba(255,106,69,.14); font-size: 13px; font-weight: 600">Retirer le XG Mobile en sécurité</button>
+</sc-if>
+<sc-if value="{{showPlug}}" hint-placeholder-val="{{ true }}">
+<div style="font-size: 12px; color: #8E8E96; line-height: 1.5">Sur batterie : dGPU coupé, 60 Hz, processus d’arrière-plan limités.</div>
+</sc-if>
+</div>
+</sc-if>
+
+<sc-if value="{{transitioning}}" hint-placeholder-val="{{ false }}">
+<div style="position: absolute; inset: 0; background: #020203; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 28px; animation: smkFade 1.9s ease-in-out forwards">
+<div style="position: relative; width: 760px; height: 420px">
+<div style="position: absolute; inset: 60px 140px; border-radius: 50%; background: radial-gradient(closest-side, {{ember}}, transparent); animation: smkEmber 1.9s ease-out forwards"></div>
+<div class="wall" style="position: absolute; inset: 0; -webkit-mask-image: radial-gradient(closest-side, #000 60%, transparent); mask-image: radial-gradient(closest-side, #000 60%, transparent); animation: smkLogo 1.9s ease-in-out forwards"></div></div>
+<span style="font-family: Unbounded, sans-serif; font-size: 13px; letter-spacing: .3em; color: {{emberText}}">{{transitionText}}</span>
+</div>
+</sc-if>
+
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+  constructor(props) {
+    super(props);
+    this.state = { mode: 'silent', target: null, xgPrompt: false, ccOpen: false };
+  }
+  componentWillUnmount() { clearTimeout(this.t); }
+  run(target) {
+    clearTimeout(this.t);
+    this.setState({ target: target, xgPrompt: false, ccOpen: false });
+    this.t = setTimeout(() => this.setState({ mode: target, target: null }), 1900);
+  }
+  renderVals() {
+    const beast = this.state.mode === 'beast';
+    const tgtBeast = this.state.target === 'beast';
+    const P = {
+      notes: 'M4 20h4L19 9l-4-4L4 16v4zM14 6l4 4',
+      planner: 'M4 6h16v14H4zM4 10h16M8 3v5M16 3v5',
+      budget: 'M3 8h18v11H3zM16 13.5h2M5 8l3-4h8l3 4',
+      campus: 'M2 9l10-5 10 5-10 5zM6 11v5c3 2 9 2 12 0v-5',
+      files: 'M3 6h6l2 2h10v11H3z',
+      web: 'M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18zM3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18',
+      term: 'M4 5h16v14H4zM7 10l3 2-3 2M12 15h5',
+      gear: 'M12 9a3 3 0 1 0 0 6a3 3 0 1 0 0-6zM12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M5 19l2-2M17 7l2-2',
+      game: 'M6 9h12a4 4 0 0 1 0 8c-2 0-3-2-6-2s-4 2-6 2a4 4 0 0 1 0-8zM8 11v4M6 13h4M16 12h.01M18 14h.01'
+    };
+    const on = beast ? '#FF6A45' : '#C8C8CE';
+    const dock = [
+      ['SMOKY Notes', P.notes, on], ['SMOKY Planner', P.planner, on], ['SMOKY Budget', P.budget, 'transparent'],
+      ['SMOKY Campus', P.campus, on], ['Fichiers', P.files, 'transparent'], ['Navigateur', P.web, on],
+      ['Jeux', P.game, beast ? on : 'transparent'], ['Terminal', P.term, 'transparent'], ['Paramètres', P.gear, 'transparent']
+    ].map(function (d) { return { name: d[0], icon: d[1], dot: d[2] }; });
+    return {
+      dock: dock,
+      isBeast: beast,
+      showPlug: !beast,
+      xgPrompt: this.state.xgPrompt,
+      ccOpen: this.state.ccOpen,
+      transitioning: !!this.state.target,
+      modeLabel: beast ? 'BEAST' : 'SILENT',
+      accent: beast ? '#FF6A45' : '#9FB8FF',
+      accentSoft: beast ? 'rgba(255,106,69,.55)' : 'rgba(159,184,255,.35)',
+      accentBg: beast ? 'rgba(255,106,69,.14)' : 'rgba(159,184,255,.08)',
+      pulse: beast ? 'smkPulse 1.6s ease-in-out infinite' : 'none',
+      wallOpacity: beast ? 0.75 : 0.6,
+      ambient: beast ? 'radial-gradient(1100px 420px at 50% 112%, rgba(255,90,60,.30), transparent 70%)' : 'radial-gradient(900px 380px at 50% 112%, rgba(159,184,255,.08), transparent 70%)',
+      dockRim: beast ? 'rgba(255,106,69,.45)' : 'rgba(255,255,255,.12)',
+      dockGlow: beast ? 'rgba(255,90,60,.28)' : 'rgba(0,0,0,0)',
+      barStat: beast ? 'GPU 62 °C · 148 W' : 'CPU 46 °C',
+      battery: beast ? 'Secteur · 100 %' : '78 % · 6 h 40',
+      hz: beast ? '120 Hz · VRR' : '60 Hz (économie)',
+      bright: beast ? '90%' : '55%',
+      panelTitle: beast ? 'PERFORMANCE' : 'ÉNERGIE',
+      bigValue: beast ? '148 W' : '78 %',
+      bigCaption: beast ? 'RTX 3080 · 1 710 MHz' : 'environ 6 h 40 restantes',
+      barWidth: beast ? '92%' : '78%',
+      stats: beast
+        ? [{ label: 'GPU', value: '62 °C' }, { label: 'VRAM', value: '6,1 / 16 Go' }, { label: 'CPU', value: '4,6 GHz' }, { label: 'Ventilateurs', value: 'Turbo' }]
+        : [{ label: 'Consommation', value: '7,8 W' }, { label: 'CPU', value: '46 °C' }, { label: 'Fréquence', value: '1,4 GHz' }, { label: 'dGPU', value: 'Coupé' }],
+      listTitle: beast ? 'CHARGE GPU' : 'LES PLUS ÉNERGIVORES',
+      apps: beast
+        ? [{ name: 'Jeu (Steam)', val: '94 %' }, { name: 'SMOKY Shell', val: '2 %' }, { name: 'Navigateur', val: '1 %' }]
+        : [{ name: 'Navigateur', val: '1,9 W' }, { name: 'SMOKY Notes', val: '0,8 W' }, { name: 'SMOKY Campus', val: '0,3 W' }],
+      ember: tgtBeast ? 'rgba(255,96,60,.85)' : 'rgba(159,184,255,.55)',
+      emberText: tgtBeast ? '#FF8A6B' : '#B9CBFF',
+      transitionText: tgtBeast ? 'ACTIVATION DE LA RTX 3080' : 'RETOUR EN SILENT',
+      toggleCC: () => this.setState({ ccOpen: !this.state.ccOpen, xgPrompt: false }),
+      plugXG: () => this.setState({ xgPrompt: true, ccOpen: false }),
+      dismiss: () => this.setState({ xgPrompt: false }),
+      goBeast: () => this.run('beast'),
+      removeXG: () => this.run('silent')
+    };
+  }
+}
+</script>
+</body>
+</html>
