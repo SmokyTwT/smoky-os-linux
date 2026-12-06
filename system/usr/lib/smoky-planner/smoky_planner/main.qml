@@ -1,0 +1,564 @@
+// SMOKY PLANNER — emploi du temps étudiant (style « Chrome Smoke », pensé pour le tactile)
+import QtQuick
+import QtQuick.Controls.Basic
+import QtQuick.Layouts
+import QtQuick.Dialogs
+
+ApplicationWindow {
+    id: win
+    width: 1180
+    height: 820
+    minimumWidth: 720
+    minimumHeight: 560
+    visible: true
+    title: "SMOKY PLANNER"
+    color: "#050506"
+
+    readonly property color ink: "#F2F2F4"
+    readonly property color dim: "#9A9AA2"
+    readonly property color line: "#1C1C22"
+    readonly property color glacier: "#9FB8FF"
+    readonly property int hourH: 64
+    readonly property bool narrow: width < 980
+
+    // ---------------------------------------------------------------- petites briques
+    component Glass: Rectangle {
+        radius: 18
+        color: "#0F0F12"
+        border.color: "#1E1E24"
+    }
+
+    component Chip: Button {
+        id: chip
+        property bool active: false
+        property color accent: win.glacier
+        implicitHeight: 40
+        leftPadding: 14; rightPadding: 14
+        background: Rectangle {
+            radius: 12
+            color: chip.active ? Qt.rgba(chip.accent.r, chip.accent.g, chip.accent.b, 0.16) : (chip.hovered ? "#1A1A20" : "#141418")
+            border.color: chip.active ? chip.accent : "#24242B"
+            border.width: chip.active ? 1.5 : 1
+        }
+        contentItem: Text {
+            text: chip.text; color: win.ink; font.pixelSize: 14
+            horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter
+        }
+    }
+
+    component Field: TextField {
+        implicitHeight: 44
+        color: win.ink
+        placeholderTextColor: "#62626A"
+        font.pixelSize: 15
+        leftPadding: 14
+        background: Rectangle { radius: 12; color: "#141418"; border.color: parent.activeFocus ? win.glacier : "#24242B" }
+    }
+
+    component TimeStepper: RowLayout {
+        id: ts
+        property int minutes: 480
+        property string label: ""
+        spacing: 6
+        Text { text: ts.label; color: win.dim; font.pixelSize: 13; Layout.preferredWidth: 46 }
+        Chip { text: "−"; Layout.preferredWidth: 44; onClicked: ts.minutes = Math.max(0, ts.minutes - 15) }
+        Text {
+            text: planner.hm(ts.minutes); color: win.ink; font.pixelSize: 20; font.weight: Font.DemiBold
+            horizontalAlignment: Text.AlignHCenter; Layout.preferredWidth: 72
+        }
+        Chip { text: "+"; Layout.preferredWidth: 44; onClicked: ts.minutes = Math.min(23 * 60 + 45, ts.minutes + 15) }
+    }
+
+    // ---------------------------------------------------------------- barre du haut
+    header: Rectangle {
+        height: 64
+        color: "#0E0E11"
+        Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: "#1E1E24" }
+        RowLayout {
+            anchors.fill: parent
+            anchors.leftMargin: 16; anchors.rightMargin: 16
+            spacing: 8
+            Image {
+                source: logoUrl; visible: logoUrl !== ""
+                Layout.preferredHeight: 36; Layout.preferredWidth: 92
+                fillMode: Image.PreserveAspectFit; smooth: true; mipmap: true
+            }
+            Text { text: "planner"; color: win.dim; font.pixelSize: 15; Layout.alignment: Qt.AlignBottom; Layout.bottomMargin: 14 }
+            Item { Layout.preferredWidth: 12 }
+            Chip { text: "‹"; Layout.preferredWidth: 44; onClicked: planner.prev(); Accessible.name: "Précédent" }
+            Chip { text: "›"; Layout.preferredWidth: 44; onClicked: planner.next(); Accessible.name: "Suivant" }
+            Chip { text: "Aujourd'hui"; onClicked: planner.today() }
+            Text {
+                text: planner.view === "jour" && planner.days.length > 0
+                      ? planner.days[planner.dayIndex].label + " · " + planner.weekLabel : planner.weekLabel
+                color: win.ink; font.pixelSize: 17; font.weight: Font.DemiBold
+                Layout.leftMargin: 8; elide: Text.ElideRight; Layout.fillWidth: true
+            }
+            Chip { text: "Semaine"; active: planner.view === "semaine"; onClicked: planner.setView("semaine") }
+            Chip { text: "Jour"; active: planner.view === "jour"; onClicked: planner.setView("jour") }
+            Item { Layout.preferredWidth: 8 }
+            Chip { text: "+ Cours"; accent: win.glacier; active: true; onClicked: editor.openNew(planner.todayIndex >= 0 ? planner.todayIndex : 0, 8 * 60) }
+            Chip { text: "Importer"; onClicked: importer.open() }
+        }
+    }
+
+    RowLayout {
+        anchors.fill: parent
+        anchors.margins: 16
+        spacing: 16
+
+        // ---------------------------------------------------------------- grille horaire
+        Glass {
+            Layout.fillWidth: true
+            Layout.fillHeight: true
+            Layout.preferredWidth: 800
+            clip: true
+
+            readonly property var shownDays: planner.view === "jour" ? [planner.days[planner.dayIndex]] : planner.days
+
+            // En-têtes des jours
+            Row {
+                id: dayHeader
+                x: 56; y: 0
+                width: parent.width - 56
+                height: 52
+                Repeater {
+                    model: parent.parent.shownDays
+                    delegate: Item {
+                        required property var modelData
+                        width: dayHeader.width / Math.max(1, dayHeader.parent.shownDays.length)
+                        height: 52
+                        Rectangle {
+                            anchors.centerIn: parent
+                            width: dayText.implicitWidth + 24; height: 32; radius: 16
+                            color: modelData && modelData.today ? Qt.rgba(0.62, 0.72, 1, 0.16) : "transparent"
+                            border.color: modelData && modelData.today ? win.glacier : "transparent"
+                        }
+                        Text {
+                            id: dayText
+                            anchors.centerIn: parent
+                            text: modelData ? modelData.label : ""
+                            color: modelData && modelData.today ? win.ink : win.dim
+                            font.pixelSize: 14; font.weight: Font.DemiBold
+                        }
+                        TapHandler { onTapped: { planner.selectDay(modelData.index); planner.setView("jour") } }
+                    }
+                }
+            }
+            Rectangle { y: 52; width: parent.width; height: 1; color: win.line }
+
+            Flickable {
+                id: grid
+                anchors { left: parent.left; right: parent.right; top: parent.top; bottom: parent.bottom; topMargin: 53 }
+                contentHeight: planner.hours.length * win.hourH
+                clip: true
+                boundsBehavior: Flickable.StopAtBounds
+                ScrollBar.vertical: ScrollBar { width: 8 }
+                readonly property int firstHour: planner.hours.length ? planner.hours[0] : 8
+                readonly property real colW: (width - 56) / Math.max(1, parent.shownDays.length)
+                Component.onCompleted: contentY = Math.max(0, (Math.min(planner.nowMinutes / 60, 18) - firstHour - 1) * win.hourH)
+
+                // Lignes des heures
+                Repeater {
+                    model: planner.hours
+                    delegate: Item {
+                        required property int modelData
+                        required property int index
+                        y: index * win.hourH
+                        width: grid.width; height: win.hourH
+                        Text {
+                            text: (modelData < 10 ? "0" : "") + modelData + ":00"
+                            color: "#62626A"; font.pixelSize: 11
+                            x: 10; y: -7
+                            visible: index > 0
+                        }
+                        Rectangle { x: 56; width: parent.width - 56; height: 1; color: win.line }
+                    }
+                }
+                // Séparations des jours
+                Repeater {
+                    model: grid.parent.shownDays.length
+                    delegate: Rectangle {
+                        required property int index
+                        x: 56 + index * grid.colW; width: 1; height: grid.contentHeight; color: win.line
+                    }
+                }
+                // Toucher une case vide : nouveau cours à cette heure
+                TapHandler {
+                    onTapped: (ev) => {
+                        const p = ev.position
+                        if (p.x < 56) return
+                        const col = Math.floor((p.x - 56) / grid.colW)
+                        const dayIdx = planner.view === "jour" ? planner.dayIndex : col
+                        const mins = Math.round(((p.y) / win.hourH + grid.firstHour) * 4) * 15
+                        editor.openNew(dayIdx, Math.min(mins, 22 * 60))
+                    }
+                }
+                // Cours
+                Repeater {
+                    model: planner.events
+                    delegate: Rectangle {
+                        id: ev
+                        required property var modelData
+                        readonly property int col: planner.view === "jour" ? (modelData.day === planner.dayIndex ? 0 : -1) : modelData.day
+                        visible: col >= 0 && col < grid.parent.shownDays.length
+                        x: 56 + col * grid.colW + 4
+                        y: (modelData.start / 60 - grid.firstHour) * win.hourH + 2
+                        width: grid.colW - 8
+                        height: Math.max(26, (modelData.end - modelData.start) / 60 * win.hourH - 4)
+                        radius: 12
+                        color: Qt.rgba(Qt.color(modelData.color).r, Qt.color(modelData.color).g, Qt.color(modelData.color).b, 0.14)
+                        border.color: Qt.rgba(Qt.color(modelData.color).r, Qt.color(modelData.color).g, Qt.color(modelData.color).b, 0.65)
+                        border.width: 1
+                        Rectangle { width: 4; height: parent.height - 16; radius: 2; x: 6; anchors.verticalCenter: parent.verticalCenter; color: modelData.color }
+                        Column {
+                            x: 16; y: 6; width: parent.width - 22
+                            spacing: 2
+                            clip: true
+                            Text {
+                                width: parent.width; text: ev.modelData.title; color: win.ink
+                                font.pixelSize: 13; font.weight: Font.DemiBold; elide: Text.ElideRight
+                                maximumLineCount: ev.height > 70 ? 2 : 1; wrapMode: Text.WordWrap
+                            }
+                            Text {
+                                width: parent.width; visible: ev.height > 44
+                                text: ev.modelData.time + (ev.modelData.room ? " · " + ev.modelData.room : "")
+                                color: win.dim; font.pixelSize: 11; elide: Text.ElideRight
+                            }
+                            Text {
+                                width: parent.width; visible: ev.height > 84 && ev.modelData.teacher !== ""
+                                text: ev.modelData.teacher; color: win.dim; font.pixelSize: 11; elide: Text.ElideRight
+                            }
+                        }
+                        TapHandler { onTapped: details.show(ev.modelData) }
+                    }
+                }
+                // Ligne « maintenant »
+                Rectangle {
+                    readonly property int col: planner.view === "jour" ? (planner.todayIndex === planner.dayIndex ? 0 : -1) : planner.todayIndex
+                    visible: col >= 0 && planner.nowMinutes / 60 >= grid.firstHour
+                    x: 56 + col * grid.colW
+                    y: (planner.nowMinutes / 60 - grid.firstHour) * win.hourH
+                    width: grid.colW; height: 2; color: "#FF6A45"
+                    Rectangle { width: 10; height: 10; radius: 5; color: "#FF6A45"; x: -5; y: -4 }
+                }
+            }
+        }
+
+        // ---------------------------------------------------------------- colonne de droite
+        ColumnLayout {
+            Layout.preferredWidth: win.narrow ? 260 : 320
+            Layout.maximumWidth: win.narrow ? 260 : 320
+            Layout.fillWidth: false
+            Layout.fillHeight: true
+            spacing: 16
+
+            Glass {
+                Layout.fillWidth: true
+                implicitHeight: nextCol.implicitHeight + 36
+                ColumnLayout {
+                    id: nextCol
+                    x: 18; y: 18; width: parent.width - 36
+                    spacing: 6
+                    Text { text: "PROCHAIN COURS"; color: win.dim; font.pixelSize: 11; font.letterSpacing: 2; font.weight: Font.DemiBold }
+                    Text {
+                        visible: planner.nextClass.valid === true
+                        Layout.fillWidth: true; wrapMode: Text.WordWrap
+                        text: planner.nextClass.title || ""; color: win.ink; font.pixelSize: 18; font.weight: Font.DemiBold
+                    }
+                    Text {
+                        visible: planner.nextClass.valid === true
+                        Layout.fillWidth: true; wrapMode: Text.WordWrap
+                        text: (planner.nextClass.when || "") + (planner.nextClass.room ? " · " + planner.nextClass.room : "")
+                        color: planner.nextClass.color || win.glacier; font.pixelSize: 13
+                    }
+                    Text {
+                        visible: planner.nextClass.valid !== true
+                        text: "Rien de prévu dans les 7 prochains jours"; color: win.dim; font.pixelSize: 13
+                        Layout.fillWidth: true; wrapMode: Text.WordWrap
+                    }
+                }
+            }
+
+            Glass {
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                ColumnLayout {
+                    anchors.fill: parent
+                    anchors.margins: 18
+                    spacing: 10
+                    Text { text: "DEVOIRS"; color: win.dim; font.pixelSize: 11; font.letterSpacing: 2; font.weight: Font.DemiBold }
+                    ListView {
+                        id: hwList
+                        Layout.fillWidth: true
+                        Layout.fillHeight: true
+                        clip: true
+                        spacing: 6
+                        model: planner.homework
+                        delegate: Rectangle {
+                            required property var modelData
+                            width: hwList.width; height: 56; radius: 12
+                            color: "#141418"
+                            RowLayout {
+                                anchors.fill: parent; anchors.leftMargin: 10; anchors.rightMargin: 6
+                                spacing: 10
+                                Rectangle {
+                                    width: 26; height: 26; radius: 8
+                                    color: modelData.done ? win.glacier : "transparent"
+                                    border.color: modelData.late ? "#FF6A45" : "#4A4A52"; border.width: 1.5
+                                    Text { anchors.centerIn: parent; text: "✓"; visible: modelData.done; color: "#050506"; font.pixelSize: 15; font.bold: true }
+                                    TapHandler { onTapped: planner.toggleHomework(modelData.id) }
+                                }
+                                Column {
+                                    Layout.fillWidth: true
+                                    Text {
+                                        width: parent.width; text: modelData.title; elide: Text.ElideRight
+                                        color: modelData.done ? "#62626A" : win.ink; font.pixelSize: 14
+                                        font.strikeout: modelData.done
+                                    }
+                                    Text {
+                                        width: parent.width; elide: Text.ElideRight
+                                        text: [modelData.course, modelData.due].filter(x => x).join(" · ")
+                                        color: modelData.late ? "#FF6A45" : win.dim; font.pixelSize: 11
+                                    }
+                                }
+                                ToolButton {
+                                    text: "×"; implicitWidth: 36; implicitHeight: 36
+                                    onClicked: planner.deleteHomework(modelData.id)
+                                    contentItem: Text { text: "×"; color: "#62626A"; font.pixelSize: 20; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter }
+                                    background: Item {}
+                                    Accessible.name: "Supprimer le devoir"
+                                }
+                            }
+                        }
+                        Text {
+                            anchors.centerIn: parent; visible: hwList.count === 0
+                            text: "Aucun devoir en attente"; color: win.dim; font.pixelSize: 13
+                        }
+                    }
+                    Field { id: hwTitle; Layout.fillWidth: true; placeholderText: "Nouveau devoir…"; onAccepted: hwAdd.clicked() }
+                    RowLayout {
+                        Layout.fillWidth: true
+                        spacing: 6
+                        property int dueDays: 1
+                        id: dueRow
+                        Chip { text: "−"; Layout.preferredWidth: 40; onClicked: dueRow.dueDays = Math.max(0, dueRow.dueDays - 1) }
+                        Text { text: "pour " + planner.dueLabel(dueRow.dueDays); color: win.dim; font.pixelSize: 13; Layout.fillWidth: true; horizontalAlignment: Text.AlignHCenter }
+                        Chip { text: "+"; Layout.preferredWidth: 40; onClicked: dueRow.dueDays += 1 }
+                        Chip {
+                            id: hwAdd; text: "Ajouter"; active: true
+                            onClicked: { planner.addHomework(hwTitle.text, "", planner.dueIn(dueRow.dueDays)); hwTitle.text = "" }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // ---------------------------------------------------------------- message en bas
+    Rectangle {
+        id: toast
+        anchors.horizontalCenter: parent.horizontalCenter
+        anchors.bottom: parent.bottom; anchors.bottomMargin: 24
+        width: toastText.implicitWidth + 36; height: 40; radius: 20
+        color: "#1A1A20"; border.color: "#2C2C34"
+        opacity: 0
+        Text { id: toastText; anchors.centerIn: parent; text: planner.message; color: win.ink; font.pixelSize: 13 }
+        Connections { target: planner; function onMessageChanged() { toast.opacity = 1; toastTimer.restart() } }
+        Timer { id: toastTimer; interval: 3500; onTriggered: toast.opacity = 0 }
+        Behavior on opacity { NumberAnimation { duration: 250 } }
+    }
+
+    // ---------------------------------------------------------------- fiche d'un cours
+    Popup {
+        id: details
+        property var ev: ({})
+        function show(e) { ev = e; open() }
+        anchors.centerIn: Overlay.overlay
+        width: Math.min(460, win.width - 40)
+        modal: true
+        padding: 22
+        background: Glass { border.color: "#2C2C34" }
+        Overlay.modal: Rectangle { color: "#AA000000" }
+        contentItem: ColumnLayout {
+            spacing: 10
+            RowLayout {
+                spacing: 10
+                Rectangle { width: 10; height: 10; radius: 5; color: details.ev.color || win.glacier }
+                Text { text: details.ev.kind || ""; color: details.ev.color || win.glacier; font.pixelSize: 12; font.letterSpacing: 2; font.weight: Font.DemiBold }
+                Text { visible: details.ev.imported === true; text: "· importé"; color: win.dim; font.pixelSize: 12 }
+            }
+            Text { text: details.ev.title || ""; color: win.ink; font.pixelSize: 22; font.weight: Font.DemiBold; wrapMode: Text.WordWrap; Layout.fillWidth: true }
+            Text { text: details.ev.time || ""; color: win.ink; font.pixelSize: 15 }
+            Text { visible: !!details.ev.room; text: "Salle : " + (details.ev.room || ""); color: win.dim; font.pixelSize: 14 }
+            Text { visible: !!details.ev.teacher; text: "Enseignant : " + (details.ev.teacher || ""); color: win.dim; font.pixelSize: 14 }
+            Text { visible: details.ev.recurring === true; text: "Toutes les semaines"; color: win.dim; font.pixelSize: 13 }
+            RowLayout {
+                Layout.topMargin: 8
+                spacing: 8
+                Chip { text: "Modifier"; active: true; onClicked: { details.close(); editor.openEdit(details.ev) } }
+                Chip {
+                    text: details.ev.recurring ? "Supprimer ce jour" : "Supprimer"
+                    accent: "#FF6A45"
+                    onClicked: { planner.deleteSession(details.ev.id, details.ev.date, true); details.close() }
+                }
+                Chip {
+                    visible: details.ev.recurring === true
+                    text: "Toutes"; accent: "#FF6A45"
+                    onClicked: { planner.deleteSession(details.ev.id, details.ev.date, false); details.close() }
+                }
+                Item { Layout.fillWidth: true }
+                Chip { text: "Fermer"; onClicked: details.close() }
+            }
+            Text {
+                visible: details.ev.imported === true
+                Layout.fillWidth: true; wrapMode: Text.WordWrap
+                text: "Cours importé : une modification sera remplacée à la prochaine mise à jour de l'emploi du temps."
+                color: "#62626A"; font.pixelSize: 11
+            }
+        }
+    }
+
+    // ---------------------------------------------------------------- ajout / modification
+    Popup {
+        id: editor
+        property string sid: ""
+        property int dayIdx: 0
+        property string kind: "CM"
+        property int weeks: 0
+        function openNew(day, minutes) {
+            sid = ""; dayIdx = Math.max(0, day); kind = "Autre"; weeks = 0
+            titleF.text = ""; roomF.text = ""; teacherF.text = ""
+            startT.minutes = minutes; endT.minutes = Math.min(minutes + 120, 23 * 60 + 45)
+            open(); titleF.forceActiveFocus()
+        }
+        function openEdit(ev) {
+            const s = planner.sessionInfo(ev.id)
+            sid = s.id; dayIdx = ev.day; kind = s.kind; weeks = s.weeks
+            titleF.text = s.title; roomF.text = s.room; teacherF.text = s.teacher
+            startT.minutes = s.start; endT.minutes = s.end
+            open()
+        }
+        anchors.centerIn: Overlay.overlay
+        width: Math.min(560, win.width - 40)
+        modal: true
+        padding: 22
+        background: Glass { border.color: "#2C2C34" }
+        Overlay.modal: Rectangle { color: "#AA000000" }
+        contentItem: ColumnLayout {
+            spacing: 12
+            Text { text: editor.sid ? "Modifier le cours" : "Nouveau cours"; color: win.ink; font.pixelSize: 20; font.weight: Font.DemiBold }
+            Field { id: titleF; Layout.fillWidth: true; placeholderText: "Nom du cours (ex. TD Allemand)" }
+            Flow {
+                Layout.fillWidth: true; spacing: 8
+                Repeater {
+                    model: planner.kinds
+                    delegate: Chip {
+                        required property var modelData
+                        text: modelData.key; accent: modelData.color
+                        active: editor.kind === modelData.key
+                        onClicked: editor.kind = modelData.key
+                    }
+                }
+            }
+            Flow {
+                Layout.fillWidth: true; spacing: 8
+                Repeater {
+                    model: 7
+                    delegate: Chip {
+                        required property int index
+                        visible: index < Math.max(6, planner.dayCount)
+                        text: ["Lun", "Mar", "Mer", "Jeu", "Ven", "Sam", "Dim"][index]
+                        active: editor.dayIdx === index
+                        onClicked: editor.dayIdx = index
+                    }
+                }
+            }
+            TimeStepper { id: startT; label: "Début" }
+            TimeStepper { id: endT; label: "Fin" }
+            RowLayout {
+                Layout.fillWidth: true; spacing: 8
+                Field { id: roomF; Layout.fillWidth: true; placeholderText: "Salle" }
+                Field { id: teacherF; Layout.fillWidth: true; placeholderText: "Enseignant" }
+            }
+            RowLayout {
+                spacing: 6
+                Text { text: "Répéter"; color: win.dim; font.pixelSize: 13; Layout.preferredWidth: 60 }
+                Chip { text: "−"; Layout.preferredWidth: 44; onClicked: editor.weeks = Math.max(0, editor.weeks - 1) }
+                Text {
+                    Layout.preferredWidth: 220; horizontalAlignment: Text.AlignHCenter
+                    text: editor.weeks === 0 ? "une seule fois"
+                          : "chaque semaine jusqu'au " + planner.untilLabel(planner.days.length > 0 ? planner.days[0].iso : "2026-01-05", editor.weeks)
+                    color: win.ink; font.pixelSize: 14
+                }
+                Chip { text: "+"; Layout.preferredWidth: 44; onClicked: editor.weeks += 1 }
+            }
+            RowLayout {
+                Layout.topMargin: 6
+                Item { Layout.fillWidth: true }
+                Chip { text: "Annuler"; onClicked: editor.close() }
+                Chip {
+                    text: "Enregistrer"; active: true
+                    onClicked: {
+                        const base = planner.days.length > 0 ? planner.days[0].iso : ""
+                        const d = new Date(base + "T12:00:00"); d.setDate(d.getDate() + editor.dayIdx)
+                        const iso = d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0")
+                        if (planner.saveSession({ id: editor.sid, title: titleF.text, kind: editor.kind, date: iso,
+                                                  start: startT.minutes, end: endT.minutes, room: roomF.text,
+                                                  teacher: teacherF.text, weeks: editor.weeks }))
+                            editor.close()
+                    }
+                }
+            }
+        }
+    }
+
+    // ---------------------------------------------------------------- import d'emploi du temps
+    FileDialog {
+        id: icsFile
+        title: "Choisir un fichier .ics"
+        nameFilters: ["Calendrier (*.ics)"]
+        onAccepted: { planner.importFile(selectedFile.toString()); importer.close() }
+    }
+
+    Popup {
+        id: importer
+        anchors.centerIn: Overlay.overlay
+        width: Math.min(620, win.width - 40)
+        modal: true
+        padding: 22
+        background: Glass { border.color: "#2C2C34" }
+        Overlay.modal: Rectangle { color: "#AA000000" }
+        contentItem: ColumnLayout {
+            spacing: 12
+            Text { text: "Importer un emploi du temps"; color: win.ink; font.pixelSize: 20; font.weight: Font.DemiBold }
+            Text {
+                Layout.fillWidth: true; wrapMode: Text.WordWrap; color: win.dim; font.pixelSize: 13
+                text: "Colle l'adresse .ics de ton emploi du temps (ADE : « Exporter l'agenda », Google Agenda : « Adresse secrète au format iCal »). Elle sera remise à jour à chaque ouverture."
+            }
+            Field { id: urlF; Layout.fillWidth: true; placeholderText: "https://…/calendar.ics" }
+            Field { id: nameF; Layout.fillWidth: true; placeholderText: "Nom (ex. Emploi du temps L1)" }
+            RowLayout {
+                spacing: 8
+                Chip { text: "Importer le lien"; active: true; onClicked: { planner.importUrl(urlF.text, nameF.text); importer.close() } }
+                Chip { text: "Choisir un fichier .ics…"; onClicked: icsFile.open() }
+                Item { Layout.fillWidth: true }
+                Chip { text: "Fermer"; onClicked: importer.close() }
+            }
+            Repeater {
+                model: planner.sources
+                delegate: RowLayout {
+                    required property var modelData
+                    Layout.fillWidth: true
+                    Text { text: modelData.name; color: win.ink; font.pixelSize: 14; Layout.fillWidth: true; elide: Text.ElideRight }
+                    Text { text: modelData.last ? "mis à jour le " + modelData.last : ""; color: win.dim; font.pixelSize: 12 }
+                }
+            }
+            Chip {
+                visible: planner.sources.length > 0
+                text: "Tout mettre à jour maintenant"
+                onClicked: planner.refreshSources()
+            }
+        }
+    }
+}

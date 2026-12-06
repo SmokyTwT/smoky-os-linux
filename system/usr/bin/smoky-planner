@@ -1,0 +1,4 @@
+#!/usr/bin/sh
+# SMOKY PLANNER : emploi du temps étudiant
+export PYTHONPATH=/usr/lib/smoky-planner${PYTHONPATH:+:$PYTHONPATH}
+exec /usr/bin/python3 -m smoky_planner.app "$@"

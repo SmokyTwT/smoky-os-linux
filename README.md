@@ -84,6 +84,22 @@ Notes manuscrites au stylet, dans le menu des applis et le dock.
 
 Pas encore : reconnaissance d'écriture, formules mathématiques, pages infinies.
 
+## SMOKY PLANNER (v0.6)
+
+Emploi du temps étudiant, dans le menu des applis et le dock.
+
+- **Vue semaine** (lundi–vendredi, samedi/dimanche s'il y a cours) et **vue jour**, pensées pour le doigt :
+  toucher une case vide = nouveau cours à cette heure, toucher un cours = sa fiche.
+- **CM, TD, TP, Examen** (couleurs différentes), salle, enseignant, répétition chaque semaine,
+  suppression d'une seule date (vacances) ou de toute la série. Ligne rouge = maintenant.
+- **Import** d'un fichier `.ics` ou d'une adresse (ADE « Exporter l'agenda », Google Agenda « adresse
+  secrète iCal ») : fuseaux, répétitions, exceptions, cours annulés ; remis à jour à chaque ouverture,
+  sans toucher aux cours ajoutés à la main.
+- **Devoirs** avec échéance (en retard en rouge), **prochain cours** toujours visible.
+- **Rappels** : notification 15 min avant chaque cours, et à 18 h pour les devoirs du lendemain
+  (service `smoky-planner-rappels`, sans doublon).
+- Données : `~/.local/share/smoky-planner/planner.json` (écrit en entier, copie de secours).
+
 ## Construire
 
 GitHub Actions construit, vérifie et publie l'image à chaque envoi sur `main`

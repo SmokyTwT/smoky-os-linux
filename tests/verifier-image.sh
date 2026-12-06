@@ -31,6 +31,9 @@ check "SMOKY NOTES installé"                  test -x /usr/bin/smoky-notes
 check "raccourci SMOKY NOTES"                test -s /usr/share/applications/smoky-notes.desktop
 check "QtPdf (import et annotation de PDF)"  python3 -c "import PySide6.QtPdf"
 check "QtTest (tests de SMOKY NOTES)"        python3 -c "import PySide6.QtTest"
+check "SMOKY PLANNER installé"                test -x /usr/bin/smoky-planner
+check "rappels SMOKY PLANNER activés"        test -L /etc/systemd/user/graphical-session.target.wants/smoky-planner-rappels.service
+check "fuseaux horaires (import ICS)"        python3 -c "from zoneinfo import ZoneInfo; ZoneInfo('Europe/Paris')"
 check "script de notifications valide"       python3 -m py_compile /usr/libexec/smoky-helper/smoky_notify.py
 check "pilote NVIDIA présent"                bash -c 'ls /usr/lib/modules/*/extra/nvidia*/nvidia*.ko* /usr/lib/modules/*/kernel/drivers/video/nvidia*.ko* 2>/dev/null | grep -q . || modinfo -k "$(ls /usr/lib/modules | sort -V | tail -1)" nvidia'
 check "thème Plymouth SMOKY par défaut"      bash -c 'grep -q "Theme=smoky" /etc/plymouth/plymouthd.conf || plymouth-set-default-theme | grep -qx smoky'
@@ -76,6 +79,19 @@ if [[ -d /tests/notes ]]; then
     ok "SMOKY NOTES : $(grep -o 'Ran [0-9]* tests' "$tmp/log")"
   else
     ko "SMOKY NOTES : tests"; grep -v propagateSizeHints "$tmp/log" | tail -25
+  fi
+fi
+rm -rf "$tmp"
+
+# SMOKY PLANNER : lecture ICS, répétitions, rappels, fenêtre
+tmp=$(mktemp -d)
+if [[ -d /tests/planner ]]; then
+  if (cd "$tmp" && HOME="$tmp" TZ=Europe/Paris QT_QPA_PLATFORM=offscreen SMOKY_PLANNER_LIB=/usr/lib/smoky-planner \
+        PYTHONDONTWRITEBYTECODE=1 SMOKY_PLANNER_CAPTURE="${CAPTURE_DIR:+$CAPTURE_DIR/smoky-planner.png}" \
+        timeout 180 python3 -m unittest discover -s /tests/planner) >"$tmp/log" 2>&1; then
+    ok "SMOKY PLANNER : $(grep -o 'Ran [0-9]* tests' "$tmp/log")"
+  else
+    ko "SMOKY PLANNER : tests"; grep -v propagateSizeHints "$tmp/log" | tail -25
   fi
 fi
 rm -rf "$tmp"

@@ -36,6 +36,7 @@
             "applications:org.kde.dolphin.desktop",
             "applications:org.mozilla.firefox.desktop",
             "applications:smoky-notes.desktop",
+            "applications:smoky-planner.desktop",
             "applications:smoky-helper.desktop",
             "applications:org.kde.konsole.desktop",
             "applications:systemsettings.desktop"

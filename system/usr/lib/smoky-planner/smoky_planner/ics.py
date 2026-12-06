@@ -1,0 +1,172 @@
+"""Lecture d'emplois du temps au format iCalendar (.ics) : ADE, Hyperplanning, Google Agenda…
+
+Gère : lignes repliées, fuseaux (TZID, heures en UTC « Z »), journées entières (ignorées),
+répétitions hebdomadaires (RRULE FREQ=WEEKLY avec UNTIL / COUNT / INTERVAL=1), EXDATE,
+caractères échappés. Les autres répétitions sont dépliées jusqu'à 30 semaines.
+"""
+
+from __future__ import annotations
+
+import re
+import urllib.request
+from datetime import date, datetime, timedelta, timezone
+from zoneinfo import ZoneInfo
+
+from .model import guess_kind
+
+LOCAL = None  # fuseau du système
+
+
+def unfold(text: str):
+    lines = []
+    for raw in text.replace("\r\n", "\n").replace("\r", "\n").split("\n"):
+        if raw.startswith((" ", "\t")) and lines:
+            lines[-1] += raw[1:]
+        else:
+            lines.append(raw)
+    return lines
+
+
+def unescape(v: str) -> str:
+    return v.replace("\\n", "\n").replace("\\N", "\n").replace("\\,", ",").replace("\\;", ";").replace("\\\\", "\\").strip()
+
+
+def parse_dt(value: str, params: dict):
+    """Renvoie (datetime local sans fuseau, est_journée_entière)."""
+    if params.get("VALUE") == "DATE" or re.fullmatch(r"\d{8}", value):
+        return datetime.strptime(value[:8], "%Y%m%d"), True
+    if value.endswith("Z"):
+        dt = datetime.strptime(value, "%Y%m%dT%H%M%SZ").replace(tzinfo=timezone.utc)
+        return dt.astimezone(LOCAL).replace(tzinfo=None), False
+    dt = datetime.strptime(value[:15], "%Y%m%dT%H%M%S")
+    tz = params.get("TZID")
+    if tz:
+        try:
+            dt = dt.replace(tzinfo=ZoneInfo(tz.strip('"'))).astimezone(LOCAL).replace(tzinfo=None)
+        except Exception:
+            pass   # fuseau inconnu : heure prise telle quelle
+    return dt, False
+
+
+def parse(text: str):
+    """Liste de séances prêtes pour Planner.import_events (dict par séance)."""
+    events, cur = [], None
+    for line in unfold(text):
+        if line == "BEGIN:VEVENT":
+            cur = {"exdates": []}
+            continue
+        if line == "END:VEVENT":
+            if cur is not None:
+                events.append(cur)
+            cur = None
+            continue
+        if cur is None or ":" not in line:
+            continue
+        head, value = line.split(":", 1)
+        name, *ps = head.split(";")
+        params = dict(p.split("=", 1) for p in ps if "=" in p)
+        name = name.upper()
+        if name in ("DTSTART", "DTEND"):
+            cur[name] = parse_dt(value, params)
+        elif name in ("SUMMARY", "LOCATION", "DESCRIPTION", "UID"):
+            cur[name] = unescape(value)
+        elif name == "RRULE":
+            cur["RRULE"] = dict(p.split("=", 1) for p in value.split(";") if "=" in p)
+        elif name == "EXDATE":
+            for v in value.split(","):
+                cur["exdates"].append(parse_dt(v, params)[0].date().isoformat())
+        elif name == "STATUS":
+            cur["STATUS"] = value.upper()
+
+    out = []
+    for ev in events:
+        if "DTSTART" not in ev or ev.get("STATUS") == "CANCELLED":
+            continue
+        start, all_day = ev["DTSTART"]
+        if all_day:
+            continue
+        end = ev.get("DTEND", (start + timedelta(hours=1), False))[0]
+        title = ev.get("SUMMARY", "Cours") or "Cours"
+        desc = ev.get("DESCRIPTION", "")
+        base = {
+            "title": title, "kind": guess_kind(title + " " + desc.split("\n")[0]),
+            "room": ev.get("LOCATION", ""), "teacher": guess_teacher(desc), "notes": desc,
+            "uid": ev.get("UID", ""), "exdates": ev["exdates"],
+        }
+        rr = ev.get("RRULE")
+        if rr and rr.get("FREQ") == "WEEKLY" and rr.get("INTERVAL", "1") == "1" and "BYDAY" not in rr:
+            until = None
+            if "UNTIL" in rr:
+                until = parse_dt(rr["UNTIL"], {})[0].date()
+            elif "COUNT" in rr:
+                until = (start + timedelta(weeks=int(rr["COUNT"]) - 1)).date()
+            else:
+                until = (start + timedelta(weeks=30)).date()
+            out.append({**base, "start": start.isoformat(timespec="minutes"),
+                        "end": end.isoformat(timespec="minutes"), "weekly_until": until.isoformat()})
+        elif rr:
+            # Répétition plus rare : on déplie séance par séance (30 semaines maximum).
+            for b, e in expand(start, end, rr, ev["exdates"]):
+                out.append({**base, "start": b.isoformat(timespec="minutes"), "end": e.isoformat(timespec="minutes"),
+                            "exdates": []})
+        else:
+            out.append({**base, "start": start.isoformat(timespec="minutes"), "end": end.isoformat(timespec="minutes")})
+    return out
+
+
+_DAYS = {"MO": 0, "TU": 1, "WE": 2, "TH": 3, "FR": 4, "SA": 5, "SU": 6}
+
+
+def expand(start, end, rr, exdates, max_weeks=30):
+    freq = rr.get("FREQ")
+    step = int(rr.get("INTERVAL", "1"))
+    until = parse_dt(rr["UNTIL"], {})[0] if "UNTIL" in rr else start + timedelta(weeks=max_weeks)
+    count = int(rr["COUNT"]) if "COUNT" in rr else 10_000
+    dur = end - start
+    res = []
+    if freq == "DAILY":
+        d = start
+        while d <= until and len(res) < count:
+            res.append(d)
+            d += timedelta(days=step)
+    elif freq == "WEEKLY":
+        days = [_DAYS[x[-2:]] for x in rr.get("BYDAY", "").split(",") if x[-2:] in _DAYS] or [start.weekday()]
+        week0 = start - timedelta(days=start.weekday())
+        w = 0
+        while len(res) < count and week0 + timedelta(weeks=w) <= until:
+            for wd in sorted(days):
+                d = week0 + timedelta(weeks=w, days=wd)
+                d = d.replace(hour=start.hour, minute=start.minute)
+                if start <= d <= until and len(res) < count:
+                    res.append(d)
+            w += step
+    else:
+        res.append(start)
+    return [(d, d + dur) for d in res if d.date().isoformat() not in exdates]
+
+
+def guess_teacher(desc: str) -> str:
+    """ADE met souvent groupes et enseignants dans la description : on garde une ligne « Nom Prénom »."""
+    for line in desc.split("\n"):
+        line = line.strip()
+        if re.fullmatch(r"[A-ZÀ-Ý][A-ZÀ-Ý' -]{1,30} [A-ZÀ-Ý][a-zà-ÿ'-]+( [A-ZÀ-Ý][a-zà-ÿ'-]+)?", line):
+            return line
+        m = re.match(r"(?i)(enseignant|prof(esseur)?|intervenant)\s*:\s*(.+)", line)
+        if m:
+            return m.group(3).strip()
+    return ""
+
+
+def fetch(url: str, timeout=20) -> str:
+    """Télécharge un calendrier (webcal:// accepté)."""
+    if url.startswith("webcal://"):
+        url = "https://" + url[len("webcal://"):]
+    if not url.startswith(("https://", "http://")):
+        raise ValueError("adresse attendue en https://")
+    req = urllib.request.Request(url, headers={"User-Agent": "SMOKY-PLANNER/0.6"})
+    with urllib.request.urlopen(req, timeout=timeout) as r:
+        data = r.read(10_000_000)
+    text = data.decode("utf-8", errors="replace")
+    if "BEGIN:VCALENDAR" not in text:
+        raise ValueError("ce lien ne renvoie pas un calendrier .ics")
+    return text

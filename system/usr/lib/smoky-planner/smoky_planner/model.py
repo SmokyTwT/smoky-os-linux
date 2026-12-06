@@ -1,0 +1,201 @@
+"""SMOKY PLANNER — données : séances de cours, devoirs, réglages. Sans interface graphique.
+
+Fichier : ~/.local/share/smoky-planner/planner.json (écrit en entier puis remplacé, avec copie de secours).
+Heures stockées en heure locale, sans fuseau (« 2026-12-07T08:00 »).
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import re
+import uuid
+from dataclasses import asdict, dataclass, field
+from datetime import date, datetime, time, timedelta
+from pathlib import Path
+
+KINDS = ("CM", "TD", "TP", "Examen", "Autre")
+KIND_COLORS = {"CM": "#9FB8FF", "TD": "#6FD3A0", "TP": "#F0B46E", "Examen": "#FF6A45", "Autre": "#C8C8CE"}
+FORMAT = 1
+
+
+def data_path() -> Path:
+    base = os.environ.get("SMOKY_PLANNER_DIR")
+    if base:
+        return Path(base) / "planner.json"
+    xdg = os.environ.get("XDG_DATA_HOME") or str(Path.home() / ".local/share")
+    return Path(xdg) / "smoky-planner" / "planner.json"
+
+
+def now() -> datetime:
+    """Heure actuelle (remplaçable pour les tests : SMOKY_PLANNER_NOW=2026-12-07T07:50)."""
+    fake = os.environ.get("SMOKY_PLANNER_NOW")
+    return datetime.fromisoformat(fake) if fake else datetime.now().replace(microsecond=0)
+
+
+def guess_kind(title: str) -> str:
+    t = title.upper()
+    if re.search(r"\b(EXAMEN|EXAM|PARTIEL|DS|CC|CONTR[ÔO]LE|INTERRO|SOUTENANCE)\b", t):
+        return "Examen"
+    for k in ("CM", "TD", "TP"):
+        if re.search(rf"(^|[^A-Z]){k}([^A-Z]|$)", t):
+            return k
+    return "Autre"
+
+
+@dataclass
+class Session:
+    id: str
+    title: str
+    kind: str
+    start: str                  # « 2026-12-07T08:00 »
+    end: str
+    room: str = ""
+    teacher: str = ""
+    notes: str = ""
+    weekly_until: str = ""      # « 2027-01-15 » : se répète chaque semaine jusqu'à cette date
+    exdates: list = field(default_factory=list)   # dates (« 2026-12-21 ») où la séance n'a pas lieu
+    source: str = "manuel"      # « manuel » ou « ics:<id de la source> »
+    uid: str = ""
+
+    @property
+    def start_dt(self):
+        return datetime.fromisoformat(self.start)
+
+    @property
+    def end_dt(self):
+        return datetime.fromisoformat(self.end)
+
+    def occurrences(self, day_from: date, day_to: date):
+        """Couples (début, fin) des séances dont la date est entre day_from et day_to inclus."""
+        s, e = self.start_dt, self.end_dt
+        until = date.fromisoformat(self.weekly_until) if self.weekly_until else s.date()
+        out = []
+        if s.date() < day_from and self.weekly_until:
+            weeks = (day_from - s.date()).days // 7
+            s, e = s + timedelta(weeks=weeks), e + timedelta(weeks=weeks)
+        while s.date() <= min(until, day_to):
+            if s.date() >= day_from and s.date().isoformat() not in self.exdates:
+                out.append((s, e))
+            if not self.weekly_until:
+                break
+            s, e = s + timedelta(weeks=1), e + timedelta(weeks=1)
+        return out
+
+
+@dataclass
+class Homework:
+    id: str
+    title: str
+    course: str = ""
+    due: str = ""               # « 2026-12-09 » ou « 2026-12-09T23:59 »
+    done: bool = False
+
+    @property
+    def due_dt(self):
+        if not self.due:
+            return None
+        d = datetime.fromisoformat(self.due) if "T" in self.due else datetime.combine(date.fromisoformat(self.due), time(23, 59))
+        return d
+
+
+@dataclass
+class IcsSource:
+    id: str
+    name: str
+    url: str = ""               # adresse https (ADE, Google Agenda…) ; vide si importé depuis un fichier
+    last_import: str = ""
+
+
+class Planner:
+    def __init__(self, path: Path | None = None):
+        self.path = Path(path) if path else data_path()
+        self.sessions: list[Session] = []
+        self.homework: list[Homework] = []
+        self.sources: list[IcsSource] = []
+        self.reminder_minutes = 15
+        self.load()
+
+    # -- fichier
+    def load(self):
+        for candidate in (self.path, self.path.with_suffix(".json.bak")):
+            if not candidate.exists():
+                continue
+            try:
+                d = json.loads(candidate.read_text())
+            except ValueError:
+                continue
+            self.sessions = [Session(**s) for s in d.get("sessions", [])]
+            self.homework = [Homework(**h) for h in d.get("homework", [])]
+            self.sources = [IcsSource(**s) for s in d.get("sources", [])]
+            self.reminder_minutes = int(d.get("reminder_minutes", 15))
+            return
+
+    def save(self):
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        data = {"format": FORMAT, "reminder_minutes": self.reminder_minutes,
+                "sessions": [asdict(s) for s in self.sessions],
+                "homework": [asdict(h) for h in self.homework],
+                "sources": [asdict(s) for s in self.sources]}
+        tmp = self.path.with_suffix(".json.tmp")
+        tmp.write_text(json.dumps(data, ensure_ascii=False, indent=1))
+        if self.path.exists():
+            self.path.replace(self.path.with_suffix(".json.bak"))
+        tmp.replace(self.path)
+
+    # -- séances
+    def add_session(self, **kw) -> Session:
+        kw.setdefault("kind", guess_kind(kw.get("title", "")))
+        s = Session(id=uuid.uuid4().hex[:10], **kw)
+        self.sessions.append(s)
+        return s
+
+    def get(self, sid):
+        return next((s for s in self.sessions if s.id == sid), None)
+
+    def delete_session(self, sid, only_date: str | None = None):
+        """Supprime la séance, ou seulement une date d'une séance qui se répète."""
+        s = self.get(sid)
+        if s is None:
+            return
+        if only_date and s.weekly_until:
+            s.exdates.append(only_date)
+        else:
+            self.sessions.remove(s)
+
+    def occurrences(self, day_from: date, day_to: date):
+        """Toutes les séances entre deux dates, triées : [(début, fin, séance)]."""
+        out = []
+        for s in self.sessions:
+            for b, e in s.occurrences(day_from, day_to):
+                out.append((b, e, s))
+        return sorted(out, key=lambda t: (t[0], t[2].title))
+
+    # -- devoirs
+    def add_homework(self, title, course="", due="") -> Homework:
+        h = Homework(uuid.uuid4().hex[:10], title, course, due)
+        self.homework.append(h)
+        return h
+
+    def pending_homework(self):
+        far = datetime(9999, 1, 1)
+        return sorted((h for h in self.homework if not h.done), key=lambda h: h.due_dt or far)
+
+    # -- import ICS
+    def import_events(self, source: IcsSource, events: list[dict]):
+        """Remplace les séances d'une source par celles d'un import (les séances manuelles restent)."""
+        tag = f"ics:{source.id}"
+        self.sessions = [s for s in self.sessions if s.source != tag]
+        for ev in events:
+            self.sessions.append(Session(id=uuid.uuid4().hex[:10], source=tag, **ev))
+        source.last_import = now().isoformat(timespec="minutes")
+        if source not in self.sources:
+            self.sources.append(source)
+        return len(events)
+
+    def new_source(self, name, url="") -> IcsSource:
+        return IcsSource(uuid.uuid4().hex[:8], name, url)
+
+
+def week_start(d: date) -> date:
+    return d - timedelta(days=d.weekday())

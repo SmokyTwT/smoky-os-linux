@@ -1,0 +1,360 @@
+"""SMOKY PLANNER — lien entre les données (model.py) et la fenêtre (main.qml)."""
+
+from __future__ import annotations
+
+import os
+import sys
+from datetime import date, datetime, timedelta
+from pathlib import Path
+
+from PySide6.QtCore import Property, QObject, QTimer, QUrl, Signal, Slot
+from PySide6.QtGui import QGuiApplication, QIcon
+from PySide6.QtQml import QQmlApplicationEngine
+
+from . import ics, model as m
+
+HERE = Path(__file__).resolve().parent
+LOGO = Path(os.environ.get("SMOKY_LOGO", "/usr/share/plymouth/themes/smoky/logo.png"))
+JOURS = ["Lun", "Mar", "Mer", "Jeu", "Ven", "Sam", "Dim"]
+MOIS = ["janv.", "févr.", "mars", "avr.", "mai", "juin", "juil.", "août", "sept.", "oct.", "nov.", "déc."]
+
+
+def hm(minutes: int) -> str:
+    return f"{minutes // 60:02d}:{minutes % 60:02d}"
+
+
+class Backend(QObject):
+    changed = Signal()
+    messageChanged = Signal()
+
+    def __init__(self, planner: m.Planner):
+        super().__init__()
+        self.p = planner
+        self._week = m.week_start(m.now().date())
+        self._view = "semaine"
+        self._day = m.now().weekday() if m.now().weekday() < 6 else 0
+        self._message = ""
+        self._tick = QTimer(self, interval=60_000, timeout=self.changed.emit)
+        self._tick.start()
+
+    # ------------------------------------------------------------ propriétés lues par la fenêtre
+    def _get_message(self):
+        return self._message
+
+    message = Property(str, _get_message, notify=messageChanged)
+
+    def say(self, text):
+        self._message = text
+        self.messageChanged.emit()
+
+    @Property(str, notify=changed)
+    def view(self):
+        return self._view
+
+    @Property(str, notify=changed)
+    def weekLabel(self):
+        a, b = self._week, self._week + timedelta(days=6)
+        if a.month == b.month:
+            return f"{a.day} – {b.day} {MOIS[b.month - 1]} {b.year}"
+        return f"{a.day} {MOIS[a.month - 1]} – {b.day} {MOIS[b.month - 1]} {b.year}"
+
+    def _occ(self):
+        return self.p.occurrences(self._week, self._week + timedelta(days=6))
+
+    @Property(int, notify=changed)
+    def dayCount(self):
+        """5 jours, ou 6/7 si des cours tombent le samedi/dimanche."""
+        last = max([b.weekday() for b, _, _ in self._occ()] + [4])
+        return last + 1
+
+    @Property("QVariantList", notify=changed)
+    def days(self):
+        today = m.now().date()
+        out = []
+        for i in range(self.dayCount):
+            d = self._week + timedelta(days=i)
+            out.append({"index": i, "label": f"{JOURS[i]} {d.day}", "iso": d.isoformat(), "today": d == today})
+        return out
+
+    @Property(int, notify=changed)
+    def dayIndex(self):
+        return min(self._day, self.dayCount - 1)
+
+    @Property("QVariantList", notify=changed)
+    def events(self):
+        out = []
+        for b, e, s in self._occ():
+            out.append({
+                "id": s.id, "title": s.title, "kind": s.kind, "color": m.KIND_COLORS.get(s.kind, "#C8C8CE"),
+                "day": b.weekday(), "date": b.date().isoformat(),
+                "start": b.hour * 60 + b.minute, "end": max(e.hour * 60 + e.minute, b.hour * 60 + b.minute + 15),
+                "time": f"{b:%H:%M} – {e:%H:%M}", "room": s.room, "teacher": s.teacher,
+                "recurring": bool(s.weekly_until), "imported": s.source != "manuel", "notes": s.notes,
+            })
+        return out
+
+    @Property("QVariantList", notify=changed)
+    def hours(self):
+        ev = self._occ()
+        first = min([b.hour for b, _, _ in ev] + [8])
+        last = max([e.hour + (1 if e.minute else 0) for _, e, _ in ev] + [19])
+        return list(range(max(0, first), min(24, last) + 1))
+
+    @Property(int, notify=changed)
+    def nowMinutes(self):
+        n = m.now()
+        return n.hour * 60 + n.minute
+
+    @Property(int, notify=changed)
+    def todayIndex(self):
+        d = m.now().date()
+        return (d - self._week).days if 0 <= (d - self._week).days < 7 else -1
+
+    @Property("QVariantMap", notify=changed)
+    def nextClass(self):
+        n = m.now()
+        for b, e, s in self.p.occurrences(n.date(), n.date() + timedelta(days=7)):
+            if e > n:
+                mins = int((b - n).total_seconds() // 60)
+                if b <= n:
+                    when = f"en cours, fin à {e:%H:%M}"
+                elif b.date() == n.date():
+                    when = f"dans {mins} min" if mins < 60 else f"aujourd'hui à {b:%H:%M}"
+                elif b.date() == n.date() + timedelta(days=1):
+                    when = f"demain à {b:%H:%M}"
+                else:
+                    when = f"{JOURS[b.weekday()].lower()}. à {b:%H:%M}"
+                return {"title": s.title, "kind": s.kind, "color": m.KIND_COLORS.get(s.kind), "when": when,
+                        "room": s.room, "valid": True}
+        return {"valid": False}
+
+    @Property("QVariantList", notify=changed)
+    def homework(self):
+        out = []
+        today = m.now().date()
+        for h in self.p.pending_homework() + [h for h in self.p.homework if h.done][-5:]:
+            due = h.due_dt
+            if due is None:
+                label = ""
+            else:
+                delta = (due.date() - today).days
+                label = ("en retard" if delta < 0 else "aujourd'hui" if delta == 0 else "demain" if delta == 1
+                         else f"{JOURS[due.weekday()].lower()}. {due.day} {MOIS[due.month - 1]}")
+            out.append({"id": h.id, "title": h.title, "course": h.course, "due": label, "done": h.done,
+                        "late": bool(due and due.date() < today and not h.done)})
+        return out
+
+    @Property("QVariantList", notify=changed)
+    def sources(self):
+        return [{"id": s.id, "name": s.name, "url": s.url, "last": s.last_import.replace("T", " à ")}
+                for s in self.p.sources]
+
+    @Property("QVariantList", notify=changed)
+    def kinds(self):
+        return [{"key": k, "color": m.KIND_COLORS[k]} for k in m.KINDS]
+
+    # ------------------------------------------------------------ navigation
+    @Slot()
+    def prev(self):
+        if self._view == "jour":
+            self._move_day(-1)
+        else:
+            self._week -= timedelta(days=7)
+        self.changed.emit()
+
+    @Slot()
+    def next(self):
+        if self._view == "jour":
+            self._move_day(1)
+        else:
+            self._week += timedelta(days=7)
+        self.changed.emit()
+
+    def _move_day(self, step):
+        d = self._week + timedelta(days=self._day + step)
+        self._week, self._day = m.week_start(d), d.weekday()
+
+    @Slot()
+    def today(self):
+        n = m.now().date()
+        self._week, self._day = m.week_start(n), n.weekday()
+        self.changed.emit()
+
+    @Slot(str)
+    def setView(self, v):
+        self._view = v
+        self.changed.emit()
+
+    @Slot(int)
+    def selectDay(self, i):
+        self._day = i
+        self.changed.emit()
+
+    # ------------------------------------------------------------ modifications
+    def _commit(self, msg=""):
+        try:
+            self.p.save()
+        except OSError as e:
+            msg = f"Enregistrement impossible : {e}"
+        self.changed.emit()
+        if msg:
+            self.say(msg)
+
+    @Slot("QVariantMap", result=bool)
+    def saveSession(self, d):
+        """d : id (vide = nouveau), title, kind, date (iso), start, end (minutes), room, teacher, weeks (0 = une fois)."""
+        title = (d.get("title") or "").strip()
+        if not title:
+            self.say("Donne un nom au cours.")
+            return False
+        start, end = int(d["start"]), int(d["end"])
+        if end <= start:
+            self.say("L'heure de fin doit être après l'heure de début.")
+            return False
+        day = date.fromisoformat(d["date"])
+        weeks = int(d.get("weeks", 0))
+        fields = dict(title=title, kind=d.get("kind") or m.guess_kind(title),
+                      start=f"{day.isoformat()}T{hm(start)}", end=f"{day.isoformat()}T{hm(end)}",
+                      room=(d.get("room") or "").strip(), teacher=(d.get("teacher") or "").strip(),
+                      weekly_until=(day + timedelta(weeks=weeks)).isoformat() if weeks > 0 else "")
+        s = self.p.get(d.get("id") or "")
+        if s is None:
+            self.p.add_session(**fields)
+            self._commit(f"« {title} » ajouté")
+        else:
+            if s.weekly_until and not fields["weekly_until"]:
+                fields["weekly_until"] = ""
+            for k, v in fields.items():
+                setattr(s, k, v)
+            self._commit(f"« {title} » modifié")
+        return True
+
+    @Slot(str, str, bool)
+    def deleteSession(self, sid, day, only_this):
+        s = self.p.get(sid)
+        if s:
+            self.p.delete_session(sid, day if only_this else None)
+            self._commit(f"« {s.title} » supprimé" + (" pour ce jour" if only_this and s.weekly_until else ""))
+
+    @Slot(str, result="QVariantMap")
+    def sessionInfo(self, sid):
+        s = self.p.get(sid)
+        if s is None:
+            return {}
+        weeks = 0
+        if s.weekly_until:
+            weeks = max(0, (date.fromisoformat(s.weekly_until) - s.start_dt.date()).days // 7)
+        return {"id": s.id, "title": s.title, "kind": s.kind, "room": s.room, "teacher": s.teacher,
+                "start": s.start_dt.hour * 60 + s.start_dt.minute, "end": s.end_dt.hour * 60 + s.end_dt.minute,
+                "weeks": weeks, "imported": s.source != "manuel"}
+
+    @Slot(str, str, str)
+    def addHomework(self, title, course, due_iso):
+        if title.strip():
+            self.p.add_homework(title.strip(), course.strip(), due_iso)
+            self._commit("Devoir ajouté")
+
+    @Slot(str)
+    def toggleHomework(self, hid):
+        for h in self.p.homework:
+            if h.id == hid:
+                h.done = not h.done
+        self._commit()
+
+    @Slot(str)
+    def deleteHomework(self, hid):
+        self.p.homework = [h for h in self.p.homework if h.id != hid]
+        self._commit()
+
+    @Slot(int, result=str)
+    def dueIn(self, days):
+        return (m.now().date() + timedelta(days=days)).isoformat()
+
+    @Slot(int, result=str)
+    def dueLabel(self, days):
+        d = m.now().date() + timedelta(days=days)
+        return "aujourd'hui" if days == 0 else "demain" if days == 1 else f"{JOURS[d.weekday()].lower()}. {d.day} {MOIS[d.month - 1]}"
+
+    @Slot(int, result=str)
+    def hm(self, minutes):
+        return hm(minutes)
+
+    @Slot(str, int, result=str)
+    def untilLabel(self, day_iso, weeks):
+        d = date.fromisoformat(day_iso) + timedelta(weeks=weeks)
+        return f"{d.day} {MOIS[d.month - 1]} {d.year}"
+
+    # ------------------------------------------------------------ import ICS
+    def _import(self, text, source):
+        try:
+            events = ics.parse(text)
+        except Exception as e:     # fichier mal formé
+            self.say(f"Calendrier illisible : {e}")
+            return
+        n = self.p.import_events(source, events)
+        self._commit(f"{n} séance{'s' if n > 1 else ''} importée{'s' if n > 1 else ''} depuis « {source.name} »")
+
+    @Slot(str)
+    def importFile(self, url):
+        path = Path(QUrl(url).toLocalFile() if url.startswith("file:") else url)
+        try:
+            text = path.read_text(errors="replace")
+        except OSError as e:
+            self.say(f"Fichier illisible : {e}")
+            return
+        src = next((s for s in self.p.sources if s.name == path.stem and not s.url), None) or self.p.new_source(path.stem)
+        self._import(text, src)
+
+    @Slot(str, str)
+    def importUrl(self, url, name):
+        url = url.strip()
+        try:
+            text = ics.fetch(url)
+        except Exception as e:
+            self.say(f"Téléchargement impossible : {e}")
+            return
+        src = next((s for s in self.p.sources if s.url == url), None) or self.p.new_source(name.strip() or "Emploi du temps", url)
+        self._import(text, src)
+
+    @Slot()
+    def refreshSources(self):
+        for s in list(self.p.sources):
+            if s.url:
+                self.importUrl(s.url, s.name)
+
+
+def main():
+    app = QGuiApplication(sys.argv)
+    app.setApplicationName("SMOKY PLANNER")
+    app.setDesktopFileName("smoky-planner")
+    app.setWindowIcon(QIcon.fromTheme("smoky-planner"))
+    backend = Backend(m.Planner())
+    engine = QQmlApplicationEngine()
+    engine.rootContext().setContextProperty("planner", backend)
+    engine.rootContext().setContextProperty("logoUrl", QUrl.fromLocalFile(str(LOGO)) if LOGO.exists() else "")
+    engine.load(QUrl.fromLocalFile(str(HERE / "main.qml")))
+    if not engine.rootObjects():
+        return 1
+    # Met à jour les emplois du temps en ligne au démarrage (sans bloquer l'ouverture)
+    if os.environ.get("SMOKY_PLANNER_NO_SYNC") is None:
+        QTimer.singleShot(1500, backend.refreshSources)
+    shot = os.environ.get("SMOKY_PLANNER_SCREENSHOT")
+    if shot:
+        from PySide6.QtQuick import QQuickWindow
+        from shiboken6 import Shiboken
+
+        def capture():
+            try:
+                root = engine.rootObjects()[0]
+                Shiboken.wrapInstance(Shiboken.getCppPointer(root)[0], QQuickWindow).grabWindow().save(shot)
+            finally:
+                app.quit()
+
+        QTimer.singleShot(int(os.environ.get("SMOKY_PLANNER_SHOT_DELAY", "900")), capture)
+    code = app.exec()
+    del engine
+    return code
+
+
+if __name__ == "__main__":
+    sys.exit(main())

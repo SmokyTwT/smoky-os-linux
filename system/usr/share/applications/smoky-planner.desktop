@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=SMOKY PLANNER
+GenericName=Emploi du temps
+Comment=Cours, TD, TP, examens et devoirs ; import ADE ou Google Agenda
+Exec=smoky-planner
+Icon=smoky-planner
+Terminal=false
+Categories=Office;Calendar;Education;
+Keywords=emploi du temps;agenda;cours;devoirs;ade;ics;calendrier;
+StartupNotify=true

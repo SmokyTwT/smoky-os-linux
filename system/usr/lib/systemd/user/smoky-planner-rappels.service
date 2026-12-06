@@ -1,0 +1,13 @@
+[Unit]
+Description=SMOKY PLANNER : rappels avant les cours et devoirs du lendemain
+PartOf=graphical-session.target
+After=graphical-session.target
+
+[Service]
+Environment=PYTHONPATH=/usr/lib/smoky-planner
+ExecStart=/usr/bin/python3 -m smoky_planner.reminders
+Restart=on-failure
+RestartSec=30
+
+[Install]
+WantedBy=graphical-session.target
