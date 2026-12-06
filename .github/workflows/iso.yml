@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write     # publier l'ISO dans la Release « iso »
   packages: read
 
 jobs:
@@ -47,12 +47,40 @@ jobs:
           (cd /mnt/smoky/iso && sha256sum smoky-os.iso | tee smoky-os.iso.sha256)
           ls -lh /mnt/smoky/iso; df -h / /mnt
 
-      - name: Mettre l'ISO à disposition
-        uses: actions/upload-artifact@v4
-        with:
-          name: smoky-os-iso
-          path: |
-            /mnt/smoky/iso/smoky-os.iso
-            /mnt/smoky/iso/smoky-os.iso.sha256
-          compression-level: 0
-          retention-days: 5
+      - name: Découper l'ISO (morceaux de 1,9 Go) et préparer le script Windows
+        run: |
+          cd /mnt/smoky/iso
+          split -b 1900M -d -a 3 smoky-os.iso smoky-os.iso.
+          rm smoky-os.iso
+          parts=$(ls smoky-os.iso.[0-9][0-9][0-9] | sort | tr '\n' '+' | sed 's/+$//')
+          sum=$(cut -d' ' -f1 smoky-os.iso.sha256)
+          {
+            echo '@echo off'
+            echo 'chcp 65001 >nul'
+            echo 'cd /d "%~dp0"'
+            echo 'echo Assemblage de smoky-os.iso (quelques minutes)...'
+            echo "copy /b $parts smoky-os.iso >nul"
+            echo 'if errorlevel 1 (echo ECHEC : un morceau manque dans ce dossier. & pause & exit /b 1)'
+            echo 'echo Verification de l empreinte SHA-256...'
+            echo 'certutil -hashfile smoky-os.iso SHA256 | findstr /i /c:"'"$sum"'" >nul'
+            echo 'if errorlevel 1 (echo ECHEC : fichier abime, retelecharge les morceaux. & pause & exit /b 1)'
+            echo 'echo OK : smoky-os.iso est pret. Tu peux supprimer les fichiers smoky-os.iso.000, .001...'
+            echo 'pause'
+          } | sed 's/$/\r/' > assembler-iso.bat
+          ls -lh
+
+      - name: Publier dans la Release « iso »
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          cd /mnt/smoky/iso
+          notes="ISO de SMOKY OS du $(date -u +%d/%m/%Y), image $(git -C "$GITHUB_WORKSPACE" rev-parse --short=7 HEAD).
+          1. Télécharge TOUS les fichiers ci-dessous dans un même dossier.
+          2. Double-clique sur assembler-iso.bat : il recolle smoky-os.iso et vérifie qu'il est intact.
+          3. Écris smoky-os.iso sur la clé avec Fedora Media Writer."
+          if gh release view iso -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release delete iso -R "$GITHUB_REPOSITORY" --yes --cleanup-tag
+          fi
+          gh release create iso -R "$GITHUB_REPOSITORY" --prerelease --title "SMOKY OS — ISO d'installation" \
+            --notes "$notes" --target "$GITHUB_SHA" smoky-os.iso.[0-9][0-9][0-9] smoky-os.iso.sha256 assembler-iso.bat
+          echo "Release : https://github.com/$GITHUB_REPOSITORY/releases/tag/iso" >> "$GITHUB_STEP_SUMMARY"
