@@ -81,6 +81,6 @@ jobs:
           if gh release view iso -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             gh release delete iso -R "$GITHUB_REPOSITORY" --yes --cleanup-tag
           fi
-          gh release create iso -R "$GITHUB_REPOSITORY" --prerelease --title "SMOKY OS — ISO d'installation" \
+          gh release create iso -R "$GITHUB_REPOSITORY" --latest --title "SMOKY OS — ISO d'installation" \
             --notes "$notes" --target "$GITHUB_SHA" smoky-os.iso.[0-9][0-9][0-9] smoky-os.iso.sha256 assembler-iso.bat
           echo "Release : https://github.com/$GITHUB_REPOSITORY/releases/tag/iso" >> "$GITHUB_STEP_SUMMARY"
