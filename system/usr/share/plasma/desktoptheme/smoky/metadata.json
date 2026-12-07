@@ -1,0 +1,12 @@
+{
+    "KPlugin": {
+        "Authors": [{ "Name": "Smoky" }],
+        "Description": "Verre fumé noir et liseré chromé (SMOKY OS)",
+        "Id": "smoky",
+        "License": "GPL-2.0-or-later",
+        "Name": "SMOKY",
+        "Version": "0.8"
+    },
+    "X-Plasma-API": "5.0",
+    "X-Plasma-FallbackTheme": "breeze-dark"
+}

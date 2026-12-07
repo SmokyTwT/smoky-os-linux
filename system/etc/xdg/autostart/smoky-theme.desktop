@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=SMOKY : thème
+Comment=Applique le thème SMOKY une fois par compte
+Exec=/usr/libexec/smoky/appliquer-theme
+OnlyShowIn=KDE;
+NoDisplay=true
+X-KDE-autostart-phase=1

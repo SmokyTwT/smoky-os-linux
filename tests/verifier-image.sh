@@ -43,6 +43,13 @@ check "pilote NVIDIA présent"                bash -c 'ls /usr/lib/modules/*/ext
 check "thème Plymouth SMOKY par défaut"      bash -c 'grep -q "Theme=smoky" /etc/plymouth/plymouthd.conf || plymouth-set-default-theme | grep -qx smoky'
 check "fond d'écran SMOKY"                   test -s /usr/share/wallpapers/Smoky/contents/images/2576x1438.jpg
 check "script de fond Plasma"                test -s /usr/share/plasma/shells/org.kde.plasma.desktop/contents/updates/smoky-fond.js
+check "thème Plasma verre fumé"           test -s /usr/share/plasma/desktoptheme/smoky/widgets/panel-background.svg
+check "thème global SMOKY par défaut"        grep -q "LookAndFeelPackage=org.smoky.desktop" /etc/xdg/kdeglobals
+check "thème d'icônes Smoky"                 test -s /usr/share/icons/Smoky/index.theme
+check "fenêtres : boutons à gauche"          grep -q "ButtonsOnLeft=XIA" /etc/xdg/kwinrc
+check "application du thème (script)"        bash -c 'test -x /usr/libexec/smoky/appliquer-theme && bash -n /usr/libexec/smoky/appliquer-theme'
+check "widgets Énergie et Aujourd'hui"       test -s /usr/share/plasma/plasmoids/org.smoky.aujourdhui/contents/ui/main.qml -a -s /usr/share/plasma/plasmoids/org.smoky.energie/contents/ui/main.qml
+check "script des widgets du bureau"         test -s /usr/share/plasma/shells/org.kde.plasma.desktop/contents/updates/smoky-widgets.js
 check "nom SMOKY OS dans os-release"         grep -q '^NAME="SMOKY OS"' /usr/lib/os-release
 check "ID fedora conservé"                   grep -q '^ID=fedora' /usr/lib/os-release
 check "KWin (Wayland) présent"               bash -c 'command -v kwin_wayland'
@@ -110,6 +117,20 @@ if [[ -d /tests/campus ]]; then
     ok "SMOKY CAMPUS : $(grep -o 'Ran [0-9]* tests' "$tmp/log")"
   else
     ko "SMOKY CAMPUS : tests"; grep -v propagateSizeHints "$tmp/log" | tail -25
+  fi
+fi
+rm -rf "$tmp"
+
+# Widgets Plasma (faux modules Plasma) et thème : chargement QML sans erreur, SVG valides
+tmp=$(mktemp -d)
+if [[ -d /tests/plasma ]]; then
+  if (cd "$tmp" && HOME="$tmp" QT_QPA_PLATFORM=offscreen PYTHONDONTWRITEBYTECODE=1 \
+        SMOKY_PLASMOIDS=/usr/share/plasma/plasmoids SMOKY_SHARE=/usr/share \
+        SMOKY_WIDGETS_CAPTURE="${CAPTURE_DIR:-}" \
+        timeout 120 python3 -m unittest discover -s /tests/plasma) >"$tmp/log" 2>&1; then
+    ok "widgets et thème : $(grep -o 'Ran [0-9]* tests' "$tmp/log")"
+  else
+    ko "widgets et thème : tests"; grep -v propagateSizeHints "$tmp/log" | tail -25
   fi
 fi
 rm -rf "$tmp"

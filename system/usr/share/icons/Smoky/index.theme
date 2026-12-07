@@ -1,0 +1,20 @@
+[Icon Theme]
+Name=Smoky
+Comment=Tuiles de verre fumé de SMOKY OS (le reste vient de Breeze sombre)
+Inherits=breeze-dark,hicolor
+Directories=apps/scalable,places/scalable
+ScaledDirectories=apps/scalable,places/scalable
+
+[apps/scalable]
+Size=128
+MinSize=16
+MaxSize=512
+Type=Scalable
+Context=Applications
+
+[places/scalable]
+Size=128
+MinSize=16
+MaxSize=512
+Type=Scalable
+Context=Places

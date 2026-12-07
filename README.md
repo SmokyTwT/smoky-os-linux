@@ -3,9 +3,8 @@
 Système d'exploitation personnel pour **ASUS ROG Flow Z13 (GZ301ZE)** et **XG Mobile RTX 3080 (GC31S)**.
 Image Fedora atomique (bootc) avec KDE Plasma / KWin, pilote NVIDIA et SMOKY Helper.
 
-> Version 0.1 : base démarrable + modes SILENT / SECTEUR / BEAST + identité au démarrage.
-> Le bureau SMOKY (smoky-shell) et les applications SMOKY arrivent dans les versions suivantes.
-> **Rien n'est encore testé sur le vrai Z13.**
+> Version 0.8 : bureau façon maquette (verre fumé, widgets Énergie et Aujourd'hui, fenêtres à boutons à gauche),
+> SMOKY Helper, NOTES, PLANNER, CAMPUS. Installé et démarré sur le vrai Z13 ; la détection du XG Mobile reste à corriger.
 
 ## Aperçu
 
@@ -16,6 +15,10 @@ Image Fedora atomique (bootc) avec KDE Plasma / KWin, pilote NVIDIA et SMOKY Hel
 | SMOKY Helper (SILENT / BEAST) | Menu de démarrage (aperçu de mise en page) |
 | --- | --- |
 | ![SMOKY Helper](docs/captures/smoky-helper.png) | ![Menu de démarrage](docs/captures/menu-demarrage-apercu.png) |
+
+| Widgets du bureau (pastille, Énergie, Aujourd'hui) |
+| --- |
+| ![Widgets](docs/captures/widgets-bureau.png) |
 
 Captures faites sans écran pendant les tests, avec des données d'exemple.
 Architecture détaillée : [docs/architecture.md](docs/architecture.md) · maquette du bureau : [docs/maquette/](docs/maquette/).
@@ -69,6 +72,20 @@ Journal : `journalctl -u smokyd -u smoky-boot` · choix enregistrés : `/etc/smo
 - **Couleurs SmokyDark** : noirs profonds, accent bleu glacier, alertes couleur braise.
 - **Notifications** : XG Mobile branché → « Passer en BEAST » / « Plus tard », puis « Redémarrer maintenant ».
 - La disposition n'est posée qu'une fois par compte : si tu la modifies, elle n'est jamais écrasée.
+
+## Bureau façon maquette (v0.8)
+
+- **Thème global « SMOKY »** (`org.smoky.desktop`) : couleurs SmokyDark, thème Plasma `smoky`, icônes `Smoky`.
+  Il remplace Breeze sombre, qui imposait ses couleurs gris-bleu aux barres de titre.
+- **Verre fumé** : barre du haut, dock, menus et widgets en noir translucide flouté avec un liseré chromé
+  (`tools/gen-theme.py` génère les SVG).
+- **Fenêtres** : fermer / réduire / agrandir à gauche, titre centré, sans trait sous le titre.
+- **Icônes Smoky** : tuiles de verre pour Fichiers, Terminal, Paramètres, navigateur et le lanceur (le reste vient de Breeze sombre).
+- **Widgets de bureau** : *Énergie* (batterie, autonomie, watts, processeur, carte graphique ; devient *Performance* en BEAST)
+  et *Aujourd'hui* (prochains cours et devoirs de SMOKY PLANNER). Un clic ouvre l'appli correspondante.
+- **Comptes existants** : le thème est appliqué une seule fois à l'ouverture de session
+  (`/usr/libexec/smoky/appliquer-theme`, repère `~/.config/smoky/theme-v1`), les widgets et la pastille Mode SMOKY
+  sont ajoutés une seule fois par `smoky-widgets.js`. Tout reste modifiable ensuite dans Paramètres.
 
 ## Démarrage double (v0.4)
 

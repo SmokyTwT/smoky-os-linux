@@ -1,0 +1,21 @@
+{
+    "KPackageStructure": "Plasma/Applet",
+    "KPlugin": {
+        "Authors": [
+            {
+                "Name": "Smoky"
+            }
+        ],
+        "Category": "System Information",
+        "Description": "Batterie, autonomie, processeur et carte graphique (SILENT / BEAST)",
+        "Icon": "smoky-helper",
+        "Id": "org.smoky.energie",
+        "License": "MIT",
+        "Name": "Énergie SMOKY",
+        "Version": "0.8",
+        "FormFactors": [
+            "desktop"
+        ]
+    },
+    "X-Plasma-API-Minimum-Version": "6.0"
+}

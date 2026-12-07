@@ -1,0 +1,10 @@
+# SMOKY OS : boutons de fenêtre à gauche (fermer, réduire, agrandir), titre centré
+[org.kde.kdecoration2]
+library=org.kde.breeze
+theme=Breeze
+ButtonsOnLeft=XIA
+ButtonsOnRight=
+
+[Plugins]
+blurEnabled=true
+contrastEnabled=true

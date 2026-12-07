@@ -4,8 +4,8 @@ ColorScheme=SmokyDark
 AccentColor=159,184,255
 
 [KDE]
-LookAndFeelPackage=org.kde.breezedark.desktop
+LookAndFeelPackage=org.smoky.desktop
 AnimationDurationFactor=0.7
 
 [Icons]
-Theme=breeze-dark
+Theme=Smoky

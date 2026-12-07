@@ -1,0 +1,11 @@
+# SMOKY OS : barres de titre sobres (titre centré, pas de trait, coins arrondis)
+[Common]
+OutlineCloseButton=false
+ShadowSize=ShadowLarge
+ShadowStrength=200
+
+[Windeco]
+TitleAlignment=AlignCenter
+DrawTitleBarSeparator=false
+ButtonSize=ButtonDefault
+DrawBorderOnMaximizedWindows=false

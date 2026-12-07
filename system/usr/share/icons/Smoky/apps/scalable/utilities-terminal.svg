@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128"><defs>
+<linearGradient id="chrome" x1="0" y1="0" x2="1" y2="1">
+<stop offset="0" stop-color="#ffffff"/><stop offset="0.35" stop-color="#9a9aa2"/>
+<stop offset="0.55" stop-color="#ececf0"/><stop offset="0.8" stop-color="#5e5e66"/>
+<stop offset="1" stop-color="#d8d8de"/></linearGradient>
+<linearGradient id="glass" x1="0" y1="0" x2="0" y2="1">
+<stop offset="0" stop-color="#1b1b20"/><stop offset="1" stop-color="#070708"/></linearGradient>
+</defs><rect x="6" y="6" width="116" height="116" rx="28" fill="url(#glass)" stroke="#2c2c34" stroke-width="2"/><rect x="24" y="32" width="80" height="64" rx="10" fill="#0c0c0f" stroke="#2c2c34" stroke-width="2"/><path d="M38 52l12 10-12 10" fill="none" stroke="#9FB8FF" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/><path d="M58 76h28" stroke="url(#chrome)" stroke-width="5" stroke-linecap="round"/></svg>

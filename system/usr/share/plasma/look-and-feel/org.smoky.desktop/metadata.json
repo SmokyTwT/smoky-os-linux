@@ -1,0 +1,12 @@
+{
+    "KPackageStructure": "Plasma/LookAndFeel",
+    "KPlugin": {
+        "Authors": [{ "Name": "Smoky" }],
+        "Description": "Noir, chrome et verre fumé : le bureau de SMOKY OS",
+        "Id": "org.smoky.desktop",
+        "License": "GPL-2.0-or-later",
+        "Name": "SMOKY",
+        "Version": "0.8"
+    },
+    "X-Plasma-APIVersion": "2"
+}

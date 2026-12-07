@@ -1,0 +1,21 @@
+{
+    "KPackageStructure": "Plasma/Applet",
+    "KPlugin": {
+        "Authors": [
+            {
+                "Name": "Smoky"
+            }
+        ],
+        "Category": "System Information",
+        "Description": "Prochains cours et devoirs de SMOKY PLANNER",
+        "Icon": "smoky-planner",
+        "Id": "org.smoky.aujourdhui",
+        "License": "MIT",
+        "Name": "Aujourd'hui",
+        "Version": "0.8",
+        "FormFactors": [
+            "desktop"
+        ]
+    },
+    "X-Plasma-API-Minimum-Version": "6.0"
+}

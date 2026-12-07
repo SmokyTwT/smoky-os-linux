@@ -1,0 +1,30 @@
+#!/bin/bash
+# SMOKY OS : applique le thème SMOKY une seule fois par compte, à l'ouverture de session.
+# Utile pour les comptes créés avant la v0.8 (leurs réglages KDE gardaient Breeze).
+# Ensuite, chaque réglage reste modifiable dans Paramètres : ce script ne repasse plus.
+# Forcer une nouvelle application :  rm ~/.config/smoky/theme-v1 puis se reconnecter.
+set -u
+marque="${XDG_CONFIG_HOME:-$HOME/.config}/smoky/theme-v1"
+[ -e "$marque" ] && exit 0
+mkdir -p "$(dirname "$marque")"
+
+ok() { "$@" >/dev/null 2>&1 || echo "SMOKY thème : échec de : $*" >&2; }
+
+ok plasma-apply-colorscheme SmokyDark
+ok plasma-apply-desktoptheme smoky
+if [ -x /usr/libexec/plasma-changeicons ]; then
+    ok /usr/libexec/plasma-changeicons Smoky
+else
+    ok kwriteconfig6 --file kdeglobals --group Icons --key Theme Smoky
+fi
+ok kwriteconfig6 --file kdeglobals --group KDE --key LookAndFeelPackage org.smoky.desktop
+# fenêtres : boutons à gauche, titre centré, sans trait sous le titre
+ok kwriteconfig6 --file kwinrc --group org.kde.kdecoration2 --key library org.kde.breeze
+ok kwriteconfig6 --file kwinrc --group org.kde.kdecoration2 --key ButtonsOnLeft XIA
+ok kwriteconfig6 --file kwinrc --group org.kde.kdecoration2 --key ButtonsOnRight ""
+ok kwriteconfig6 --file breezerc --group Windeco --key TitleAlignment AlignCenter
+ok kwriteconfig6 --file breezerc --group Windeco --key DrawTitleBarSeparator false
+for q in qdbus6 qdbus-qt6 qdbus; do
+    command -v "$q" >/dev/null && { "$q" org.kde.KWin /KWin reconfigure >/dev/null 2>&1; break; }
+done
+date -Is > "$marque"
