@@ -16,9 +16,9 @@ Image Fedora atomique (bootc) avec KDE Plasma / KWin, pilote NVIDIA et SMOKY Hel
 | --- | --- |
 | ![SMOKY Helper](docs/captures/smoky-helper.png) | ![Menu de démarrage](docs/captures/menu-demarrage-apercu.png) |
 
-| Widgets du bureau (pastille, Énergie, Aujourd'hui) |
+| Bureau v0.8 (aperçu composé à partir des captures de test) |
 | --- |
-| ![Widgets](docs/captures/widgets-bureau.png) |
+| ![Bureau](docs/captures/bureau-apercu.png) |
 
 Captures faites sans écran pendant les tests, avec des données d'exemple.
 Architecture détaillée : [docs/architecture.md](docs/architecture.md) · maquette du bureau : [docs/maquette/](docs/maquette/).
