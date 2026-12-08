@@ -15,7 +15,7 @@ for pkg in supergfxctl asusctl; do
 done
 systemctl mask supergfxd.service asusd.service 2>/dev/null || true
 dnf5 -y install python3-pyside6 plymouth-plugin-script
-dnf5 -y install --skip-unavailable maliit-keyboard powertop grub2-tools-extra efibootmgr
+dnf5 -y install --skip-unavailable maliit-keyboard powertop grub2-tools-extra efibootmgr usbutils pciutils qt6-qtvirtualkeyboard
 python3 -c "import PySide6.QtQuick" # la fenêtre ne s'ouvrirait pas sans ça
 
 # 1b. Polices du menu de démarrage SMOKY (GRUB ne lit que son propre format .pf2).
@@ -49,7 +49,7 @@ systemctl --global enable smoky-notify.service smoky-planner-rappels.service
 #    ID=fedora est gardé exprès : les outils de Fedora en dépendent.
 sed -i \
   -e 's/^NAME=.*/NAME="SMOKY OS"/' \
-  -e "s/^PRETTY_NAME=.*/PRETTY_NAME=\"SMOKY OS 0.8 (Fedora ${FEDORA})\"/" \
+  -e "s/^PRETTY_NAME=.*/PRETTY_NAME=\"SMOKY OS 0.10 (Fedora ${FEDORA})\"/" \
   -e '/^VARIANT=/d' -e '/^VARIANT_ID=/d' \
   /usr/lib/os-release
 {
@@ -58,11 +58,9 @@ sed -i \
   echo "SMOKY_VERSION=\"${SMOKY_VERSION}\""
 } >> /usr/lib/os-release
 
-# 5. Écran de connexion (SDDM, thème Breeze) sur le fond SMOKY, si SDDM est présent
-if [[ -d /usr/share/sddm/themes/breeze ]]; then
-  printf '[General]\nbackground=/usr/share/wallpapers/Smoky/contents/images/2576x1438.jpg\n' \
-    > /usr/share/sddm/themes/breeze/theme.conf.user
-fi
+# 5. Écran de connexion SMOKY (thème SDDM « smoky », /etc/sddm.conf.d/zz-smoky.conf)
+#    Un éventuel « Current= » dans /etc/sddm.conf passerait devant : on le retire.
+if [[ -f /etc/sddm.conf ]]; then sed -i '/^Current=/d' /etc/sddm.conf; fi
 
 # 6. Écran de démarrage SMOKY, puis image de démarrage (initramfs) refaite pour l'inclure
 plymouth-set-default-theme smoky

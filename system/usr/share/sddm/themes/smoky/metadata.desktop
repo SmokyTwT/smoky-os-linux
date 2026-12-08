@@ -1,0 +1,13 @@
+[SddmGreeterTheme]
+Name=SMOKY
+Description=Écran de connexion de SMOKY OS : fumée argentée, verre fumé, clavier virtuel tactile
+Author=Smoky
+Type=sddm-theme
+Version=0.10
+Website=https://github.com/SmokyTwT/smoky-os-linux
+Screenshot=apercu.png
+MainScript=Main.qml
+ConfigFile=theme.conf
+Theme-Id=smoky
+Theme-API=2.0
+QtVersion=6

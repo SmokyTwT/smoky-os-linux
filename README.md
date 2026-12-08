@@ -3,7 +3,7 @@
 Système d'exploitation personnel pour **ASUS ROG Flow Z13 (GZ301ZE)** et **XG Mobile RTX 3080 (GC31S)**.
 Image Fedora atomique (bootc) avec KDE Plasma / KWin, pilote NVIDIA et SMOKY Helper.
 
-> Version 0.9 : SMOKY BUDGET et mises à jour automatiques. Depuis la 0.8 : bureau façon maquette (verre fumé, widgets Énergie et Aujourd'hui, fenêtres à boutons à gauche),
+> Version 0.10 : écran de connexion SMOKY. 0.9 : SMOKY BUDGET et mises à jour automatiques. Depuis la 0.8 : bureau façon maquette (verre fumé, widgets Énergie et Aujourd'hui, fenêtres à boutons à gauche),
 > SMOKY Helper, NOTES, PLANNER, CAMPUS, BUDGET. Installé et démarré sur le vrai Z13 ; la détection du XG Mobile reste à corriger.
 
 ## Aperçu
@@ -151,6 +151,16 @@ La Moodle de l'université, dans le menu des applis et le dock.
   (c'est le cas si l'appli Moodle officielle fonctionne).
 
 Pas encore : notifications Moodle, dépôt de devoirs, forums.
+
+## Écran de connexion (v0.10)
+
+Thème SDDM `smoky` (remplace le Breeze bleu de Fedora) : fond de fumée argentée, grande horloge fine,
+carte de verre fumé flouté avec avatar dans un anneau chromé, mot de passe et bouton chromé,
+« Mot de passe incorrect » avec petite secousse, Veille / Redémarrer / Éteindre en bulles de verre.
+Toucher l'écran ouvre le clavier virtuel (le clavier détachable n'est pas nécessaire) et la carte remonte au-dessus.
+Si le thème ne se chargeait pas, SDDM affiche son écran de secours : la connexion reste possible.
+
+![Écran de connexion](system/usr/share/sddm/themes/smoky/apercu.png)
 
 ## SMOKY BUDGET (v0.9)
 

@@ -50,6 +50,10 @@ check "fenêtres : boutons à gauche"          grep -q "ButtonsOnLeft=XIA" /etc/
 check "application du thème (script)"        bash -c 'test -x /usr/libexec/smoky/appliquer-theme && bash -n /usr/libexec/smoky/appliquer-theme'
 check "widgets Énergie et Aujourd'hui"       test -s /usr/share/plasma/plasmoids/org.smoky.aujourdhui/contents/ui/main.qml -a -s /usr/share/plasma/plasmoids/org.smoky.energie/contents/ui/main.qml
 check "script des widgets du bureau"         test -s /usr/share/plasma/shells/org.kde.plasma.desktop/contents/updates/smoky-widgets.js
+check "écran de connexion SMOKY choisi"        grep -q "Current=smoky" /etc/sddm.conf.d/zz-smoky.conf
+check "thème SDDM SMOKY (Qt 6)"              bash -c 'grep -q QtVersion=6 /usr/share/sddm/themes/smoky/metadata.desktop && ls /usr/bin/sddm-greeter* >/dev/null'
+check "aucun autre thème SDDM imposé"         bash -c '! grep -rs "^Current=" /etc/sddm.conf | grep -v smoky'
+check "lsusb / lspci (diagnostic XG Mobile)"  bash -c 'command -v lsusb && command -v lspci'
 check "SMOKY BUDGET installé"                 bash -c 'test -x /usr/bin/smoky-budget && test -s /usr/share/applications/smoky-budget.desktop && test -s /usr/share/icons/hicolor/scalable/apps/smoky-budget.svg'
 check "mises à jour automatiques activées"   bash -c 'systemctl is-enabled smoky-maj-auto.timer | grep -q enabled'
 check "jamais de redémarrage automatique"    bash -c '! systemctl is-enabled bootc-fetch-apply-updates.timer 2>/dev/null | grep -qx enabled'
@@ -121,6 +125,20 @@ if [[ -d /tests/campus ]]; then
     ok "SMOKY CAMPUS : $(grep -o 'Ran [0-9]* tests' "$tmp/log")"
   else
     ko "SMOKY CAMPUS : tests"; grep -v propagateSizeHints "$tmp/log" | tail -25
+  fi
+fi
+rm -rf "$tmp"
+
+# Écran de connexion (faux objets SDDM) : chargement, connexion, échec
+tmp=$(mktemp -d)
+if [[ -d /tests/sddm ]]; then
+  if (cd "$tmp" && HOME="$tmp" QT_QPA_PLATFORM=offscreen PYTHONDONTWRITEBYTECODE=1 \
+        SMOKY_SDDM_THEME=/usr/share/sddm/themes/smoky SMOKY_WALLPAPER=/usr/share/wallpapers/Smoky/contents/images/2576x1438.jpg \
+        SMOKY_SDDM_CAPTURE="${CAPTURE_DIR:+$CAPTURE_DIR/connexion.png}" \
+        timeout 90 python3 -m unittest discover -s /tests/sddm) >"$tmp/log" 2>&1; then
+    ok "écran de connexion : $(grep -o 'Ran [0-9]* tests' "$tmp/log")"
+  else
+    ko "écran de connexion : tests"; grep -v propagateSizeHints "$tmp/log" | tail -25
   fi
 fi
 rm -rf "$tmp"
