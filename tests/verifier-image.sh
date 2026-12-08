@@ -52,6 +52,9 @@ check "widgets Énergie et Aujourd'hui"       test -s /usr/share/plasma/plasmoid
 check "script des widgets du bureau"         test -s /usr/share/plasma/shells/org.kde.plasma.desktop/contents/updates/smoky-widgets.js
 check "écran de connexion SMOKY choisi"        grep -q "Current=smoky" /etc/sddm.conf.d/zz-smoky.conf
 check "thème SDDM SMOKY (Qt 6)"              bash -c 'grep -q QtVersion=6 /usr/share/sddm/themes/smoky/metadata.desktop && find /usr/bin /usr/libexec -name "sddm-greeter*" | grep -q .'
+check "SDDM gère la connexion"                bash -c 'readlink -f /etc/systemd/system/display-manager.service | grep -q sddm.service'
+check "SDDM sous Wayland (sans Xorg)"         bash -c 'grep -q "DisplayServer=wayland" /etc/sddm.conf.d/zz-smoky.conf && command -v kwin_wayland'
+check "secours Plasma Login Manager"          bash -c 'test -f /usr/lib/systemd/system/plasmalogin.service || ! rpm -q plasma-login-manager'
 check "aucun autre thème SDDM imposé"         bash -c '! grep -rs "^Current=" /etc/sddm.conf | grep -v smoky'
 check "lsusb / lspci (diagnostic XG Mobile)"  bash -c 'command -v lsusb && command -v lspci'
 check "SMOKY BUDGET installé"                 bash -c 'test -x /usr/bin/smoky-budget && test -s /usr/share/applications/smoky-budget.desktop && test -s /usr/share/icons/hicolor/scalable/apps/smoky-budget.svg'

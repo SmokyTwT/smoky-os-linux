@@ -58,9 +58,14 @@ sed -i \
   echo "SMOKY_VERSION=\"${SMOKY_VERSION}\""
 } >> /usr/lib/os-release
 
-# 5. Écran de connexion SMOKY (thème SDDM « smoky », /etc/sddm.conf.d/zz-smoky.conf)
-#    Un éventuel « Current= » dans /etc/sddm.conf passerait devant : on le retire.
+# 5. Écran de connexion SMOKY : SDDM + thème « smoky » (/etc/sddm.conf.d/zz-smoky.conf).
+#    Fedora 44 utilise Plasma Login Manager, figé sur Breeze : on le garde installé (secours) mais
+#    c'est SDDM qui devient le gestionnaire de connexion. Retour arrière : version précédente au démarrage.
+dnf5 -y install sddm qt6-qtvirtualkeyboard
+dnf5 -y install --skip-unavailable sddm-wayland-plasma
 if [[ -f /etc/sddm.conf ]]; then sed -i '/^Current=/d' /etc/sddm.conf; fi
+systemctl disable plasmalogin.service 2>/dev/null || true
+systemctl enable --force sddm.service
 
 # 6. Écran de démarrage SMOKY, puis image de démarrage (initramfs) refaite pour l'inclure
 plymouth-set-default-theme smoky
