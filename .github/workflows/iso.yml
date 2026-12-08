@@ -37,7 +37,7 @@ jobs:
             -v /mnt/smoky/store:/store \
             -v /var/lib/containers/storage:/var/lib/containers/storage \
             quay.io/centos-bootc/bootc-image-builder:latest \
-            --type anaconda-iso --rootfs btrfs --use-librepo=True \
+            --type anaconda-iso --rootfs btrfs --use-librepo=False \
             "$IMAGE"
           sudo rm -rf /mnt/smoky/store
           # L'ISO reste sur /mnt (le disque principal est trop petit pour une copie de plus)
