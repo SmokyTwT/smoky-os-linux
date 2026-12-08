@@ -28,12 +28,15 @@ class Helper(QObject):
     stateChanged = Signal()
     messageChanged = Signal()
     displayChanged = Signal()
+    updateChanged = Signal()
 
     def __init__(self):
         super().__init__()
         self._state = {}
         self._message = ""
         self._display = {"output": "", "current": 0, "rates": []}
+        self._update = {}
+        self._version = self._os_version()
         self._timer = QTimer(self)
         self._timer.timeout.connect(self.refresh)
         self._timer.start(2000)
@@ -50,6 +53,34 @@ class Helper(QObject):
         if data != self._state:
             self._state = data
             self.stateChanged.emit()
+        try:
+            up = json.loads((RUN_DIR / "update.json").read_text())
+        except (OSError, ValueError):
+            up = {}
+        if up != self._update:
+            self._update = up
+            self.updateChanged.emit()
+
+    # ---------------------------------------------------------------- mises à jour
+    @staticmethod
+    def _os_version():
+        try:
+            for line in Path(os.environ.get("SMOKY_OS_RELEASE", "/etc/os-release")).read_text().splitlines():
+                if line.startswith("PRETTY_NAME="):
+                    return line.split("=", 1)[1].strip().strip('"')
+        except OSError:
+            pass
+        return "SMOKY OS"
+
+    def _get_update(self):
+        return self._update
+
+    update = Property("QVariantMap", _get_update, notify=updateChanged)
+
+    def _get_version(self):
+        return self._version
+
+    version = Property(str, _get_version, constant=True)
 
     def _get_state(self):
         return self._state

@@ -1,0 +1,11 @@
+[Unit]
+Description=SMOKY OS : chercher et préparer une mise à jour (sans redémarrer)
+Documentation=file:///usr/libexec/smoky/maj
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/libexec/smoky/maj
+Nice=10
+IOSchedulingClass=idle

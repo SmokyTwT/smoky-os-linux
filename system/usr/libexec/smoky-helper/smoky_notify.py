@@ -4,6 +4,7 @@
 - XG Mobile branché mais pas activé → notification « Passer en BEAST » avec boutons.
   Si tu acceptes : le mode XG Mobile est enregistré, puis on propose de redémarrer.
 - Arrivée en mode BEAST → courte notification de confirmation.
+- Mise à jour de SMOKY OS téléchargée (/run/smoky/update.json) → « Redémarrer pour installer ».
 
 Lit /run/smoky/state.json (publié par smokyd) ; parle à smokyd par son socket.
 Les notifications passent par notify-send (boutons : option --action).
@@ -53,6 +54,22 @@ def notify(title, body, actions=None, urgency="normal", wait=600):
         return ""
 
 
+def read_update():
+    try:
+        return json.loads((RUN_DIR / "update.json").read_text())
+    except (OSError, ValueError):
+        return {}
+
+
+def propose_reboot_update():
+    if notify(
+        "Mise à jour de SMOKY OS prête",
+        "Elle s'installera au prochain redémarrage. L'ancienne version reste disponible dans le menu de démarrage.",
+        actions=[("reboot", "Redémarrer maintenant"), ("plus-tard", "Plus tard")],
+    ) == "reboot":
+        subprocess.Popen(["systemctl", "reboot"])
+
+
 def propose_beast():
     choice = notify(
         "XG Mobile RTX 3080 détecté",
@@ -77,8 +94,15 @@ def propose_beast():
 def main():
     last_hint = None
     last_mode = None
+    told_update = None  # empreinte de la mise à jour déjà annoncée dans cette session
     asking = threading.Event()
     while True:
+        up = read_update()
+        staged = (up.get("staged") or {}).get("digest")
+        if up.get("state") == "ready" and staged and staged != told_update:
+            told_update = staged
+            threading.Thread(target=propose_reboot_update, daemon=True).start()
+
         st = read_state()
         hint, mode = st.get("hint"), st.get("mode")
 

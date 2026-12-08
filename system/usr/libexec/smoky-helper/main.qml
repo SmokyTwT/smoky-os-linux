@@ -333,6 +333,47 @@ ApplicationWindow {
                     }
                 }
 
+                Card {
+                    id: sysCard
+                    title: "Système"
+                    readonly property var up: helper.update
+                    readonly property string st: up.state || ""
+                    Text {
+                        Layout.fillWidth: true; wrapMode: Text.WordWrap
+                        text: helper.version
+                        color: win.ink; font.pixelSize: 14
+                    }
+                    Text {
+                        Layout.fillWidth: true; wrapMode: Text.WordWrap
+                        text: sysCard.st === "checking" ? "Recherche et téléchargement en cours…"
+                            : sysCard.st === "ready" ? "Mise à jour téléchargée : elle s'installe au prochain redémarrage."
+                            : sysCard.st === "up-to-date" ? "À jour · vérifié le " + (sysCard.up.checked || "").slice(0, 16).replace("T", " à ")
+                            : sysCard.st === "error" ? "Échec de la vérification : " + (sysCard.up.message || "")
+                            : "Vérification automatique toutes les 6 h quand le PC est branché."
+                        color: sysCard.st === "ready" ? "#9FB8FF" : (sysCard.st === "error" ? "#FF8A6B" : win.dim)
+                        font.pixelSize: 12
+                    }
+                    Button {
+                        id: majBtn
+                        Layout.fillWidth: true
+                        Layout.preferredHeight: 44
+                        enabled: sysCard.st !== "checking"
+                        readonly property bool ready: sysCard.st === "ready"
+                        onClicked: ready ? helper.reboot() : helper.send("maj")
+                        background: Rectangle {
+                            radius: 12
+                            color: majBtn.ready ? "#141A2A" : (majBtn.hovered ? "#1A1A20" : "#141418")
+                            border.color: majBtn.ready ? "#9FB8FF" : "#24242B"
+                            opacity: majBtn.enabled ? 1 : 0.5
+                        }
+                        contentItem: Text {
+                            text: majBtn.ready ? "Redémarrer pour installer" : "Chercher une mise à jour"
+                            color: win.ink; font.pixelSize: 14
+                            horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter
+                        }
+                    }
+                }
+
                 Text {
                     Layout.fillWidth: true; Layout.topMargin: 2
                     horizontalAlignment: Text.AlignHCenter; wrapMode: Text.WordWrap

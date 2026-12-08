@@ -50,6 +50,9 @@ check "fenêtres : boutons à gauche"          grep -q "ButtonsOnLeft=XIA" /etc/
 check "application du thème (script)"        bash -c 'test -x /usr/libexec/smoky/appliquer-theme && bash -n /usr/libexec/smoky/appliquer-theme'
 check "widgets Énergie et Aujourd'hui"       test -s /usr/share/plasma/plasmoids/org.smoky.aujourdhui/contents/ui/main.qml -a -s /usr/share/plasma/plasmoids/org.smoky.energie/contents/ui/main.qml
 check "script des widgets du bureau"         test -s /usr/share/plasma/shells/org.kde.plasma.desktop/contents/updates/smoky-widgets.js
+check "mises à jour automatiques activées"   bash -c 'systemctl is-enabled smoky-maj-auto.timer | grep -q enabled'
+check "jamais de redémarrage automatique"    bash -c '! systemctl is-enabled bootc-fetch-apply-updates.timer 2>/dev/null | grep -qx enabled'
+check "script de mise à jour"                bash -c 'test -x /usr/libexec/smoky/maj && python3 -m py_compile /usr/libexec/smoky/maj'
 check "nom SMOKY OS dans os-release"         grep -q '^NAME="SMOKY OS"' /usr/lib/os-release
 check "ID fedora conservé"                   grep -q '^ID=fedora' /usr/lib/os-release
 check "KWin (Wayland) présent"               bash -c 'command -v kwin_wayland'
@@ -117,6 +120,18 @@ if [[ -d /tests/campus ]]; then
     ok "SMOKY CAMPUS : $(grep -o 'Ran [0-9]* tests' "$tmp/log")"
   else
     ko "SMOKY CAMPUS : tests"; grep -v propagateSizeHints "$tmp/log" | tail -25
+  fi
+fi
+rm -rf "$tmp"
+
+# Mises à jour : script avec un faux bootc (prête / à jour / erreur / batterie)
+tmp=$(mktemp -d)
+if [[ -d /tests/maj ]]; then
+  if (cd "$tmp" && SMOKY_MAJ=/usr/libexec/smoky/maj PYTHONDONTWRITEBYTECODE=1 \
+        timeout 60 python3 -m unittest discover -s /tests/maj) >"$tmp/log" 2>&1; then
+    ok "mises à jour : $(grep -o 'Ran [0-9]* tests' "$tmp/log")"
+  else
+    ko "mises à jour : tests"; tail -25 "$tmp/log"
   fi
 fi
 rm -rf "$tmp"

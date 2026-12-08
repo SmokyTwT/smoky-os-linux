@@ -1,0 +1,11 @@
+[Unit]
+Description=SMOKY OS : vérifier les mises à jour 20 min après le démarrage puis toutes les 6 h
+
+[Timer]
+OnBootSec=20min
+OnUnitActiveSec=6h
+RandomizedDelaySec=15min
+Persistent=true
+
+[Install]
+WantedBy=timers.target

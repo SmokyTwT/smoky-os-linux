@@ -187,7 +187,22 @@ fn handle(cmd: &str, root: &Path, shared: &Mutex<Shared>, wake: &AtomicBool) -> 
             g.settings.fans = p;
             format!("ok ventilos {}", p.name())
         }
-        _ => return "err commandes : etat, profil, gpu, charge, ventilos, windows".into(),
+        "maj" => {
+            drop(g);
+            // Le téléchargement est long : on lance le service et on répond tout de suite.
+            // L'avancement est publié dans /run/smoky/update.json par /usr/libexec/smoky/maj.
+            if std::env::var("SMOKY_NO_REBOOT").is_ok() {
+                return "ok recherche de mise à jour lancée".into();
+            }
+            return match Command::new("systemctl").args(["start", "--no-block", "smoky-maj.service"]).status() {
+                Ok(s) if s.success() => {
+                    log("mise à jour : recherche lancée");
+                    "ok recherche de mise à jour lancée".into()
+                }
+                _ => "err impossible de lancer smoky-maj.service".into(),
+            };
+        }
+        _ => return "err commandes : etat, profil, gpu, charge, ventilos, windows, maj".into(),
     };
 
     if let Err(e) = g.settings.save(&path) {

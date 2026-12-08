@@ -121,9 +121,13 @@ fn main() {
         Some("hybride") | Some("standard") => print_reply(&send("gpu standard")),
         Some("windows") => print_reply(&send("windows")),
         Some("charge") => print_reply(&send(&format!("charge {}", a1))),
+        Some("maj") => {
+            print_reply(&send("maj"));
+            println!("Suivi : journalctl -fu smoky-maj · état : cat /run/smoky/update.json");
+        }
         Some("ventilos") => print_reply(&send(&format!("ventilos {}", a1))),
         Some("-h") | Some("--help") | Some("aide") => println!(
-            "smokyctl — SMOKY Helper en ligne de commande\n\n  smokyctl                               état\n  smokyctl profil <auto|silent|secteur|beast>\n  smokyctl gpu <eco|standard|ultimate|xg>  (au prochain redémarrage)\n  smokyctl beast | retirer               XG Mobile : activer / préparer le débranchement\n  smokyctl charge <20-100>               limite de charge\n  smokyctl ventilos <auto|silencieux|perf>\n  smokyctl windows                       redémarrer une fois sous Windows"
+            "smokyctl — SMOKY Helper en ligne de commande\n\n  smokyctl                               état\n  smokyctl profil <auto|silent|secteur|beast>\n  smokyctl gpu <eco|standard|ultimate|xg>  (au prochain redémarrage)\n  smokyctl beast | retirer               XG Mobile : activer / préparer le débranchement\n  smokyctl charge <20-100>               limite de charge\n  smokyctl ventilos <auto|silencieux|perf>\n  smokyctl windows                       redémarrer une fois sous Windows\n  smokyctl maj                           chercher et préparer une mise à jour (sans redémarrer)"
         ),
         Some(other) => {
             eprintln!("Commande inconnue : {}. Voir : smokyctl --help", other);

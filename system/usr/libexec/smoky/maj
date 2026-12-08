@@ -1,0 +1,85 @@
+#!/usr/bin/python3
+"""Mises à jour SMOKY OS : télécharge la nouvelle image et la prépare, SANS redémarrer.
+
+    maj           vérification demandée (SMOKY Helper, smokyctl maj)
+    maj --auto    vérification du minuteur : ne fait rien sur batterie (mode SILENT)
+
+La nouvelle version s'installe au prochain redémarrage ; l'ancienne reste dans le menu de démarrage
+(retour arrière : la choisir au démarrage, ou « sudo bootc rollback »).
+Écrit l'état dans /run/smoky/update.json, lu par SMOKY Helper et les notifications.
+"""
+import glob
+import json
+import os
+import subprocess
+import sys
+import tempfile
+from datetime import datetime
+from pathlib import Path
+
+RUN_DIR = Path(os.environ.get("SMOKY_RUN_DIR", "/run/smoky"))
+SYS = os.environ.get("SMOKY_SYSFS_ROOT", "")
+
+
+def write(state):
+    RUN_DIR.mkdir(parents=True, exist_ok=True)
+    state["checked"] = datetime.now().astimezone().isoformat(timespec="seconds")
+    fd, tmp = tempfile.mkstemp(dir=RUN_DIR, prefix=".update.")
+    with os.fdopen(fd, "w") as f:
+        json.dump(state, f, ensure_ascii=False)
+    os.chmod(tmp, 0o644)
+    os.replace(tmp, RUN_DIR / "update.json")
+
+
+def on_ac():
+    mains = [p for p in glob.glob(f"{SYS}/sys/class/power_supply/*")
+             if Path(p, "type").exists() and Path(p, "type").read_text().strip() == "Mains"]
+    if not mains:
+        return True  # pas d'info : on considère branché
+    return any(Path(p, "online").read_text().strip() == "1" for p in mains if Path(p, "online").exists())
+
+
+def image(entry):
+    img = ((entry or {}).get("image") or {})
+    return {"digest": img.get("imageDigest", ""), "version": img.get("version") or "",
+            "date": img.get("timestamp") or ""}
+
+
+def status():
+    out = subprocess.run(["bootc", "status", "--json"], capture_output=True, text=True, timeout=60)
+    st = json.loads(out.stdout).get("status", {})
+    return image(st.get("booted")), (image(st.get("staged")) if st.get("staged") else None)
+
+
+def main():
+    auto = "--auto" in sys.argv
+    if auto and not on_ac():
+        print("sur batterie : vérification reportée")
+        return 0
+    try:
+        previous = json.loads((RUN_DIR / "update.json").read_text())
+    except (OSError, ValueError):
+        previous = {}
+    write({**previous, "state": "checking"})
+    try:
+        r = subprocess.run(["bootc", "upgrade", "--quiet"], capture_output=True, text=True, timeout=3600)
+        if r.returncode != 0:
+            msg = (r.stderr or r.stdout).strip().splitlines()
+            write({"state": "error", "message": msg[-1] if msg else f"bootc a échoué ({r.returncode})"})
+            print("\n".join(msg[-5:]), file=sys.stderr)
+            return 1
+        booted, staged = status()
+    except (OSError, ValueError, subprocess.SubprocessError) as e:
+        write({"state": "error", "message": str(e)})
+        return 1
+    if staged and staged["digest"] and staged["digest"] != booted["digest"]:
+        write({"state": "ready", "staged": staged, "booted": booted})
+        print(f"mise à jour prête ({staged['digest'][:19]}) : redémarrer pour l'installer")
+    else:
+        write({"state": "up-to-date", "booted": booted})
+        print("SMOKY OS est à jour")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

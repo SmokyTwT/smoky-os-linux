@@ -28,7 +28,7 @@ if command -v grub2-mkfont >/dev/null && [[ -f "$police" ]]; then
 else
   echo "AVERTISSEMENT : polices du menu de démarrage non générées (menu texte)"
 fi
-chmod 0755 /usr/libexec/smoky/grub-sync /usr/libexec/smoky/appliquer-theme
+chmod 0755 /usr/libexec/smoky/grub-sync /usr/libexec/smoky/appliquer-theme /usr/libexec/smoky/maj
 
 # 2. Droits : la fenêtre et le lanceur sont exécutables
 chmod 0755 /usr/bin/smoky-campus /usr/bin/smoky-planner /usr/bin/smoky-notes /usr/bin/smoky-helper /usr/libexec/smoky-helper/smoky_helper.py /usr/libexec/smoky-helper/smoky_notify.py
@@ -38,6 +38,10 @@ update-desktop-database /usr/share/applications 2>/dev/null || true
 
 # 3. Services : smoky-boot (mode graphique au démarrage) et smokyd (moteur de SMOKY Helper)
 systemctl enable smoky-boot.service smokyd.service smoky-grub.service
+# Mises à jour : SMOKY télécharge et prépare (smoky-maj-auto.timer), mais ne redémarre jamais tout seul.
+# bootc-fetch-apply-updates redémarre le PC sans prévenir : désactivé.
+systemctl enable smoky-maj-auto.timer
+systemctl mask bootc-fetch-apply-updates.timer 2>/dev/null || true
 # Notifications (XG Mobile détecté → BEAST), lancées dans chaque session graphique
 systemctl --global enable smoky-notify.service smoky-planner-rappels.service
 

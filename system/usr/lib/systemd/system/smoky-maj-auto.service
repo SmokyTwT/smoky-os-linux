@@ -1,0 +1,10 @@
+[Unit]
+Description=SMOKY OS : vérification automatique des mises à jour (sur secteur)
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/libexec/smoky/maj --auto
+Nice=10
+IOSchedulingClass=idle
