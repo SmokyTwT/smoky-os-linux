@@ -1,0 +1,4 @@
+#!/usr/bin/sh
+# SMOKY BUDGET : budget étudiant
+export PYTHONPATH=/usr/lib/smoky-budget${PYTHONPATH:+:$PYTHONPATH}
+exec /usr/bin/python3 -m smoky_budget.app "$@"

@@ -50,6 +50,7 @@ check "fenêtres : boutons à gauche"          grep -q "ButtonsOnLeft=XIA" /etc/
 check "application du thème (script)"        bash -c 'test -x /usr/libexec/smoky/appliquer-theme && bash -n /usr/libexec/smoky/appliquer-theme'
 check "widgets Énergie et Aujourd'hui"       test -s /usr/share/plasma/plasmoids/org.smoky.aujourdhui/contents/ui/main.qml -a -s /usr/share/plasma/plasmoids/org.smoky.energie/contents/ui/main.qml
 check "script des widgets du bureau"         test -s /usr/share/plasma/shells/org.kde.plasma.desktop/contents/updates/smoky-widgets.js
+check "SMOKY BUDGET installé"                 bash -c 'test -x /usr/bin/smoky-budget && test -s /usr/share/applications/smoky-budget.desktop && test -s /usr/share/icons/hicolor/scalable/apps/smoky-budget.svg'
 check "mises à jour automatiques activées"   bash -c 'systemctl is-enabled smoky-maj-auto.timer | grep -q enabled'
 check "jamais de redémarrage automatique"    bash -c '! systemctl is-enabled bootc-fetch-apply-updates.timer 2>/dev/null | grep -qx enabled'
 check "script de mise à jour"                bash -c 'test -x /usr/libexec/smoky/maj && python3 -m py_compile /usr/libexec/smoky/maj'
@@ -120,6 +121,19 @@ if [[ -d /tests/campus ]]; then
     ok "SMOKY CAMPUS : $(grep -o 'Ran [0-9]* tests' "$tmp/log")"
   else
     ko "SMOKY CAMPUS : tests"; grep -v propagateSizeHints "$tmp/log" | tail -25
+  fi
+fi
+rm -rf "$tmp"
+
+# SMOKY BUDGET : montants, dépenses fixes, bilan, export, fenêtre
+tmp=$(mktemp -d)
+if [[ -d /tests/budget ]]; then
+  if (cd "$tmp" && HOME="$tmp" QT_QPA_PLATFORM=offscreen SMOKY_BUDGET_LIB=/usr/lib/smoky-budget PYTHONDONTWRITEBYTECODE=1 \
+        SMOKY_BUDGET_CAPTURE="${CAPTURE_DIR:+$CAPTURE_DIR/smoky-budget.png}" \
+        timeout 180 python3 -m unittest discover -s /tests/budget) >"$tmp/log" 2>&1; then
+    ok "SMOKY BUDGET : $(grep -o 'Ran [0-9]* tests' "$tmp/log")"
+  else
+    ko "SMOKY BUDGET : tests"; grep -v propagateSizeHints "$tmp/log" | tail -25
   fi
 fi
 rm -rf "$tmp"

@@ -3,8 +3,8 @@
 Système d'exploitation personnel pour **ASUS ROG Flow Z13 (GZ301ZE)** et **XG Mobile RTX 3080 (GC31S)**.
 Image Fedora atomique (bootc) avec KDE Plasma / KWin, pilote NVIDIA et SMOKY Helper.
 
-> Version 0.8 : bureau façon maquette (verre fumé, widgets Énergie et Aujourd'hui, fenêtres à boutons à gauche),
-> SMOKY Helper, NOTES, PLANNER, CAMPUS. Installé et démarré sur le vrai Z13 ; la détection du XG Mobile reste à corriger.
+> Version 0.9 : SMOKY BUDGET et mises à jour automatiques. Depuis la 0.8 : bureau façon maquette (verre fumé, widgets Énergie et Aujourd'hui, fenêtres à boutons à gauche),
+> SMOKY Helper, NOTES, PLANNER, CAMPUS, BUDGET. Installé et démarré sur le vrai Z13 ; la détection du XG Mobile reste à corriger.
 
 ## Aperçu
 
@@ -15,6 +15,10 @@ Image Fedora atomique (bootc) avec KDE Plasma / KWin, pilote NVIDIA et SMOKY Hel
 | SMOKY Helper (SILENT / BEAST) | Menu de démarrage (aperçu de mise en page) |
 | --- | --- |
 | ![SMOKY Helper](docs/captures/smoky-helper.png) | ![Menu de démarrage](docs/captures/menu-demarrage-apercu.png) |
+
+| SMOKY BUDGET |
+| --- |
+| ![SMOKY BUDGET](docs/captures/smoky-budget.png) |
 
 | Bureau v0.8 (aperçu composé à partir des captures de test) |
 | --- |
@@ -148,6 +152,25 @@ La Moodle de l'université, dans le menu des applis et le dock.
 
 Pas encore : notifications Moodle, dépôt de devoirs, forums.
 
+## SMOKY BUDGET (v0.9)
+
+- **Ce qu'il te reste** : selon tes budgets (ou tes revenus du mois), moins ce qui est dépensé et les dépenses fixes encore à venir,
+  avec le montant **par jour** jusqu'à la fin du mois.
+- **Ajout rapide** au doigt : Dépense / Revenu, montant (« 12,50 »), catégorie étudiante (Loyer, Courses, Resto & CROUS,
+  Transport, Sorties…, Bourse, APL / CAF, Job, Parents), libellé. Toucher deux fois une opération pour la supprimer.
+- **Fixes** : loyer, forfait, bourse, APL… ajoutés automatiquement chaque mois au jour prévu (rattrapage si l'appli n'a pas été ouverte).
+- **Budgets** : un plafond par poste ; la barre passe en braise en cas de dépassement.
+- **Exporter** : le mois en CSV pour LibreOffice / Excel (`~/Documents/budget-AAAA-MM.csv`).
+- Données : `~/.local/share/smoky-budget/budget.json` (montants en centimes, copie de secours `.bak`).
+
+## Mises à jour automatiques (v0.9)
+
+- `smoky-maj-auto.timer` cherche une nouvelle image 20 min après le démarrage puis toutes les 6 h, **seulement sur secteur**.
+- Elle est téléchargée et préparée, **jamais installée de force** : une notification propose « Redémarrer maintenant » ou « Plus tard ».
+  `bootc-fetch-apply-updates.timer` (qui redémarre sans prévenir) est désactivé.
+- SMOKY Helper → carte **Système** : version, état, « Chercher une mise à jour ». En ligne de commande : `smokyctl maj`.
+- Retour arrière : l'ancienne version reste dans le menu de démarrage (`sudo bootc rollback`).
+
 ## Construire
 
 GitHub Actions construit, vérifie et publie l'image à chaque envoi sur `main`
@@ -164,7 +187,7 @@ En local : `podman build -t smoky-os .` · tests de smokyd : `cd smokyd && cargo
 
 ## Mettre à jour, revenir en arrière
 
-- Mise à jour : `sudo bootc upgrade` puis redémarrer.
+- Mise à jour : automatique (voir plus haut), ou `sudo bootc upgrade` puis redémarrer.
 - Retour à la version précédente : la choisir dans le menu au démarrage, ou `sudo bootc rollback`.
 - Une mise à jour ne touche jamais à ton dossier personnel.
 

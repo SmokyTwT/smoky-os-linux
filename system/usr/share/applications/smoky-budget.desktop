@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=SMOKY BUDGET
+GenericName=Budget
+Comment=Dépenses, revenus, loyer et bourse ; ce qu'il te reste par jour
+Exec=smoky-budget
+Icon=smoky-budget
+Terminal=false
+Categories=Office;Finance;
+Keywords=budget;argent;dépenses;bourse;crous;apl;loyer;comptes;
+StartupNotify=true

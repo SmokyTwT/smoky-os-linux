@@ -1,0 +1,149 @@
+"""SMOKY BUDGET : montants, dépenses fixes, bilan du mois, export, fichier, fenêtre.
+    QT_QPA_PLATFORM=offscreen python3 -m unittest discover -s tests/budget
+"""
+import json, os, subprocess, sys, tempfile, unittest
+from datetime import date
+from pathlib import Path
+LIB = os.environ.get("SMOKY_BUDGET_LIB", str(Path(__file__).resolve().parents[2] / "system/usr/lib/smoky-budget"))
+sys.path.insert(0, LIB)
+os.environ["SMOKY_BUDGET_TODAY"] = "2026-12-08"
+from smoky_budget import model as m
+
+
+def fresh():
+    d = tempfile.mkdtemp()
+    return m.Budget.load(Path(d) / "budget.json")
+
+
+class Montants(unittest.TestCase):
+    def test_parse(self):
+        self.assertEqual(m.parse_amount("12,50 €"), 1250)
+        self.assertEqual(m.parse_amount("12.5"), 1250)
+        self.assertEqual(m.parse_amount("1 200"), 120000)
+        self.assertEqual(m.parse_amount("1 200,05"), 120005)
+        self.assertEqual(m.parse_amount("0,07"), 7)
+        for bad in ("", "abc", "-3", "12,505", "0", "1.2.3"):
+            self.assertIsNone(m.parse_amount(bad), bad)
+
+    def test_affichage(self):
+        self.assertEqual(m.euros(123456), "1 234,56 €")
+        self.assertEqual(m.euros(-999), "−9,99 €")
+        self.assertEqual(m.euros(500, sign=True), "+5,00 €")
+
+    def test_mois(self):
+        self.assertEqual(m.shift_month("2026-12", 1), "2027-01")
+        self.assertEqual(m.shift_month("2027-01", -1), "2026-12")
+        self.assertEqual(m.month_label("2026-12"), "décembre 2026")
+
+
+class Fixes(unittest.TestCase):
+    def test_rattrapage_une_fois_par_mois(self):
+        b = fresh()
+        b.add_recurring("Loyer", 42000, m.EXPENSE, "Loyer", 5, "2026-09")
+        self.assertEqual(b.apply_recurring(), 4)          # sept., oct., nov., déc. (le 5 ≤ 8)
+        self.assertEqual(b.apply_recurring(), 0)          # jamais en double
+        self.assertEqual(sorted(o.date for o in b.operations)[-1], "2026-12-05")
+
+    def test_pas_avant_le_jour(self):
+        b = fresh()
+        r = b.add_recurring("APL", 18000, m.INCOME, "APL / CAF", 15, "2026-12")
+        self.assertEqual(b.apply_recurring(), 0)
+        self.assertEqual(b.apply_recurring(date(2026, 12, 15)), 1)
+        self.assertEqual(b.operations[0].recurring, r.id)
+
+    def test_arret(self):
+        b = fresh()
+        r = b.add_recurring("Spotify", 599, m.EXPENSE, "Abonnements", 1, "2026-11")
+        b.apply_recurring()
+        self.assertTrue(b.stop_recurring(r.id))
+        self.assertEqual(b.apply_recurring(date(2027, 3, 1)), 0)
+        self.assertEqual(len(b.operations), 2)            # le passé reste
+        self.assertEqual(b.active_recurring(), [r])        # encore actif ce mois-ci
+        os.environ["SMOKY_BUDGET_TODAY"] = "2027-01-02"
+        try:
+            self.assertEqual(b.active_recurring(), [])
+        finally:
+            os.environ["SMOKY_BUDGET_TODAY"] = "2026-12-08"
+
+
+class Bilan(unittest.TestCase):
+    def test_reste_par_jour_avec_budget(self):
+        b = fresh()
+        b.budgets = {"Courses": 20000, "Sorties": 5000}
+        b.add(m.EXPENSE, 6000, "Courses", "Leclerc", "2026-12-02")
+        b.add(m.EXPENSE, 1500, "Sorties", "", "2026-12-04")
+        b.add(m.INCOME, 45000, "Bourse", "", "2026-12-05")
+        b.add(m.EXPENSE, 999, "Courses", "novembre", "2026-11-30")   # autre mois
+        s = b.summary("2026-12")
+        self.assertEqual((s["income"], s["expense"], s["balance"]), (45000, 7500, 37500))
+        self.assertEqual(s["remaining"], 25000 - 7500)
+        self.assertEqual(s["days_left"], 24)
+        self.assertEqual(s["per_day"], (25000 - 7500) // 24)
+        self.assertEqual([c["name"] for c in s["categories"]], ["Courses", "Sorties"])
+
+    def test_sans_budget_selon_revenus_et_fixes_a_venir(self):
+        b = fresh()
+        b.add(m.INCOME, 30000, "Job", "", "2026-12-01")
+        b.add_recurring("Forfait", 1000, m.EXPENSE, "Abonnements", 20, "2026-12")
+        b.apply_recurring()
+        s = b.summary("2026-12")
+        self.assertEqual(s["upcoming"], 1000)
+        self.assertEqual(s["remaining"], 29000)
+
+    def test_depassement(self):
+        b = fresh()
+        b.budgets = {"Sorties": 2000}
+        b.add(m.EXPENSE, 2500, "Sorties", "", "2026-12-01")
+        s = b.summary("2026-12")
+        self.assertTrue(s["categories"][0]["over"])
+        self.assertLess(s["remaining"], 0)
+        self.assertEqual(s["per_day"], 0)
+
+    def test_mois_passe(self):
+        self.assertEqual(fresh().summary("2026-11")["days_left"], 0)
+
+
+class Fichier(unittest.TestCase):
+    def test_sauvegarde_et_secours(self):
+        b = fresh()
+        b.add(m.EXPENSE, 330, "Resto & CROUS", "RU")
+        b.budgets["Courses"] = 18000
+        b.save(); b.save()
+        again = m.Budget.load(b.path)
+        self.assertEqual((again.operations[0].amount, again.budgets), (330, {"Courses": 18000}))
+        b.path.write_text("{abîmé")
+        self.assertEqual(len(m.Budget.load(b.path).operations), 1)   # relu depuis la copie .bak
+
+    def test_csv(self):
+        b = fresh()
+        b.add(m.EXPENSE, 1250, "Courses", "Leclerc; promo", "2026-12-03")
+        b.add(m.INCOME, 45000, "Bourse", "", "2026-12-05")
+        lines = b.csv("2026-12").splitlines()
+        self.assertEqual(lines[0], "Date;Type;Catégorie;Libellé;Montant (€)")
+        self.assertEqual(lines[1], '2026-12-03;Dépense;Courses;"Leclerc; promo";-12,50')
+        self.assertEqual(lines[2], "2026-12-05;Revenu;Bourse;;450,00")
+
+
+class Fenetre(unittest.TestCase):
+    def test_capture(self):
+        d = tempfile.mkdtemp()
+        b = m.Budget.load(Path(d) / "budget.json")
+        b.add_recurring("Loyer", 42000, m.EXPENSE, "Loyer", 5, "2026-11")
+        b.add(m.EXPENSE, 3450, "Courses", "Leclerc", "2026-12-01")
+        b.budgets = {"Loyer": 42000, "Courses": 18000}
+        b.save()
+        shot = os.environ.get("SMOKY_BUDGET_CAPTURE") or str(Path(d) / "budget.png")
+        env = {**os.environ, "SMOKY_BUDGET_DIR": d, "SMOKY_BUDGET_SCREENSHOT": shot, "QT_QPA_PLATFORM": "offscreen",
+               "PYTHONPATH": LIB, "HOME": d}
+        r = subprocess.run([sys.executable, "-m", "smoky_budget.app"], env=env, capture_output=True, text=True, timeout=90)
+        log = "\n".join(l for l in (r.stdout + r.stderr).splitlines() if "propagateSizeHints" not in l)
+        self.assertEqual(r.returncode, 0, log)
+        self.assertNotRegex(log, r"qml.*(Error|Unable)|TypeError|ReferenceError", log)
+        self.assertGreater(Path(shot).stat().st_size, 10000)
+        # le loyer de novembre et de décembre a été compté au lancement
+        data = json.loads((Path(d) / "budget.json").read_text())
+        self.assertEqual(len([o for o in data["operations"] if o["recurring"]]), 2)
+
+
+if __name__ == "__main__":
+    unittest.main()
