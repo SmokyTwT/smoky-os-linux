@@ -20,7 +20,8 @@ python3 -c "import PySide6.QtQuick" # la fenêtre ne s'ouvrirait pas sans ça
 
 # 1b. Polices du menu de démarrage SMOKY (GRUB ne lit que son propre format .pf2).
 #     Sans elles, custom.cfg garde le menu texte habituel : jamais de menu cassé.
-police=$(fc-match -f '%{file}' 'Noto Sans:style=Regular' 2>/dev/null || true)
+police=/usr/share/fonts/smoky/Nunito-SemiBold.ttf      # typo SMOKY
+[[ -f "$police" ]] || police=$(fc-match -f '%{file}' 'Noto Sans:style=Regular' 2>/dev/null || true)
 if command -v grub2-mkfont >/dev/null && [[ -f "$police" ]]; then
   for taille in 16 20; do
     grub2-mkfont -n Smoky -s "$taille" -o "/usr/share/smoky/grub/themes/smoky/smoky-$taille.pf2" "$police"
@@ -50,7 +51,7 @@ systemctl --global enable smoky-notify.service smoky-planner-rappels.service
 #    ID=fedora est gardé exprès : les outils de Fedora en dépendent.
 sed -i \
   -e 's/^NAME=.*/NAME="SMOKY OS"/' \
-  -e "s/^PRETTY_NAME=.*/PRETTY_NAME=\"SMOKY OS 0.11 (Fedora ${FEDORA})\"/" \
+  -e "s/^PRETTY_NAME=.*/PRETTY_NAME=\"SMOKY OS 0.12 (Fedora ${FEDORA})\"/" \
   -e '/^VARIANT=/d' -e '/^VARIANT_ID=/d' \
   /usr/lib/os-release
 {

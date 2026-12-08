@@ -3,7 +3,7 @@
 Système d'exploitation personnel pour **ASUS ROG Flow Z13 (GZ301ZE)** et **XG Mobile RTX 3080 (GC31S)**.
 Image Fedora atomique (bootc) avec KDE Plasma / KWin, pilote NVIDIA et SMOKY Helper.
 
-> Version 0.11 : identité « chrome liquide » (logo, typo Nunito + Fredoka). 0.10 : écran de connexion SMOKY. 0.9 : SMOKY BUDGET et mises à jour automatiques. Depuis la 0.8 : bureau façon maquette (verre fumé, widgets Énergie et Aujourd'hui, fenêtres à boutons à gauche),
+> Version 0.12 : menu de démarrage chrome liquide, débranchement guidé du XG Mobile. 0.11 : identité « chrome liquide » (logo, typo Nunito + Fredoka). 0.10 : écran de connexion SMOKY. 0.9 : SMOKY BUDGET et mises à jour automatiques. Depuis la 0.8 : bureau façon maquette (verre fumé, widgets Énergie et Aujourd'hui, fenêtres à boutons à gauche),
 > SMOKY Helper, NOTES, PLANNER, CAMPUS, BUDGET. Installé et démarré sur le vrai Z13 ; la détection du XG Mobile reste à corriger.
 
 ## Aperçu
@@ -39,6 +39,10 @@ Architecture détaillée : [docs/architecture.md](docs/architecture.md) · maque
 | `iso.toml`, `.github/workflows/iso.yml` | ISO d'installation (clé USB) |
 
 ## SMOKY Helper (l'équivalent de G-Helper)
+
+> v0.12 : en BEAST, bouton « Débrancher le XG Mobile… » (deux touches) qui repasse en Standard au prochain redémarrage,
+> avec le rappel de ne pas ouvrir le verrou du câble tant que la RTX 3080 est active.
+
 
 Pas d'asusctl ni de supergfxctl : comme G-Helper sous Windows, SMOKY Helper parle directement au
 firmware ASUS par le noyau (pilote `asus-armoury`, ou `asus-nb-wmi` sur les noyaux plus anciens).

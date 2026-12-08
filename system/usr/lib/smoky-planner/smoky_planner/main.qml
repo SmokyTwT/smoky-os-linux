@@ -80,7 +80,7 @@ ApplicationWindow {
             spacing: 8
             Image {
                 source: logoUrl; visible: logoUrl !== ""
-                Layout.preferredHeight: 36; Layout.preferredWidth: 92
+                Layout.preferredHeight: 48; Layout.preferredWidth: 84
                 fillMode: Image.PreserveAspectFit; smooth: true; mipmap: true
             }
             Text { text: "planner"; color: win.dim; font.pixelSize: 15; Layout.alignment: Qt.AlignBottom; Layout.bottomMargin: 14 }

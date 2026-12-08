@@ -129,8 +129,8 @@ ApplicationWindow {
                 Image {
                     source: logoUrl
                     visible: logoUrl !== ""
-                    Layout.preferredHeight: 44
-                    Layout.preferredWidth: 112
+                    Layout.preferredHeight: 52
+                    Layout.preferredWidth: 92
                     fillMode: Image.PreserveAspectFit
                     smooth: true
                     mipmap: true
@@ -259,6 +259,42 @@ ApplicationWindow {
                         Layout.fillWidth: true; wrapMode: Text.WordWrap
                         text: "XG Mobile branché : choisis « XG Mobile » puis redémarre pour passer en BEAST."
                         color: "#FF8A6B"; font.pixelSize: 12
+                    }
+                    // Débrancher proprement : jamais ouvrir le verrou du câble quand la RTX 3080 est active
+                    Button {
+                        id: detachBtn
+                        property bool armed: false
+                        readonly property bool active: win.st.egpu_enabled === true && win.hp.gpu_target !== "standard" && win.hp.gpu_target !== "eco"
+                        visible: active
+                        Layout.fillWidth: true
+                        Layout.preferredHeight: 44
+                        onClicked: {
+                            if (armed) { armed = false; helper.send("gpu standard") }
+                            else { armed = true; detachDisarm.restart() }
+                        }
+                        Timer { id: detachDisarm; interval: 4000; onTriggered: detachBtn.armed = false }
+                        background: Rectangle {
+                            radius: 12
+                            color: detachBtn.armed ? "#2A1712" : (detachBtn.hovered ? "#1A1A20" : "#141418")
+                            border.color: detachBtn.armed ? "#FF6A45" : "#24242B"
+                        }
+                        contentItem: Text {
+                            text: detachBtn.armed ? "Toucher encore : préparer le débranchement" : "Débrancher le XG Mobile…"
+                            color: win.ink; font.pixelSize: 14
+                            horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter
+                        }
+                    }
+                    Text {
+                        visible: detachBtn.active
+                        Layout.fillWidth: true; wrapMode: Text.WordWrap
+                        text: "N'ouvre pas le verrou du câble tant que la RTX 3080 est active : prépare d'abord le débranchement, puis redémarre."
+                        color: win.dim; font.pixelSize: 12
+                    }
+                    Text {
+                        visible: win.st.egpu_enabled === true && win.hp.gpu_target === "standard" && win.hp.gpu_pending_reboot === true
+                        Layout.fillWidth: true; wrapMode: Text.WordWrap
+                        text: "Après le redémarrage, tu pourras ouvrir le verrou et débrancher le XG Mobile."
+                        color: win.accent; font.pixelSize: 12
                     }
                 }
 

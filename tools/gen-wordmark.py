@@ -155,7 +155,10 @@ def render(word="smoky", unit=220, glow=True):
         back.putalpha(halo)
         img = Image.alpha_composite(back, img)
     img = sparkles(img, spec, a, count=3, unit=unit)
-    return img.crop(img.getbbox())
+    # recadrage serré (le halo très léger ne compte pas), petite marge pour les éclats
+    box = img.getchannel("A").point(lambda v: 255 if v > 40 else 0).getbbox()
+    m = unit // 6
+    return img.crop((max(0, box[0] - m), max(0, box[1] - m), min(img.width, box[2] + m), min(img.height, box[3] + m)))
 
 
 def fit(img, w, h):
@@ -185,10 +188,11 @@ def wallpaper(logo, W=2576, H=1438):
 def main():
     big = render(unit=260)
     # Plymouth + en-tête des applis (même fichier, 1000×392 comme avant)
-    fit(big, 1000, 392).save(ROOT / "system/usr/share/plymouth/themes/smoky/logo.png")
+    lg = big.copy(); lg.thumbnail((1000, 1000), Image.LANCZOS)
+    lg.save(ROOT / "system/usr/share/plymouth/themes/smoky/logo.png")
     # Écran de connexion
     sddm = ROOT / "system/usr/share/sddm/themes/smoky"
-    fit(big, 900, 360).save(sddm / "logo.png")
+    lg.save(sddm / "logo.png")
     # Fond d'écran « Smoky Liquide »
     wp = ROOT / "system/usr/share/wallpapers/SmokyLiquide"
     (wp / "contents/images").mkdir(parents=True, exist_ok=True)
@@ -198,6 +202,12 @@ def main():
     (wp / "metadata.json").write_text(
         '{\n    "KPlugin": {\n        "Authors": [{ "Name": "Smoky" }],\n        "Id": "SmokyLiquide",\n'
         '        "License": "CC-BY-SA-4.0",\n        "Name": "Smoky Liquide"\n    }\n}\n')
+    # Menu de démarrage (GRUB) : logo en haut, le menu s'affiche dessous (theme.txt : top = 56 %)
+    W, H = 1920, 1200
+    g = wallpaper(Image.new("RGBA", (1, 1), (0, 0, 0, 0)), W, H).convert("RGBA")
+    lg = big.copy(); lg.thumbnail((int(W * 0.40), int(H * 0.34)), Image.LANCZOS)
+    g.alpha_composite(lg, ((W - lg.width) // 2, int(H * 0.30 - lg.height / 2)))
+    g.convert("RGB").save(ROOT / "system/usr/share/smoky/grub/themes/smoky/background.png", optimize=True)
     big.save("/tmp/smoky-wordmark.png")
     print("logo chrome liquide généré")
 

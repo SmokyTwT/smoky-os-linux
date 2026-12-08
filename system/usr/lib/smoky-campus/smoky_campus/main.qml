@@ -62,7 +62,7 @@ ApplicationWindow {
                 x: 28; y: 28; width: parent.width - 56
                 spacing: 12
                 RowLayout {
-                    Image { source: logoUrl; visible: logoUrl !== ""; Layout.preferredHeight: 40; Layout.preferredWidth: 104; fillMode: Image.PreserveAspectFit; mipmap: true }
+                    Image { source: logoUrl; visible: logoUrl !== ""; Layout.preferredHeight: 52; Layout.preferredWidth: 92; fillMode: Image.PreserveAspectFit; mipmap: true }
                     Text { text: "campus"; color: win.dim; font.pixelSize: 17; Layout.alignment: Qt.AlignBottom; Layout.bottomMargin: 6 }
                 }
                 Text {
@@ -115,7 +115,7 @@ ApplicationWindow {
         RowLayout {
             Layout.fillWidth: true
             spacing: 8
-            Image { source: logoUrl; visible: logoUrl !== ""; Layout.preferredHeight: 36; Layout.preferredWidth: 92; fillMode: Image.PreserveAspectFit; mipmap: true }
+            Image { source: logoUrl; visible: logoUrl !== ""; Layout.preferredHeight: 48; Layout.preferredWidth: 84; fillMode: Image.PreserveAspectFit; mipmap: true }
             Text { text: "campus"; color: win.dim; font.pixelSize: 15; Layout.alignment: Qt.AlignBottom; Layout.bottomMargin: 6 }
             Item { Layout.preferredWidth: 12 }
             Rectangle {
