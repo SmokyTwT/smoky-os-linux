@@ -86,7 +86,7 @@ PlasmoidItem {
             anchors.margins: 14
             spacing: 10
 
-            Text { text: "AUJOURD’HUI"; color: "#C8C8CE"; font.pixelSize: 12; font.letterSpacing: 2; font.weight: Font.DemiBold }
+            Text { text: "AUJOURD’HUI"; color: "#C8C8CE"; font.pixelSize: 12; font.family: "Fredoka"; font.letterSpacing: 2; font.weight: Font.DemiBold }
 
             Repeater {
                 model: root.upcoming()

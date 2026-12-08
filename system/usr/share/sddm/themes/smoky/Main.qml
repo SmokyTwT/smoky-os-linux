@@ -12,6 +12,8 @@ Rectangle {
     height: 1200
     color: "#050506"
 
+    readonly property string uiFont: "Nunito"
+    readonly property string displayFont: "Fredoka"
     readonly property color ink: "#F2F2F4"
     readonly property color dim: "#A4A4AC"
     readonly property color accent: config && config.accent ? config.accent : "#9FB8FF"
@@ -104,8 +106,9 @@ Rectangle {
             anchors.horizontalCenter: parent.horizontalCenter
             text: Qt.formatTime(clock.now, "HH:mm")
             color: root.ink
+            font.family: root.displayFont
             font.pixelSize: 132 * root.s
-            font.weight: Font.Thin
+            font.weight: Font.Light
             font.letterSpacing: -2
         }
         Text {
@@ -115,6 +118,7 @@ Rectangle {
                 return t.charAt(0).toUpperCase() + t.slice(1)
             }
             color: "#D8D8DE"
+            font.family: root.uiFont
             font.pixelSize: 22 * root.s
             font.letterSpacing: 1
         }
@@ -217,6 +221,7 @@ Rectangle {
                 Layout.alignment: Qt.AlignHCenter
                 text: root.currentUser ? root.currentUser.display : ""
                 color: root.ink
+                font.family: root.uiFont
                 font.pixelSize: 24 * root.s
                 font.weight: Font.DemiBold
             }
@@ -260,6 +265,7 @@ Rectangle {
                     placeholderText: "Mot de passe"
                     placeholderTextColor: "#7A7A82"
                     color: root.ink
+                    font.family: root.uiFont
                     font.pixelSize: 17 * root.s
                     leftPadding: 18 * root.s
                     focus: true
@@ -303,6 +309,7 @@ Rectangle {
                 text: root.error !== "" ? root.error
                       : (root.busy ? "Ouverture de la session…" : (keyboard.capsLock ? "Majuscules activées" : ""))
                 color: root.error !== "" ? "#FF8A6B" : root.dim
+                font.family: root.uiFont
                 font.pixelSize: 14 * root.s
             }
         }
@@ -339,15 +346,15 @@ Rectangle {
         GlassButton { icon: "icones/eteindre.svg"; label: "Éteindre"; visible: sddm.canPowerOff; onClicked: sddm.powerOff() }
     }
 
-    Text {
+    Image {
         anchors.horizontalCenter: parent.horizontalCenter; anchors.bottom: parent.bottom
-        anchors.bottomMargin: 34 * root.s
+        anchors.bottomMargin: 18 * root.s
         visible: bottomLeft.visible
-        text: "SMOKY OS"
-        color: Qt.rgba(1, 1, 1, 0.35)
-        font.pixelSize: 12 * root.s
-        font.letterSpacing: 6
-        font.weight: Font.DemiBold
+        source: "logo.png"
+        height: 78 * root.s
+        fillMode: Image.PreserveAspectFit
+        smooth: true; mipmap: true
+        opacity: 0.92
     }
 
     // ---------------------------------------------------------------- clavier virtuel
@@ -404,6 +411,7 @@ Rectangle {
             anchors.bottomMargin: gb.icon !== "" ? 0 : 8 * root.s
             text: gb.label
             color: root.dim
+            font.family: root.uiFont
             font.pixelSize: 13 * root.s
         }
         MouseArea { id: gbArea; anchors.fill: parent; hoverEnabled: true; onClicked: gb.clicked() }

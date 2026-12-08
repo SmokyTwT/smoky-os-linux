@@ -2,6 +2,13 @@
 [General]
 ColorScheme=SmokyDark
 AccentColor=159,184,255
+font=Nunito,10,-1,5,400,0,0,0,0,0,0,0,0,0,0,1
+menuFont=Nunito,10,-1,5,400,0,0,0,0,0,0,0,0,0,0,1
+toolBarFont=Nunito,9,-1,5,400,0,0,0,0,0,0,0,0,0,0,1
+smallestReadableFont=Nunito,8,-1,5,400,0,0,0,0,0,0,0,0,0,0,1
+
+[WM]
+activeFont=Fredoka,10,-1,5,500,0,0,0,0,0,0,0,0,0,0,1
 
 [KDE]
 LookAndFeelPackage=org.smoky.desktop

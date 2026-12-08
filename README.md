@@ -3,7 +3,7 @@
 Système d'exploitation personnel pour **ASUS ROG Flow Z13 (GZ301ZE)** et **XG Mobile RTX 3080 (GC31S)**.
 Image Fedora atomique (bootc) avec KDE Plasma / KWin, pilote NVIDIA et SMOKY Helper.
 
-> Version 0.10 : écran de connexion SMOKY. 0.9 : SMOKY BUDGET et mises à jour automatiques. Depuis la 0.8 : bureau façon maquette (verre fumé, widgets Énergie et Aujourd'hui, fenêtres à boutons à gauche),
+> Version 0.11 : identité « chrome liquide » (logo, typo Nunito + Fredoka). 0.10 : écran de connexion SMOKY. 0.9 : SMOKY BUDGET et mises à jour automatiques. Depuis la 0.8 : bureau façon maquette (verre fumé, widgets Énergie et Aujourd'hui, fenêtres à boutons à gauche),
 > SMOKY Helper, NOTES, PLANNER, CAMPUS, BUDGET. Installé et démarré sur le vrai Z13 ; la détection du XG Mobile reste à corriger.
 
 ## Aperçu
@@ -151,6 +151,17 @@ La Moodle de l'université, dans le menu des applis et le dock.
   (c'est le cas si l'appli Moodle officielle fonctionne).
 
 Pas encore : notifications Moodle, dépôt de devoirs, forums.
+
+## Identité chrome liquide (v0.11)
+
+![Logo chrome liquide](docs/captures/logo-chrome-liquide.png)
+
+- **Logo « smoky » en chrome liquide** : lettres dessinées en traits, fusionnées comme du métal fondu, éclairées comme du chrome
+  (reflets, liseré lumineux, éclats). Généré par `tools/gen-wordmark.py`, sans police ni image extérieure.
+  Utilisé au démarrage (Plymouth), dans l'en-tête des applis SMOKY et sur l'écran de connexion.
+- **Fond d'écran « Smoky Liquide »** disponible dans Paramètres → Fond d'écran (le fond fumée reste celui par défaut).
+- **Typo** : Nunito (texte de tout le bureau et des applis, arrondie et lisible) et Fredoka (titres, gros chiffres, horloge,
+  barres de titre), polices libres (OFL) dans `/usr/share/fonts/smoky`.
 
 ## Écran de connexion (v0.10)
 

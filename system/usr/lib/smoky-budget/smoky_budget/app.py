@@ -192,6 +192,13 @@ class Backend(QObject):
 
 def main():
     app = QGuiApplication(sys.argv)
+    # Typo SMOKY : Nunito (texte) et Fredoka (titres), polices libres installées dans /usr/share/fonts/smoky
+    from PySide6.QtGui import QFont, QFontDatabase
+    for _f in sorted(Path(os.environ.get("SMOKY_FONTS_DIR", "/usr/share/fonts/smoky")).glob("*.ttf")):
+        QFontDatabase.addApplicationFont(str(_f))
+    _font = QFont("Nunito")
+    _font.setPointSizeF(max(10.0, app.font().pointSizeF()))
+    app.setFont(_font)
     app.setApplicationName("SMOKY BUDGET")
     app.setDesktopFileName("smoky-budget")
     app.setWindowIcon(QIcon.fromTheme("smoky-budget"))

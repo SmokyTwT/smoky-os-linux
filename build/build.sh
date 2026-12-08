@@ -34,6 +34,7 @@ chmod 0755 /usr/libexec/smoky/grub-sync /usr/libexec/smoky/appliquer-theme /usr/
 chmod 0755 /usr/bin/smoky-budget /usr/bin/smoky-campus /usr/bin/smoky-planner /usr/bin/smoky-notes /usr/bin/smoky-helper /usr/libexec/smoky-helper/smoky_helper.py /usr/libexec/smoky-helper/smoky_notify.py
 gtk-update-icon-cache -f /usr/share/icons/hicolor 2>/dev/null || true
 gtk-update-icon-cache -f /usr/share/icons/Smoky 2>/dev/null || true
+fc-cache -f /usr/share/fonts/smoky   # typo SMOKY : Nunito + Fredoka (OFL)
 update-desktop-database /usr/share/applications 2>/dev/null || true
 
 # 3. Services : smoky-boot (mode graphique au démarrage) et smokyd (moteur de SMOKY Helper)
@@ -49,7 +50,7 @@ systemctl --global enable smoky-notify.service smoky-planner-rappels.service
 #    ID=fedora est gardé exprès : les outils de Fedora en dépendent.
 sed -i \
   -e 's/^NAME=.*/NAME="SMOKY OS"/' \
-  -e "s/^PRETTY_NAME=.*/PRETTY_NAME=\"SMOKY OS 0.10 (Fedora ${FEDORA})\"/" \
+  -e "s/^PRETTY_NAME=.*/PRETTY_NAME=\"SMOKY OS 0.11 (Fedora ${FEDORA})\"/" \
   -e '/^VARIANT=/d' -e '/^VARIANT_ID=/d' \
   /usr/lib/os-release
 {

@@ -56,14 +56,14 @@ PlasmoidItem {
                 Layout.fillWidth: true
                 Text {
                     text: root.beast ? "PERFORMANCE" : "ÉNERGIE"
-                    color: root.accent; font.pixelSize: 12; font.letterSpacing: 2; font.weight: Font.DemiBold
+                    color: root.accent; font.pixelSize: 12; font.family: "Fredoka"; font.letterSpacing: 2; font.weight: Font.DemiBold
                 }
                 Item { Layout.fillWidth: true }
                 Rectangle {
                     implicitWidth: modeText.implicitWidth + 20; implicitHeight: 22; radius: 11
                     color: Qt.rgba(root.accent.r, root.accent.g, root.accent.b, 0.13)
                     border.color: Qt.rgba(root.accent.r, root.accent.g, root.accent.b, 0.55)
-                    Text { id: modeText; anchors.centerIn: parent; text: root.mode; color: "#F2F2F4"; font.pixelSize: 10; font.letterSpacing: 1.5; font.weight: Font.DemiBold }
+                    Text { id: modeText; anchors.centerIn: parent; text: root.mode; color: "#F2F2F4"; font.pixelSize: 10; font.family: "Fredoka"; font.letterSpacing: 1.5; font.weight: Font.DemiBold }
                 }
             }
 
@@ -71,7 +71,7 @@ PlasmoidItem {
                 spacing: 10
                 Text {
                     text: root.bat.percent !== undefined ? root.bat.percent + " %" : "—"
-                    color: "#F2F2F4"; font.pixelSize: 42; font.weight: Font.Light
+                    color: "#F2F2F4"; font.family: "Fredoka"; font.pixelSize: 42; font.weight: Font.Light
                 }
                 Text {
                     Layout.alignment: Qt.AlignBottom; Layout.bottomMargin: 8

@@ -12,6 +12,9 @@ from PySide6.QtQml import QQmlPropertyMap
 from PySide6.QtQuick import QQuickView
 from PySide6.QtTest import QTest
 app = QGuiApplication.instance() or QGuiApplication([])
+from PySide6.QtGui import QFontDatabase
+for _f in Path(os.environ.get("SMOKY_FONTS_DIR", "/usr/share/fonts/smoky")).glob("*.ttf"):
+    QFontDatabase.addApplicationFont(str(_f))
 
 
 class FakeSddm(QObject):

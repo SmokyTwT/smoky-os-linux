@@ -92,6 +92,7 @@ PlasmoidItem {
                     color: "#F2F2F4"
                     font.pixelSize: 11
                     font.letterSpacing: 1.5
+                    font.family: "Fredoka"
                     font.weight: Font.DemiBold
                 }
                 Text {

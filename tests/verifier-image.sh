@@ -57,6 +57,8 @@ check "SDDM sous Wayland (sans Xorg)"         bash -c 'grep -q "DisplayServer=wa
 check "secours Plasma Login Manager"          bash -c 'test -f /usr/lib/systemd/system/plasmalogin.service || ! rpm -q plasma-login-manager'
 check "aucun autre thème SDDM imposé"         bash -c '! grep -rs "^Current=" /etc/sddm.conf | grep -v smoky'
 check "lsusb / lspci (diagnostic XG Mobile)"  bash -c 'command -v lsusb && command -v lspci'
+check "typo SMOKY (Nunito, Fredoka)"         bash -c 'fc-list | grep -q Nunito && fc-list | grep -q Fredoka'
+check "logo chrome liquide"                  test -s /usr/share/sddm/themes/smoky/logo.png
 check "SMOKY BUDGET installé"                 bash -c 'test -x /usr/bin/smoky-budget && test -s /usr/share/applications/smoky-budget.desktop && test -s /usr/share/icons/hicolor/scalable/apps/smoky-budget.svg'
 check "mises à jour automatiques activées"   bash -c 'systemctl is-enabled smoky-maj-auto.timer | grep -q enabled'
 check "jamais de redémarrage automatique"    bash -c '! systemctl is-enabled bootc-fetch-apply-updates.timer 2>/dev/null | grep -qx enabled'

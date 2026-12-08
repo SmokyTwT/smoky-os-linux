@@ -39,7 +39,7 @@ ApplicationWindow {
         Text {
             visible: parent.title !== ""
             text: parent.title.toUpperCase()
-            color: win.dim; font.pixelSize: 11; font.letterSpacing: 2; font.weight: Font.DemiBold
+            color: win.dim; font.pixelSize: 11; font.family: "Fredoka"; font.letterSpacing: 2; font.weight: Font.DemiBold
             x: 20; y: 18
         }
         ColumnLayout {
@@ -155,7 +155,7 @@ ApplicationWindow {
                                 NumberAnimation { to: 0.3; duration: 800 } NumberAnimation { to: 1; duration: 800 }
                             }
                         }
-                        Text { text: win.mode; color: win.ink; font.pixelSize: 12; font.letterSpacing: 2; font.weight: Font.DemiBold }
+                        Text { text: win.mode; color: win.ink; font.pixelSize: 12; font.family: "Fredoka"; font.letterSpacing: 2; font.weight: Font.DemiBold }
                     }
                 }
             }
@@ -180,7 +180,7 @@ ApplicationWindow {
                         Layout.fillWidth: true
                         Text {
                             text: (win.bat.percent !== undefined ? win.bat.percent : "—") + " %"
-                            color: win.ink; font.pixelSize: 40; font.weight: Font.Light
+                            color: win.ink; font.family: "Fredoka"; font.pixelSize: 40; font.weight: Font.Light
                         }
                         Column {
                             Layout.leftMargin: 8

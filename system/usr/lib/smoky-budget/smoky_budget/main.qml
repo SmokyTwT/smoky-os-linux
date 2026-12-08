@@ -29,7 +29,7 @@ ApplicationWindow {
     }
 
     component Caption: Text {
-        color: "#C8C8CE"; font.pixelSize: 12; font.letterSpacing: 2; font.weight: Font.DemiBold
+        color: "#C8C8CE"; font.pixelSize: 12; font.family: "Fredoka"; font.letterSpacing: 2; font.weight: Font.DemiBold
     }
 
     component Chip: Button {
@@ -153,7 +153,7 @@ ApplicationWindow {
                     Text {
                         text: budget.summary.remaining
                         color: budget.summary.remainingNegative ? win.ember : win.ink
-                        font.pixelSize: 44; font.weight: Font.Light
+                        font.family: "Fredoka"; font.pixelSize: 44; font.weight: Font.Light
                     }
                     Text {
                         visible: budget.summary.daysLeft > 0

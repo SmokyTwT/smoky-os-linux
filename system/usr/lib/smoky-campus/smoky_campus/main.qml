@@ -46,7 +46,7 @@ ApplicationWindow {
         background: Rectangle { radius: 12; color: "#141418"; border.color: parent.activeFocus ? win.glacier : "#24242B" }
     }
 
-    component Label2: Text { color: win.dim; font.pixelSize: 11; font.letterSpacing: 2; font.weight: Font.DemiBold }
+    component Label2: Text { color: win.dim; font.pixelSize: 11; font.family: "Fredoka"; font.letterSpacing: 2; font.weight: Font.DemiBold }
 
     // ---------------------------------------------------------------- page de connexion
     Item {
