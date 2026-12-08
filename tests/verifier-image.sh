@@ -51,7 +51,7 @@ check "application du thème (script)"        bash -c 'test -x /usr/libexec/smok
 check "widgets Énergie et Aujourd'hui"       test -s /usr/share/plasma/plasmoids/org.smoky.aujourdhui/contents/ui/main.qml -a -s /usr/share/plasma/plasmoids/org.smoky.energie/contents/ui/main.qml
 check "script des widgets du bureau"         test -s /usr/share/plasma/shells/org.kde.plasma.desktop/contents/updates/smoky-widgets.js
 check "écran de connexion SMOKY choisi"        grep -q "Current=smoky" /etc/sddm.conf.d/zz-smoky.conf
-check "thème SDDM SMOKY (Qt 6)"              bash -c 'grep -q QtVersion=6 /usr/share/sddm/themes/smoky/metadata.desktop && ls /usr/bin/sddm-greeter* >/dev/null'
+check "thème SDDM SMOKY (Qt 6)"              bash -c 'grep -q QtVersion=6 /usr/share/sddm/themes/smoky/metadata.desktop && find /usr/bin /usr/libexec -name "sddm-greeter*" | grep -q .'
 check "aucun autre thème SDDM imposé"         bash -c '! grep -rs "^Current=" /etc/sddm.conf | grep -v smoky'
 check "lsusb / lspci (diagnostic XG Mobile)"  bash -c 'command -v lsusb && command -v lspci'
 check "SMOKY BUDGET installé"                 bash -c 'test -x /usr/bin/smoky-budget && test -s /usr/share/applications/smoky-budget.desktop && test -s /usr/share/icons/hicolor/scalable/apps/smoky-budget.svg'
