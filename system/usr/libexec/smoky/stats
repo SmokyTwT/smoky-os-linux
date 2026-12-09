@@ -1,0 +1,163 @@
+#!/usr/bin/python3
+"""SMOKY OS — mesures pour le panneau Énergie / Performance et la barre du haut (JSON sur la sortie).
+
+    stats            applis les plus gourmandes (processeur), sans réveiller la carte graphique
+    stats --gpu-seul seulement le GPU (barre du haut), sans toucher au calcul des applis
+    stats --gpu      + RTX 3080 du XG Mobile via nvidia-smi : température, watts, fréquence, VRAM,
+                       charge, applis qui l'utilisent — SEULEMENT en BEAST : interroger le GPU le réveille.
+
+Le % processeur est calculé entre deux appels (état gardé dans $XDG_RUNTIME_DIR), sans attente.
+Honnête : Linux ne mesure pas la consommation par appli, on affiche donc la part de processeur.
+"""
+import json
+import os
+import subprocess
+import sys
+import time
+import xml.etree.ElementTree as ET
+from pathlib import Path
+
+PROC = Path(os.environ.get("SMOKY_PROC", "/proc"))
+STATE = Path(os.environ.get("XDG_RUNTIME_DIR", "/tmp")) / "smoky-stats.json"
+HZ = os.sysconf("SC_CLK_TCK") if hasattr(os, "sysconf") else 100
+NAMES = {  # nom technique → nom affiché
+    "firefox": "Navigateur", "firefox-bin": "Navigateur", "Isolated Web Co": "Navigateur", "Web Content": "Navigateur",
+    "kwin_wayland": "Affichage (KWin)", "plasmashell": "Bureau (Plasma)", "konsole": "Terminal", "kate": "Éditeur",
+    "steam": "Steam", "steamwebhelper": "Steam", "Xwayland": "Applis X11", "baloo_file": "Indexation",
+    "systemsettings": "Paramètres", "discover": "Logithèque", "spectacle": "Capture d'écran",
+}
+SMOKY = {"smoky_notes": "SMOKY Notes", "smoky_planner": "SMOKY Planner", "smoky_campus": "SMOKY Campus",
+         "smoky_budget": "SMOKY Budget", "smoky_fichiers": "SMOKY Fichiers", "smoky_visionneuse": "SMOKY Visionneuse",
+         "smoky_helper": "SMOKY Helper", "smoky-helper": "SMOKY Helper"}
+
+
+def friendly(pid: str, comm: str) -> str:
+    try:
+        cmd = (PROC / pid / "cmdline").read_bytes().replace(b"\0", b" ").decode(errors="ignore")
+    except OSError:
+        cmd = ""
+    for key, name in SMOKY.items():
+        if key in cmd:
+            return name
+    if comm.startswith("python") and cmd:
+        args = cmd.split()
+        if "-m" in args and args.index("-m") + 1 < len(args):
+            return args[args.index("-m") + 1]
+        scripts = [a for a in args[1:] if a.endswith(".py") or "/" in a]
+        return Path(scripts[0]).name if scripts else comm
+    return NAMES.get(comm, comm)
+
+
+def cpu_snapshot() -> dict:
+    snap = {}
+    for d in PROC.iterdir():
+        if not d.name.isdigit():
+            continue
+        try:
+            raw = (d / "stat").read_text()
+        except OSError:
+            continue
+        comm = raw[raw.index("(") + 1:raw.rindex(")")]
+        f = raw[raw.rindex(")") + 2:].split()
+        snap[d.name] = (comm, int(f[11]) + int(f[12]))          # utime + stime (tics)
+    return snap
+
+
+def top_cpu(n=3) -> list:
+    now = time.monotonic()
+    snap = cpu_snapshot()
+    try:
+        prev = json.loads(STATE.read_text())
+    except (OSError, ValueError):
+        prev = {}
+    try:
+        STATE.write_text(json.dumps({"t": now, "p": {k: v[1] for k, v in snap.items()}}))
+    except OSError:
+        pass
+    dt = now - prev.get("t", now)
+    if dt <= 0.2:
+        return []
+    ncpu = os.cpu_count() or 1
+    per = {}
+    for pid, (comm, ticks) in snap.items():
+        before = prev.get("p", {}).get(pid)
+        if before is None or ticks < before:
+            continue
+        share = (ticks - before) / HZ / dt / ncpu * 100
+        if share > 0:
+            name = friendly(pid, comm)
+            per[name] = per.get(name, 0) + share
+    best = sorted(per.items(), key=lambda kv: -kv[1])[:n]
+    return [{"name": k, "val": (f"{v:.1f}".replace(".", ",") if v < 10 else f"{v:.0f}") + " %"} for k, v in best if v >= 0.1]
+
+
+def gpu() -> dict | None:
+    try:
+        out = subprocess.run(["nvidia-smi", "-q", "-x"], capture_output=True, text=True, timeout=4).stdout
+        root = ET.fromstring(out)
+    except (OSError, ET.ParseError, subprocess.SubprocessError):
+        return None
+    best = None
+    for g in root.findall("gpu"):
+        name = g.findtext("product_name", "")
+        if best is None or "3080" in name:                # XG Mobile en priorité sur la 3050 Ti
+            best = g
+    if best is None:
+        return None
+
+    def num(path):
+        t = (best.findtext(path) or "").split()
+        try:
+            return float(t[0])
+        except (IndexError, ValueError):
+            return None
+
+    procs = []
+    for p in best.findall("processes/process_info"):
+        mem = (p.findtext("used_memory") or "").split()
+        pid = p.findtext("pid") or ""
+        comm = Path(p.findtext("process_name") or "?").name
+        try:
+            mib = float(mem[0])
+        except (IndexError, ValueError):
+            mib = 0
+        procs.append({"name": friendly(pid, comm), "mib": mib})
+    agg = {}
+    for p in procs:
+        agg[p["name"]] = agg.get(p["name"], 0) + p["mib"]
+    top = sorted(agg.items(), key=lambda kv: -kv[1])[:3]
+    power = num("gpu_power_readings/power_draw") or num("power_readings/power_draw")
+    return {
+        "name": best.findtext("product_name", "GPU").replace("NVIDIA GeForce ", ""),
+        "temp": num("temperature/gpu_temp"), "power": power, "clock": num("clocks/graphics_clock"),
+        "util": num("utilization/gpu_util"), "mem_used": num("fb_memory_usage/used"), "mem_total": num("fb_memory_usage/total"),
+        "procs": [{"name": k, "val": (f"{v / 1024:.1f}".replace(".", ",") + " Go") if v >= 1024 else f"{v:.0f} Mo"} for k, v in top],
+    }
+
+
+def gpu_cached(max_age=2.5):
+    """Le panneau et la barre demandent le GPU en même temps : un seul nvidia-smi toutes les 2,5 s."""
+    cache = STATE.with_name("smoky-stats-gpu.json")
+    try:
+        if time.time() - cache.stat().st_mtime < max_age:
+            return json.loads(cache.read_text())
+    except (OSError, ValueError):
+        pass
+    g = gpu()
+    try:
+        cache.write_text(json.dumps(g))
+    except OSError:
+        pass
+    return g
+
+
+def main():
+    out = {} if "--gpu-seul" in sys.argv else {"top": top_cpu()}
+    if "--gpu" in sys.argv or "--gpu-seul" in sys.argv:
+        out["gpu"] = gpu_cached()
+    print(json.dumps(out, ensure_ascii=False))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

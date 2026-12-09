@@ -195,6 +195,47 @@ ICON_NAMES = {
     "start": ["start-here", "start-here-kde", "start-here-kde-plasma"],
 }
 
+# ---------- icônes du dock, style de la maquette : tuile de verre clair + icône au trait blanc ----------
+DOCK_PATHS = {   # tracés de la maquette (grille 24)
+    "notes": "M4 20h4L19 9l-4-4L4 16v4zM14 6l4 4",
+    "planner": "M4 6h16v14H4zM4 10h16M8 3v5M16 3v5",
+    "budget": "M3 8h18v11H3zM16 13.5h2M5 8l3-4h8l3 4",
+    "campus": "M2 9l10-5 10 5-10 5zM6 11v5c3 2 9 2 12 0v-5",
+    "files": "M3 6h6l2 2h10v11H3z",
+    "web": "M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18zM3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18",
+    "term": "M4 5h16v14H4zM7 10l3 2-3 2M12 15h5",
+    "gear": "M12 9a3 3 0 1 0 0 6a3 3 0 1 0 0-6zM12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M5 19l2-2M17 7l2-2",
+    "helper": "M13 2L4 14h7l-1 8 9-12h-7z",
+    "viewer": "M3 5h18v14H3zM3 16l5-5 4 4 3-3 6 6M16 9h.01",
+}
+DOCK_NAMES = {
+    "notes": ["smoky-notes"], "planner": ["smoky-planner"], "budget": ["smoky-budget"], "campus": ["smoky-campus"],
+    "files": ["smoky-fichiers", "system-file-manager", "org.kde.dolphin"],
+    "web": ["web-browser", "firefox", "org.mozilla.firefox"],
+    "term": ["utilities-terminal", "org.kde.konsole"],
+    "gear": ["preferences-system", "systemsettings"],
+    "helper": ["smoky-helper"], "viewer": ["smoky-visionneuse"],
+}
+
+
+def dock_icon(path_d: str) -> str:
+    # tuile 128 : comme la maquette (56 px, rayon 16, icône 26 px, trait 1,5) mise à l'échelle 128/56
+    k = 128 / 56
+    icon = 26 * k
+    off = (128 - icon) / 2
+    sc = icon / 24
+    return f"""<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128">
+<defs>
+<linearGradient id="t" x1="0" y1="0" x2="0.45" y2="1"><stop offset="0" stop-color="#ffffff" stop-opacity="0.16"/><stop offset="1" stop-color="#ffffff" stop-opacity="0.03"/></linearGradient>
+<linearGradient id="r" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffffff" stop-opacity="0.22"/><stop offset="0.08" stop-color="#ffffff" stop-opacity="0.13"/><stop offset="1" stop-color="#ffffff" stop-opacity="0.10"/></linearGradient>
+</defs>
+<rect x="1.5" y="1.5" width="125" height="125" rx="{16 * k:.1f}" fill="#141418" fill-opacity="0.55"/>
+<rect x="1.5" y="1.5" width="125" height="125" rx="{16 * k:.1f}" fill="url(#t)" stroke="url(#r)" stroke-width="2.3"/>
+<g transform="translate({off:.2f} {off:.2f}) scale({sc:.4f})" fill="none" stroke="#EDEDF0" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="{path_d}"/></g>
+</svg>
+"""
+
+
 INDEX = """[Icon Theme]
 Name=Smoky
 Comment=Tuiles de verre fumé de SMOKY OS (le reste vient de Breeze sombre)
@@ -238,6 +279,13 @@ def main():
             (d / f"{n}.svg").write_text(svg)
     for src in sorted(HICOLOR.glob("smoky-*.svg")):
         (apps / src.name).write_text(src.read_text())
+    # dock façon maquette : remplace les tuiles des applis du dock (thème Smoky et icônes des applis SMOKY)
+    for key, names in DOCK_NAMES.items():
+        svg = dock_icon(DOCK_PATHS[key])
+        for n in names:
+            (apps / f"{n}.svg").write_text(svg)
+            if n.startswith("smoky-"):
+                (HICOLOR / f"{n}.svg").write_text(svg)
     print("thème et icônes générés")
 
 

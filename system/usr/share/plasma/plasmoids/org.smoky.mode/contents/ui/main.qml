@@ -1,31 +1,36 @@
-// Mode SMOKY : pastille de la barre du haut (comme sur la maquette).
-// Lit l'état publié par smokyd (/run/smoky/state.json) toutes les 2 s ; un clic ouvre SMOKY Helper.
-// Bleu glacier = SILENT, blanc = SECTEUR, braise qui pulse = BEAST.
+// Barre du haut SMOKY (maquette) : pastille du mode + mesure + batterie.
+//   SILENT  ● SILENT   CPU 46 °C   78 % · 6 h 40
+//   BEAST   ● BEAST    GPU 62 °C · 148 W   Secteur · 100 %      (le point pulse en BEAST)
+// Données : /run/smoky/state.json (smokyd) ; GPU via /usr/libexec/smoky/stats --gpu-seul, seulement en BEAST.
+// Un clic ouvre SMOKY Helper.
 import QtQuick
 import QtQuick.Layouts
 import org.kde.plasma.plasmoid
 import org.kde.plasma.plasma5support as P5Support
+import Smoky
 
 PlasmoidItem {
     id: root
 
     property var st: ({})
+    property var gpu: null
     readonly property string mode: st.mode ? st.mode : "SMOKY"
+    readonly property bool beast: mode === "BEAST"
     readonly property var bat: st.battery ? st.battery : ({})
-    readonly property color accent: mode === "BEAST" ? "#FF6A45" : (mode === "SILENT" ? "#9FB8FF" : "#E8E8EC")
-    readonly property string battery: bat.percent !== undefined ? bat.percent + " %" : ""
+    readonly property color accent: beast ? Theme.ember : Theme.glacier
 
-    function remaining(m) {
-        return (m === null || m === undefined) ? "" : Math.floor(m / 60) + " h " + ("0" + (m % 60)).slice(-2)
-    }
+    function hm(m) { return Math.floor(m / 60) + " h " + ("0" + (m % 60)).slice(-2) }
+    readonly property string stat: beast
+        ? (gpu ? "GPU " + Math.round(gpu.temp) + " °C" + (gpu.power ? " · " + Math.round(gpu.power) + " W" : "") : "GPU …")
+        : (st.cpu_temp_c !== undefined && st.cpu_temp_c !== null ? "CPU " + st.cpu_temp_c + " °C" : "")
+    readonly property string battery: bat.percent === undefined ? ""
+        : (st.on_ac ? "Secteur · " + bat.percent + " %" : bat.percent + " %" + (bat.minutes_left ? " · " + hm(bat.minutes_left) : ""))
+
     function describe() {
-        if (!st.mode)
-            return "smokyd ne répond pas"
-        var t = st.on_ac ? "Sur secteur" : "Sur batterie" + (bat.minutes_left ? " · ≈ " + remaining(bat.minutes_left) : "")
-        if (st.egpu_enabled)
-            t += "\nXG Mobile RTX 3080 actif"
-        else if (st.hint === "xg_detected")
-            t += "\nXG Mobile branché : clic pour passer en BEAST"
+        if (!st.mode) return "smokyd ne répond pas"
+        var t = st.on_ac ? "Sur secteur" : "Sur batterie"
+        if (st.egpu_enabled) t += "\nXG Mobile RTX 3080 actif"
+        else if (st.hint === "xg_detected") t += "\nXG Mobile branché : choisis BEAST"
         return t + "\nClic : SMOKY Helper"
     }
 
@@ -34,19 +39,21 @@ PlasmoidItem {
     toolTipSubText: describe()
 
     P5Support.DataSource {
-        id: smokyState
         engine: "executable"
         connectedSources: ["cat /run/smoky/state.json"]
         interval: 2000
         onNewData: function (sourceName, data) {
-            try {
-                root.st = JSON.parse(data["stdout"])
-            } catch (e) {
-                root.st = ({})
-            }
+            try { root.st = JSON.parse(data["stdout"]) } catch (e) { root.st = ({}) }
         }
     }
-
+    P5Support.DataSource {
+        engine: "executable"
+        connectedSources: root.beast ? ["/usr/libexec/smoky/stats --gpu-seul"] : []
+        interval: 3000
+        onNewData: function (sourceName, data) {
+            try { root.gpu = JSON.parse(data["stdout"]).gpu } catch (e) { root.gpu = null }
+        }
+    }
     P5Support.DataSource {
         id: launcher
         engine: "executable"
@@ -55,53 +62,77 @@ PlasmoidItem {
 
     compactRepresentation: Item {
         id: compact
-        Layout.minimumWidth: pill.width + 8
-        Layout.preferredWidth: pill.width + 8
-        Layout.maximumWidth: pill.width + 8
+        readonly property real w: row.implicitWidth + 12
+        Layout.minimumWidth: w
+        Layout.preferredWidth: w
+        Layout.maximumWidth: w
         Layout.fillHeight: true
 
-        Rectangle {
-            id: pill
+        Row {
+            id: row
             anchors.centerIn: parent
-            height: 24
-            width: row.implicitWidth + 22
-            radius: 12
-            color: Qt.rgba(root.accent.r, root.accent.g, root.accent.b, area.containsMouse ? 0.24 : 0.13)
-            border.width: 1
-            border.color: Qt.rgba(root.accent.r, root.accent.g, root.accent.b, 0.6)
-            Behavior on color { ColorAnimation { duration: 300 } }
+            spacing: 14
 
-            Row {
-                id: row
-                anchors.centerIn: parent
-                spacing: 7
-                Rectangle {
-                    width: 7; height: 7; radius: 4
-                    anchors.verticalCenter: parent.verticalCenter
-                    color: root.accent
-                    SequentialAnimation on opacity {
-                        running: root.mode === "BEAST" || root.st.hint === "xg_detected"
-                        loops: Animation.Infinite
-                        NumberAnimation { to: 0.3; duration: 800 }
-                        NumberAnimation { to: 1; duration: 800 }
+            Rectangle {
+                id: pill
+                anchors.verticalCenter: parent.verticalCenter
+                height: 24
+                width: pillRow.implicitWidth + 24
+                radius: 12
+                color: Theme.alpha(root.accent, area.containsMouse ? 0.22 : (root.beast ? 0.14 : 0.08))
+                border.width: 1
+                border.color: Theme.alpha(root.accent, root.beast ? 0.55 : 0.35)
+                Behavior on color { ColorAnimation { duration: 300 } }
+                Row {
+                    id: pillRow
+                    anchors.centerIn: parent
+                    spacing: 8
+                    Item {
+                        width: 7; height: 7
+                        anchors.verticalCenter: parent.verticalCenter
+                        Rectangle {   // halo
+                            anchors.centerIn: parent; width: 15; height: 15; radius: 8
+                            color: Theme.alpha(root.accent, 0.35)
+                            opacity: dot.opacity * 0.8
+                        }
+                        Rectangle {
+                            id: dot
+                            anchors.fill: parent; radius: 4
+                            color: root.accent
+                            SequentialAnimation on opacity {
+                                running: root.beast || root.st.hint === "xg_detected"
+                                loops: Animation.Infinite
+                                NumberAnimation { to: 0.35; duration: 800; easing.type: Easing.InOutSine }
+                                NumberAnimation { to: 1; duration: 800; easing.type: Easing.InOutSine }
+                            }
+                        }
+                    }
+                    Text {
+                        anchors.verticalCenter: parent.verticalCenter
+                        text: root.mode
+                        color: Theme.ink
+                        font.family: Theme.display
+                        font.pixelSize: 11
+                        font.letterSpacing: 1.3
+                        font.weight: Font.Medium
                     }
                 }
-                Text {
-                    anchors.verticalCenter: parent.verticalCenter
-                    text: root.mode
-                    color: "#F2F2F4"
-                    font.pixelSize: 11
-                    font.letterSpacing: 1.5
-                    font.family: "Fredoka"
-                    font.weight: Font.DemiBold
-                }
-                Text {
-                    anchors.verticalCenter: parent.verticalCenter
-                    visible: root.battery !== ""
-                    text: root.battery
-                    color: "#B8B8C0"
-                    font.pixelSize: 11
-                }
+            }
+            Text {
+                anchors.verticalCenter: parent.verticalCenter
+                visible: text !== ""
+                text: root.stat
+                color: "#C8C8CE"
+                font.family: Theme.text
+                font.pixelSize: 13
+            }
+            Text {
+                anchors.verticalCenter: parent.verticalCenter
+                visible: text !== ""
+                text: root.battery
+                color: "#E6E6EA"
+                font.family: Theme.text
+                font.pixelSize: 13
             }
         }
 

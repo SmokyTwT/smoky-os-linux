@@ -10,9 +10,10 @@ Item {
     function disconnectSource(s) {}
     property var launched: []
     function deliver(s) {
-        var out = ""
-        for (var k in stubFiles) if (s.indexOf(k) >= 0) out = stubFiles[k]
+        var out = "", best = -1
+        for (var k in stubFiles) if (s.indexOf(k) >= 0 && k.length > best) { out = stubFiles[k]; best = k.length }   // la clé la plus précise
         newData(s, { "stdout": out, "exit code": 0 })
     }
-    Timer { running: true; interval: 30; onTriggered: { for (var i = 0; i < ds.connectedSources.length; i++) ds.deliver(ds.connectedSources[i]) } }
+    onConnectedSourcesChanged: tick.restart()
+    Timer { id: tick; running: true; interval: 30; onTriggered: { for (var i = 0; i < ds.connectedSources.length; i++) ds.deliver(ds.connectedSources[i]) } }
 }

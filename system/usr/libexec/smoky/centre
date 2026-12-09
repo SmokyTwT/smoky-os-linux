@@ -1,0 +1,120 @@
+#!/usr/bin/python3
+"""SMOKY OS — centre de contrôle (barre du haut) : lecture et réglages, sans droits administrateur.
+
+    centre etat            JSON : Wi-Fi, Bluetooth, luminosité, fréquence d'écran
+    centre wifi on|off     NetworkManager (nmcli)
+    centre bt on|off       BlueZ (bluetoothctl ; rfkill débloqué si besoin)
+    centre lum <0-100>     luminosité de l'écran via logind (autorisé pour l'utilisateur de la session)
+    centre hz <n>          fréquence d'écran (même code que SMOKY Helper : smoky-helper --taux)
+"""
+import glob
+import json
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+SYS = os.environ.get("SMOKY_SYSFS_ROOT", "")
+ENV = {**os.environ, "LC_ALL": "C"}
+
+
+def run(cmd, timeout=4):
+    try:
+        r = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout, env=ENV)
+        return r.returncode, r.stdout
+    except (OSError, subprocess.SubprocessError):
+        return 127, ""
+
+
+def wifi():
+    rc, out = run(["nmcli", "-t", "-f", "WIFI", "general"])
+    if rc != 0:
+        return {"present": False}
+    on = out.strip() == "enabled"
+    ssid = ""
+    if on:
+        _, lst = run(["nmcli", "-t", "-f", "ACTIVE,SSID", "device", "wifi"])
+        for line in lst.splitlines():
+            if line.startswith("yes:"):
+                ssid = line[4:].replace("\\:", ":")
+                break
+    return {"present": True, "on": on, "ssid": ssid}
+
+
+def bluetooth():
+    rc, out = run(["bluetoothctl", "show"])
+    if rc != 0 or "Controller" not in out:
+        return {"present": False}
+    on = "Powered: yes" in out
+    dev = ""
+    if on:
+        _, lst = run(["bluetoothctl", "devices", "Connected"])
+        names = [l.split(" ", 2)[2] for l in lst.splitlines() if l.startswith("Device ") and len(l.split(" ", 2)) == 3]
+        dev = names[0] + (f" +{len(names) - 1}" if len(names) > 1 else "") if names else ""
+    return {"present": True, "on": on, "device": dev}
+
+
+def backlight():
+    for d in sorted(glob.glob(f"{SYS}/sys/class/backlight/*")):
+        try:
+            cur, mx = int(Path(d, "brightness").read_text()), int(Path(d, "max_brightness").read_text())
+            if mx > 0:
+                return Path(d).name, cur, mx
+        except (OSError, ValueError):
+            continue
+    return None, 0, 0
+
+
+def screen():
+    rc, out = run(["kscreen-doctor", "-j"], timeout=6)
+    try:
+        outputs = json.loads(out).get("outputs", []) if rc == 0 else []
+    except ValueError:
+        outputs = []
+    for o in outputs:
+        if not o.get("enabled"):
+            continue
+        modes = {m["id"]: m for m in o.get("modes", [])}
+        cur = modes.get(o.get("currentModeId"))
+        if not cur:
+            continue
+        size = cur.get("size", {})
+        rates = sorted({round(m["refreshRate"]) for m in modes.values() if m.get("size") == size})
+        return {"present": True, "output": o.get("name"), "hz": round(cur["refreshRate"]), "rates": rates}
+    return {"present": False}
+
+
+def etat():
+    name, cur, mx = backlight()
+    return {"wifi": wifi(), "bt": bluetooth(), "screen": screen(),
+            "brightness": {"present": bool(name), "pct": round(cur * 100 / mx) if mx else 0}}
+
+
+def main(argv):
+    if not argv or argv[0] == "etat":
+        print(json.dumps(etat(), ensure_ascii=False))
+        return 0
+    cmd, arg = argv[0], (argv[1] if len(argv) > 1 else "")
+    if cmd == "wifi" and arg in ("on", "off"):
+        rc, _ = run(["nmcli", "radio", "wifi", arg])
+    elif cmd == "bt" and arg in ("on", "off"):
+        if arg == "on":
+            run(["rfkill", "unblock", "bluetooth"])
+        rc, _ = run(["bluetoothctl", "power", arg])
+    elif cmd == "lum" and arg.isdigit():
+        name, _, mx = backlight()
+        if not name:
+            print("err pas de réglage de luminosité"); return 1
+        value = max(1, round(min(100, int(arg)) * mx / 100))      # jamais 0 : écran noir
+        rc, _ = run(["busctl", "call", "org.freedesktop.login1", "/org/freedesktop/login1/session/auto",
+                     "org.freedesktop.login1.Session", "SetBrightness", "ssu", "backlight", name, str(value)])
+    elif cmd == "hz" and arg.isdigit():
+        rc, _ = run(["smoky-helper", "--taux", arg], timeout=10)
+    else:
+        print(__doc__); return 64
+    print("ok" if rc == 0 else f"err {cmd} {arg} : refusé")
+    return 0 if rc == 0 else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

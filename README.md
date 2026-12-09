@@ -3,7 +3,7 @@
 Système d'exploitation personnel pour **ASUS ROG Flow Z13 (GZ301ZE)** et **XG Mobile RTX 3080 (GC31S)**.
 Image Fedora atomique (bootc) avec KDE Plasma / KWin, pilote NVIDIA et SMOKY Helper.
 
-> Version 0.18 : SMOKY VISIONNEUSE (photos et PDF). 0.17 : fenêtres aux coins arrondis (effet KWin compilé par SMOKY OS). 0.16 : SMOKY FICHIERS remplace Dolphin, tri des applis de base. 0.15 : widgets qui se commandent au doigt (mode, limite de charge, devoirs à cocher), interface plus arrondie, une seule fenêtre par appli, pastille réparée. 0.14 : système de design partagé (module QML « Smoky »). 0.13 : démarrage surveillé avec retour arrière automatique après une mise à jour ratée. 0.12 : menu de démarrage chrome liquide, débranchement guidé du XG Mobile. 0.11 : identité « chrome liquide » (logo, typo Nunito + Fredoka). 0.10 : écran de connexion SMOKY. 0.9 : SMOKY BUDGET et mises à jour automatiques. Depuis la 0.8 : bureau façon maquette (verre fumé, widgets Énergie et Aujourd'hui, fenêtres à boutons à gauche),
+> Version 0.19 : bureau fidèle à la maquette (barre, centre de contrôle, panneau Performance, dock). 0.18 : SMOKY VISIONNEUSE (photos et PDF). 0.17 : fenêtres aux coins arrondis (effet KWin compilé par SMOKY OS). 0.16 : SMOKY FICHIERS remplace Dolphin, tri des applis de base. 0.15 : widgets qui se commandent au doigt (mode, limite de charge, devoirs à cocher), interface plus arrondie, une seule fenêtre par appli, pastille réparée. 0.14 : système de design partagé (module QML « Smoky »). 0.13 : démarrage surveillé avec retour arrière automatique après une mise à jour ratée. 0.12 : menu de démarrage chrome liquide, débranchement guidé du XG Mobile. 0.11 : identité « chrome liquide » (logo, typo Nunito + Fredoka). 0.10 : écran de connexion SMOKY. 0.9 : SMOKY BUDGET et mises à jour automatiques. Depuis la 0.8 : bureau façon maquette (verre fumé, widgets Énergie et Aujourd'hui, fenêtres à boutons à gauche),
 > SMOKY Helper, NOTES, PLANNER, CAMPUS, BUDGET. Installé et démarré sur le vrai Z13 ; la détection du XG Mobile reste à corriger.
 
 ## Aperçu
@@ -162,6 +162,22 @@ Construite par `.github/workflows/iso.yml` avec **image-builder** (type `bootc-i
 Anaconda vient d'un conteneur Fedora 44 (`build/installer/Containerfile`) et installe l'image SMOKY OS
 (« rechunkée »). L'ancien type `anaconda-iso` échouait : le RPM 4.19 de l'outil (CentOS) ne lit pas les paquets
 Fedora 44. Publiée en morceaux dans la Release « iso » (assemblage : `assembler-iso.bat` ou `cat`).
+
+## Bureau fidèle à la maquette (v0.19)
+
+Écarts relevés entre `docs/maquette/Main.dc.html` et le bureau réel, et comblés :
+- **Barre du haut** : « smoky » à gauche (bouton du menu), pastille du mode + mesure (`CPU 46 °C`, ou `GPU 62 °C · 148 W`
+  en BEAST) + batterie (`78 % · 6 h 40` / `Secteur · 100 %`), date `jeu. 3 déc. 01:42`, bouton du **centre de contrôle**.
+- **Centre de contrôle** (nouveau) : tuiles Wi-Fi, Bluetooth (touchées = allumer/éteindre), Mode (→ SMOKY Helper),
+  Écran (60 ↔ 120 Hz), luminosité au doigt (logind, sans droits admin), limite de charge, et en BEAST
+  **« Retirer le XG Mobile en sécurité »** (repasse sur la 3050 Ti au redémarrage).
+- **Panneau Énergie / Performance** : vraies mesures. En BEAST : watts, fréquence, température et VRAM de la RTX 3080,
+  « CHARGE GPU » (applis sur la carte, via nvidia-smi). En SILENT : « LES PLUS GOURMANDES » (part de processeur :
+  Linux ne mesure pas les watts par appli). Le GPU n'est interrogé qu'en BEAST (l'interroger le réveille).
+- **Aujourd'hui** : mise en page de la maquette (`08:00  CM · Matière / salle`, `23:59  Devoir · …` en braise).
+- **Dock** : tuiles de verre clair et icônes au trait blanc de la maquette, ordre Notes, Planner, Budget, Campus,
+  Fichiers, Navigateur, Terminal, Paramètres (les épingles personnelles sont gardées après).
+Typo : Fredoka / Nunito (choisies après la maquette, avec le style chrome liquide) au lieu d'Unbounded / Inter.
 
 ## SMOKY VISIONNEUSE (v0.18)
 

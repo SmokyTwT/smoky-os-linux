@@ -1,0 +1,15 @@
+{
+    "KPackageStructure": "Plasma/Applet",
+    "KPlugin": {
+        "Authors": [{ "Name": "Smoky" }],
+        "Category": "System Information",
+        "Description": "Centre de contrôle SMOKY : Wi-Fi, Bluetooth, mode, écran, luminosité, limite de charge, XG Mobile",
+        "Icon": "preferences-system",
+        "Id": "org.smoky.centre",
+        "License": "GPL-2.0-or-later",
+        "Name": "Centre de contrôle SMOKY",
+        "Version": "0.19",
+        "FormFactors": ["panel"]
+    },
+    "X-Plasma-API-Minimum-Version": "6.0"
+}

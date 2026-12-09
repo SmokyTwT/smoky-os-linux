@@ -1,17 +1,9 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128">
-  <defs>
-    <linearGradient id="glass" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="#1b1b20"/><stop offset="1" stop-color="#070708"/>
-    </linearGradient>
-    <linearGradient id="chrome" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0" stop-color="#ffffff"/><stop offset="0.4" stop-color="#9a9aa2"/>
-      <stop offset="0.6" stop-color="#ececf0"/><stop offset="1" stop-color="#5e5e66"/>
-    </linearGradient>
-  </defs>
-  <rect x="6" y="6" width="116" height="116" rx="28" fill="url(#glass)" stroke="#2c2c34" stroke-width="2"/>
-  <!-- toque de diplômé chromée -->
-  <path d="M64 30L108 50 64 70 20 50z" fill="url(#chrome)"/>
-  <path d="M38 60v18c8 10 44 10 52 0V60L64 72z" fill="#141418" stroke="#9a9aa2" stroke-width="2.5" stroke-linejoin="round"/>
-  <path d="M104 52v22" stroke="#9FB8FF" stroke-width="3" stroke-linecap="round"/>
-  <circle cx="104" cy="78" r="4.5" fill="#9FB8FF"/>
+<defs>
+<linearGradient id="t" x1="0" y1="0" x2="0.45" y2="1"><stop offset="0" stop-color="#ffffff" stop-opacity="0.16"/><stop offset="1" stop-color="#ffffff" stop-opacity="0.03"/></linearGradient>
+<linearGradient id="r" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffffff" stop-opacity="0.22"/><stop offset="0.08" stop-color="#ffffff" stop-opacity="0.13"/><stop offset="1" stop-color="#ffffff" stop-opacity="0.10"/></linearGradient>
+</defs>
+<rect x="1.5" y="1.5" width="125" height="125" rx="36.6" fill="#141418" fill-opacity="0.55"/>
+<rect x="1.5" y="1.5" width="125" height="125" rx="36.6" fill="url(#t)" stroke="url(#r)" stroke-width="2.3"/>
+<g transform="translate(34.29 34.29) scale(2.4762)" fill="none" stroke="#EDEDF0" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M2 9l10-5 10 5-10 5zM6 11v5c3 2 9 2 12 0v-5"/></g>
 </svg>

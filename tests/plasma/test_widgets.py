@@ -19,6 +19,11 @@ for _f in Path(os.environ.get("SMOKY_FONTS_DIR", "/usr/share/fonts/smoky")).glob
 STATE = {"mode": "BEAST", "on_ac": True, "battery": {"percent": 100, "watts": None, "minutes_left": None},
          "cpu_temp_c": 64, "cpu_mhz": 1000, "egpu_connected": True, "egpu_enabled": True, "hint": "none",
          "helper": {"profile": "auto", "gpu_current": "xg", "charge_limit": 60, "fans": "perf"}}
+GPU = {"name": "RTX 3080", "temp": 62, "power": 148, "clock": 1710, "util": 92, "mem_used": 6246, "mem_total": 16384,
+       "procs": [{"name": "Steam", "val": "5,2 Go"}, {"name": "Navigateur", "val": "310 Mo"}]}
+TOP = [{"name": "Navigateur", "val": "12 %"}, {"name": "SMOKY Notes", "val": "3,1 %"}]
+CENTRE = {"wifi": {"present": True, "on": True, "ssid": "eduroam"}, "bt": {"present": True, "on": True, "device": "Clavier"},
+          "screen": {"present": True, "output": "eDP-1", "hz": 120, "rates": [60, 120]}, "brightness": {"present": True, "pct": 55}}
 today = datetime.now().replace(second=0, microsecond=0)
 PLANNER = {"sessions": [
     {"title": "TD Allemand", "kind": "TD", "start": (today + timedelta(hours=1)).strftime("%Y-%m-%dT%H:%M"),
@@ -65,7 +70,11 @@ def load(pid, form, w, h):
     v.setColor(QColor("#101014"))
     v.engine().addImportPath(str(HERE / "stubs"))
     v.rootContext().setContextProperty("stubForm", form)
-    v.rootContext().setContextProperty("stubFiles", {"state.json": json.dumps(STATE), "planner.json": json.dumps(PLANNER)})
+    v.rootContext().setContextProperty("stubFiles", {"state.json": json.dumps(STATE), "planner.json": json.dumps(PLANNER),
+                                                      "stats --gpu-seul": json.dumps({"gpu": GPU}),
+                                                      "smoky/stats --gpu": json.dumps({"top": TOP, "gpu": GPU}),
+                                                      "smoky/stats": json.dumps({"top": TOP}),
+                                                      "centre etat": json.dumps(CENTRE)})
     errors = []
     v.statusChanged.connect(lambda s: errors.extend(e.toString() for e in v.errors()))
     v.engine().warnings.connect(lambda ws: errors.extend(x.toString() for x in ws))
@@ -90,24 +99,51 @@ class Widgets(unittest.TestCase):
         return v
 
     def test_pastille(self):
-        v = self.check("org.smoky.mode", "panel", 200, 30, "pastille")
+        v = self.check("org.smoky.mode", "panel", 520, 38, "pastille")
         self.assertEqual(v.rootObject().property("mode"), "BEAST")
 
     def test_energie(self):
-        v = self.check("org.smoky.energie", "desktop", 320, 400, "energie")
+        v = self.check("org.smoky.energie", "desktop", 300, 440, "energie")
         self.assertTrue(v.rootObject().property("beast"))
 
-    def test_energie_se_commande_au_doigt(self):
-        v, errors = load("org.smoky.energie", "desktop", 320, 400)
-        for label, cmd in (("Silent", "smokyctl profil silent"), ("80 %", "smokyctl charge 80")):
-            t = find_text(v.rootObject(), label)
+    def test_energie_beast_comme_la_maquette(self):
+        v, errors = load("org.smoky.energie", "desktop", 300, 440)
+        QTest.qWait(150)
+        r = v.rootObject()
+        self.assertEqual(r.property("bigValue"), "148 W")
+        self.assertIn("1\u202f710 MHz", r.property("bigCaption"))
+        self.assertIsNotNone(find_text(r, "CHARGE GPU"))
+        self.assertIsNotNone(find_text(r, "Steam"))
+
+    def test_energie_mode_au_doigt(self):
+        v, errors = load("org.smoky.energie", "desktop", 300, 440)
+        t = find_text(v.rootObject(), "Silent")
+        c = t.mapToScene(QPointF(t.width() / 2, t.height() / 2))
+        QTest.mouseClick(v, Qt.LeftButton, Qt.NoModifier, c.toPoint())
+        QTest.qWait(60)
+        self.assertIn("smokyctl profil silent", v._log.calls)
+        self.assertEqual(v.rootObject().property("profile"), "silent")
+
+    def test_barre_pastille_mesure_batterie(self):
+        v, errors = load("org.smoky.mode", "panel", 520, 38)
+        QTest.qWait(150)
+        r = v.rootObject()
+        self.assertEqual(r.property("stat"), "GPU 62 °C · 148 W")
+        self.assertEqual(r.property("battery"), "Secteur · 100 %")
+
+    def test_centre_de_controle(self):
+        v = self.check("org.smoky.centre", "desktop", 340, 520, "centre")
+        r = v.rootObject()
+        QTest.qWait(150)
+        for label, cmd in (("80 %", "smokyctl charge 80"), ("Wi-Fi", "/usr/libexec/smoky/centre wifi off"),
+                           ("Écran", "/usr/libexec/smoky/centre hz 60")):
+            t = find_text(r, label)
             self.assertIsNotNone(t, label)
             c = t.mapToScene(QPointF(t.width() / 2, t.height() / 2))
             QTest.mouseClick(v, Qt.LeftButton, Qt.NoModifier, c.toPoint())
             QTest.qWait(60)
             self.assertIn(cmd, v._log.calls)
-        self.assertEqual(v.rootObject().property("profile"), "silent")   # retour immédiat
-        self.assertEqual(v.rootObject().property("charge"), "80")
+        self.assertIsNotNone(find_text(r, "Retirer le XG Mobile en sécurité"))
 
     def test_aujourdhui(self):
         v = self.check("org.smoky.aujourdhui", "desktop", 320, 260, "aujourdhui")
@@ -131,7 +167,7 @@ class Widgets(unittest.TestCase):
         self.assertIn("smoky-planner afaire hw1", v._log.calls)
 
     def test_metadonnees(self):
-        for pid in ("org.smoky.mode", "org.smoky.energie", "org.smoky.aujourdhui"):
+        for pid in ("org.smoky.mode", "org.smoky.energie", "org.smoky.aujourdhui", "org.smoky.centre"):
             meta = json.loads((PLASMOIDS / pid / "metadata.json").read_text())
             self.assertEqual(meta["KPlugin"]["Id"], pid)
             self.assertEqual(meta["KPackageStructure"], "Plasma/Applet")

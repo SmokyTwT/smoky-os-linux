@@ -56,7 +56,7 @@ PlasmoidItem {
         var today = iso(root.now)
         return hw.slice(0, 3).map(function (h) {
             var d = h.due.slice(0, 10)
-            return { id: h.id, title: h.title, course: h.course, late: d < today, label: d < today ? "en retard" : d === today ? "aujourd'hui" : d === iso(new Date(root.now.getTime() + 86400000)) ? "demain" : d.slice(8, 10) + "/" + d.slice(5, 7) }
+            return { id: h.id, title: h.title, course: h.course, late: d < today, label: d < today ? "retard" : d === today ? (h.due.length > 10 ? h.due.slice(11, 16) : "auj.") : d === iso(new Date(root.now.getTime() + 86400000)) ? "dem." : d.slice(8, 10) + "/" + d.slice(5, 7) }
         })
     }
 
@@ -100,17 +100,17 @@ PlasmoidItem {
     fullRepresentation: Item {
         Layout.minimumWidth: 280
         Layout.minimumHeight: 200
-        Layout.preferredWidth: 320
-        Layout.preferredHeight: 260
+        Layout.preferredWidth: 300
+        Layout.preferredHeight: 250
 
         ColumnLayout {
             anchors.fill: parent
-            anchors.margins: 14
+            anchors.leftMargin: 20; anchors.rightMargin: 20; anchors.topMargin: 18; anchors.bottomMargin: 18
             spacing: 10
 
             RowLayout {
                 Layout.fillWidth: true
-                Text { text: "AUJOURD’HUI"; color: "#C8C8CE"; font.family: Theme.display; font.pixelSize: 12; font.letterSpacing: 2; font.weight: Font.DemiBold }
+                Text { text: "AUJOURD’HUI"; color: "#C8C8CE"; font.family: Theme.display; font.pixelSize: 13; font.letterSpacing: 1.3; font.weight: Font.Medium }
                 Item { Layout.fillWidth: true }
                 Rectangle {
                     implicitWidth: openText.implicitWidth + 22; implicitHeight: 24; radius: 12
@@ -127,17 +127,15 @@ PlasmoidItem {
                 delegate: RowLayout {
                     required property var modelData
                     Layout.fillWidth: true
-                    Layout.preferredHeight: 38
                     spacing: 12
                     Text {
-                        text: modelData.when; Layout.preferredWidth: 72
-                        color: modelData.now ? "#FF6A45" : "#8E8E96"; font.pixelSize: 13
+                        text: modelData.when; Layout.preferredWidth: modelData.when.length > 5 ? 74 : 44
+                        color: modelData.now ? Theme.ember : "#8E8E96"; font.family: Theme.text; font.pixelSize: 13
                     }
-                    Rectangle { Layout.preferredWidth: 3; Layout.preferredHeight: 32; radius: 2; color: root.colors[modelData.x.kind] || "#C8C8CE" }
                     Column {
                         Layout.fillWidth: true
-                        Text { width: parent.width; text: modelData.x.title; color: "#F2F2F4"; font.pixelSize: 14; font.weight: Font.DemiBold; elide: Text.ElideRight }
-                        Text { width: parent.width; text: modelData.x.room || modelData.x.kind; color: "#8E8E96"; font.pixelSize: 12; elide: Text.ElideRight }
+                        Text { width: parent.width; text: (modelData.x.kind && modelData.x.kind !== "Autre" ? modelData.x.kind + " · " : "") + modelData.x.title; color: Theme.ink; font.family: Theme.text; font.pixelSize: 14; font.weight: Font.DemiBold; elide: Text.ElideRight }
+                        Text { width: parent.width; visible: text !== ""; text: modelData.x.room || ""; color: "#8E8E96"; font.family: Theme.text; font.pixelSize: 12; elide: Text.ElideRight }
                     }
                 }
             }
@@ -146,26 +144,31 @@ PlasmoidItem {
                 text: "Plus de cours aujourd'hui ni demain"; color: "#8E8E96"; font.pixelSize: 13
             }
 
-            Rectangle { Layout.fillWidth: true; height: 1; color: Qt.rgba(1, 1, 1, 0.08); visible: root.homework().length > 0 }
             Repeater {
                 model: root.homework()
                 delegate: RowLayout {
                     required property var modelData
                     Layout.fillWidth: true
-                    Layout.preferredHeight: 36
-                    spacing: 10
+                    spacing: 12
+                    Text {
+                        text: modelData.label; Layout.preferredWidth: modelData.label.length > 5 ? 74 : 44
+                        color: Theme.ember; font.family: Theme.text; font.pixelSize: 13
+                    }
+                    Column {
+                        Layout.fillWidth: true
+                        Text { width: parent.width; text: "Devoir · " + modelData.title; color: Theme.ink; font.family: Theme.text; font.pixelSize: 14; font.weight: Font.DemiBold; elide: Text.ElideRight }
+                        Text { width: parent.width; visible: text !== ""; text: modelData.course || ""; color: "#8E8E96"; font.family: Theme.text; font.pixelSize: 12; elide: Text.ElideRight }
+                    }
                     // rond à cocher : devoir fait (annulable 5 s)
                     Rectangle {
-                        Layout.preferredWidth: 26; Layout.preferredHeight: 26; radius: 13
+                        Layout.preferredWidth: 24; Layout.preferredHeight: 24; radius: 12
                         color: check.pressed ? Theme.alpha(Theme.mint, 0.3) : "transparent"
-                        border.color: modelData.late ? Theme.ember : Theme.alpha("#FFFFFF", 0.35)
+                        border.color: Theme.alpha("#FFFFFF", 0.30)
                         border.width: 1.5
-                        MouseArea { id: check; anchors.fill: parent; anchors.margins: -8; onClicked: root.markDone(modelData.id) }
+                        MouseArea { id: check; anchors.fill: parent; anchors.margins: -10; onClicked: root.markDone(modelData.id) }
                         Accessible.role: Accessible.CheckBox
                         Accessible.name: "Marquer « " + modelData.title + " » comme fait"
                     }
-                    Text { text: modelData.label; Layout.preferredWidth: 62; color: modelData.late ? Theme.ember : Theme.glacier; font.family: Theme.text; font.pixelSize: 12; font.weight: Font.Bold }
-                    Text { Layout.fillWidth: true; text: modelData.title; color: Theme.ink; font.family: Theme.text; font.pixelSize: 13; elide: Text.ElideRight }
                 }
             }
             Rectangle {

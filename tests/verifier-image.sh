@@ -72,6 +72,9 @@ if [[ -f /usr/share/smoky/coins-arrondis.kwin ]]; then
 else
   echo "  info  coins arrondis : effet non compilé pour ce KWin (fenêtres non arrondies)"
 fi
+check "barre façon maquette (centre, mesures)" bash -c 'test -x /usr/libexec/smoky/stats && test -x /usr/libexec/smoky/centre && test -s /usr/share/plasma/plasmoids/org.smoky.centre/contents/ui/main.qml && test -s /usr/share/smoky/barre/smoky.png'
+check "mesures sans réveiller le GPU"          bash -c 'XDG_RUNTIME_DIR=$(mktemp -d) /usr/libexec/smoky/stats | python3 -c "import json,sys; d=json.load(sys.stdin); assert \"gpu\" not in d"'
+check "centre de contrôle : état lisible"      bash -c '/usr/libexec/smoky/centre etat | python3 -c "import json,sys; d=json.load(sys.stdin); assert set(d) >= {\"wifi\",\"bt\",\"screen\",\"brightness\"}"'
 check "SMOKY VISIONNEUSE installée"          bash -c 'test -x /usr/bin/smoky-visionneuse && grep -q "application/pdf=smoky-visionneuse" /etc/xdg/mimeapps.list'
 check "rendu PDF (QtPdf ou poppler)"         bash -c 'python3 -c "from PySide6 import QtPdf" 2>/dev/null || command -v pdftoppm'
 check "SMOKY FICHIERS installé"               bash -c 'test -x /usr/bin/smoky-fichiers && test -s /usr/share/applications/smoky-fichiers.desktop'

@@ -208,6 +208,9 @@ def main():
     lg = big.copy(); lg.thumbnail((int(W * 0.40), int(H * 0.34)), Image.LANCZOS)
     g.alpha_composite(lg, ((W - lg.width) // 2, int(H * 0.30 - lg.height / 2)))
     g.convert("RGB").save(ROOT / "system/usr/share/smoky/grub/themes/smoky/background.png", optimize=True)
+    # Bouton du menu dans la barre du haut (mot « smoky » à gauche, comme la maquette)
+    bar = ROOT / "system/usr/share/smoky/barre"; bar.mkdir(parents=True, exist_ok=True)
+    b = lg.copy(); b = b.resize((round(b.width * 56 / b.height), 56), Image.LANCZOS); b.save(bar / "smoky.png", optimize=True)
     big.save("/tmp/smoky-wordmark.png")
     print("logo chrome liquide généré")
 
