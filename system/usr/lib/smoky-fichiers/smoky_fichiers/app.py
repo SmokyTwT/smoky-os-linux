@@ -1,0 +1,599 @@
+"""SMOKY FICHIERS — gestionnaire de fichiers tactile (lien entre core.py et main.qml)."""
+from __future__ import annotations
+
+import json
+import os
+import sys
+import threading
+from pathlib import Path
+
+from PySide6.QtCore import (Property, QFileSystemWatcher, QMimeDatabase, QObject, QSize, QStandardPaths,
+                            QStorageInfo, QTimer, QUrl, Signal, Slot, Qt)
+from PySide6.QtGui import QColor, QDesktopServices, QFont, QFontDatabase, QGuiApplication, QIcon, QPainter, QPixmap
+from PySide6.QtQml import QQmlApplicationEngine
+from PySide6.QtQuick import QQuickImageProvider
+
+from . import core
+
+HERE = Path(__file__).resolve().parent
+LOGO = Path(os.environ.get("SMOKY_LOGO", "/usr/share/plymouth/themes/smoky/logo.png"))
+MIME = QMimeDatabase()
+
+
+def config_path() -> Path:
+    base = os.environ.get("XDG_CONFIG_HOME") or str(Path.home() / ".config")
+    return Path(base) / "smoky-fichiers.json"
+
+
+class IconProvider(QQuickImageProvider):
+    """image://icone/<nom> : icône du thème (Smoky → Breeze sombre), sinon une tuile neutre."""
+
+    def __init__(self):
+        super().__init__(QQuickImageProvider.Pixmap)
+
+    def requestPixmap(self, name, size, requested):
+        s = requested if requested.isValid() and requested.width() > 0 else QSize(64, 64)
+        icon = QIcon.fromTheme(name)
+        if icon.isNull() and "-" in name:
+            icon = QIcon.fromTheme(name.split("-")[0] + "-x-generic")
+        if not icon.isNull():
+            pm = icon.pixmap(s)
+            if not pm.isNull():
+                return pm
+        pm = QPixmap(s)
+        pm.fill(Qt.transparent)
+        p = QPainter(pm)
+        p.setRenderHint(QPainter.Antialiasing)
+        folder = name.startswith(("folder", "inode-directory", "user-"))
+        p.setBrush(QColor("#9FB8FF" if folder else "#2A2A32"))
+        p.setPen(Qt.NoPen)
+        p.drawRoundedRect(s.width() * 0.12, s.height() * 0.18, s.width() * 0.76, s.height() * 0.66, s.width() * 0.14, s.width() * 0.14)
+        p.end()
+        return pm
+
+
+class Files(QObject):
+    changed = Signal()
+    messageChanged = Signal()
+    clipboardChanged = Signal()
+    busyChanged = Signal()
+    placesChanged = Signal()
+    _transferDone = Signal(str, list)        # message, nouveaux chemins (depuis le fil de copie)
+    _mounted = Signal(bool, str)             # résultat du montage (depuis le fil de montage)
+
+    def __init__(self, start: str | None = None):
+        super().__init__()
+        self._path = str(Path(start or Path.home()).resolve())
+        self._back, self._forward = [], []
+        self._entries: list[core.Entry] = []
+        self._query = ""
+        self._message = ""
+        self._busy = False
+        self._clip, self._clip_move = [], False
+        cfg = self._load_cfg()
+        self._hidden = bool(cfg.get("hidden", False))
+        self._view = cfg.get("view", "grille")
+        self._sort = cfg.get("sort", "nom")
+        self._pins = [p for p in cfg.get("pins", []) if os.path.isdir(p)]
+        self._watch = QFileSystemWatcher(self)
+        self._watch.directoryChanged.connect(lambda *_: self._debounce.start())
+        self._debounce = QTimer(self, singleShot=True, interval=250, timeout=self.refresh)
+        self._transferDone.connect(self._after_transfer)
+        self._mounted.connect(self._after_mount)
+        self._drives = self._scan_drives()
+        self._drive_timer = QTimer(self, interval=4000, timeout=self._poll_drives)
+        self._drive_timer.start()
+        self.refresh()
+
+    # ------------------------------------------------------------------ réglages
+    def _load_cfg(self) -> dict:
+        try:
+            return json.loads(config_path().read_text())
+        except (OSError, ValueError):
+            return {}
+
+    def _save_cfg(self):
+        p = config_path()
+        p.parent.mkdir(parents=True, exist_ok=True)
+        tmp = p.with_suffix(".tmp")
+        tmp.write_text(json.dumps({"hidden": self._hidden, "view": self._view, "sort": self._sort, "pins": self._pins},
+                                  ensure_ascii=False, indent=1))
+        os.replace(tmp, p)
+
+    def say(self, text):
+        self._message = text
+        self.messageChanged.emit()
+
+    # ------------------------------------------------------------------ navigation
+    def _set_path(self, path, record=True):
+        path = str(Path(path).resolve())
+        if not os.path.isdir(path):
+            self.say("Ce dossier n'existe pas")
+            return False
+        if not os.access(path, os.R_OK | os.X_OK):
+            self.say("Accès refusé à ce dossier")
+            return False
+        if record and path != self._path:
+            self._back.append(self._path)
+            self._forward.clear()
+        self._path = path
+        self._query = ""
+        self.refresh()
+        return True
+
+    @Slot(str)
+    def go(self, path):
+        self._set_path(os.path.expanduser(path))
+
+    @Slot()
+    def back(self):
+        if self._back:
+            self._forward.append(self._path)
+            self._set_path(self._back.pop(), record=False)
+
+    @Slot()
+    def forward(self):
+        if self._forward:
+            self._back.append(self._path)
+            self._set_path(self._forward.pop(), record=False)
+
+    @Slot()
+    def up(self):
+        parent = str(Path(self._path).parent)
+        if parent != self._path:
+            self._set_path(parent)
+
+    @Slot()
+    def refresh(self):
+        try:
+            if self._query:
+                self._entries = core.search(self._path, self._query, show_hidden=self._hidden)
+            else:
+                self._entries = core.list_dir(self._path, self._hidden, self._sort)
+        except core.FileError as e:
+            self._entries = []
+            self.say(str(e))
+        if self._watch.directories():
+            self._watch.removePaths(self._watch.directories())
+        self._watch.addPath(self._path)
+        self.changed.emit()
+
+    @Slot(str)
+    def search(self, text):
+        self._query = text.strip()
+        self.refresh()
+
+    # ------------------------------------------------------------------ données pour l'interface
+    @Property(str, notify=changed)
+    def path(self):
+        return self._path
+
+    @Property(str, notify=changed)
+    def title(self):
+        if self._query:
+            return f"Recherche « {self._query} »"
+        home = str(Path.home())
+        if self._path == home:
+            return "Accueil"
+        return Path(self._path).name or "/"
+
+    @Property("QVariantList", notify=changed)
+    def crumbs(self):
+        p = Path(self._path)
+        home = Path.home()
+        parts = []
+        if p == home or home in p.parents:
+            parts.append({"name": "Accueil", "path": str(home)})
+            rel = p.relative_to(home).parts
+            cur = home
+        else:
+            parts.append({"name": "Système", "path": "/"})
+            rel = p.parts[1:]
+            cur = Path("/")
+        for r in rel:
+            cur = cur / r
+            parts.append({"name": r, "path": str(cur)})
+        return parts
+
+    @Property(bool, notify=changed)
+    def canBack(self):
+        return bool(self._back)
+
+    @Property(bool, notify=changed)
+    def canForward(self):
+        return bool(self._forward)
+
+    @Property("QVariantList", notify=changed)
+    def entries(self):
+        out = []
+        for e in self._entries:
+            if e.is_dir:
+                icon = "folder"
+                kind = "Dossier"
+            else:
+                mt = MIME.mimeTypeForFile(e.path, QMimeDatabase.MatchExtension)
+                icon = mt.iconName()
+                kind = mt.comment() or "Fichier"
+            ext = os.path.splitext(e.name)[1].lower()
+            thumb = QUrl.fromLocalFile(e.path).toString() if (ext in core.IMAGE_EXT and e.size < 25_000_000) else ""
+            out.append({"name": e.name, "path": e.path, "dir": e.is_dir, "hidden": e.hidden,
+                        "size": "" if e.is_dir else core.human_size(e.size),
+                        "date": core.human_date(e.mtime) if e.mtime else "",
+                        "icon": "image://icone/" + icon, "thumb": thumb, "kind": kind,
+                        "where": str(Path(e.path).parent) if self._query else ""})
+        return out
+
+    @Property(int, notify=changed)
+    def count(self):
+        return len(self._entries)
+
+    @Property("QVariantList", notify=placesChanged)
+    def places(self):
+        home = Path.home()
+        std = [("Accueil", str(home), "user-home"),
+               ("Bureau", QStandardPaths.writableLocation(QStandardPaths.DesktopLocation), "user-desktop"),
+               ("Documents", QStandardPaths.writableLocation(QStandardPaths.DocumentsLocation), "folder-documents"),
+               ("Téléchargements", QStandardPaths.writableLocation(QStandardPaths.DownloadLocation), "folder-download"),
+               ("Images", QStandardPaths.writableLocation(QStandardPaths.PicturesLocation), "folder-pictures"),
+               ("Musique", QStandardPaths.writableLocation(QStandardPaths.MusicLocation), "folder-music"),
+               ("Vidéos", QStandardPaths.writableLocation(QStandardPaths.MoviesLocation), "folder-videos")]
+        out = [{"name": n, "path": p, "icon": "image://icone/" + i, "pin": False}
+               for n, p, i in std if p and os.path.isdir(p) and (p != str(home) or n == "Accueil")]
+        seen = {o["path"] for o in out}
+        for p in self._pins:
+            if p not in seen:
+                out.append({"name": Path(p).name, "path": p, "icon": "image://icone/folder", "pin": True})
+        t = core.trash_dir()
+        out.append({"name": "Corbeille", "path": str(t), "icon": "image://icone/user-trash", "pin": False})
+        return out
+
+    @Property("QVariantList", notify=placesChanged)
+    def volumes(self):
+        out = []
+        for v in QStorageInfo.mountedVolumes():
+            root = v.rootPath()
+            if (not v.isValid() or not v.isReady() or v.bytesTotal() <= 0
+                    or not root.startswith(("/run/media/", "/media/"))):
+                continue
+            free = core.human_size(v.bytesAvailable())
+            out.append({"name": v.displayName() or Path(root).name, "path": root,
+                        "icon": "image://icone/drive-removable-media", "detail": f"{free} libres"})
+        return out
+
+    def _scan_drives(self):
+        import subprocess
+        try:
+            r = subprocess.run(["lsblk", "-J", "-b", "-o", "NAME,PATH,LABEL,FSTYPE,MOUNTPOINTS,SIZE,TYPE,PARTTYPENAME"],
+                               capture_output=True, text=True, timeout=5)
+            return core.drives_from_lsblk(json.loads(r.stdout or "{}"))
+        except (OSError, ValueError, subprocess.SubprocessError):
+            return []
+
+    def _poll_drives(self):
+        """Clé USB branchée / retirée : la colonne se met à jour (toutes les 4 s, seulement si ça change)."""
+        d = self._scan_drives()
+        if d != self._drives:
+            self._drives = d
+            self.placesChanged.emit()
+
+    @Property("QVariantList", notify=placesChanged)
+    def drives(self):
+        """Partitions non système (Windows, clés USB…), montées ou non."""
+        return self._drives
+
+    @Slot("QVariantMap")
+    def openDrive(self, drive):
+        """Ouvre une partition ; la monte d'abord si besoin (Windows : lecture seule)."""
+        import subprocess
+        if drive.get("mountpoint"):
+            self._set_path(drive["mountpoint"])
+            return
+        self._busy = True
+        self.busyChanged.emit()
+        self.say(f"Ouverture de « {drive.get('label')} »…")
+
+        def work():
+            cmd = core.mount_command(drive)
+            r = subprocess.run(cmd, capture_output=True, text=True)
+            if r.returncode != 0 and "--no-user-interaction" in cmd:
+                cmd.remove("--no-user-interaction")             # demande le mot de passe (polkit)
+                r = subprocess.run(cmd, capture_output=True, text=True)
+            self._mounted.emit(r.returncode == 0, (r.stdout + r.stderr).strip())
+
+        threading.Thread(target=work, daemon=True).start()
+
+    def _after_mount(self, ok, out):
+        self._busy = False
+        self.busyChanged.emit()
+        self._drives = self._scan_drives()
+        self.placesChanged.emit()
+        if not ok:
+            self.say("Impossible d'ouvrir ce disque : " + (out.splitlines()[-1] if out else "erreur"))
+            return
+        mp = out.split(" at ")[-1].rstrip(".") if " at " in out else ""
+        if mp and os.path.isdir(mp):
+            self._set_path(mp)
+            self.say("Disque ouvert")
+
+    @Property(bool, notify=changed)
+    def showHidden(self):
+        return self._hidden
+
+    @Slot(bool)
+    def setShowHidden(self, on):
+        self._hidden = bool(on)
+        self._save_cfg()
+        self.refresh()
+
+    @Property(str, notify=changed)
+    def view(self):
+        return self._view
+
+    @Slot(str)
+    def setView(self, v):
+        if v in ("grille", "liste"):
+            self._view = v
+            self._save_cfg()
+            self.changed.emit()
+
+    @Property(str, notify=changed)
+    def sort(self):
+        return self._sort
+
+    @Slot(str)
+    def setSort(self, s):
+        if s in ("nom", "date", "taille"):
+            self._sort = s
+            self._save_cfg()
+            self.refresh()
+
+    @Property(str, notify=messageChanged)
+    def message(self):
+        return self._message
+
+    @Property(bool, notify=busyChanged)
+    def busy(self):
+        return self._busy
+
+    @Property(int, notify=clipboardChanged)
+    def clipboardCount(self):
+        return len(self._clip)
+
+    @Property(bool, notify=clipboardChanged)
+    def clipboardMove(self):
+        return self._clip_move
+
+    @Property(bool, notify=changed)
+    def inTrash(self):
+        return Path(self._path) == core.trash_dir() or core.trash_dir() in Path(self._path).parents
+
+    # ------------------------------------------------------------------ actions
+    @Slot(str)
+    def open(self, path):
+        if os.path.isdir(path):
+            self._set_path(path)
+        elif not QDesktopServices.openUrl(QUrl.fromLocalFile(path)):
+            self.say("Aucune appli ne sait ouvrir ce fichier")
+
+    @Slot(str, result=bool)
+    def newFolder(self, name):
+        try:
+            core.new_folder(self._path, name)
+        except (core.FileError, OSError) as e:
+            self.say(str(e) if isinstance(e, core.FileError) else f"Impossible : {e.strerror}")
+            return False
+        self.say(f"Dossier « {name.strip()} » créé")
+        self.refresh()
+        return True
+
+    @Slot(str, str, result=bool)
+    def rename(self, path, name):
+        try:
+            core.rename(path, name)
+        except (core.FileError, OSError) as e:
+            self.say(str(e) if isinstance(e, core.FileError) else f"Impossible : {e.strerror}")
+            return False
+        self.refresh()
+        return True
+
+    @Slot("QVariantList")
+    def trash(self, paths):
+        ok = 0
+        for p in paths:
+            try:
+                core.move_to_trash(str(p))
+                ok += 1
+            except (core.FileError, OSError):
+                pass
+        self.say(f"{ok} élément{'s' if ok > 1 else ''} mis à la corbeille" if ok == len(paths)
+                 else f"{len(paths) - ok} élément(s) n'ont pas pu aller à la corbeille")
+        self.refresh()
+
+    @Slot("QVariantList")
+    def copy(self, paths):
+        self._clip, self._clip_move = [str(p) for p in paths], False
+        self.clipboardChanged.emit()
+        self.say(f"{len(paths)} élément{'s' if len(paths) > 1 else ''} copié{'s' if len(paths) > 1 else ''}")
+
+    @Slot("QVariantList")
+    def cut(self, paths):
+        self._clip, self._clip_move = [str(p) for p in paths], True
+        self.clipboardChanged.emit()
+        self.say(f"{len(paths)} élément{'s' if len(paths) > 1 else ''} à déplacer")
+
+    @Slot()
+    def paste(self):
+        if not self._clip or self._busy:
+            return
+        paths, move, dest = list(self._clip), self._clip_move, self._path
+        self._busy = True
+        self.busyChanged.emit()
+
+        def work():
+            try:
+                done = core.transfer(paths, dest, move)
+                msg = f"{len(done)} élément{'s' if len(done) > 1 else ''} {'déplacé' if move else 'collé'}{'s' if len(done) > 1 else ''}"
+            except (core.FileError, OSError) as e:
+                done, msg = [], (str(e) if isinstance(e, core.FileError) else f"Impossible : {e}")
+            self._transferDone.emit(msg, done)
+
+        threading.Thread(target=work, daemon=True).start()
+
+    def _after_transfer(self, msg, done):
+        if self._clip_move and done:
+            self._clip = []
+            self.clipboardChanged.emit()
+        self._busy = False
+        self.busyChanged.emit()
+        self.say(msg)
+        self.refresh()
+
+    @Slot("QVariantList")
+    def restore(self, paths):
+        n = 0
+        for p in paths:
+            try:
+                core.restore(str(p))
+                n += 1
+            except (core.FileError, OSError) as e:
+                self.say(str(e) if isinstance(e, core.FileError) else f"Impossible : {e.strerror}")
+        if n:
+            self.say(f"{n} élément{'s' if n > 1 else ''} restauré{'s' if n > 1 else ''}")
+        self.refresh()
+
+    @Slot()
+    def emptyTrash(self):
+        t = core.trash_dir()
+        info = t.parent / "info"
+        n = 0
+        for d in (t, info):
+            if d.is_dir():
+                for child in d.iterdir():
+                    try:
+                        if child.is_dir() and not child.is_symlink():
+                            import shutil
+                            shutil.rmtree(child)
+                        else:
+                            child.unlink()
+                        n += d is t
+                    except OSError:
+                        pass
+        self.say(f"Corbeille vidée ({n} élément{'s' if n > 1 else ''})")
+        self.refresh()
+
+    @Slot(str)
+    def pin(self, path):
+        if os.path.isdir(path) and path not in self._pins:
+            self._pins.append(path)
+            self._save_cfg()
+            self.placesChanged.emit()
+            self.say(f"« {Path(path).name} » ajouté aux favoris")
+
+    @Slot(str)
+    def unpin(self, path):
+        if path in self._pins:
+            self._pins.remove(path)
+            self._save_cfg()
+            self.placesChanged.emit()
+
+    @Slot(str)
+    def terminalHere(self, path):
+        import subprocess
+        for cmd in (["konsole", "--workdir", path], ["ptyxis", "--working-directory", path]):
+            try:
+                subprocess.Popen(cmd, start_new_session=True)
+                return
+            except OSError:
+                continue
+        self.say("Aucun terminal trouvé")
+
+
+def single_instance(key, args):
+    """Une seule fenêtre ; une relance avec un dossier l'ouvre dans la fenêtre existante."""
+    from PySide6.QtNetwork import QLocalServer, QLocalSocket
+    if os.environ.get("SMOKY_MULTI_INSTANCE"):
+        return False
+    name = f"{key}-{os.getuid()}"
+    sock = QLocalSocket()
+    sock.connectToServer(name)
+    if sock.waitForConnected(300):
+        sock.write(("\n".join(args) or "show").encode())
+        sock.waitForBytesWritten(500)
+        sock.disconnectFromServer()
+        return None
+    QLocalServer.removeServer(name)
+    server = QLocalServer()
+    server.listen(name)
+    return server
+
+
+def start_dir(args) -> str | None:
+    for a in args:
+        p = QUrl(a).toLocalFile() if a.startswith("file:") else a
+        if p and os.path.exists(p):
+            return p if os.path.isdir(p) else str(Path(p).parent)
+    return None
+
+
+def main():
+    app = QGuiApplication(sys.argv)
+    args = [a for a in sys.argv[1:] if not a.startswith("-")]
+    server = single_instance("smoky-fichiers", args)
+    if server is None:
+        return 0
+    for _f in sorted(Path(os.environ.get("SMOKY_FONTS_DIR", "/usr/share/fonts/smoky")).glob("*.ttf")):
+        QFontDatabase.addApplicationFont(str(_f))
+    font = QFont("Nunito")
+    font.setPointSizeF(max(10.0, app.font().pointSizeF()))
+    app.setFont(font)
+    app.setApplicationName("SMOKY FICHIERS")
+    app.setDesktopFileName("smoky-fichiers")
+    app.setWindowIcon(QIcon.fromTheme("smoky-fichiers"))
+    files = Files(start_dir(args))
+    engine = QQmlApplicationEngine()
+    for _d in (os.environ.get("SMOKY_QML_DIR"), "/usr/lib/smoky-ui/qml", str(HERE.parents[1] / "smoky-ui/qml")):
+        if _d and Path(_d, "Smoky/qmldir").exists():
+            engine.addImportPath(_d)
+            break
+    engine.addImageProvider("icone", IconProvider())
+    engine.rootContext().setContextProperty("files", files)
+    engine.rootContext().setContextProperty("logoUrl", QUrl.fromLocalFile(str(LOGO)) if LOGO.exists() else "")
+    engine.load(QUrl.fromLocalFile(str(HERE / "main.qml")))
+    if not engine.rootObjects():
+        return 1
+    if server:
+        def incoming():
+            c = server.nextPendingConnection()
+            if c:
+                c.waitForReadyRead(300)
+                msg = bytes(c.readAll()).decode(errors="ignore").split("\n")
+                c.close()
+                d = start_dir(msg)
+                if d:
+                    files.go(d)
+            w = engine.rootObjects()[0]
+            w.show()
+            w.raise_()
+            w.requestActivate()
+        server.newConnection.connect(incoming)
+    shot = os.environ.get("SMOKY_FICHIERS_SCREENSHOT")
+    if shot:
+        from shiboken6 import Shiboken
+        from PySide6.QtQuick import QQuickWindow
+
+        def capture():
+            try:
+                root = engine.rootObjects()[0]
+                Shiboken.wrapInstance(Shiboken.getCppPointer(root)[0], QQuickWindow).grabWindow().save(shot)
+            except Exception as e:  # noqa: BLE001
+                print("capture impossible :", e, file=sys.stderr)
+            app.quit()
+
+        QTimer.singleShot(int(os.environ.get("SMOKY_FICHIERS_DELAY", "1200")), capture)
+    code = app.exec()
+    del engine
+    return code
+
+
+if __name__ == "__main__":
+    sys.exit(main())

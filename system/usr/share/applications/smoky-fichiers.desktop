@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=SMOKY FICHIERS
+GenericName=Fichiers
+Comment=Parcourir, copier, ranger tes fichiers ; ouvrir Windows en lecture seule
+Exec=smoky-fichiers %U
+Icon=smoky-fichiers
+Terminal=false
+MimeType=inode/directory;
+Categories=System;FileTools;FileManager;
+Keywords=fichiers;dossiers;explorateur;documents;corbeille;windows;usb;
+StartupNotify=true

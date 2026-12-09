@@ -62,6 +62,9 @@ check "logo chrome liquide"                  test -s /usr/share/sddm/themes/smok
 check "système de design SMOKY (QML)"        bash -c 'test -s /usr/lib/smoky-ui/qml/Smoky/qmldir && test -s /usr/lib/smoky-ui/qml/Smoky/Theme.qml'
 check "module Smoky visible par Plasma"      bash -c 'test -f "$(qtpaths6 --query QT_INSTALL_QML 2>/dev/null || echo /usr/lib64/qt6/qml)/Smoky/qmldir"'
 check "cache QML vidé après mise à jour"     bash -c 'test -x /usr/libexec/smoky/purger-qmlcache && bash -n /usr/libexec/smoky/purger-qmlcache && test -L /etc/systemd/user/graphical-session-pre.target.wants/smoky-qmlcache.service'
+check "SMOKY FICHIERS installé"               bash -c 'test -x /usr/bin/smoky-fichiers && test -s /usr/share/applications/smoky-fichiers.desktop'
+check "dossiers ouverts par SMOKY FICHIERS"  grep -q "inode/directory=smoky-fichiers.desktop" /etc/xdg/mimeapps.list
+check "udisks (ouvrir clé USB / Windows)"    bash -c 'command -v udisksctl && command -v lsblk'
 check "SMOKY BUDGET installé"                 bash -c 'test -x /usr/bin/smoky-budget && test -s /usr/share/applications/smoky-budget.desktop && test -s /usr/share/icons/hicolor/scalable/apps/smoky-budget.svg'
 check "mises à jour automatiques activées"   bash -c 'systemctl is-enabled smoky-maj-auto.timer | grep -q enabled'
 check "jamais de redémarrage automatique"    bash -c '! systemctl is-enabled bootc-fetch-apply-updates.timer 2>/dev/null | grep -qx enabled'
@@ -149,6 +152,19 @@ if [[ -d /tests/sddm ]]; then
     ok "écran de connexion : $(grep -o 'Ran [0-9]* tests' "$tmp/log")"
   else
     ko "écran de connexion : tests"; grep -v propagateSizeHints "$tmp/log" | tail -25
+  fi
+fi
+rm -rf "$tmp"
+
+# SMOKY FICHIERS : opérations, corbeille, disques (Windows en lecture seule), fenêtre
+tmp=$(mktemp -d)
+if [[ -d /tests/fichiers ]]; then
+  if (cd "$tmp" && HOME="$tmp" QT_QPA_PLATFORM=offscreen SMOKY_FICHIERS_LIB=/usr/lib/smoky-fichiers PYTHONDONTWRITEBYTECODE=1 \
+        SMOKY_FICHIERS_CAPTURE="${CAPTURE_DIR:+$CAPTURE_DIR/smoky-fichiers.png}" \
+        timeout 180 python3 -m unittest discover -s /tests/fichiers) >"$tmp/log" 2>&1; then
+    ok "SMOKY FICHIERS : $(grep -o 'Ran [0-9]* tests' "$tmp/log")"
+  else
+    ko "SMOKY FICHIERS : tests"; grep -v propagateSizeHints "$tmp/log" | tail -25
   fi
 fi
 rm -rf "$tmp"

@@ -1,0 +1,4 @@
+#!/usr/bin/sh
+# SMOKY FICHIERS : gestionnaire de fichiers
+export PYTHONPATH=/usr/lib/smoky-fichiers${PYTHONPATH:+:$PYTHONPATH}
+exec /usr/bin/python3 -m smoky_fichiers.app "$@"

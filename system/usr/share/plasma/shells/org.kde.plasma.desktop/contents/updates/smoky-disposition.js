@@ -33,7 +33,7 @@
         var taches = dock.addWidget("org.kde.plasma.icontasks");
         taches.currentConfigGroup = ["General"];
         taches.writeConfig("launchers", [
-            "applications:org.kde.dolphin.desktop",
+            "applications:smoky-fichiers.desktop",
             "applications:org.mozilla.firefox.desktop",
             "applications:smoky-notes.desktop",
             "applications:smoky-planner.desktop",

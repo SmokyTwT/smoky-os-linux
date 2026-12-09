@@ -1,3 +1,7 @@
 # SMOKY OS : applications par défaut (chaque utilisateur peut les changer)
 [Default Applications]
+inode/directory=smoky-fichiers.desktop;
 x-scheme-handler/smokycampus=smoky-campus.desktop
+
+[Added Associations]
+inode/directory=smoky-fichiers.desktop;
