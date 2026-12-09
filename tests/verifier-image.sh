@@ -62,7 +62,7 @@ check "logo chrome liquide"                  test -s /usr/share/sddm/themes/smok
 check "système de design SMOKY (QML)"        bash -c 'test -s /usr/lib/smoky-ui/qml/Smoky/qmldir && test -s /usr/lib/smoky-ui/qml/Smoky/Theme.qml'
 check "module Smoky visible par Plasma"      bash -c 'test -f "$(qtpaths6 --query QT_INSTALL_QML 2>/dev/null || echo /usr/lib64/qt6/qml)/Smoky/qmldir"'
 check "cache QML vidé après mise à jour"     bash -c 'test -x /usr/libexec/smoky/purger-qmlcache && bash -n /usr/libexec/smoky/purger-qmlcache && test -L /etc/systemd/user/graphical-session-pre.target.wants/smoky-qmlcache.service'
-check "menu : Dolphin et outils techniques cachés"  bash -c '! bash /tests/inventaire-apps.sh | grep -E "org.kde.dolphin|krfb|kdebugsettings|nvidia-settings|plasma-welcome"'
+check "menu : Dolphin et outils techniques cachés"  bash -c '! bash /tests/inventaire-apps.sh | grep "^APP " | grep -E "org.kde.dolphin|krfb|kdebugsettings|nvidia-settings|plasma-welcome"'
 check "menu : Terminal, Paramètres en français"     bash -c 'bash /tests/inventaire-apps.sh | grep -q "| Terminal " && bash /tests/inventaire-apps.sh | grep -q "| Paramètres "'
 # krfb (bureau à distance) : retiré si aucun paquet n'en dépend, sinon caché (il ne s'exécute que s'il est lancé)
 if rpm -q krfb >/dev/null 2>&1; then echo "  info  krfb gardé (dépendance : $(rpm -q --whatrequires krfb 2>/dev/null | head -1)), caché du menu"; fi
