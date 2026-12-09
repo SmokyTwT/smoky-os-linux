@@ -38,7 +38,8 @@ jobs:
             -v /var/lib/containers/storage:/var/lib/containers/storage \
             quay.io/centos-bootc/bootc-image-builder:latest \
             --type anaconda-iso --rootfs btrfs --use-librepo=False \
-            "$IMAGE"
+            "$IMAGE" 2>&1 | tee /mnt/smoky/bib.log
+          test "${PIPESTATUS[0]}" -eq 0
           sudo rm -rf /mnt/smoky/store
           # L'ISO reste sur /mnt (le disque principal est trop petit pour une copie de plus)
           sudo mkdir -p /mnt/smoky/iso
@@ -46,6 +47,32 @@ jobs:
           sudo chown -R "$USER" /mnt/smoky/iso
           (cd /mnt/smoky/iso && sha256sum smoky-os.iso | tee smoky-os.iso.sha256)
           ls -lh /mnt/smoky/iso; df -h / /mnt
+
+      - name: Diagnostic en cas d'échec (quel paquet, quel fichier)
+        if: failure()
+        run: |
+          IMAGE="ghcr.io/${GITHUB_REPOSITORY,,}:latest"
+          sum=$(grep -o 'error reading from file sha256:[0-9a-f]*' /mnt/smoky/bib.log | head -1 | sed 's/.*sha256://')
+          echo "empreinte en cause : ${sum:-aucune}"
+          [ -n "$sum" ] || exit 0
+          sudo find /mnt/smoky/store -name "*$sum*" -exec ls -la {} \; -exec file {} \; | head
+          f=$(sudo find /mnt/smoky/store -name "*$sum*" -type f | head -1)
+          if [ -n "$f" ]; then sudo rpm -qp --nosignature --nodigest "$f" || true; sudo sha256sum "$f"; fi
+          # correspondance empreinte → adresse du paquet, depuis le plan de construction d'osbuild
+          sudo podman run --rm --privileged --security-opt label=type:unconfined_t \
+            -v ./iso.toml:/config.toml:ro -v /var/lib/containers/storage:/var/lib/containers/storage \
+            quay.io/centos-bootc/bootc-image-builder:latest manifest \
+            --type anaconda-iso --rootfs btrfs "$IMAGE" > /mnt/smoky/manifest.json 2>/dev/null || true
+          python3 - "$sum" <<'PY'
+          import json, sys
+          s = sys.argv[1]
+          m = json.load(open("/mnt/smoky/manifest.json"))
+          for src in m.get("sources", {}).values():
+              for k, v in src.get("items", {}).items():
+                  if s in k:
+                      print("paquet :", v if isinstance(v, str) else v.get("url"))
+          PY
+          echo "version de rpm dans l'outil :"; sudo podman run --rm --entrypoint rpm quay.io/centos-bootc/bootc-image-builder:latest --version || true
 
       - name: Découper l'ISO (morceaux de 1,9 Go) et préparer le script Windows
         run: |
