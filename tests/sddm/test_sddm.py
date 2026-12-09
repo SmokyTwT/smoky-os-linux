@@ -125,8 +125,8 @@ class Connexion(unittest.TestCase):
 
 class ChromeTextCopie(unittest.TestCase):
     def test_meme_composant_que_les_applis(self):
-        racine = Path(__file__).resolve().parents[2]
-        a = (racine / "system/usr/lib/smoky-ui/qml/Smoky/ChromeText.qml").read_text()
+        depot = Path(__file__).resolve().parents[2] / "system/usr/lib/smoky-ui/qml/Smoky/ChromeText.qml"
+        a = (depot if depot.exists() else Path("/usr/lib/smoky-ui/qml/Smoky/ChromeText.qml")).read_text()
         b = (THEME / "ChromeText.qml").read_text()
         self.assertEqual(a, b, "le thème SDDM doit embarquer la même copie de ChromeText.qml")
 
