@@ -1,0 +1,4 @@
+#!/usr/bin/sh
+# SMOKY VISIONNEUSE : photos et PDF
+export PYTHONPATH=/usr/lib/smoky-visionneuse${PYTHONPATH:+:$PYTHONPATH}
+exec /usr/bin/python3 -m smoky_visionneuse.app "$@"

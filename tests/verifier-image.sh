@@ -72,6 +72,8 @@ if [[ -f /usr/share/smoky/coins-arrondis.kwin ]]; then
 else
   echo "  info  coins arrondis : effet non compilé pour ce KWin (fenêtres non arrondies)"
 fi
+check "SMOKY VISIONNEUSE installée"          bash -c 'test -x /usr/bin/smoky-visionneuse && grep -q "application/pdf=smoky-visionneuse" /etc/xdg/mimeapps.list'
+check "rendu PDF (QtPdf ou poppler)"         bash -c 'python3 -c "from PySide6 import QtPdf" 2>/dev/null || command -v pdftoppm'
 check "SMOKY FICHIERS installé"               bash -c 'test -x /usr/bin/smoky-fichiers && test -s /usr/share/applications/smoky-fichiers.desktop'
 check "dossiers ouverts par SMOKY FICHIERS"  grep -q "inode/directory=smoky-fichiers.desktop" /etc/xdg/mimeapps.list
 check "udisks (ouvrir clé USB / Windows)"    bash -c 'command -v udisksctl && command -v lsblk'
@@ -162,6 +164,19 @@ if [[ -d /tests/sddm ]]; then
     ok "écran de connexion : $(grep -o 'Ran [0-9]* tests' "$tmp/log")"
   else
     ko "écran de connexion : tests"; grep -v propagateSizeHints "$tmp/log" | tail -25
+  fi
+fi
+rm -rf "$tmp"
+
+# SMOKY VISIONNEUSE : photos, PDF, corbeille, fenêtre
+tmp=$(mktemp -d)
+if [[ -d /tests/visionneuse ]]; then
+  if (cd "$tmp" && HOME="$tmp" QT_QPA_PLATFORM=offscreen SMOKY_VISIONNEUSE_LIB=/usr/lib/smoky-visionneuse PYTHONDONTWRITEBYTECODE=1 \
+        SMOKY_VISIONNEUSE_CAPTURE="${CAPTURE_DIR:+$CAPTURE_DIR/smoky-visionneuse.png}" \
+        timeout 180 python3 -m unittest discover -s /tests/visionneuse) >"$tmp/log" 2>&1; then
+    ok "SMOKY VISIONNEUSE : $(grep -o 'Ran [0-9]* tests' "$tmp/log")"
+  else
+    ko "SMOKY VISIONNEUSE : tests"; grep -v propagateSizeHints "$tmp/log" | tail -25
   fi
 fi
 rm -rf "$tmp"

@@ -3,7 +3,7 @@
 Système d'exploitation personnel pour **ASUS ROG Flow Z13 (GZ301ZE)** et **XG Mobile RTX 3080 (GC31S)**.
 Image Fedora atomique (bootc) avec KDE Plasma / KWin, pilote NVIDIA et SMOKY Helper.
 
-> Version 0.17 : fenêtres aux coins arrondis (effet KWin compilé par SMOKY OS). 0.16 : SMOKY FICHIERS remplace Dolphin, tri des applis de base. 0.15 : widgets qui se commandent au doigt (mode, limite de charge, devoirs à cocher), interface plus arrondie, une seule fenêtre par appli, pastille réparée. 0.14 : système de design partagé (module QML « Smoky »). 0.13 : démarrage surveillé avec retour arrière automatique après une mise à jour ratée. 0.12 : menu de démarrage chrome liquide, débranchement guidé du XG Mobile. 0.11 : identité « chrome liquide » (logo, typo Nunito + Fredoka). 0.10 : écran de connexion SMOKY. 0.9 : SMOKY BUDGET et mises à jour automatiques. Depuis la 0.8 : bureau façon maquette (verre fumé, widgets Énergie et Aujourd'hui, fenêtres à boutons à gauche),
+> Version 0.18 : SMOKY VISIONNEUSE (photos et PDF). 0.17 : fenêtres aux coins arrondis (effet KWin compilé par SMOKY OS). 0.16 : SMOKY FICHIERS remplace Dolphin, tri des applis de base. 0.15 : widgets qui se commandent au doigt (mode, limite de charge, devoirs à cocher), interface plus arrondie, une seule fenêtre par appli, pastille réparée. 0.14 : système de design partagé (module QML « Smoky »). 0.13 : démarrage surveillé avec retour arrière automatique après une mise à jour ratée. 0.12 : menu de démarrage chrome liquide, débranchement guidé du XG Mobile. 0.11 : identité « chrome liquide » (logo, typo Nunito + Fredoka). 0.10 : écran de connexion SMOKY. 0.9 : SMOKY BUDGET et mises à jour automatiques. Depuis la 0.8 : bureau façon maquette (verre fumé, widgets Énergie et Aujourd'hui, fenêtres à boutons à gauche),
 > SMOKY Helper, NOTES, PLANNER, CAMPUS, BUDGET. Installé et démarré sur le vrai Z13 ; la détection du XG Mobile reste à corriger.
 
 ## Aperçu
@@ -162,6 +162,15 @@ Construite par `.github/workflows/iso.yml` avec **image-builder** (type `bootc-i
 Anaconda vient d'un conteneur Fedora 44 (`build/installer/Containerfile`) et installe l'image SMOKY OS
 (« rechunkée »). L'ancien type `anaconda-iso` échouait : le RPM 4.19 de l'outil (CentOS) ne lit pas les paquets
 Fedora 44. Publiée en morceaux dans la Release « iso » (assemblage : `assembler-iso.bat` ou `cat`).
+
+## SMOKY VISIONNEUSE (v0.18)
+
+SMOKY OS n'avait aucune visionneuse (ni Gwenview, ni Okular). SMOKY VISIONNEUSE ouvre par défaut **photos et PDF** :
+- photos : zoom à deux doigts ou double toucher, **glisser** pour la suivante (photos du même dossier), pivoter, plein écran ;
+- PDF (cours, sujets, polycopiés) : pages rendues nettes à la taille de l'écran par QtPdf (secours : poppler),
+  défilement vertical, zoom à deux doigts, « Aller à la page » ;
+- « Dossier » ouvre SMOKY FICHIERS au bon endroit ; « Corbeille » (second toucher) utilise la même corbeille restaurable ;
+- les barres s'effacent au toucher pour laisser toute la place à l'image.
 
 ## Fenêtres aux coins arrondis (v0.17)
 

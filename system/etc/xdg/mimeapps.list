@@ -1,7 +1,27 @@
 # SMOKY OS : applications par défaut (chaque utilisateur peut les changer)
 [Default Applications]
+image/png=smoky-visionneuse.desktop;
+image/jpeg=smoky-visionneuse.desktop;
+image/webp=smoky-visionneuse.desktop;
+image/gif=smoky-visionneuse.desktop;
+image/bmp=smoky-visionneuse.desktop;
+image/svg+xml=smoky-visionneuse.desktop;
+image/tiff=smoky-visionneuse.desktop;
+image/avif=smoky-visionneuse.desktop;
+image/heic=smoky-visionneuse.desktop;
+application/pdf=smoky-visionneuse.desktop;
 inode/directory=smoky-fichiers.desktop;
 x-scheme-handler/smokycampus=smoky-campus.desktop
 
 [Added Associations]
+image/png=smoky-visionneuse.desktop;
+image/jpeg=smoky-visionneuse.desktop;
+image/webp=smoky-visionneuse.desktop;
+image/gif=smoky-visionneuse.desktop;
+image/bmp=smoky-visionneuse.desktop;
+image/svg+xml=smoky-visionneuse.desktop;
+image/tiff=smoky-visionneuse.desktop;
+image/avif=smoky-visionneuse.desktop;
+image/heic=smoky-visionneuse.desktop;
+application/pdf=smoky-visionneuse.desktop;
 inode/directory=smoky-fichiers.desktop;
