@@ -19,6 +19,6 @@ ARG SMOKY_VERSION="locale"
 
 COPY --from=smokyd /src/target/release/smokyd /src/target/release/smokyctl /usr/bin/
 COPY system/ /
-COPY build/build.sh /tmp/build.sh
+COPY build/build.sh build/apps.py /tmp/
 
 RUN SMOKY_VERSION="${SMOKY_VERSION}" bash /tmp/build.sh && rm -f /tmp/build.sh && ostree container commit

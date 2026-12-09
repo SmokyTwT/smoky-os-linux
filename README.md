@@ -3,7 +3,7 @@
 Système d'exploitation personnel pour **ASUS ROG Flow Z13 (GZ301ZE)** et **XG Mobile RTX 3080 (GC31S)**.
 Image Fedora atomique (bootc) avec KDE Plasma / KWin, pilote NVIDIA et SMOKY Helper.
 
-> Version 0.15 : widgets qui se commandent au doigt (mode, limite de charge, devoirs à cocher), interface plus arrondie, une seule fenêtre par appli, pastille réparée. 0.14 : système de design partagé (module QML « Smoky »). 0.13 : démarrage surveillé avec retour arrière automatique après une mise à jour ratée. 0.12 : menu de démarrage chrome liquide, débranchement guidé du XG Mobile. 0.11 : identité « chrome liquide » (logo, typo Nunito + Fredoka). 0.10 : écran de connexion SMOKY. 0.9 : SMOKY BUDGET et mises à jour automatiques. Depuis la 0.8 : bureau façon maquette (verre fumé, widgets Énergie et Aujourd'hui, fenêtres à boutons à gauche),
+> Version 0.16 : SMOKY FICHIERS remplace Dolphin, tri des applis de base. 0.15 : widgets qui se commandent au doigt (mode, limite de charge, devoirs à cocher), interface plus arrondie, une seule fenêtre par appli, pastille réparée. 0.14 : système de design partagé (module QML « Smoky »). 0.13 : démarrage surveillé avec retour arrière automatique après une mise à jour ratée. 0.12 : menu de démarrage chrome liquide, débranchement guidé du XG Mobile. 0.11 : identité « chrome liquide » (logo, typo Nunito + Fredoka). 0.10 : écran de connexion SMOKY. 0.9 : SMOKY BUDGET et mises à jour automatiques. Depuis la 0.8 : bureau façon maquette (verre fumé, widgets Énergie et Aujourd'hui, fenêtres à boutons à gauche),
 > SMOKY Helper, NOTES, PLANNER, CAMPUS, BUDGET. Installé et démarré sur le vrai Z13 ; la détection du XG Mobile reste à corriger.
 
 ## Aperçu
@@ -162,6 +162,25 @@ Construite par `.github/workflows/iso.yml` avec **image-builder** (type `bootc-i
 Anaconda vient d'un conteneur Fedora 44 (`build/installer/Containerfile`) et installe l'image SMOKY OS
 (« rechunkée »). L'ancien type `anaconda-iso` échouait : le RPM 4.19 de l'outil (CentOS) ne lit pas les paquets
 Fedora 44. Publiée en morceaux dans la Release « iso » (assemblage : `assembler-iso.bat` ou `cat`).
+
+## SMOKY FICHIERS (v0.16)
+
+Gestionnaire de fichiers SMOKY, pensé pour le doigt : **toucher = ouvrir, appui long = sélectionner**, barre d'actions
+en bas (Copier, Couper, Renommer, Favori, Corbeille), grille avec aperçu des images ou liste, fil d'Ariane, recherche
+dans le dossier et ses sous-dossiers, favoris, raccourcis clavier habituels (Suppr, F2, Ctrl+C/X/V, Ctrl+H…).
+- **Corbeille freedesktop** écrite à la main (compatible Dolphin), avec **Restaurer** ; « Vider » demande un second toucher.
+- **Jamais d'écrasement** : coller sur un nom pris donne « nom (2).ext » ; copier un dossier dans lui-même est refusé.
+- **Disques** : clés USB et **partition Windows ouverte en lecture seule** (udisks, mot de passe demandé si besoin).
+- Copie en tâche de fond ; le dossier se met à jour tout seul. Ouvre les dossiers par défaut (`inode/directory`).
+
+## Applis de base triées (v0.16)
+
+D'après l'inventaire de l'image (`tests/inventaire-apps.sh`, publié à chaque construction), `build/apps.py` :
+- **retire** les doublons et outils inutiles ou risqués (accueil et aide KDE, KWrite, KFind, KCharSelect, réglages de
+  débogage, **krfb = serveur de bureau à distance**) — seulement si aucun autre paquet n'en dépend, sinon il les cache ;
+- **cache** les outils techniques (Dolphin en secours, journaux, partitions, réglages NVIDIA X11 sans effet sous Wayland…) ;
+- **renomme** en français les applis du quotidien : Terminal, Paramètres, Éditeur de texte, Capture d'écran,
+  Moniteur système, Logithèque, Téléphone (KDE Connect).
 
 ## Widgets du bureau qui se commandent (v0.15)
 

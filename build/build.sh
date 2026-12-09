@@ -56,7 +56,7 @@ systemctl --global enable smoky-notify.service smoky-planner-rappels.service smo
 #    ID=fedora est gardé exprès : les outils de Fedora en dépendent.
 sed -i \
   -e 's/^NAME=.*/NAME="SMOKY OS"/' \
-  -e "s/^PRETTY_NAME=.*/PRETTY_NAME=\"SMOKY OS 0.15 (Fedora ${FEDORA})\"/" \
+  -e "s/^PRETTY_NAME=.*/PRETTY_NAME=\"SMOKY OS 0.16 (Fedora ${FEDORA})\"/" \
   -e '/^VARIANT=/d' -e '/^VARIANT_ID=/d' \
   /usr/lib/os-release
 {
@@ -94,6 +94,10 @@ for vmlinuz in /usr/lib/modules/*/vmlinuz; do
   noyaux=$((noyaux + 1))
 done
 [[ "$noyaux" -ge 1 ]] || { echo "ERREUR : aucun noyau trouvé"; exit 1; }
+
+# 6 bis. Applications de base : retirer / cacher / renommer (build/apps.py, décisions journalisées)
+python3 /tmp/apps.py
+update-desktop-database /usr/share/applications 2>/dev/null || true
 
 # 7. Ménage
 dnf5 clean all

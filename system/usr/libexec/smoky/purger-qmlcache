@@ -13,8 +13,9 @@ id=$(findmnt -no FSROOT / 2>/dev/null | grep -o 'deploy/[^/]*$' || true)
 [ -n "$id" ] || exit 0
 [ "$(cat "$marque" 2>/dev/null)" = "$id" ] && exit 0
 n=0
-for d in "$cache"/*/qmlcache "$cache"/qmlcache; do
-    [ -d "$d" ] || continue
+# ksycoca (cache du menu KDE) : même problème de dates, le menu garderait les anciens noms d'applis
+for d in "$cache"/*/qmlcache "$cache"/qmlcache "$cache"/ksycoca6_*; do
+    [ -e "$d" ] || continue
     rm -rf -- "$d" && n=$((n + 1))
 done
 mkdir -p "$(dirname "$marque")"
