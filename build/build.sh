@@ -53,7 +53,7 @@ systemctl --global enable smoky-notify.service smoky-planner-rappels.service
 #    ID=fedora est gardé exprès : les outils de Fedora en dépendent.
 sed -i \
   -e 's/^NAME=.*/NAME="SMOKY OS"/' \
-  -e "s/^PRETTY_NAME=.*/PRETTY_NAME=\"SMOKY OS 0.13 (Fedora ${FEDORA})\"/" \
+  -e "s/^PRETTY_NAME=.*/PRETTY_NAME=\"SMOKY OS 0.14 (Fedora ${FEDORA})\"/" \
   -e '/^VARIANT=/d' -e '/^VARIANT_ID=/d' \
   /usr/lib/os-release
 {

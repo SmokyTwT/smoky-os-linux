@@ -337,6 +337,13 @@ def main():
     app.setWindowIcon(QIcon.fromTheme("smoky-planner"))
     backend = Backend(m.Planner())
     engine = QQmlApplicationEngine()
+    # Système de design SMOKY partagé (module QML « Smoky » : jetons + composants)
+    for _d in (os.environ.get("SMOKY_QML_DIR"), "/usr/lib/smoky-ui/qml",
+               str(Path(__file__).resolve().parents[2] / "smoky-ui/qml"),
+               str(Path(__file__).resolve().parents[2] / "lib/smoky-ui/qml")):
+        if _d and Path(_d, "Smoky/qmldir").exists():
+            engine.addImportPath(_d)
+            break
     engine.rootContext().setContextProperty("planner", backend)
     engine.rootContext().setContextProperty("logoUrl", QUrl.fromLocalFile(str(LOGO)) if LOGO.exists() else "")
     engine.load(QUrl.fromLocalFile(str(HERE / "main.qml")))

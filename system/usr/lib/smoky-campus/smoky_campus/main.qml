@@ -2,6 +2,7 @@
 import QtQuick
 import QtQuick.Controls.Basic
 import QtQuick.Layouts
+import Smoky
 
 ApplicationWindow {
     id: win
@@ -11,40 +12,12 @@ ApplicationWindow {
     minimumHeight: 560
     visible: true
     title: "SMOKY CAMPUS"
-    color: "#050506"
+    color: Theme.bg
 
-    readonly property color ink: "#F2F2F4"
-    readonly property color dim: "#9A9AA2"
-    readonly property color glacier: "#9FB8FF"
-    readonly property color ember: "#FF6A45"
-
-    component Glass: Rectangle { radius: 18; color: "#0F0F12"; border.color: "#1E1E24" }
-
-    component Chip: Button {
-        id: chip
-        property bool active: false
-        property color accent: win.glacier
-        implicitHeight: 40
-        leftPadding: 14; rightPadding: 14
-        enabled: campus.busy === "" || !chip.active
-        background: Rectangle {
-            radius: 12
-            color: chip.active ? Qt.rgba(chip.accent.r, chip.accent.g, chip.accent.b, 0.16) : (chip.hovered ? "#1A1A20" : "#141418")
-            border.color: chip.active ? chip.accent : "#24242B"
-            border.width: chip.active ? 1.5 : 1
-            opacity: chip.enabled ? 1 : 0.5
-        }
-        contentItem: Text { text: chip.text; color: win.ink; font.pixelSize: 14; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter }
-    }
-
-    component Field: TextField {
-        implicitHeight: 48
-        color: win.ink
-        placeholderTextColor: "#62626A"
-        font.pixelSize: 15
-        leftPadding: 14
-        background: Rectangle { radius: 12; color: "#141418"; border.color: parent.activeFocus ? win.glacier : "#24242B" }
-    }
+    readonly property color ink: Theme.ink
+    readonly property color dim: Theme.dim
+    readonly property color glacier: Theme.glacier
+    readonly property color ember: Theme.ember
 
     component Label2: Text { color: win.dim; font.pixelSize: 11; font.family: "Fredoka"; font.letterSpacing: 2; font.weight: Font.DemiBold }
 

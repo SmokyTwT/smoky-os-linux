@@ -2,6 +2,7 @@
 import QtQuick
 import QtQuick.Controls.Basic
 import QtQuick.Layouts
+import Smoky
 
 ApplicationWindow {
     id: win
@@ -11,54 +12,17 @@ ApplicationWindow {
     minimumHeight: 560
     visible: true
     title: "SMOKY BUDGET"
-    color: "#050506"
+    color: Theme.bg
 
     property string page: "mois"
-    readonly property color ink: "#F2F2F4"
-    readonly property color dim: "#9A9AA2"
-    readonly property color glacier: "#9FB8FF"
-    readonly property color ember: "#FF6A45"
-    readonly property color mint: "#6FD3A0"
+    readonly property color ink: Theme.ink
+    readonly property color dim: Theme.dim
+    readonly property color glacier: Theme.glacier
+    readonly property color ember: Theme.ember
+    readonly property color mint: Theme.mint
     readonly property bool narrow: width < 1000
 
     // ---------------------------------------------------------------- petites briques
-    component Glass: Rectangle {
-        radius: 18
-        color: "#0F0F12"
-        border.color: "#1E1E24"
-    }
-
-    component Caption: Text {
-        color: "#C8C8CE"; font.pixelSize: 12; font.family: "Fredoka"; font.letterSpacing: 2; font.weight: Font.DemiBold
-    }
-
-    component Chip: Button {
-        id: chip
-        property bool active: false
-        property color accent: win.glacier
-        implicitHeight: 40
-        leftPadding: 14; rightPadding: 14
-        background: Rectangle {
-            radius: 12
-            color: chip.active ? Qt.rgba(chip.accent.r, chip.accent.g, chip.accent.b, 0.16) : (chip.hovered ? "#1A1A20" : "#141418")
-            border.color: chip.active ? chip.accent : "#24242B"
-            border.width: chip.active ? 1.5 : 1
-        }
-        contentItem: Text {
-            text: chip.text; color: win.ink; font.pixelSize: 14
-            horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter
-        }
-    }
-
-    component Field: TextField {
-        implicitHeight: 44
-        color: win.ink
-        placeholderTextColor: "#62626A"
-        font.pixelSize: 15
-        leftPadding: 14
-        background: Rectangle { radius: 12; color: "#141418"; border.color: parent.activeFocus ? win.glacier : "#24242B" }
-    }
-
     // Choix de catégorie : pastilles colorées
     component CategoryPicker: Flow {
         id: picker

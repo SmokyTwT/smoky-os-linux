@@ -2,6 +2,7 @@
 import QtQuick
 import QtQuick.Controls.Basic
 import QtQuick.Layouts
+import Smoky
 import QtQuick.Window
 
 ApplicationWindow {
@@ -12,15 +13,15 @@ ApplicationWindow {
     minimumHeight: 600
     visible: true
     title: "SMOKY Helper"
-    color: "#050506"
+    color: Theme.bg
 
     readonly property var st: helper.state
     readonly property var hp: st.helper || ({})
     readonly property var bat: st.battery || ({})
     readonly property string mode: st.mode || "—"
     readonly property color accent: mode === "BEAST" ? "#FF6A45" : mode === "SILENT" ? "#9FB8FF" : "#E8E8EC"
-    readonly property color ink: "#F2F2F4"
-    readonly property color dim: "#9A9AA2"
+    readonly property color ink: Theme.ink
+    readonly property color dim: Theme.dim
     readonly property bool online: st.mode !== undefined
 
     // Carte en verre fumé
@@ -261,28 +262,14 @@ ApplicationWindow {
                         color: "#FF8A6B"; font.pixelSize: 12
                     }
                     // Débrancher proprement : jamais ouvrir le verrou du câble quand la RTX 3080 est active
-                    Button {
+                    ConfirmButton {
                         id: detachBtn
-                        property bool armed: false
                         readonly property bool active: win.st.egpu_enabled === true && win.hp.gpu_target !== "standard" && win.hp.gpu_target !== "eco"
                         visible: active
                         Layout.fillWidth: true
-                        Layout.preferredHeight: 44
-                        onClicked: {
-                            if (armed) { armed = false; helper.send("gpu standard") }
-                            else { armed = true; detachDisarm.restart() }
-                        }
-                        Timer { id: detachDisarm; interval: 4000; onTriggered: detachBtn.armed = false }
-                        background: Rectangle {
-                            radius: 12
-                            color: detachBtn.armed ? "#2A1712" : (detachBtn.hovered ? "#1A1A20" : "#141418")
-                            border.color: detachBtn.armed ? "#FF6A45" : "#24242B"
-                        }
-                        contentItem: Text {
-                            text: detachBtn.armed ? "Toucher encore : préparer le débranchement" : "Débrancher le XG Mobile…"
-                            color: win.ink; font.pixelSize: 14
-                            horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter
-                        }
+                        text: "Débrancher le XG Mobile…"
+                        confirmText: "Toucher encore : préparer le débranchement"
+                        onConfirmed: helper.send("gpu standard")
                     }
                     Text {
                         visible: detachBtn.active
@@ -340,27 +327,13 @@ ApplicationWindow {
                 Card {
                     title: "Démarrage"
                     visible: win.online && win.hp.windows === true
-                    Button {
+                    ConfirmButton {
                         id: winBtn
-                        property bool armed: false
                         Layout.fillWidth: true
-                        Layout.preferredHeight: 48
+                        text: "Redémarrer sous Windows"
+                        confirmText: "Toucher encore pour redémarrer sous Windows"
                         Accessible.name: "Redémarrer sous Windows"
-                        onClicked: {
-                            if (armed) { armed = false; helper.send("windows") }
-                            else { armed = true; disarm.restart() }
-                        }
-                        Timer { id: disarm; interval: 4000; onTriggered: winBtn.armed = false }
-                        background: Rectangle {
-                            radius: 12
-                            color: winBtn.armed ? "#2A1712" : (winBtn.hovered ? "#1A1A20" : "#141418")
-                            border.color: winBtn.armed ? "#FF6A45" : "#24242B"
-                        }
-                        contentItem: Text {
-                            text: winBtn.armed ? "Toucher encore pour redémarrer sous Windows" : "Redémarrer sous Windows"
-                            color: win.ink; font.pixelSize: 14
-                            horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter
-                        }
+                        onConfirmed: helper.send("windows")
                     }
                     Text {
                         Layout.fillWidth: true; wrapMode: Text.WordWrap

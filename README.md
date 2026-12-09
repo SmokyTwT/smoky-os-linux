@@ -3,7 +3,7 @@
 Système d'exploitation personnel pour **ASUS ROG Flow Z13 (GZ301ZE)** et **XG Mobile RTX 3080 (GC31S)**.
 Image Fedora atomique (bootc) avec KDE Plasma / KWin, pilote NVIDIA et SMOKY Helper.
 
-> Version 0.13 : démarrage surveillé avec retour arrière automatique après une mise à jour ratée. 0.12 : menu de démarrage chrome liquide, débranchement guidé du XG Mobile. 0.11 : identité « chrome liquide » (logo, typo Nunito + Fredoka). 0.10 : écran de connexion SMOKY. 0.9 : SMOKY BUDGET et mises à jour automatiques. Depuis la 0.8 : bureau façon maquette (verre fumé, widgets Énergie et Aujourd'hui, fenêtres à boutons à gauche),
+> Version 0.14 : système de design partagé (module QML « Smoky »). 0.13 : démarrage surveillé avec retour arrière automatique après une mise à jour ratée. 0.12 : menu de démarrage chrome liquide, débranchement guidé du XG Mobile. 0.11 : identité « chrome liquide » (logo, typo Nunito + Fredoka). 0.10 : écran de connexion SMOKY. 0.9 : SMOKY BUDGET et mises à jour automatiques. Depuis la 0.8 : bureau façon maquette (verre fumé, widgets Énergie et Aujourd'hui, fenêtres à boutons à gauche),
 > SMOKY Helper, NOTES, PLANNER, CAMPUS, BUDGET. Installé et démarré sur le vrai Z13 ; la détection du XG Mobile reste à corriger.
 
 ## Aperçu
@@ -155,6 +155,17 @@ La Moodle de l'université, dans le menu des applis et le dock.
   (c'est le cas si l'appli Moodle officielle fonctionne).
 
 Pas encore : notifications Moodle, dépôt de devoirs, forums.
+
+## Système de design SMOKY (v0.14)
+
+Toutes les applis SMOKY importent le même module QML `Smoky` (`/usr/lib/smoky-ui/qml/Smoky`) :
+- **Theme** : jetons uniques — couleurs (fond, verre, contours, encre, et trois accents porteurs de sens :
+  glacier = information / SILENT, braise = alerte / BEAST / destructif, menthe = succès / revenus), typo
+  (Fredoka titres, Nunito texte), rayons, grille de 4 px, cible tactile de 44 px, durées d'animation ;
+- **Glass, Caption, Chip, Field** : panneau de verre, titre de section, puce/bouton, champ de saisie ;
+- **ConfirmButton** : action à confirmer par un second toucher (supprimer, redémarrer sous Windows,
+  débrancher le XG Mobile), sans boîte de dialogue, désarmée au bout de 4 s.
+Changer une couleur dans `Theme.qml` la change partout.
 
 ## Identité chrome liquide (v0.11)
 

@@ -1,0 +1,7 @@
+module Smoky
+singleton Theme 1.0 Theme.qml
+Glass 1.0 Glass.qml
+Caption 1.0 Caption.qml
+Chip 1.0 Chip.qml
+Field 1.0 Field.qml
+ConfirmButton 1.0 ConfirmButton.qml
