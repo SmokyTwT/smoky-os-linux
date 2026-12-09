@@ -111,7 +111,7 @@ class Widgets(unittest.TestCase):
         QTest.qWait(150)
         r = v.rootObject()
         self.assertEqual(r.property("bigValue"), "148 W")
-        self.assertIn("1\u202f710 MHz", r.property("bigCaption"))
+        self.assertIn("1\u202f710\u00a0MHz", r.property("bigCaption"))
         self.assertIsNotNone(find_text(r, "CHARGE GPU"))
         self.assertIsNotNone(find_text(r, "Steam"))
 

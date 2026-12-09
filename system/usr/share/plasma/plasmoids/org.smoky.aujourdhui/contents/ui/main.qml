@@ -129,12 +129,12 @@ PlasmoidItem {
                     Layout.fillWidth: true
                     spacing: 12
                     Text {
-                        text: modelData.when; Layout.preferredWidth: modelData.when.length > 5 ? 74 : 44
+                        text: modelData.when; Layout.preferredWidth: 72
                         color: modelData.now ? Theme.ember : "#8E8E96"; font.family: Theme.text; font.pixelSize: 13
                     }
                     Column {
                         Layout.fillWidth: true
-                        Text { width: parent.width; text: (modelData.x.kind && modelData.x.kind !== "Autre" ? modelData.x.kind + " · " : "") + modelData.x.title; color: Theme.ink; font.family: Theme.text; font.pixelSize: 14; font.weight: Font.DemiBold; elide: Text.ElideRight }
+                        Text { width: parent.width; text: (modelData.x.kind && modelData.x.kind !== "Autre" && modelData.x.title.indexOf(modelData.x.kind) !== 0 ? modelData.x.kind + " · " : "") + modelData.x.title; color: Theme.ink; font.family: Theme.text; font.pixelSize: 14; font.weight: Font.DemiBold; elide: Text.ElideRight }
                         Text { width: parent.width; visible: text !== ""; text: modelData.x.room || ""; color: "#8E8E96"; font.family: Theme.text; font.pixelSize: 12; elide: Text.ElideRight }
                     }
                 }
@@ -151,7 +151,7 @@ PlasmoidItem {
                     Layout.fillWidth: true
                     spacing: 12
                     Text {
-                        text: modelData.label; Layout.preferredWidth: modelData.label.length > 5 ? 74 : 44
+                        text: modelData.label; Layout.preferredWidth: 72
                         color: Theme.ember; font.family: Theme.text; font.pixelSize: 13
                     }
                     Column {

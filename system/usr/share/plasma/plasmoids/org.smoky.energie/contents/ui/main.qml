@@ -37,7 +37,7 @@ PlasmoidItem {
     // ---- valeurs affichées, comme la maquette
     readonly property string bigValue: beast ? (g && has(g.power) ? Math.round(g.power) + " W" : "—")
                                              : (has(bat.percent) ? bat.percent + " %" : "—")
-    readonly property string bigCaption: beast ? (g ? g.name + (has(g.clock) ? " · " + mhz(g.clock) + " MHz" : "") : "RTX 3080 : mesure…")
+    readonly property string bigCaption: beast ? (g ? g.name + (has(g.clock) ? " · " + mhz(g.clock) + "\u00a0MHz" : "") : "RTX 3080 : mesure…")
                                                : (st.on_ac ? "sur secteur" + (hp.charge_limit ? " · limite " + hp.charge_limit + " %" : "")
                                                            : (bat.minutes_left ? "environ " + hm(bat.minutes_left) + " restantes" : "sur batterie"))
     readonly property real barRatio: beast ? (g && has(g.util) ? g.util / 100 : 0) : (has(bat.percent) ? bat.percent / 100 : 0)
