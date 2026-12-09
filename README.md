@@ -156,6 +156,13 @@ La Moodle de l'université, dans le menu des applis et le dock.
 
 Pas encore : notifications Moodle, dépôt de devoirs, forums.
 
+## ISO d'installation
+
+Construite par `.github/workflows/iso.yml` avec **image-builder** (type `bootc-installer`) : l'installateur
+Anaconda vient d'un conteneur Fedora 44 (`build/installer/Containerfile`) et installe l'image SMOKY OS
+(« rechunkée »). L'ancien type `anaconda-iso` échouait : le RPM 4.19 de l'outil (CentOS) ne lit pas les paquets
+Fedora 44. Publiée en morceaux dans la Release « iso » (assemblage : `assembler-iso.bat` ou `cat`).
+
 ## Système de design SMOKY (v0.14)
 
 Toutes les applis SMOKY importent le même module QML `Smoky` (`/usr/lib/smoky-ui/qml/Smoky`) :
