@@ -8,8 +8,13 @@ FROM quay.io/fedora/fedora-bootc:44
 RUN dnf -y install \
       anaconda anaconda-install-env-deps anaconda-dracut \
       dracut-config-generic dracut-network net-tools squashfs-tools \
-      grub2-efi-x64-cdboot python3-mako 'lorax-templates-*' \
+      grub2-efi-x64 grub2-efi-x64-cdboot shim-x64 python3-mako 'lorax-templates-*' \
       biosdevname prefixdevname \
-    && dnf clean all \
-    && mkdir -p /boot/efi /var/mnt \
-    && cp -a /usr/lib/efi/* /boot/efi/ 2>/dev/null || true
+    && dnf clean all
+
+# Fichiers EFI pour le démarrage de l'ISO : l'outil les cherche dans /boot/efi/EFI/fedora,
+# mais une image bootc les range dans /usr/lib/efi/<paquet>/<version>/EFI/… (bootupd).
+RUN mkdir -p /boot/efi /var/mnt \
+    && for d in /usr/lib/efi/*/*/EFI; do [ -d "$d" ] && cp -a "$d" /boot/efi/; done; \
+    ls -R /boot/efi | head -40; \
+    test -f /boot/efi/EFI/fedora/shimx64.efi && test -f /boot/efi/EFI/fedora/grubx64.efi
