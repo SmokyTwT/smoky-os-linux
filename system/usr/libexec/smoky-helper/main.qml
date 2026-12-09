@@ -30,7 +30,7 @@ ApplicationWindow {
         property string title: ""
         Layout.fillWidth: true
         implicitHeight: inner.implicitHeight + 40 + (title ? 22 : 0)
-        radius: 18
+        radius: Theme.radiusLg
         color: "#0F0F12"
         border.color: "#1E1E24"
         Rectangle { // liseré lumineux en haut, à l'intérieur des coins arrondis
@@ -71,7 +71,7 @@ ApplicationWindow {
                 onClicked: seg.picked(modelData.key)
                 Accessible.name: modelData.label
                 background: Rectangle {
-                    radius: 12
+                    radius: Theme.radiusMd
                     color: b.active ? Qt.rgba(win.accent.r, win.accent.g, win.accent.b, 0.16)
                                     : (b.hovered ? "#1A1A20" : "#141418")
                     border.width: b.active ? 1.5 : 1
@@ -251,7 +251,7 @@ ApplicationWindow {
                         Button {
                             text: "Redémarrer"
                             onClicked: helper.reboot()
-                            background: Rectangle { radius: 10; color: "#1A1A20"; border.color: win.accent }
+                            background: Rectangle { radius: Theme.radiusSm; color: "#1A1A20"; border.color: win.accent }
                             contentItem: Text { text: "Redémarrer"; color: win.ink; font.pixelSize: 13; horizontalAlignment: Text.AlignHCenter }
                         }
                     }
@@ -384,7 +384,7 @@ ApplicationWindow {
                                     Layout.fillWidth: true
                                     Layout.preferredHeight: 44
                                     onClicked: helper.send("sante " + modelData.k)
-                                    background: Rectangle { radius: 12; color: sb.hovered ? "#1A1A20" : "#141418"; border.color: "#24242B" }
+                                    background: Rectangle { radius: Theme.radiusMd; color: sb.hovered ? "#1A1A20" : "#141418"; border.color: "#24242B" }
                                     contentItem: Text {
                                         text: sb.modelData.t; color: win.ink; font.pixelSize: 13; wrapMode: Text.WordWrap
                                         horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter
@@ -401,7 +401,7 @@ ApplicationWindow {
                         readonly property bool ready: sysCard.st === "ready"
                         onClicked: ready ? helper.reboot() : helper.send("maj")
                         background: Rectangle {
-                            radius: 12
+                            radius: Theme.radiusMd
                             color: majBtn.ready ? "#141A2A" : (majBtn.hovered ? "#1A1A20" : "#141418")
                             border.color: majBtn.ready ? "#9FB8FF" : "#24242B"
                             opacity: majBtn.enabled ? 1 : 0.5

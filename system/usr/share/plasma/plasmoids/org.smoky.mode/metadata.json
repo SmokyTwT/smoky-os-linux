@@ -8,7 +8,7 @@
         "Id": "org.smoky.mode",
         "License": "MIT",
         "Name": "Mode SMOKY",
-        "Version": "0.3"
+        "Version": "0.15"
     },
     "X-Plasma-API-Minimum-Version": "6.0"
 }

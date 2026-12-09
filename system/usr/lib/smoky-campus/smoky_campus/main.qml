@@ -124,7 +124,7 @@ ApplicationWindow {
                         model: campus.courses
                         delegate: Rectangle {
                             required property var modelData
-                            width: courseList.width; height: 60; radius: 12
+                            width: courseList.width; height: 60; radius: Theme.radiusMd
                             color: modelData.current ? "#17171C" : (ma.containsMouse ? "#121216" : "transparent")
                             border.color: modelData.current ? "#2C2C34" : "transparent"
                             Column {
@@ -161,7 +161,7 @@ ApplicationWindow {
                                     required property var modelData
                                     width: parent.width
                                     height: Math.max(52, itemCol.implicitHeight + 20)
-                                    radius: 12; color: "#141418"
+                                    radius: Theme.radiusMd; color: Theme.raised
                                     ColumnLayout {
                                         id: itemCol
                                         x: 14; y: 10; width: parent.width - 28; spacing: 6
@@ -201,7 +201,7 @@ ApplicationWindow {
                         Layout.fillWidth: true
                         visible: campus.grades.length > 0
                         implicitHeight: gradeCol.implicitHeight + 24
-                        radius: 12; color: "#121216"; border.color: "#1E1E24"
+                        radius: Theme.radiusMd; color: Theme.raised; border.color: Theme.stroke
                         ColumnLayout {
                             id: gradeCol
                             x: 14; y: 12; width: parent.width - 28; spacing: 6
@@ -232,7 +232,7 @@ ApplicationWindow {
                         model: campus.assignments
                         delegate: Rectangle {
                             required property var modelData
-                            width: asgList.width; height: asgCol.implicitHeight + 20; radius: 12; color: "#141418"
+                            width: asgList.width; height: asgCol.implicitHeight + 20; radius: Theme.radiusMd; color: Theme.raised
                             border.color: modelData.late ? Qt.rgba(1, 0.42, 0.27, 0.6) : (modelData.soon ? Qt.rgba(0.94, 0.71, 0.43, 0.5) : "transparent")
                             ColumnLayout {
                                 id: asgCol

@@ -60,6 +60,8 @@ check "lsusb / lspci (diagnostic XG Mobile)"  bash -c 'command -v lsusb && comma
 check "typo SMOKY (Nunito, Fredoka)"         bash -c 'fc-list | grep -q Nunito && fc-list | grep -q Fredoka'
 check "logo chrome liquide"                  test -s /usr/share/sddm/themes/smoky/logo.png
 check "système de design SMOKY (QML)"        bash -c 'test -s /usr/lib/smoky-ui/qml/Smoky/qmldir && test -s /usr/lib/smoky-ui/qml/Smoky/Theme.qml'
+check "module Smoky visible par Plasma"      bash -c 'test -f "$(qtpaths6 --query QT_INSTALL_QML 2>/dev/null || echo /usr/lib64/qt6/qml)/Smoky/qmldir"'
+check "cache QML vidé après mise à jour"     bash -c 'test -x /usr/libexec/smoky/purger-qmlcache && bash -n /usr/libexec/smoky/purger-qmlcache && test -L /etc/systemd/user/graphical-session-pre.target.wants/smoky-qmlcache.service'
 check "SMOKY BUDGET installé"                 bash -c 'test -x /usr/bin/smoky-budget && test -s /usr/share/applications/smoky-budget.desktop && test -s /usr/share/icons/hicolor/scalable/apps/smoky-budget.svg'
 check "mises à jour automatiques activées"   bash -c 'systemctl is-enabled smoky-maj-auto.timer | grep -q enabled'
 check "jamais de redémarrage automatique"    bash -c '! systemctl is-enabled bootc-fetch-apply-updates.timer 2>/dev/null | grep -qx enabled'

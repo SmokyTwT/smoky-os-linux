@@ -78,12 +78,12 @@ def frame(r, fill, rim_top, rim, fill_opacity, hint=None):
 
 FRAMES = {
     # barre du haut + dock : verre très fumé, liseré chromé en haut
-    "widgets/panel-background.svg": frame(14, "#0c0c10", "#5a5a64", "#2a2a32", 0.62, hint=6),
+    "widgets/panel-background.svg": frame(18, "#0c0c10", "#5a5a64", "#2a2a32", 0.62, hint=6),
     # menus, calendrier, notifications
-    "dialogs/background.svg": frame(16, "#101014", "#4c4c56", "#26262e", 0.82, hint=10),
+    "dialogs/background.svg": frame(20, "#101014", "#4c4c56", "#26262e", 0.82, hint=10),
     # widgets posés sur le bureau (Énergie, Aujourd'hui)
-    "widgets/background.svg": frame(20, "#0e0e12", "#4a4a54", "#24242c", 0.58, hint=12),
-    "widgets/tooltip.svg": frame(10, "#121216", "#4c4c56", "#26262e", 0.9, hint=6),
+    "widgets/background.svg": frame(24, "#0e0e12", "#4a4a54", "#24242c", 0.58, hint=12),
+    "widgets/tooltip.svg": frame(12, "#121216", "#4c4c56", "#26262e", 0.9, hint=6),
 }
 
 METADATA = """{

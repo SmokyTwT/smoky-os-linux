@@ -573,8 +573,47 @@ class NotesWindow(QMainWindow):
         super().closeEvent(e)
 
 
+
+def single_instance(key):
+    """Une seule fenêtre par appli : si elle tourne déjà, on la réveille et on s'arrête.
+    Renvoie le serveur local (à brancher sur la fenêtre) ou None si une autre instance a répondu."""
+    from PySide6.QtNetwork import QLocalServer, QLocalSocket
+    if os.environ.get("SMOKY_MULTI_INSTANCE"):      # tests : plusieurs fenêtres autorisées
+        return False
+    name = f"{key}-{os.getuid()}"
+    sock = QLocalSocket()
+    sock.connectToServer(name)
+    if sock.waitForConnected(300):
+        sock.write(b"show")
+        sock.waitForBytesWritten(500)
+        sock.disconnectFromServer()
+        return None
+    QLocalServer.removeServer(name)                 # socket orphelin d'un plantage
+    server = QLocalServer()
+    server.listen(name)
+    return server
+
+
+def wake_on(server, window):
+    """Ramène la fenêtre au premier plan quand une autre instance frappe à la porte."""
+    if not server:
+        return
+    def incoming():
+        c = server.nextPendingConnection()
+        if c:
+            c.waitForReadyRead(300)
+            c.close()
+        w = window() if callable(window) else window   # fenêtre cherchée au dernier moment
+        w.show()
+        w.raise_()
+        w.requestActivate() if hasattr(w, "requestActivate") else w.activateWindow()
+    server.newConnection.connect(incoming)
+
 def main():
     app = QApplication(sys.argv)
+    _server = single_instance("smoky-notes")
+    if _server is None:
+        return 0
     # Typo SMOKY : Nunito (texte) et Fredoka (titres), polices libres installées dans /usr/share/fonts/smoky
     from PySide6.QtGui import QFont, QFontDatabase
     for _f in sorted(Path(os.environ.get("SMOKY_FONTS_DIR", "/usr/share/fonts/smoky")).glob("*.ttf")):
@@ -586,6 +625,7 @@ def main():
     app.setDesktopFileName("smoky-notes")
     app.setStyleSheet(build_style(theme_tokens()))
     win = NotesWindow()
+    wake_on(_server, win)
     win.show()
     shot = os.environ.get("SMOKY_NOTES_SCREENSHOT")
     if shot:

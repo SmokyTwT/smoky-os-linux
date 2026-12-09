@@ -1,0 +1,22 @@
+#!/bin/bash
+# SMOKY OS : vide le cache des QML compilés quand la version du système change.
+# Pourquoi : dans une image ostree, tous les fichiers ont la même date de modification d'une version
+# à l'autre ; Qt se fie à cette date pour savoir si son cache est périmé, et peut donc continuer
+# d'exécuter l'ancien code d'un widget ou d'une appli après une mise à jour.
+# Lancé à l'ouverture de session, avant Plasma (smoky-qmlcache.service, service utilisateur).
+set -u
+cache="${XDG_CACHE_HOME:-$HOME/.cache}"
+marque="$cache/smoky/deploiement"
+# identifiant du déploiement démarré : /ostree/deploy/<os>/deploy/<commit>.<n> (sinon ligne de démarrage)
+id=$(findmnt -no FSROOT / 2>/dev/null | grep -o 'deploy/[^/]*$' || true)
+[ -n "$id" ] || id=$(grep -o 'ostree=[^ ]*' /proc/cmdline 2>/dev/null || true)
+[ -n "$id" ] || exit 0
+[ "$(cat "$marque" 2>/dev/null)" = "$id" ] && exit 0
+n=0
+for d in "$cache"/*/qmlcache "$cache"/qmlcache; do
+    [ -d "$d" ] || continue
+    rm -rf -- "$d" && n=$((n + 1))
+done
+mkdir -p "$(dirname "$marque")"
+printf '%s\n' "$id" > "$marque"
+echo "nouvelle version du système ($id) : $n cache(s) QML vidé(s)"

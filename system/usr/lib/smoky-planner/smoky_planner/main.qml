@@ -174,7 +174,7 @@ ApplicationWindow {
                         y: (modelData.start / 60 - grid.firstHour) * win.hourH + 2
                         width: grid.colW - 8
                         height: Math.max(26, (modelData.end - modelData.start) / 60 * win.hourH - 4)
-                        radius: 12
+                        radius: Theme.radiusMd
                         color: Qt.rgba(Qt.color(modelData.color).r, Qt.color(modelData.color).g, Qt.color(modelData.color).b, 0.14)
                         border.color: Qt.rgba(Qt.color(modelData.color).r, Qt.color(modelData.color).g, Qt.color(modelData.color).b, 0.65)
                         border.width: 1
@@ -265,8 +265,8 @@ ApplicationWindow {
                         model: planner.homework
                         delegate: Rectangle {
                             required property var modelData
-                            width: hwList.width; height: 56; radius: 12
-                            color: "#141418"
+                            width: hwList.width; height: 56; radius: Theme.radiusMd
+                            color: Theme.raised
                             RowLayout {
                                 anchors.fill: parent; anchors.leftMargin: 10; anchors.rightMargin: 6
                                 spacing: 10

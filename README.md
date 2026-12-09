@@ -3,7 +3,7 @@
 Système d'exploitation personnel pour **ASUS ROG Flow Z13 (GZ301ZE)** et **XG Mobile RTX 3080 (GC31S)**.
 Image Fedora atomique (bootc) avec KDE Plasma / KWin, pilote NVIDIA et SMOKY Helper.
 
-> Version 0.14 : système de design partagé (module QML « Smoky »). 0.13 : démarrage surveillé avec retour arrière automatique après une mise à jour ratée. 0.12 : menu de démarrage chrome liquide, débranchement guidé du XG Mobile. 0.11 : identité « chrome liquide » (logo, typo Nunito + Fredoka). 0.10 : écran de connexion SMOKY. 0.9 : SMOKY BUDGET et mises à jour automatiques. Depuis la 0.8 : bureau façon maquette (verre fumé, widgets Énergie et Aujourd'hui, fenêtres à boutons à gauche),
+> Version 0.15 : widgets qui se commandent au doigt (mode, limite de charge, devoirs à cocher), interface plus arrondie, une seule fenêtre par appli, pastille réparée. 0.14 : système de design partagé (module QML « Smoky »). 0.13 : démarrage surveillé avec retour arrière automatique après une mise à jour ratée. 0.12 : menu de démarrage chrome liquide, débranchement guidé du XG Mobile. 0.11 : identité « chrome liquide » (logo, typo Nunito + Fredoka). 0.10 : écran de connexion SMOKY. 0.9 : SMOKY BUDGET et mises à jour automatiques. Depuis la 0.8 : bureau façon maquette (verre fumé, widgets Énergie et Aujourd'hui, fenêtres à boutons à gauche),
 > SMOKY Helper, NOTES, PLANNER, CAMPUS, BUDGET. Installé et démarré sur le vrai Z13 ; la détection du XG Mobile reste à corriger.
 
 ## Aperçu
@@ -162,6 +162,16 @@ Construite par `.github/workflows/iso.yml` avec **image-builder** (type `bootc-i
 Anaconda vient d'un conteneur Fedora 44 (`build/installer/Containerfile`) et installe l'image SMOKY OS
 (« rechunkée »). L'ancien type `anaconda-iso` échouait : le RPM 4.19 de l'outil (CentOS) ne lit pas les paquets
 Fedora 44. Publiée en morceaux dans la Release « iso » (assemblage : `assembler-iso.bat` ou `cat`).
+
+## Widgets du bureau qui se commandent (v0.15)
+
+- **Énergie** : touche **Auto / Silent / Équilibré / Beast** et la **limite de charge 60 / 80 / 100 %** directement sur le bureau
+  (via `smokyctl`, retour immédiat au toucher, erreur de smokyd affichée sous les boutons). Le badge du mode ouvre SMOKY Helper.
+- **Aujourd'hui** : un rond à côté de chaque devoir le marque comme fait, avec **Annuler** pendant 5 s.
+  Écrit par `smoky-planner fait <id>` sous verrou de fichier ; SMOKY PLANNER ouvert relit le fichier tout seul.
+- **Une seule fenêtre par appli** : relancer Helper, Notes, Planner ou Budget ramène la fenêtre déjà ouverte.
+- **Cache QML vidé à chaque nouvelle version** (`smoky-qmlcache.service`) : dans une image ostree, tous les fichiers gardent la
+  même date ; Qt pouvait donc exécuter l'ancien code compilé d'un widget (cause probable de la pastille absente).
 
 ## Système de design SMOKY (v0.14)
 

@@ -1,0 +1,11 @@
+[Unit]
+Description=SMOKY OS : vider le cache QML après une mise à jour du système
+Documentation=file:///usr/libexec/smoky/purger-qmlcache
+Before=plasma-plasmashell.service plasma-kwin_wayland.service graphical-session-pre.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/libexec/smoky/purger-qmlcache
+
+[Install]
+WantedBy=graphical-session-pre.target plasma-workspace.target

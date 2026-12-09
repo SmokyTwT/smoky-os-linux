@@ -29,13 +29,16 @@ if command -v grub2-mkfont >/dev/null && [[ -f "$police" ]]; then
 else
   echo "AVERTISSEMENT : polices du menu de démarrage non générées (menu texte)"
 fi
-chmod 0755 /usr/libexec/smoky/grub-sync /usr/libexec/smoky/appliquer-theme /usr/libexec/smoky/maj /usr/libexec/smoky/sante
+chmod 0755 /usr/libexec/smoky/grub-sync /usr/libexec/smoky/appliquer-theme /usr/libexec/smoky/maj /usr/libexec/smoky/sante /usr/libexec/smoky/purger-qmlcache
 
 # 2. Droits : la fenêtre et le lanceur sont exécutables
 chmod 0755 /usr/bin/smoky-budget /usr/bin/smoky-campus /usr/bin/smoky-planner /usr/bin/smoky-notes /usr/bin/smoky-helper /usr/libexec/smoky-helper/smoky_helper.py /usr/libexec/smoky-helper/smoky_notify.py
 gtk-update-icon-cache -f /usr/share/icons/hicolor 2>/dev/null || true
 gtk-update-icon-cache -f /usr/share/icons/Smoky 2>/dev/null || true
 fc-cache -f /usr/share/fonts/smoky   # typo SMOKY : Nunito + Fredoka (OFL)
+# Module QML « Smoky » visible aussi par Plasma (widgets du bureau)
+qmldir=$(qtpaths6 --query QT_INSTALL_QML 2>/dev/null || echo /usr/lib64/qt6/qml)
+ln -sfn /usr/lib/smoky-ui/qml/Smoky "$qmldir/Smoky"
 update-desktop-database /usr/share/applications 2>/dev/null || true
 
 # 3. Services : smoky-boot (mode graphique au démarrage) et smokyd (moteur de SMOKY Helper)
@@ -47,13 +50,13 @@ systemctl enable smoky-maj-auto.timer
 systemctl enable smoky-sante.timer
 systemctl mask bootc-fetch-apply-updates.timer 2>/dev/null || true
 # Notifications (XG Mobile détecté → BEAST), lancées dans chaque session graphique
-systemctl --global enable smoky-notify.service smoky-planner-rappels.service
+systemctl --global enable smoky-notify.service smoky-planner-rappels.service smoky-qmlcache.service
 
 # 4. Nom du système : le menu de démarrage et « À propos » afficheront SMOKY OS.
 #    ID=fedora est gardé exprès : les outils de Fedora en dépendent.
 sed -i \
   -e 's/^NAME=.*/NAME="SMOKY OS"/' \
-  -e "s/^PRETTY_NAME=.*/PRETTY_NAME=\"SMOKY OS 0.14 (Fedora ${FEDORA})\"/" \
+  -e "s/^PRETTY_NAME=.*/PRETTY_NAME=\"SMOKY OS 0.15 (Fedora ${FEDORA})\"/" \
   -e '/^VARIANT=/d' -e '/^VARIANT_ID=/d' \
   /usr/lib/os-release
 {

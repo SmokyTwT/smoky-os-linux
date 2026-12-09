@@ -6,7 +6,9 @@ Heures stockées en heure locale, sans fuseau (« 2026-12-07T08:00 »).
 
 from __future__ import annotations
 
+import fcntl
 import json
+from contextlib import contextmanager
 import os
 import re
 import uuid
@@ -130,6 +132,31 @@ class Planner:
             self.sources = [IcsSource(**s) for s in d.get("sources", [])]
             self.reminder_minutes = int(d.get("reminder_minutes", 15))
             return
+
+    @contextmanager
+    def locked(self):
+        """Verrou de fichier : l'appli et les widgets du bureau n'écrivent jamais en même temps."""
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        with open(self.path.with_suffix(".lock"), "w") as f:
+            fcntl.flock(f, fcntl.LOCK_EX)
+            try:
+                yield self
+            finally:
+                fcntl.flock(f, fcntl.LOCK_UN)
+
+    def stamp(self) -> int:
+        """Date de modification du fichier (ns), pour repérer une écriture faite par quelqu'un d'autre."""
+        try:
+            return self.path.stat().st_mtime_ns
+        except OSError:
+            return 0
+
+    def set_done(self, hid: str, done: bool = True) -> bool:
+        for h in self.homework:
+            if h.id == hid:
+                h.done = done
+                return True
+        return False
 
     def save(self):
         self.path.parent.mkdir(parents=True, exist_ok=True)

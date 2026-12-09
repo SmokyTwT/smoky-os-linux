@@ -6,7 +6,7 @@ Item {
     property var connectedSources: []
     property int interval: 0
     signal newData(string sourceName, var data)
-    function connectSource(s) { ds.launched.push(s); deliver(s) }
+    function connectSource(s) { ds.launched.push(s); if (typeof stubLog !== "undefined") stubLog.record(s); deliver(s) }
     function disconnectSource(s) {}
     property var launched: []
     function deliver(s) {

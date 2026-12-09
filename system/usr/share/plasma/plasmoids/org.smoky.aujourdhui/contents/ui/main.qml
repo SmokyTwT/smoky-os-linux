@@ -4,12 +4,15 @@ import QtQuick
 import QtQuick.Layouts
 import org.kde.plasma.plasmoid
 import org.kde.plasma.plasma5support as P5Support
+import Smoky
 
 PlasmoidItem {
     id: root
 
     property var planner: ({ sessions: [], homework: [] })
     property var now: new Date()
+    property var hidden: ({})          // devoirs cochés à l'instant (retour immédiat)
+    property string lastDone: ""       // pour « Annuler »
     readonly property var colors: ({ "CM": "#9FB8FF", "TD": "#6FD3A0", "TP": "#F0B46E", "Examen": "#FF6A45", "Autre": "#C8C8CE" })
 
     function pad(n) { return (n < 10 ? "0" : "") + n }
@@ -48,13 +51,32 @@ PlasmoidItem {
         return rows.slice(0, 4)
     }
     function homework() {
-        var hw = (root.planner.homework || []).filter(function (h) { return !h.done && h.due })
+        var hw = (root.planner.homework || []).filter(function (h) { return !h.done && h.due && !root.hidden[h.id] })
         hw.sort(function (a, b) { return a.due < b.due ? -1 : 1 })
         var today = iso(root.now)
         return hw.slice(0, 3).map(function (h) {
             var d = h.due.slice(0, 10)
-            return { title: h.title, course: h.course, late: d < today, label: d < today ? "en retard" : d === today ? "aujourd'hui" : d === iso(new Date(root.now.getTime() + 86400000)) ? "demain" : d.slice(8, 10) + "/" + d.slice(5, 7) }
+            return { id: h.id, title: h.title, course: h.course, late: d < today, label: d < today ? "en retard" : d === today ? "aujourd'hui" : d === iso(new Date(root.now.getTime() + 86400000)) ? "demain" : d.slice(8, 10) + "/" + d.slice(5, 7) }
         })
+    }
+
+    function markDone(id) {
+        var hd = Object.assign({}, hidden); hd[id] = true; hidden = hd
+        lastDone = id
+        actions.connectSource("smoky-planner fait " + id)
+        undoTimer.restart()
+    }
+    function undo() {
+        if (lastDone === "") return
+        actions.connectSource("smoky-planner afaire " + lastDone)
+        var hd = Object.assign({}, hidden); delete hd[lastDone]; hidden = hd
+        lastDone = ""
+    }
+    Timer { id: undoTimer; interval: 5000; onTriggered: root.lastDone = "" }
+    P5Support.DataSource {
+        id: actions
+        engine: "executable"
+        onNewData: function (sourceName, data) { disconnectSource(sourceName) }
     }
 
     preferredRepresentation: fullRepresentation
@@ -86,7 +108,19 @@ PlasmoidItem {
             anchors.margins: 14
             spacing: 10
 
-            Text { text: "AUJOURD’HUI"; color: "#C8C8CE"; font.pixelSize: 12; font.family: "Fredoka"; font.letterSpacing: 2; font.weight: Font.DemiBold }
+            RowLayout {
+                Layout.fillWidth: true
+                Text { text: "AUJOURD’HUI"; color: "#C8C8CE"; font.family: Theme.display; font.pixelSize: 12; font.letterSpacing: 2; font.weight: Font.DemiBold }
+                Item { Layout.fillWidth: true }
+                Rectangle {
+                    implicitWidth: openText.implicitWidth + 22; implicitHeight: 24; radius: 12
+                    color: Theme.alpha("#FFFFFF", openArea.pressed ? 0.14 : 0.07); border.color: Theme.alpha("#FFFFFF", 0.12)
+                    Text { id: openText; anchors.centerIn: parent; text: "Planner ›"; color: Theme.dim; font.family: Theme.text; font.pixelSize: 11 }
+                    MouseArea { id: openArea; anchors.fill: parent; onClicked: launcher.connectSource("smoky-planner") }
+                    Accessible.role: Accessible.Button
+                    Accessible.name: "Ouvrir SMOKY PLANNER"
+                }
+            }
 
             Repeater {
                 model: root.upcoming()
@@ -118,13 +152,35 @@ PlasmoidItem {
                 delegate: RowLayout {
                     required property var modelData
                     Layout.fillWidth: true
-                    spacing: 12
-                    Text { text: modelData.label; Layout.preferredWidth: 72; color: modelData.late ? "#FF6A45" : "#9FB8FF"; font.pixelSize: 13 }
-                    Text { Layout.fillWidth: true; text: "Devoir · " + modelData.title; color: "#F2F2F4"; font.pixelSize: 13; elide: Text.ElideRight }
+                    Layout.preferredHeight: 36
+                    spacing: 10
+                    // rond à cocher : devoir fait (annulable 5 s)
+                    Rectangle {
+                        Layout.preferredWidth: 26; Layout.preferredHeight: 26; radius: 13
+                        color: check.pressed ? Theme.alpha(Theme.mint, 0.3) : "transparent"
+                        border.color: modelData.late ? Theme.ember : Theme.alpha("#FFFFFF", 0.35)
+                        border.width: 1.5
+                        MouseArea { id: check; anchors.fill: parent; anchors.margins: -8; onClicked: root.markDone(modelData.id) }
+                        Accessible.role: Accessible.CheckBox
+                        Accessible.name: "Marquer « " + modelData.title + " » comme fait"
+                    }
+                    Text { text: modelData.label; Layout.preferredWidth: 62; color: modelData.late ? Theme.ember : Theme.glacier; font.family: Theme.text; font.pixelSize: 12; font.weight: Font.Bold }
+                    Text { Layout.fillWidth: true; text: modelData.title; color: Theme.ink; font.family: Theme.text; font.pixelSize: 13; elide: Text.ElideRight }
+                }
+            }
+            Rectangle {
+                visible: root.lastDone !== ""
+                Layout.fillWidth: true; implicitHeight: 34; radius: Theme.radiusMd
+                color: Theme.alpha(Theme.mint, 0.12); border.color: Theme.alpha(Theme.mint, 0.5)
+                Text { anchors.left: parent.left; anchors.leftMargin: 12; anchors.verticalCenter: parent.verticalCenter; text: "Devoir fait ✓"; color: Theme.ink; font.family: Theme.text; font.pixelSize: 13 }
+                Text {
+                    anchors.right: parent.right; anchors.rightMargin: 12; anchors.verticalCenter: parent.verticalCenter
+                    text: "Annuler"; color: Theme.mint; font.family: Theme.text; font.pixelSize: 13; font.weight: Font.Bold
+                    MouseArea { anchors.fill: parent; anchors.margins: -10; onClicked: root.undo() }
                 }
             }
             Item { Layout.fillHeight: true }
         }
-        MouseArea { anchors.fill: parent; onClicked: launcher.connectSource("smoky-planner") }
+
     }
 }

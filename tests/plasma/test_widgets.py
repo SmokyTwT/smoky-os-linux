@@ -7,7 +7,7 @@ from pathlib import Path
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 HERE = Path(__file__).resolve().parent
 PLASMOIDS = Path(os.environ.get("SMOKY_PLASMOIDS", HERE.parents[1] / "system/usr/share/plasma/plasmoids"))
-from PySide6.QtCore import QUrl, QTimer
+from PySide6.QtCore import QUrl, QTimer, Qt
 from PySide6.QtGui import QGuiApplication, QColor
 from PySide6.QtQuick import QQuickView
 from PySide6.QtTest import QTest
@@ -26,11 +26,41 @@ PLANNER = {"sessions": [
     {"title": "CM Automatique", "kind": "CM", "start": (today - timedelta(days=6)).strftime("%Y-%m-%dT08:00"),
      "end": (today - timedelta(days=6)).strftime("%Y-%m-%dT10:00"), "room": "Amphi B",
      "weekly_until": (today + timedelta(days=60)).strftime("%Y-%m-%d"), "exdates": []}],
-    "homework": [{"title": "Rédaction anglais", "course": "Anglais", "due": today.strftime("%Y-%m-%d"), "done": False}]}
+    "homework": [{"id": "hw1", "title": "Rédaction anglais", "course": "Anglais", "due": today.strftime("%Y-%m-%d"), "done": False}]}
+
+
+from PySide6.QtCore import QObject, Slot, QPointF
+
+
+class StubLog(QObject):
+    def __init__(self):
+        super().__init__()
+        self.calls = []
+
+    @Slot(str)
+    def record(self, s):
+        self.calls.append(s)
+
+
+QML_UI = os.environ.get("SMOKY_QML_DIR", str(HERE.parents[1] / "system/usr/lib/smoky-ui/qml"))
+
+
+def find_text(item, text):
+    from PySide6.QtQuick import QQuickItem
+    if item.property("text") == text and item.isVisible():
+        return item
+    for c in item.childItems():
+        r = find_text(c, text)
+        if r is not None:
+            return r
+    return None
 
 
 def load(pid, form, w, h):
     v = QQuickView()
+    v.engine().addImportPath(QML_UI)
+    v._log = StubLog()
+    v.rootContext().setContextProperty("stubLog", v._log)
     v.setResizeMode(QQuickView.SizeRootObjectToView)
     v.setColor(QColor("#101014"))
     v.engine().addImportPath(str(HERE / "stubs"))
@@ -64,8 +94,20 @@ class Widgets(unittest.TestCase):
         self.assertEqual(v.rootObject().property("mode"), "BEAST")
 
     def test_energie(self):
-        v = self.check("org.smoky.energie", "desktop", 320, 380, "energie")
+        v = self.check("org.smoky.energie", "desktop", 320, 400, "energie")
         self.assertTrue(v.rootObject().property("beast"))
+
+    def test_energie_se_commande_au_doigt(self):
+        v, errors = load("org.smoky.energie", "desktop", 320, 400)
+        for label, cmd in (("Silent", "smokyctl profil silent"), ("80 %", "smokyctl charge 80")):
+            t = find_text(v.rootObject(), label)
+            self.assertIsNotNone(t, label)
+            c = t.mapToScene(QPointF(t.width() / 2, t.height() / 2))
+            QTest.mouseClick(v, Qt.LeftButton, Qt.NoModifier, c.toPoint())
+            QTest.qWait(60)
+            self.assertIn(cmd, v._log.calls)
+        self.assertEqual(v.rootObject().property("profile"), "silent")   # retour immédiat
+        self.assertEqual(v.rootObject().property("charge"), "80")
 
     def test_aujourdhui(self):
         v = self.check("org.smoky.aujourdhui", "desktop", 320, 260, "aujourdhui")
@@ -75,6 +117,18 @@ class Widgets(unittest.TestCase):
         if today.hour < 21:                      # le TD commence dans 1 h (le soir, il passe à demain)
             self.assertIn("TD Allemand", titles)
         self.assertTrue(set(titles) <= {"TD Allemand", "CM Automatique"})
+
+    def test_aujourdhui_cocher_un_devoir(self):
+        v, errors = load("org.smoky.aujourdhui", "desktop", 320, 300)
+        root = v.rootObject()
+        root.markDone("hw1")
+        QTest.qWait(50)
+        self.assertIn("smoky-planner fait hw1", v._log.calls)
+        rows = root.homework(); rows = rows.toVariant() if hasattr(rows, "toVariant") else rows
+        self.assertEqual(len(rows), 0)                       # disparu tout de suite
+        root.undo()
+        QTest.qWait(50)
+        self.assertIn("smoky-planner afaire hw1", v._log.calls)
 
     def test_metadonnees(self):
         for pid in ("org.smoky.mode", "org.smoky.energie", "org.smoky.aujourdhui"):

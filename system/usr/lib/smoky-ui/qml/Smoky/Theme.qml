@@ -33,10 +33,10 @@ QtObject {
     readonly property int sizeDisplay: 44
 
     // ---- formes et espacements (grille de 4 px)
-    readonly property int radiusSm: 10
-    readonly property int radiusMd: 12
-    readonly property int radiusLg: 18
-    readonly property int radiusXl: 28
+    readonly property int radiusSm: 12
+    readonly property int radiusMd: 14
+    readonly property int radiusLg: 22
+    readonly property int radiusXl: 30
     readonly property int space1: 4
     readonly property int space2: 8
     readonly property int space3: 12

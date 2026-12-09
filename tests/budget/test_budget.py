@@ -133,7 +133,7 @@ class Fenetre(unittest.TestCase):
         b.budgets = {"Loyer": 42000, "Courses": 18000}
         b.save()
         shot = os.environ.get("SMOKY_BUDGET_CAPTURE") or str(Path(d) / "budget.png")
-        env = {**os.environ, "SMOKY_BUDGET_DIR": d, "SMOKY_BUDGET_SCREENSHOT": shot, "QT_QPA_PLATFORM": "offscreen",
+        env = {**os.environ, "SMOKY_MULTI_INSTANCE": "1", "SMOKY_BUDGET_DIR": d, "SMOKY_BUDGET_SCREENSHOT": shot, "QT_QPA_PLATFORM": "offscreen",
                "PYTHONPATH": LIB, "HOME": d}
         r = subprocess.run([sys.executable, "-m", "smoky_budget.app"], env=env, capture_output=True, text=True, timeout=90)
         log = "\n".join(l for l in (r.stdout + r.stderr).splitlines() if "propagateSizeHints" not in l)

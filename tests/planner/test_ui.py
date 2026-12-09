@@ -9,7 +9,7 @@ class Fenetre(unittest.TestCase):
     def test_ouverture_et_capture(self):
         with tempfile.TemporaryDirectory() as d:
             shot = os.environ.get("SMOKY_PLANNER_CAPTURE") or str(Path(d) / "planner.png")
-            env = dict(os.environ, QT_QPA_PLATFORM="offscreen", SMOKY_PLANNER_DIR=d, SMOKY_PLANNER_NO_SYNC="1",
+            env = dict(os.environ, QT_QPA_PLATFORM="offscreen", SMOKY_MULTI_INSTANCE="1", SMOKY_PLANNER_DIR=d, SMOKY_PLANNER_NO_SYNC="1",
                        SMOKY_PLANNER_SCREENSHOT=shot, PYTHONPATH=LIB, SMOKY_PLANNER_NOW="2026-12-08T10:40", HOME=d)
             r = subprocess.run([sys.executable, "-m", "smoky_planner.app"], env=env, capture_output=True,
                                text=True, timeout=90)

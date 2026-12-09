@@ -7,7 +7,7 @@ import sys
 from datetime import date, datetime, timedelta
 from pathlib import Path
 
-from PySide6.QtCore import Property, QObject, QTimer, QUrl, Signal, Slot
+from PySide6.QtCore import QFileSystemWatcher, Property, QObject, QTimer, QUrl, Signal, Slot
 from PySide6.QtGui import QGuiApplication, QIcon
 from PySide6.QtQml import QQmlApplicationEngine
 
@@ -36,6 +36,18 @@ class Backend(QObject):
         self._message = ""
         self._tick = QTimer(self, interval=60_000, timeout=self.changed.emit)
         self._tick.start()
+        # Le widget « Aujourd'hui » peut cocher un devoir : on relit le fichier s'il change sans nous.
+        self._stamp = self.p.stamp()
+        self._watch = QFileSystemWatcher([str(self.p.path.parent)], self)
+        self._watch.directoryChanged.connect(self._external_change)
+
+    def _external_change(self, *_):
+        st = self.p.stamp()
+        if st and st != self._stamp:
+            self._stamp = st
+            with self.p.locked():
+                self.p.load()
+            self.changed.emit()
 
     # ------------------------------------------------------------ propriétés lues par la fenêtre
     def _get_message(self):
@@ -193,7 +205,9 @@ class Backend(QObject):
     # ------------------------------------------------------------ modifications
     def _commit(self, msg=""):
         try:
-            self.p.save()
+            with self.p.locked():
+                self.p.save()
+            self._stamp = self.p.stamp()
         except OSError as e:
             msg = f"Enregistrement impossible : {e}"
         self.changed.emit()
@@ -323,8 +337,52 @@ class Backend(QObject):
                 self.importUrl(s.url, s.name)
 
 
+
+
+
+def single_instance(key):
+    """Une seule fenêtre par appli : si elle tourne déjà, on la réveille et on s'arrête.
+    Renvoie le serveur local (à brancher sur la fenêtre) ou None si une autre instance a répondu."""
+    from PySide6.QtNetwork import QLocalServer, QLocalSocket
+    if os.environ.get("SMOKY_MULTI_INSTANCE"):      # tests : plusieurs fenêtres autorisées
+        return False
+    name = f"{key}-{os.getuid()}"
+    sock = QLocalSocket()
+    sock.connectToServer(name)
+    if sock.waitForConnected(300):
+        sock.write(b"show")
+        sock.waitForBytesWritten(500)
+        sock.disconnectFromServer()
+        return None
+    QLocalServer.removeServer(name)                 # socket orphelin d'un plantage
+    server = QLocalServer()
+    server.listen(name)
+    return server
+
+
+def wake_on(server, window):
+    """Ramène la fenêtre au premier plan quand une autre instance frappe à la porte."""
+    if not server:
+        return
+    def incoming():
+        c = server.nextPendingConnection()
+        if c:
+            c.waitForReadyRead(300)
+            c.close()
+        w = window() if callable(window) else window   # fenêtre cherchée au dernier moment
+        w.show()
+        w.raise_()
+        w.requestActivate() if hasattr(w, "requestActivate") else w.activateWindow()
+    server.newConnection.connect(incoming)
+
 def main():
+    from . import cli
+    if len(sys.argv) > 1 and sys.argv[1] in cli.VERBS:
+        return cli.main(sys.argv[1:])
     app = QGuiApplication(sys.argv)
+    _server = single_instance("smoky-planner")
+    if _server is None:
+        return 0
     # Typo SMOKY : Nunito (texte) et Fredoka (titres), polices libres installées dans /usr/share/fonts/smoky
     from PySide6.QtGui import QFont, QFontDatabase
     for _f in sorted(Path(os.environ.get("SMOKY_FONTS_DIR", "/usr/share/fonts/smoky")).glob("*.ttf")):
@@ -349,6 +407,7 @@ def main():
     engine.load(QUrl.fromLocalFile(str(HERE / "main.qml")))
     if not engine.rootObjects():
         return 1
+    wake_on(_server, lambda: engine.rootObjects()[0])
     # Met à jour les emplois du temps en ligne au démarrage (sans bloquer l'ouverture)
     if os.environ.get("SMOKY_PLANNER_NO_SYNC") is None:
         QTimer.singleShot(1500, backend.refreshSources)

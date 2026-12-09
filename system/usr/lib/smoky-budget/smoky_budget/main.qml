@@ -151,7 +151,7 @@ ApplicationWindow {
                             delegate: Rectangle {
                                 required property var modelData
                                 Layout.fillWidth: true; Layout.preferredWidth: 10
-                                implicitHeight: 56; radius: 12; color: Qt.rgba(1, 1, 1, 0.05)
+                                implicitHeight: 56; radius: Theme.radiusMd; color: Qt.rgba(1, 1, 1, 0.05)
                                 Column {
                                     anchors.verticalCenter: parent.verticalCenter; x: 12; width: parent.width - 16; spacing: 2
                                     Text { text: modelData.label; color: "#8E8E96"; font.pixelSize: 11 }
@@ -293,7 +293,7 @@ ApplicationWindow {
                                 y: 8; text: modelData.day; color: "#8E8E96"; font.pixelSize: 12; font.capitalization: Font.AllUppercase; font.letterSpacing: 1
                             }
                             Rectangle {
-                                anchors.bottom: parent.bottom; width: parent.width; height: 46; radius: 12
+                                anchors.bottom: parent.bottom; width: parent.width; height: 46; radius: Theme.radiusMd
                                 color: ops.armed === modelData.id ? "#2A1712" : (rowArea.containsMouse ? "#141418" : "transparent")
                                 RowLayout {
                                     anchors.fill: parent; anchors.leftMargin: 10; anchors.rightMargin: 10
@@ -354,7 +354,7 @@ ApplicationWindow {
                     property string armed: ""
                     delegate: Rectangle {
                         required property var modelData
-                        width: recs.width; height: 54; radius: 12
+                        width: recs.width; height: 54; radius: Theme.radiusMd
                         color: recs.armed === modelData.id ? "#2A1712" : "#141418"
                         border.color: "#24242B"
                         RowLayout {
