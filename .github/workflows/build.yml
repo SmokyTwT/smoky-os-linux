@@ -68,6 +68,12 @@ jobs:
             bash /tests/verifier-image.sh | tee /tmp/verif.txt
           { echo '### Vérification'; echo '```'; cat /tmp/verif.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
 
+      - name: Inventaire des applications (informatif)
+        run: |
+          sudo podman run --rm --network=none -v "$PWD/tests:/tests:ro" localhost/smoky-os:build \
+            bash /tests/inventaire-apps.sh | tee /tmp/apps.txt
+          { echo '### Applications du menu'; echo '```'; cat /tmp/apps.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+
       - name: Publier sur ghcr.io
         run: |
           echo "${{ secrets.GITHUB_TOKEN }}" | sudo podman login ghcr.io -u "${{ github.actor }}" --password-stdin
