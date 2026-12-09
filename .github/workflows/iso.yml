@@ -41,15 +41,18 @@ jobs:
             echo "rechunk impossible : image publiée utilisée telle quelle"; PAYLOAD="$IMAGE"
           fi
           # 3. L'ISO. Le %post de iso.toml rebranche le PC installé sur l'image GitHub (mises à jour).
+          #    bootc-image-builder ne connaît pas ce type : c'est son successeur, image-builder, qui le fait.
           sudo podman run --rm --privileged --pull=newer \
             --security-opt label=type:unconfined_t \
             -v ./iso.toml:/config.toml:ro \
             -v /mnt/smoky/output:/output \
             -v /mnt/smoky/store:/store \
             -v /var/lib/containers/storage:/var/lib/containers/storage \
-            quay.io/centos-bootc/bootc-image-builder:latest \
-            --type bootc-installer --bootc-installer-payload-ref "$PAYLOAD" \
-            localhost/smoky-installer:latest 2>&1 | tee /mnt/smoky/bib.log
+            ghcr.io/osbuild/image-builder-cli:latest \
+            build --bootc-ref localhost/smoky-installer:latest \
+            --bootc-installer-payload-ref "$PAYLOAD" --bootc-default-fs btrfs \
+            --blueprint /config.toml --output-dir /output --cache /store \
+            bootc-installer 2>&1 | tee /mnt/smoky/bib.log
           test "${PIPESTATUS[0]}" -eq 0
           find /mnt/smoky/output -name '*.iso' -exec ls -lh {} \;
           sudo rm -rf /mnt/smoky/store
