@@ -1,0 +1,15 @@
+# Installateur SMOKY OS (Anaconda) pour l'ISO « bootc-installer ».
+# Pourquoi : le type « anaconda-iso » installe les paquets d'Anaconda avec le RPM de l'outil
+# (CentOS, RPM 4.19), qui ne sait pas lire les paquets Fedora 44 → échec sur « alternatives ».
+# Ici, Anaconda vient d'un conteneur Fedora 44 : ses paquets sont installés par le dnf de Fedora 44.
+# L'image installée (SMOKY OS) est passée à part (--bootc-installer-payload-ref).
+FROM quay.io/fedora/fedora-bootc:44
+
+RUN dnf -y install \
+      anaconda anaconda-install-env-deps anaconda-dracut \
+      dracut-config-generic dracut-network net-tools squashfs-tools \
+      grub2-efi-x64-cdboot python3-mako 'lorax-templates-*' \
+      biosdevname prefixdevname \
+    && dnf clean all \
+    && mkdir -p /boot/efi /var/mnt \
+    && cp -a /usr/lib/efi/* /boot/efi/ 2>/dev/null || true
