@@ -10,3 +10,7 @@ for f in /usr/share/applications/*.desktop; do
   printf 'APP | %-38s | %-45s | %s\n' "$name" "$(basename "$f")" "$pkg"
 done | sort -t'|' -k4
 echo "APPS-FLATPAK-SYSTEME : $(ls /var/lib/flatpak/app 2>/dev/null | tr '\n' ' ')"
+for p in plasma-welcome khelpcenter kwrite kfind kcharselect kdebugsettings krfb; do
+  if rpm -q "$p" >/dev/null 2>&1; then echo "PAQUET-GARDÉ : $p (requis par : $(rpm -q --whatrequires "$p" 2>/dev/null | tr '\n' ' '))"; else echo "PAQUET-RETIRÉ : $p"; fi
+done
+
