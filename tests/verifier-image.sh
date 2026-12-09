@@ -64,7 +64,7 @@ check "module Smoky visible par Plasma"      bash -c 'test -f "$(qtpaths6 --quer
 check "cache QML vidé après mise à jour"     bash -c 'test -x /usr/libexec/smoky/purger-qmlcache && bash -n /usr/libexec/smoky/purger-qmlcache && test -L /etc/systemd/user/graphical-session-pre.target.wants/smoky-qmlcache.service'
 check "menu : Dolphin et outils techniques cachés"  bash -c '! bash /tests/inventaire-apps.sh | grep "^APP " | grep -E "org.kde.dolphin|krfb|kdebugsettings|nvidia-settings|plasma-welcome"'
 check "menu : Terminal, Paramètres en français"     bash -c 'bash /tests/inventaire-apps.sh | grep -q "| Terminal " && bash /tests/inventaire-apps.sh | grep -q "| Paramètres "'
-# krfb (bureau à distance) : retiré si aucun paquet n'en dépend, sinon caché (il ne s'exécute que s'il est lancé)
+# krfb (bureau à distance) : retiré avec sa bibliothèque ; caché si un autre paquet en dépend
 if rpm -q krfb >/dev/null 2>&1; then echo "  info  krfb gardé (dépendance : $(rpm -q --whatrequires krfb 2>/dev/null | head -1)), caché du menu"; fi
 check "SMOKY FICHIERS installé"               bash -c 'test -x /usr/bin/smoky-fichiers && test -s /usr/share/applications/smoky-fichiers.desktop'
 check "dossiers ouverts par SMOKY FICHIERS"  grep -q "inode/directory=smoky-fichiers.desktop" /etc/xdg/mimeapps.list

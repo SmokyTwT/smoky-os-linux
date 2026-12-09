@@ -70,12 +70,20 @@ def remove(pkg, why) -> bool:
     if run(["rpm", "-q", pkg]).returncode != 0:
         print(f"  absent   {pkg}")
         return True
+    group = [pkg]
     test = run(["rpm", "-e", "--test", pkg])
     if test.returncode != 0:
-        need = " ".join(l.split()[-1] for l in test.stderr.splitlines() if "needed by" in l)[:120]
-        print(f"  gardé    {pkg} (requis par : {need or '?'}) → caché à la place")
-        return False
-    r = run(["rpm", "-e", pkg])
+        need = sorted({l.split()[-1] for l in test.stderr.splitlines() if "needed by" in l})
+        names = {run(["rpm", "-q", "--qf", "%{NAME}", n]).stdout or n for n in need}
+        # requis seulement par ses propres sous-paquets (ex. krfb ↔ krfb-libs) : on retire le groupe entier
+        if names and all(n.startswith(pkg + "-") for n in names):
+            group = [pkg] + sorted(names)
+            test = run(["rpm", "-e", "--test", *group])
+        if test.returncode != 0:
+            print(f"  gardé    {pkg} (requis par : {' '.join(need)[:120] or '?'}) → caché à la place")
+            return False
+    r = run(["rpm", "-e", *group])
+    pkg = " + ".join(group)
     print(f"  retiré   {pkg} : {why}" if r.returncode == 0 else f"  échec    {pkg} : {r.stderr.strip()[:120]}")
     return r.returncode == 0
 
