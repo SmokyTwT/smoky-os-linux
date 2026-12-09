@@ -1,7 +1,7 @@
 # SMOKY OS : réglages KDE par défaut (chaque utilisateur peut les changer dans Paramètres)
 [General]
 ColorScheme=SmokyDark
-AccentColor=159,184,255
+AccentColor=200,210,232
 font=Nunito,10,-1,5,400,0,0,0,0,0,0,0,0,0,0,1
 menuFont=Nunito,10,-1,5,400,0,0,0,0,0,0,0,0,0,0,1
 toolBarFont=Nunito,9,-1,5,400,0,0,0,0,0,0,0,0,0,0,1

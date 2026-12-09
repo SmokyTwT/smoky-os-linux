@@ -120,21 +120,21 @@ COLORS = """[Colors:Window]
 BackgroundNormal=12,12,15
 ForegroundNormal=242,242,244
 ForegroundInactive=142,142,150
-DecorationFocus=159,184,255
-DecorationHover=159,184,255
+DecorationFocus=200,210,232
+DecorationHover=200,210,232
 
 [Colors:View]
 BackgroundNormal=12,12,15
 ForegroundNormal=242,242,244
 ForegroundInactive=142,142,150
-DecorationFocus=159,184,255
-DecorationHover=159,184,255
+DecorationFocus=200,210,232
+DecorationHover=200,210,232
 
 [Colors:Button]
 BackgroundNormal=28,28,34
 ForegroundNormal=242,242,244
-DecorationFocus=159,184,255
-DecorationHover=159,184,255
+DecorationFocus=200,210,232
+DecorationHover=200,210,232
 
 [Colors:Selection]
 BackgroundNormal=70,84,124
@@ -143,8 +143,8 @@ ForegroundNormal=255,255,255
 [Colors:Complementary]
 BackgroundNormal=8,8,10
 ForegroundNormal=242,242,244
-DecorationFocus=159,184,255
-DecorationHover=159,184,255
+DecorationFocus=200,210,232
+DecorationHover=200,210,232
 
 [Colors:Tooltip]
 BackgroundNormal=16,16,20
@@ -169,7 +169,7 @@ GLYPHS = {
               '<path d="M30 54h70" stroke="#2c2c34" stroke-width="2"/>',
     # invite de commande
     "terminal": '<rect x="24" y="32" width="80" height="64" rx="10" fill="#0c0c0f" stroke="#2c2c34" stroke-width="2"/>'
-                '<path d="M38 52l12 10-12 10" fill="none" stroke="#9FB8FF" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>'
+                '<path d="M38 52l12 10-12 10" fill="none" stroke="#C8D2E8" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>'
                 '<path d="M58 76h28" stroke="url(#chrome)" stroke-width="5" stroke-linecap="round"/>',
     # engrenage
     "settings": '<g transform="translate(64 64)" fill="none" stroke="url(#chrome)" stroke-width="6">'
@@ -179,11 +179,11 @@ GLYPHS = {
     # globe générique (navigateur)
     "web": '<g fill="none" stroke="url(#chrome)" stroke-width="4"><circle cx="64" cy="64" r="34"/>'
            '<ellipse cx="64" cy="64" rx="14" ry="34"/><path d="M30 64h68M36 46h56M36 82h56"/></g>'
-           '<circle cx="64" cy="64" r="34" fill="#9FB8FF" fill-opacity="0.08"/>',
+           '<circle cx="64" cy="64" r="34" fill="#C8D2E8" fill-opacity="0.08"/>',
     # lanceur : S de fumée
     "start": '<path d="M82 40c-8-8-30-8-34 4s10 14 18 16 20 6 16 18-26 12-36 4" fill="none" '
              'stroke="url(#chrome)" stroke-width="9" stroke-linecap="round"/>'
-             '<circle cx="86" cy="36" r="3" fill="#9FB8FF"/>',
+             '<circle cx="86" cy="36" r="3" fill="#C8D2E8"/>',
     # corbeille, horloge… restent ceux de Breeze sombre (héritage)
 }
 
@@ -219,7 +219,7 @@ DOCK_NAMES = {
 
 
 def dock_icon(path_d: str) -> str:
-    # tuile 128 : comme la maquette (56 px, rayon 16, icône 26 px, trait 1,5) mise à l'échelle 128/56
+    # tuile 128 : comme la maquette (56 px, rayon 16, icône 26 px) ; trait en chrome liquide (dégradé, bouts ronds)
     k = 128 / 56
     icon = 26 * k
     off = (128 - icon) / 2
@@ -227,11 +227,12 @@ def dock_icon(path_d: str) -> str:
     return f"""<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128">
 <defs>
 <linearGradient id="t" x1="0" y1="0" x2="0.45" y2="1"><stop offset="0" stop-color="#ffffff" stop-opacity="0.16"/><stop offset="1" stop-color="#ffffff" stop-opacity="0.03"/></linearGradient>
+<linearGradient id="c" gradientUnits="userSpaceOnUse" x1="0" y1="2" x2="0" y2="22"><stop offset="0" stop-color="#ffffff"/><stop offset="0.36" stop-color="#d0d2d8"/><stop offset="0.52" stop-color="#80838c"/><stop offset="0.60" stop-color="#f4f5f8"/><stop offset="1" stop-color="#a3a6ae"/></linearGradient>
 <linearGradient id="r" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffffff" stop-opacity="0.22"/><stop offset="0.08" stop-color="#ffffff" stop-opacity="0.13"/><stop offset="1" stop-color="#ffffff" stop-opacity="0.10"/></linearGradient>
 </defs>
 <rect x="1.5" y="1.5" width="125" height="125" rx="{16 * k:.1f}" fill="#141418" fill-opacity="0.55"/>
 <rect x="1.5" y="1.5" width="125" height="125" rx="{16 * k:.1f}" fill="url(#t)" stroke="url(#r)" stroke-width="2.3"/>
-<g transform="translate({off:.2f} {off:.2f}) scale({sc:.4f})" fill="none" stroke="#EDEDF0" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="{path_d}"/></g>
+<g transform="translate({off:.2f} {off:.2f}) scale({sc:.4f})" fill="none" stroke="url(#c)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="{path_d}"/></g>
 </svg>
 """
 

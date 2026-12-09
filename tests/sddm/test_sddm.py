@@ -5,7 +5,7 @@ import os, unittest
 from pathlib import Path
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 THEME = Path(os.environ.get("SMOKY_SDDM_THEME", Path(__file__).resolve().parents[2] / "system/usr/share/sddm/themes/smoky"))
-WALL = os.environ.get("SMOKY_WALLPAPER", str(Path(__file__).resolve().parents[2] / "system/usr/share/wallpapers/Smoky/contents/images/2576x1438.jpg"))
+WALL = os.environ.get("SMOKY_WALLPAPER", str(Path(__file__).resolve().parents[2] / "system/usr/share/wallpapers/Smoky/contents/images/2560x1600.jpg"))
 from PySide6.QtCore import QObject, Property, Signal, Slot, Qt, QUrl, QByteArray
 from PySide6.QtGui import QGuiApplication, QStandardItemModel, QStandardItem
 from PySide6.QtQml import QQmlPropertyMap
@@ -69,7 +69,7 @@ def load():
     sessions = Model(["name", "file", "comment"], [{"name": "Plasma (Wayland)"}, {"name": "Plasma (X11)"}])
     cfg = QQmlPropertyMap()
     cfg.insert("background", WALL)
-    cfg.insert("accent", "#9FB8FF")
+    cfg.insert("accent", "#C8D2E8")
     kb = FakeKeyboard()
     for k, o in {"sddm": sddm, "userModel": users, "sessionModel": sessions, "config": cfg, "keyboard": kb}.items():
         ctx.setContextProperty(k, o)
@@ -118,6 +118,17 @@ class Connexion(unittest.TestCase):
             self.assertIn(k, meta)
         for ic in ("veille", "redemarrer", "eteindre", "clavier", "fleche", "utilisateur"):
             self.assertTrue((THEME / "icones" / f"{ic}.svg").is_file(), ic)
+
+
+
+
+
+class ChromeTextCopie(unittest.TestCase):
+    def test_meme_composant_que_les_applis(self):
+        racine = Path(__file__).resolve().parents[2]
+        a = (racine / "system/usr/lib/smoky-ui/qml/Smoky/ChromeText.qml").read_text()
+        b = (THEME / "ChromeText.qml").read_text()
+        self.assertEqual(a, b, "le thème SDDM doit embarquer la même copie de ChromeText.qml")
 
 
 if __name__ == "__main__":

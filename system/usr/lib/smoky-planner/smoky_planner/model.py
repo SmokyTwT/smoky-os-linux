@@ -17,7 +17,7 @@ from datetime import date, datetime, time, timedelta
 from pathlib import Path
 
 KINDS = ("CM", "TD", "TP", "Examen", "Autre")
-KIND_COLORS = {"CM": "#9FB8FF", "TD": "#6FD3A0", "TP": "#F0B46E", "Examen": "#FF6A45", "Autre": "#C8C8CE"}
+KIND_COLORS = {"CM": "#C8D2E8", "TD": "#6FD3A0", "TP": "#F0B46E", "Examen": "#FF6A45", "Autre": "#C8C8CE"}
 FORMAT = 1
 
 

@@ -212,17 +212,17 @@ class PageWidget(QWidget):
         if self._live and len(self._live) >= 1:
             draw_stroke(p, self._current_stroke(), self.zoom, self.light)
         if self._lasso and len(self._lasso) > 1:
-            pen = QPen(QColor("#9fb8ff"), 1.5, Qt.DashLine)
+            pen = QPen(QColor("#c8d2e8"), 1.5, Qt.DashLine)
             p.setPen(pen)
-            p.setBrush(QColor(159, 184, 255, 25))
+            p.setBrush(QColor(200, 210, 232, 25))
             p.drawPolygon(QPolygonF([QPointF(x * self.zoom, y * self.zoom) for x, y in self._lasso]))
         if self._selection:
             r = self._selection_rect()
             if r is not None:
                 dx, dy = self._drag
                 r = r.translated(dx * self.zoom, dy * self.zoom)
-                p.setPen(QPen(QColor("#9fb8ff"), 1.5, Qt.DashLine))
-                p.setBrush(QColor(159, 184, 255, 18))
+                p.setPen(QPen(QColor("#c8d2e8"), 1.5, Qt.DashLine))
+                p.setBrush(QColor(200, 210, 232, 18))
                 p.drawRoundedRect(r, 8, 8)
         p.end()
 

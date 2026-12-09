@@ -1,9 +1,10 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128">
 <defs>
 <linearGradient id="t" x1="0" y1="0" x2="0.45" y2="1"><stop offset="0" stop-color="#ffffff" stop-opacity="0.16"/><stop offset="1" stop-color="#ffffff" stop-opacity="0.03"/></linearGradient>
+<linearGradient id="c" gradientUnits="userSpaceOnUse" x1="0" y1="2" x2="0" y2="22"><stop offset="0" stop-color="#ffffff"/><stop offset="0.36" stop-color="#d0d2d8"/><stop offset="0.52" stop-color="#80838c"/><stop offset="0.60" stop-color="#f4f5f8"/><stop offset="1" stop-color="#a3a6ae"/></linearGradient>
 <linearGradient id="r" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffffff" stop-opacity="0.22"/><stop offset="0.08" stop-color="#ffffff" stop-opacity="0.13"/><stop offset="1" stop-color="#ffffff" stop-opacity="0.10"/></linearGradient>
 </defs>
 <rect x="1.5" y="1.5" width="125" height="125" rx="36.6" fill="#141418" fill-opacity="0.55"/>
 <rect x="1.5" y="1.5" width="125" height="125" rx="36.6" fill="url(#t)" stroke="url(#r)" stroke-width="2.3"/>
-<g transform="translate(34.29 34.29) scale(2.4762)" fill="none" stroke="#EDEDF0" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h6l2 2h10v11H3z"/></g>
+<g transform="translate(34.29 34.29) scale(2.4762)" fill="none" stroke="url(#c)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h6l2 2h10v11H3z"/></g>
 </svg>

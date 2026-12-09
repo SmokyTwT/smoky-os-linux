@@ -45,7 +45,7 @@ class IconProvider(QQuickImageProvider):
         p = QPainter(pm)
         p.setRenderHint(QPainter.Antialiasing)
         folder = name.startswith(("folder", "inode-directory", "user-"))
-        p.setBrush(QColor("#9FB8FF" if folder else "#2A2A32"))
+        p.setBrush(QColor("#C8D2E8" if folder else "#2A2A32"))
         p.setPen(Qt.NoPen)
         p.drawRoundedRect(s.width() * 0.12, s.height() * 0.18, s.width() * 0.76, s.height() * 0.66, s.width() * 0.14, s.width() * 0.14)
         p.end()

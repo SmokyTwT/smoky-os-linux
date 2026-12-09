@@ -41,7 +41,7 @@ check "QtNetwork (fenêtre unique)"           python3 -c "import PySide6.QtNetwo
 check "script de notifications valide"       python3 -m py_compile /usr/libexec/smoky-helper/smoky_notify.py
 check "pilote NVIDIA présent"                bash -c 'ls /usr/lib/modules/*/extra/nvidia*/nvidia*.ko* /usr/lib/modules/*/kernel/drivers/video/nvidia*.ko* 2>/dev/null | grep -q . || modinfo -k "$(ls /usr/lib/modules | sort -V | tail -1)" nvidia'
 check "thème Plymouth SMOKY par défaut"      bash -c 'grep -q "Theme=smoky" /etc/plymouth/plymouthd.conf || plymouth-set-default-theme | grep -qx smoky'
-check "fond d'écran SMOKY"                   test -s /usr/share/wallpapers/Smoky/contents/images/2576x1438.jpg
+check "fond d'écran SMOKY"                   test -s /usr/share/wallpapers/Smoky/contents/images/2560x1600.jpg
 check "script de fond Plasma"                test -s /usr/share/plasma/shells/org.kde.plasma.desktop/contents/updates/smoky-fond.js
 check "thème Plasma verre fumé"           test -s /usr/share/plasma/desktoptheme/smoky/widgets/panel-background.svg
 check "thème global SMOKY par défaut"        grep -q "LookAndFeelPackage=org.smoky.desktop" /etc/xdg/kdeglobals
@@ -58,6 +58,9 @@ check "secours Plasma Login Manager"          bash -c 'test -f /usr/lib/systemd/
 check "aucun autre thème SDDM imposé"         bash -c '! grep -rs "^Current=" /etc/sddm.conf | grep -v smoky'
 check "lsusb / lspci (diagnostic XG Mobile)"  bash -c 'command -v lsusb && command -v lspci'
 check "typo SMOKY (Nunito, Fredoka)"         bash -c 'fc-list | grep -q Nunito && fc-list | grep -q Fredoka'
+check "police Smoky Liquide installée"       bash -c 'fc-list : family | grep -qx "Smoky Liquide"'
+check "texte chrome (ChromeText)"            bash -c 'grep -q "ChromeText" /usr/lib/smoky-ui/qml/Smoky/qmldir && cmp -s /usr/lib/smoky-ui/qml/Smoky/ChromeText.qml /usr/share/sddm/themes/smoky/ChromeText.qml'
+check "fonds chrome (Smoky, Braise, Fumée)"  bash -c 'for d in Smoky SmokyBraise SmokyFumee; do test -s /usr/share/wallpapers/$d/metadata.json || exit 1; done'
 check "logo chrome liquide"                  test -s /usr/share/sddm/themes/smoky/logo.png
 check "système de design SMOKY (QML)"        bash -c 'test -s /usr/lib/smoky-ui/qml/Smoky/qmldir && test -s /usr/lib/smoky-ui/qml/Smoky/Theme.qml'
 check "module Smoky visible par Plasma"      bash -c 'test -f "$(qtpaths6 --query QT_INSTALL_QML 2>/dev/null || echo /usr/lib64/qt6/qml)/Smoky/qmldir"'
@@ -161,7 +164,7 @@ rm -rf "$tmp"
 tmp=$(mktemp -d)
 if [[ -d /tests/sddm ]]; then
   if (cd "$tmp" && HOME="$tmp" QT_QPA_PLATFORM=offscreen PYTHONDONTWRITEBYTECODE=1 \
-        SMOKY_SDDM_THEME=/usr/share/sddm/themes/smoky SMOKY_WALLPAPER=/usr/share/wallpapers/Smoky/contents/images/2576x1438.jpg \
+        SMOKY_SDDM_THEME=/usr/share/sddm/themes/smoky SMOKY_WALLPAPER=/usr/share/wallpapers/Smoky/contents/images/2560x1600.jpg \
         SMOKY_SDDM_CAPTURE="${CAPTURE_DIR:+$CAPTURE_DIR/connexion.png}" \
         timeout 90 python3 -m unittest discover -s /tests/sddm) >"$tmp/log" 2>&1; then
     ok "écran de connexion : $(grep -o 'Ran [0-9]* tests' "$tmp/log")"
@@ -230,6 +233,18 @@ if [[ -d /tests/maj ]]; then
     ok "mises à jour : $(grep -o 'Ran [0-9]* tests' "$tmp/log")"
   else
     ko "mises à jour : tests"; tail -25 "$tmp/log"
+  fi
+fi
+rm -rf "$tmp"
+
+# Fond d'écran qui suit le mode (Smoky ↔ Smoky Braise), jamais un fond personnel
+tmp=$(mktemp -d)
+if [[ -d /tests/notify ]]; then
+  if (cd "$tmp" && HOME="$tmp" SMOKY_NOTIFY=/usr/libexec/smoky-helper/smoky_notify.py PYTHONDONTWRITEBYTECODE=1 \
+        timeout 60 python3 -m unittest discover -s /tests/notify) >"$tmp/log" 2>&1; then
+    ok "fond selon le mode : $(grep -o 'Ran [0-9]* tests' "$tmp/log")"
+  else
+    ko "fond selon le mode : tests"; tail -25 "$tmp/log"
   fi
 fi
 rm -rf "$tmp"

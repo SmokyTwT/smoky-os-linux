@@ -1,0 +1,12 @@
+{
+    "KPlugin": {
+        "Authors": [
+            {
+                "Name": "Smoky"
+            }
+        ],
+        "Id": "SmokyFumee",
+        "License": "CC-BY-SA-4.0",
+        "Name": "Smoky Fumée"
+    }
+}

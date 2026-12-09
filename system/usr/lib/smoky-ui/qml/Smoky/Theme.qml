@@ -16,14 +16,16 @@ QtObject {
     readonly property color ink: "#F2F2F4"         // texte principal
     readonly property color dim: "#9A9AA2"         // texte secondaire (contraste ≥ 4,5:1 sur surface)
     readonly property color faint: "#62626A"       // indications, textes d'exemple
-    readonly property color glacier: "#9FB8FF"     // SILENT, sélection, information
+    readonly property color glacier: "#C8D2E8"     // chrome glacé : SILENT, sélection, information
     readonly property color ember: "#FF6A45"       // BEAST, action destructive, alerte
     readonly property color emberSoft: "#FF8A6B"   // texte d'alerte lisible
     readonly property color mint: "#6FD3A0"        // revenus, succès
     readonly property color amber: "#F0B46E"
     readonly property color dangerFill: "#2A1712"  // fond d'une action à confirmer
 
-    // ---- typo : Fredoka pour les titres et chiffres, Nunito pour le texte
+    // ---- typo : Smoky Liquide (chrome) pour les grands titres et chiffres ≥ 22 px (composant ChromeText),
+    //      Fredoka pour les petits titres et chiffres, Nunito pour le texte
+    readonly property string liquid: "Smoky Liquide"
     readonly property string display: "Fredoka"
     readonly property string text: "Nunito"
     readonly property int sizeCaption: 12

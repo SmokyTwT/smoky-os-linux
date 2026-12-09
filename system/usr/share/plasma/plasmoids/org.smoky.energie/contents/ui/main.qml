@@ -113,7 +113,7 @@ PlasmoidItem {
 
             RowLayout {
                 spacing: 10
-                Text { text: root.bigValue; color: Theme.ink; font.family: Theme.display; font.pixelSize: 44; font.weight: Font.Light }
+                ChromeText { text: root.bigValue; pixelSize: 46; warm: root.beast }
                 Text {
                     Layout.alignment: Qt.AlignVCenter
                     Layout.fillWidth: true

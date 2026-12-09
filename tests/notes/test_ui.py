@@ -167,7 +167,7 @@ class Interface(unittest.TestCase):
 class Jetons(unittest.TestCase):
     def test_style_depuis_les_jetons(self):
         t = theme_tokens()
-        self.assertEqual(t["glacier"].upper(), "#9FB8FF")
+        self.assertEqual(t["glacier"].upper(), "#C8D2E8")
         css = build_style(t)
         self.assertIn(t["bg"], css)
         self.assertNotIn("{t[", css)

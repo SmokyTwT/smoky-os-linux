@@ -114,10 +114,11 @@ ApplicationWindow {
                     anchors.fill: parent; anchors.margins: 18
                     spacing: 10
                     Caption { text: budget.summary.hasBudget ? "RESTE DANS LE BUDGET" : "RESTE CE MOIS" }
-                    Text {
+                    ChromeText {
+                        objectName: "reste"
                         text: budget.summary.remaining
-                        color: budget.summary.remainingNegative ? win.ember : win.ink
-                        font.family: "Fredoka"; font.pixelSize: 44; font.weight: Font.Light
+                        warm: budget.summary.remainingNegative      // dépassement : chrome braise
+                        pixelSize: 46
                     }
                     Text {
                         visible: budget.summary.daysLeft > 0

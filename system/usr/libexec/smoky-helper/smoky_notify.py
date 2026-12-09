@@ -5,6 +5,8 @@
   Si tu acceptes : le mode XG Mobile est enregistré, puis on propose de redémarrer.
 - Arrivée en mode BEAST → courte notification de confirmation.
 - Mise à jour de SMOKY OS téléchargée (/run/smoky/update.json) → « Redémarrer pour installer ».
+- Fond d'écran qui suit le mode : chrome « Smoky » en SILENT, « Smoky Braise » en BEAST,
+  seulement si tu as gardé un des deux fonds SMOKY (un fond choisi par toi n'est jamais touché).
 
 Lit /run/smoky/state.json (publié par smokyd) ; parle à smokyd par son socket.
 Les notifications passent par notify-send (boutons : option --action).
@@ -108,6 +110,52 @@ def propose_beast():
         subprocess.Popen(["systemctl", "reboot"])
 
 
+WALLS = Path(os.environ.get("SMOKY_WALLPAPERS", "/usr/share/wallpapers"))
+APPLETSRC = Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config")) / "plasma-org.kde.plasma.desktop-appletsrc"
+
+
+def current_walls():
+    """Images de fond de chaque bureau (lignes Image= du groupe [Wallpaper][org.kde.image])."""
+    try:
+        lines = APPLETSRC.read_text().splitlines()
+    except OSError:
+        return []
+    out, in_wall = [], False
+    for ln in lines:
+        if ln.startswith("["):
+            in_wall = ln.endswith("[Wallpaper][org.kde.image][General]")
+        elif in_wall and ln.startswith("Image="):
+            out.append(ln[6:].strip())
+    return out
+
+
+def sync_wallpaper(mode):
+    """Bascule Smoky ↔ Smoky Braise selon le mode, sans jamais écraser un fond personnel."""
+    want = "SmokyBraise" if mode == "BEAST" else "Smoky"
+    ours = {"Smoky", "SmokyBraise"}
+    walls = current_walls()
+    if not walls:
+        return False
+
+    def name(v):
+        v = v.removeprefix("file://").rstrip("/")
+        p = Path(v)
+        for q in (p, *p.parents):
+            if q.parent == WALLS:
+                return q.name
+        return None
+
+    names = [name(w) for w in walls]
+    if any(n not in ours for n in names) or all(n == want for n in names):
+        return False
+    try:
+        subprocess.run(["plasma-apply-wallpaperimage", str(WALLS / want)], timeout=20,
+                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        return True
+    except (OSError, subprocess.SubprocessError):
+        return False
+
+
 def main():
     last_hint = None
     last_mode = None
@@ -142,6 +190,9 @@ def main():
 
         if mode == "BEAST" and last_mode not in (None, "BEAST") or (last_mode is None and mode == "BEAST" and st.get("egpu_enabled")):
             notify("Mode BEAST", "XG Mobile RTX 3080 actif · profil performances")
+
+        if mode and mode != last_mode:
+            sync_wallpaper(mode)
 
         if st:
             last_hint, last_mode = hint, mode

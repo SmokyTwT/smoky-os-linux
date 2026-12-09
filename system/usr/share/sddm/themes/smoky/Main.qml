@@ -1,5 +1,5 @@
 // SMOKY OS — écran de connexion (SDDM, Qt 6)
-// Fumée argentée en fond, grande horloge fine, carte de verre fumé, clavier virtuel tactile.
+// Fond chrome liquide « smoky », horloge en chrome (police Smoky Liquide), carte de verre fumé, clavier virtuel tactile.
 // Objets fournis par SDDM : sddm, userModel, sessionModel, keyboard, config.
 import QtQuick
 import QtQuick.Controls.Basic
@@ -16,7 +16,7 @@ Rectangle {
     readonly property string displayFont: "Fredoka"
     readonly property color ink: "#F2F2F4"
     readonly property color dim: "#A4A4AC"
-    readonly property color accent: config && config.accent ? config.accent : "#9FB8FF"
+    readonly property color accent: config && config.accent ? config.accent : "#C8D2E8"
     readonly property real s: Math.max(0.75, Math.min(1.6, height / 1200))   // échelle selon l'écran
     property int userIndex: userModel && userModel.lastIndex >= 0 ? userModel.lastIndex : 0
     property int sessionIndex: sessionModel && sessionModel.lastIndex >= 0 ? sessionModel.lastIndex : 0
@@ -102,14 +102,11 @@ Rectangle {
         spacing: 4 * root.s
         property date now: new Date()
         Timer { interval: 1000; running: true; repeat: true; onTriggered: clock.now = new Date() }
-        Text {
+        ChromeText {
+            objectName: "horloge"
             anchors.horizontalCenter: parent.horizontalCenter
             text: Qt.formatTime(clock.now, "HH:mm")
-            color: root.ink
-            font.family: root.displayFont
-            font.pixelSize: 132 * root.s
-            font.weight: Font.Light
-            font.letterSpacing: -2
+            pixelSize: 128 * root.s
         }
         Text {
             anchors.horizontalCenter: parent.horizontalCenter
@@ -346,16 +343,7 @@ Rectangle {
         GlassButton { icon: "icones/eteindre.svg"; label: "Éteindre"; visible: sddm.canPowerOff; onClicked: sddm.powerOff() }
     }
 
-    Image {
-        anchors.horizontalCenter: parent.horizontalCenter; anchors.bottom: parent.bottom
-        anchors.bottomMargin: 18 * root.s
-        visible: bottomLeft.visible
-        source: "logo.png"
-        height: 78 * root.s
-        fillMode: Image.PreserveAspectFit
-        smooth: true; mipmap: true
-        opacity: 0.92
-    }
+    // (le logo est déjà au centre du fond d'écran chrome : pas de doublon en bas)
 
     // ---------------------------------------------------------------- clavier virtuel
     Loader {

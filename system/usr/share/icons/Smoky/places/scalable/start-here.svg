@@ -5,4 +5,4 @@
 <stop offset="1" stop-color="#d8d8de"/></linearGradient>
 <linearGradient id="glass" x1="0" y1="0" x2="0" y2="1">
 <stop offset="0" stop-color="#1b1b20"/><stop offset="1" stop-color="#070708"/></linearGradient>
-</defs><rect x="6" y="6" width="116" height="116" rx="28" fill="url(#glass)" stroke="#2c2c34" stroke-width="2"/><path d="M82 40c-8-8-30-8-34 4s10 14 18 16 20 6 16 18-26 12-36 4" fill="none" stroke="url(#chrome)" stroke-width="9" stroke-linecap="round"/><circle cx="86" cy="36" r="3" fill="#9FB8FF"/></svg>
+</defs><rect x="6" y="6" width="116" height="116" rx="28" fill="url(#glass)" stroke="#2c2c34" stroke-width="2"/><path d="M82 40c-8-8-30-8-34 4s10 14 18 16 20 6 16 18-26 12-36 4" fill="none" stroke="url(#chrome)" stroke-width="9" stroke-linecap="round"/><circle cx="86" cy="36" r="3" fill="#C8D2E8"/></svg>

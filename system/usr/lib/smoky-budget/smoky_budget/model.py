@@ -22,12 +22,12 @@ EXPENSE, INCOME = "depense", "revenu"
 
 # Catégories pensées pour un budget étudiant (nom, couleur)
 EXPENSE_CATEGORIES = [
-    ("Loyer", "#9FB8FF"), ("Courses", "#6FD3A0"), ("Resto & CROUS", "#F0B46E"), ("Transport", "#7FD6E0"),
+    ("Loyer", "#C8D2E8"), ("Courses", "#6FD3A0"), ("Resto & CROUS", "#F0B46E"), ("Transport", "#7FD6E0"),
     ("Sorties", "#FF8A6B"), ("Abonnements", "#C49BFF"), ("Études", "#E8E8EC"), ("Santé", "#FF9FB8"),
     ("Shopping", "#D8C07A"), ("Autre", "#8E8E96"),
 ]
 INCOME_CATEGORIES = [
-    ("Bourse", "#9FB8FF"), ("APL / CAF", "#6FD3A0"), ("Job", "#F0B46E"), ("Parents", "#C49BFF"), ("Autre revenu", "#8E8E96"),
+    ("Bourse", "#C8D2E8"), ("APL / CAF", "#6FD3A0"), ("Job", "#F0B46E"), ("Parents", "#C49BFF"), ("Autre revenu", "#8E8E96"),
 ]
 COLORS = dict(EXPENSE_CATEGORIES + INCOME_CATEGORIES)
 MOIS = ["janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août",

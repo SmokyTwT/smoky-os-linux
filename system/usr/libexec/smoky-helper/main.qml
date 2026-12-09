@@ -19,7 +19,7 @@ ApplicationWindow {
     readonly property var hp: st.helper || ({})
     readonly property var bat: st.battery || ({})
     readonly property string mode: st.mode || "—"
-    readonly property color accent: mode === "BEAST" ? "#FF6A45" : mode === "SILENT" ? "#9FB8FF" : "#E8E8EC"
+    readonly property color accent: mode === "BEAST" ? "#FF6A45" : mode === "SILENT" ? "#C8D2E8" : "#E8E8EC"
     readonly property color ink: Theme.ink
     readonly property color dim: Theme.dim
     readonly property bool online: st.mode !== undefined
@@ -179,9 +179,9 @@ ApplicationWindow {
                     visible: win.online
                     RowLayout {
                         Layout.fillWidth: true
-                        Text {
-                            text: (win.bat.percent !== undefined ? win.bat.percent : "—") + " %"
-                            color: win.ink; font.family: "Fredoka"; font.pixelSize: 40; font.weight: Font.Light
+                        ChromeText {
+                            text: (win.bat.percent !== undefined ? win.bat.percent : "—") + "\u00a0%"
+                            pixelSize: 42
                         }
                         Column {
                             Layout.leftMargin: 8
@@ -360,7 +360,7 @@ ApplicationWindow {
                             : sysCard.st === "error" ? "Échec de la vérification : " + (sysCard.up.message || "")
                             : (sysCard.st === "ignored" || sysCard.st === "waiting") ? (sysCard.up.message || "")
                             : "Vérification automatique toutes les 6 h quand le PC est branché."
-                        color: sysCard.st === "ready" ? "#9FB8FF" : (sysCard.st === "error" ? "#FF8A6B" : win.dim)
+                        color: sysCard.st === "ready" ? "#C8D2E8" : (sysCard.st === "error" ? "#FF8A6B" : win.dim)
                         font.pixelSize: 12
                     }
                     // Retour arrière automatique : la mise à jour n'a pas démarré deux fois de suite
@@ -403,7 +403,7 @@ ApplicationWindow {
                         background: Rectangle {
                             radius: Theme.radiusMd
                             color: majBtn.ready ? "#141A2A" : (majBtn.hovered ? "#1A1A20" : "#141418")
-                            border.color: majBtn.ready ? "#9FB8FF" : "#24242B"
+                            border.color: majBtn.ready ? "#C8D2E8" : "#24242B"
                             opacity: majBtn.enabled ? 1 : 0.5
                         }
                         contentItem: Text {

@@ -84,7 +84,7 @@ def theme_tokens() -> dict:
     """Jetons de couleur du système de design SMOKY, lus dans Theme.qml (une seule source de vérité)."""
     tokens = {"bg": "#050506", "bar": "#0E0E11", "surface": "#0F0F12", "raised": "#141418", "hover": "#1A1A20",
               "stroke": "#1E1E24", "strokeStrong": "#24242B", "track": "#1C1C22", "ink": "#F2F2F4",
-              "dim": "#9A9AA2", "faint": "#62626A", "glacier": "#9FB8FF"}
+              "dim": "#9A9AA2", "faint": "#62626A", "glacier": "#C8D2E8"}
     here = Path(__file__).resolve()
     for d in (os.environ.get("SMOKY_QML_DIR"), "/usr/lib/smoky-ui/qml", str(here.parents[2] / "smoky-ui/qml")):
         f = Path(d or "", "Smoky/Theme.qml")
