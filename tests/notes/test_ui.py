@@ -17,10 +17,10 @@ from PySide6.QtWidgets import QApplication
 _tmp = tempfile.TemporaryDirectory()
 os.environ["SMOKY_NOTES_DIR"] = _tmp.name
 from smoky_notes import model as m
-from smoky_notes.main import NotesWindow, STYLE, export_pdf
+from smoky_notes.main import NotesWindow, build_style, export_pdf, theme_tokens
 
 app = QApplication.instance() or QApplication([])
-app.setStyleSheet(STYLE)
+app.setStyleSheet(build_style(theme_tokens()))
 
 PEN = QPointingDevice("stylet", 7, QInputDevice.DeviceType.Stylus, QPointingDevice.PointerType.Pen,
                       QInputDevice.Capability.Position | QInputDevice.Capability.Pressure, 1, 3)
@@ -162,6 +162,15 @@ class Interface(unittest.TestCase):
         self.assertFalse(img.isNull())
         if shot:
             img.save(shot)
+
+
+class Jetons(unittest.TestCase):
+    def test_style_depuis_les_jetons(self):
+        t = theme_tokens()
+        self.assertEqual(t["glacier"].upper(), "#9FB8FF")
+        css = build_style(t)
+        self.assertIn(t["bg"], css)
+        self.assertNotIn("{t[", css)
 
 
 if __name__ == "__main__":

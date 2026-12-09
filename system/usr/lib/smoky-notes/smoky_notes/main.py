@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import re
 import sys
 from pathlib import Path
 
@@ -53,33 +54,80 @@ def icon(name, color="#E6E6EA"):
     return QIcon(pm)
 
 
-STYLE = """
-QMainWindow, QWidget#fond { background: #050506; }
-QWidget { color: #F2F2F4; font-size: 13px; }
-QFrame#barre { background: #0E0E11; border-bottom: 1px solid #1E1E24; }
-QFrame#cote { background: #0B0B0E; border-right: 1px solid #1E1E24; }
-QToolButton { background: transparent; border: 1px solid transparent; border-radius: 10px; padding: 6px; }
-QToolButton:hover { background: #18181D; }
-QToolButton:checked { background: rgba(159,184,255,0.14); border: 1px solid rgba(159,184,255,0.6); }
-QToolButton#couleur { border-radius: 14px; }
-QToolButton#couleur:checked { border: 2px solid #F2F2F4; }
-QLabel#titre { font-size: 15px; font-weight: 600; }
-QLabel#sous { color: #8E8E96; font-size: 11px; letter-spacing: 1px; }
-QListWidget { background: transparent; border: none; outline: none; }
-QListWidget::item { padding: 10px 12px; border-radius: 10px; margin: 2px 6px; }
-QListWidget::item:selected { background: #17171C; color: #FFFFFF; }
-QListWidget::item:hover { background: #121216; }
-QScrollArea { background: #050506; border: none; }
-QScrollBar:vertical { background: transparent; width: 10px; margin: 4px; }
-QScrollBar::handle:vertical { background: #2A2A31; border-radius: 3px; min-height: 40px; }
-QScrollBar:horizontal { background: transparent; height: 10px; margin: 4px; }
-QScrollBar::handle:horizontal { background: #2A2A31; border-radius: 3px; min-width: 40px; }
-QScrollBar::add-line, QScrollBar::sub-line { height: 0; width: 0; }
-QScrollBar::add-page, QScrollBar::sub-page { background: transparent; }
-QMenu { background: #121216; border: 1px solid #24242B; border-radius: 10px; padding: 6px; }
-QMenu::item { padding: 8px 18px; border-radius: 6px; }
-QMenu::item:selected { background: #1E1E25; }
+class ElidedLabel(QLabel):
+    """Titre qui se coupe proprement avec « … » selon la place réellement disponible."""
+
+    def __init__(self, *a, **kw):
+        super().__init__(*a, **kw)
+        self._full = ""
+
+    def setFullText(self, text):
+        self._full = text
+        self.setToolTip(text)
+        self._apply()
+
+    def resizeEvent(self, e):
+        super().resizeEvent(e)
+        self._apply()
+
+    def _apply(self):
+        super().setText(self.fontMetrics().elidedText(self._full, Qt.ElideRight, max(20, self.width() - 2)))
+
+    def minimumSizeHint(self):
+        return QSize(min(120, self.fontMetrics().horizontalAdvance(self._full) + 4), super().minimumSizeHint().height())
+
+    def sizeHint(self):
+        return QSize(min(260, self.fontMetrics().horizontalAdvance(self._full) + 8), super().sizeHint().height())
+
+
+def theme_tokens() -> dict:
+    """Jetons de couleur du système de design SMOKY, lus dans Theme.qml (une seule source de vérité)."""
+    tokens = {"bg": "#050506", "bar": "#0E0E11", "surface": "#0F0F12", "raised": "#141418", "hover": "#1A1A20",
+              "stroke": "#1E1E24", "strokeStrong": "#24242B", "track": "#1C1C22", "ink": "#F2F2F4",
+              "dim": "#9A9AA2", "faint": "#62626A", "glacier": "#9FB8FF"}
+    here = Path(__file__).resolve()
+    for d in (os.environ.get("SMOKY_QML_DIR"), "/usr/lib/smoky-ui/qml", str(here.parents[2] / "smoky-ui/qml")):
+        f = Path(d or "", "Smoky/Theme.qml")
+        if d and f.exists():
+            for name, value in re.findall(r'readonly property color (\w+): "(#[0-9A-Fa-f]{6})"', f.read_text()):
+                tokens[name] = value
+            break
+    return tokens
+
+
+def build_style(t: dict) -> str:
+    g = QColor(t["glacier"])
+    sel = f"rgba({g.red()},{g.green()},{g.blue()},0.14)"
+    sel_line = f"rgba({g.red()},{g.green()},{g.blue()},0.6)"
+    return f"""
+QMainWindow, QWidget#fond {{ background: {t['bg']}; }}
+QWidget {{ color: {t['ink']}; font-size: 13px; }}
+QFrame#barre {{ background: {t['bar']}; border-bottom: 1px solid {t['stroke']}; }}
+QFrame#cote {{ background: {t['surface']}; border-right: 1px solid {t['stroke']}; }}
+QToolButton {{ background: transparent; border: 1px solid transparent; border-radius: 10px; padding: 6px; }}
+QToolButton:hover {{ background: {t['hover']}; }}
+QToolButton:checked {{ background: {sel}; border: 1px solid {sel_line}; }}
+QToolButton#couleur {{ border-radius: 14px; }}
+QToolButton#couleur:checked {{ border: 2px solid {t['ink']}; }}
+QLabel#titre {{ font-family: Fredoka; font-size: 16px; font-weight: 600; }}
+QLabel#sous {{ color: {t['dim']}; font-family: Fredoka; font-size: 11px; font-weight: 600; letter-spacing: 2px; }}
+QListWidget {{ background: transparent; border: none; outline: none; }}
+QListWidget::item {{ padding: 10px 12px; border-radius: 10px; margin: 2px 6px; }}
+QListWidget::item:selected {{ background: {t['raised']}; color: #FFFFFF; border: 1px solid {t['strokeStrong']}; }}
+QListWidget::item:hover {{ background: {t['hover']}; }}
+QScrollArea {{ background: {t['bg']}; border: none; }}
+QScrollBar:vertical {{ background: transparent; width: 10px; margin: 4px; }}
+QScrollBar::handle:vertical {{ background: {t['strokeStrong']}; border-radius: 3px; min-height: 40px; }}
+QScrollBar:horizontal {{ background: transparent; height: 10px; margin: 4px; }}
+QScrollBar::handle:horizontal {{ background: {t['strokeStrong']}; border-radius: 3px; min-width: 40px; }}
+QScrollBar::add-line, QScrollBar::sub-line {{ height: 0; width: 0; }}
+QScrollBar::add-page, QScrollBar::sub-page {{ background: transparent; }}
+QMenu {{ background: {t['raised']}; border: 1px solid {t['strokeStrong']}; border-radius: 12px; padding: 6px; }}
+QMenu::item {{ padding: 8px 18px; border-radius: 8px; }}
+QMenu::item:selected {{ background: {t['hover']}; }}
 """
+
+
 
 PEN_COLORS = [("auto", "Encre"), ("#6ea8ff", "Bleu"), ("#ff6a45", "Rouge"), ("#6fd3a0", "Vert")]
 HL_COLORS = [("#ffe14d", "Jaune"), ("#7fd4ff", "Bleu clair"), ("#ff8fc8", "Rose"), ("#9cf08a", "Vert clair")]
@@ -248,8 +296,7 @@ class NotesWindow(QMainWindow):
         lay.setSpacing(4)
         lay.addWidget(self._btn("cahiers", "Afficher / masquer les cahiers",
                                 lambda: self.side.setVisible(not self.side.isVisible())))
-        self.title = QLabel(objectName="titre")
-        self.title.setMinimumWidth(80)
+        self.title = ElidedLabel(objectName="titre")
         self.title.setMaximumWidth(260)
         self.title.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Fixed)
         lay.addWidget(self.title)
@@ -364,9 +411,8 @@ class NotesWindow(QMainWindow):
 
     # ------------------------------------------------------------ cahiers
     def _set_title(self):
-        fm = self.title.fontMetrics()
-        self.title.setText(fm.elidedText(self.nb.name, Qt.ElideRight, 250))
-        self.title.setToolTip(self.nb.name)
+        self.title.setFullText(self.nb.name)
+        self.title.updateGeometry()
 
     def refresh_list(self):
         self.list.clear()
@@ -538,7 +584,7 @@ def main():
     app.setFont(_font)
     app.setApplicationName(APP_NAME)
     app.setDesktopFileName("smoky-notes")
-    app.setStyleSheet(STYLE)
+    app.setStyleSheet(build_style(theme_tokens()))
     win = NotesWindow()
     win.show()
     shot = os.environ.get("SMOKY_NOTES_SCREENSHOT")
