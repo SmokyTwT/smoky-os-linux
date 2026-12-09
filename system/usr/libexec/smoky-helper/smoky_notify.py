@@ -70,6 +70,23 @@ def propose_reboot_update():
         subprocess.Popen(["systemctl", "reboot"])
 
 
+def read_sante():
+    try:
+        return json.loads((RUN_DIR / "sante.json").read_text())
+    except (OSError, ValueError):
+        return {}
+
+
+def tell_rollback():
+    if notify(
+        "Retour à la version précédente",
+        "La dernière mise à jour de SMOKY OS n'a pas démarré. Tes fichiers ne sont pas touchés : "
+        "ouvre SMOKY Helper pour la garder de côté ou la réessayer.",
+        actions=[("helper", "Ouvrir SMOKY Helper")],
+    ) == "helper":
+        subprocess.Popen(["smoky-helper"])
+
+
 def propose_beast():
     choice = notify(
         "XG Mobile RTX 3080 détecté",
@@ -95,6 +112,7 @@ def main():
     last_hint = None
     last_mode = None
     told_update = None  # empreinte de la mise à jour déjà annoncée dans cette session
+    told_rollback = None
     asking = threading.Event()
     while True:
         up = read_update()
@@ -102,6 +120,11 @@ def main():
         if up.get("state") == "ready" and staged and staged != told_update:
             told_update = staged
             threading.Thread(target=propose_reboot_update, daemon=True).start()
+
+        sa = read_sante()
+        if sa.get("state") == "retour" and sa.get("rate") != told_rollback:
+            told_rollback = sa.get("rate")
+            threading.Thread(target=tell_rollback, daemon=True).start()
 
         st = read_state()
         hint, mode = st.get("hint"), st.get("mode")

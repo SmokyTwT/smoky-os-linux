@@ -62,6 +62,8 @@ check "logo chrome liquide"                  test -s /usr/share/sddm/themes/smok
 check "SMOKY BUDGET installé"                 bash -c 'test -x /usr/bin/smoky-budget && test -s /usr/share/applications/smoky-budget.desktop && test -s /usr/share/icons/hicolor/scalable/apps/smoky-budget.svg'
 check "mises à jour automatiques activées"   bash -c 'systemctl is-enabled smoky-maj-auto.timer | grep -q enabled'
 check "jamais de redémarrage automatique"    bash -c '! systemctl is-enabled bootc-fetch-apply-updates.timer 2>/dev/null | grep -qx enabled'
+check "démarrage surveillé activé"          bash -c 'systemctl is-enabled smoky-sante.timer | grep -q enabled && test -x /usr/libexec/smoky/sante'
+check "outils du retour arrière"             bash -c 'command -v grub2-editenv && command -v ostree && command -v rpm-ostree'
 check "script de mise à jour"                bash -c 'test -x /usr/libexec/smoky/maj && python3 -m py_compile /usr/libexec/smoky/maj'
 check "nom SMOKY OS dans os-release"         grep -q '^NAME="SMOKY OS"' /usr/lib/os-release
 check "ID fedora conservé"                   grep -q '^ID=fedora' /usr/lib/os-release
@@ -157,6 +159,18 @@ if [[ -d /tests/budget ]]; then
     ok "SMOKY BUDGET : $(grep -o 'Ran [0-9]* tests' "$tmp/log")"
   else
     ko "SMOKY BUDGET : tests"; grep -v propagateSizeHints "$tmp/log" | tail -25
+  fi
+fi
+rm -rf "$tmp"
+
+# Démarrage surveillé : compteur GRUB, succès, retour arrière, garder, réessayer (faux outils)
+tmp=$(mktemp -d)
+if [[ -d /tests/sante ]]; then
+  if (cd "$tmp" && SMOKY_SANTE=/usr/libexec/smoky/sante PYTHONDONTWRITEBYTECODE=1 \
+        timeout 60 python3 -m unittest discover -s /tests/sante) >"$tmp/log" 2>&1; then
+    ok "démarrage surveillé : $(grep -o 'Ran [0-9]* tests' "$tmp/log")"
+  else
+    ko "démarrage surveillé : tests"; tail -25 "$tmp/log"
   fi
 fi
 rm -rf "$tmp"

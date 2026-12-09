@@ -29,6 +29,7 @@ class Helper(QObject):
     messageChanged = Signal()
     displayChanged = Signal()
     updateChanged = Signal()
+    santeChanged = Signal()
 
     def __init__(self):
         super().__init__()
@@ -36,6 +37,7 @@ class Helper(QObject):
         self._message = ""
         self._display = {"output": "", "current": 0, "rates": []}
         self._update = {}
+        self._sante = {}
         self._version = self._os_version()
         self._timer = QTimer(self)
         self._timer.timeout.connect(self.refresh)
@@ -60,6 +62,13 @@ class Helper(QObject):
         if up != self._update:
             self._update = up
             self.updateChanged.emit()
+        try:
+            sa = json.loads((RUN_DIR / "sante.json").read_text())
+        except (OSError, ValueError):
+            sa = {}
+        if sa != self._sante:
+            self._sante = sa
+            self.santeChanged.emit()
 
     # ---------------------------------------------------------------- mises à jour
     @staticmethod
@@ -76,6 +85,11 @@ class Helper(QObject):
         return self._update
 
     update = Property("QVariantMap", _get_update, notify=updateChanged)
+
+    def _get_sante(self):
+        return self._sante
+
+    sante = Property("QVariantMap", _get_sante, notify=santeChanged)
 
     def _get_version(self):
         return self._version

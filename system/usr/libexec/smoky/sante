@@ -1,0 +1,252 @@
+#!/usr/bin/python3
+"""SMOKY OS — démarrage surveillé et retour arrière automatique après une mise à jour.
+
+Principe (comme greenboot, mais sans dépendance) :
+  1. arme <empreinte>   lancé par « maj » quand une nouvelle version est prête :
+                        compteur GRUB smoky_essais=2 + version attendue notée dans /var/lib/smoky/sante.json
+  2. GRUB (custom.cfg)  diminue le compteur à chaque démarrage ; à 0, il lance l'entrée 1 (version précédente)
+  3. verifie            lancé ~3 min après chaque démarrage (smoky-sante.timer) :
+                          - version attendue démarrée ET écran de connexion actif → succès, compteur effacé
+                          - version précédente démarrée avec compteur à 0 → « retour » : on prévient l'utilisateur
+  4. garder             l'utilisateur garde la version précédente : la version ratée est retirée et ignorée
+     reessayer          l'utilisateur veut réessayer : compteur remis à 2 (au prochain redémarrage)
+     etat               affiche l'état
+
+Rien n'est jamais supprimé sans demande : « verifie » ne fait que constater et prévenir.
+État publié : /run/smoky/sante.json (lu par SMOKY Helper et les notifications).
+"""
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import time
+from datetime import datetime
+from pathlib import Path
+
+GRUBENV = Path(os.environ.get("SMOKY_GRUBENV", "/boot/grub2/grubenv"))
+STATE = Path(os.environ.get("SMOKY_SANTE_STATE", "/var/lib/smoky/sante.json"))
+RUN_DIR = Path(os.environ.get("SMOKY_RUN_DIR", "/run/smoky"))
+VAR = "smoky_essais"
+ESSAIS = "2"
+
+
+def now():
+    return datetime.now().astimezone().isoformat(timespec="seconds")
+
+
+def write_json(path: Path, data: dict, mode=0o644):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp = tempfile.mkstemp(dir=path.parent, prefix="." + path.name + ".")
+    with os.fdopen(fd, "w") as f:
+        json.dump(data, f, ensure_ascii=False, indent=1)
+    os.chmod(tmp, mode)
+    os.replace(tmp, path)
+
+
+def read_json(path: Path) -> dict:
+    try:
+        return json.loads(path.read_text())
+    except (OSError, ValueError):
+        return {}
+
+
+def publish(state: str, **extra):
+    data = {"state": state, "time": now(), **extra}
+    write_json(RUN_DIR / "sante.json", data)
+    print(f"sante : {state}" + (f" ({extra.get('message')})" if extra.get("message") else ""))
+
+
+# ---------------------------------------------------------------- compteur GRUB
+class BootRW:
+    """Rend /boot inscriptible le temps d'une écriture (il peut être monté en lecture seule)."""
+
+    def __enter__(self):
+        self.remounted = False
+        if "SMOKY_GRUBENV" in os.environ:
+            return self
+        r = subprocess.run(["findmnt", "-no", "OPTIONS", "/boot"], capture_output=True, text=True)
+        if "ro" in r.stdout.strip().split(","):
+            subprocess.run(["mount", "-o", "remount,rw", "/boot"], check=True)
+            self.remounted = True
+        return self
+
+    def __exit__(self, *exc):
+        if self.remounted:
+            subprocess.run(["mount", "-o", "remount,ro", "/boot"])
+
+
+def counter() -> str | None:
+    r = subprocess.run(["grub2-editenv", str(GRUBENV), "list"], capture_output=True, text=True)
+    for line in r.stdout.splitlines():
+        if line.startswith(VAR + "="):
+            return line.split("=", 1)[1]
+    return None
+
+
+def set_counter(value: str | None):
+    with BootRW():
+        if value is None:
+            cmd = ["grub2-editenv", str(GRUBENV), "unset", VAR]
+        else:
+            cmd = ["grub2-editenv", str(GRUBENV), "set", f"{VAR}={value}"]
+        subprocess.run(cmd, check=True)
+
+
+# ---------------------------------------------------------------- versions installées
+def bootc_status() -> dict:
+    r = subprocess.run(["bootc", "status", "--json"], capture_output=True, text=True, timeout=60)
+    return json.loads(r.stdout).get("status", {})
+
+
+def digest(entry) -> str:
+    return (((entry or {}).get("image") or {}).get("imageDigest")) or ""
+
+
+def healthy(wait: int) -> tuple[bool, str]:
+    """Le système est-il utilisable ? Écran de connexion actif depuis un moment, smokyd en marche."""
+    deadline = time.monotonic() + wait
+    while True:
+        dm = subprocess.run(["systemctl", "is-active", "display-manager.service"], capture_output=True, text=True).stdout.strip()
+        if dm == "active":
+            break
+        if time.monotonic() > deadline:
+            return False, f"écran de connexion : {dm or 'inconnu'}"
+        time.sleep(5)
+    failed = subprocess.run(["systemctl", "--failed", "--no-legend", "--plain"], capture_output=True, text=True).stdout
+    critical = [l.split()[0] for l in failed.splitlines() if l.split() and l.split()[0] in
+                ("smokyd.service", "smoky-boot.service", "display-manager.service")]
+    if critical:
+        return False, "en échec : " + ", ".join(critical)
+    return True, ""
+
+
+# ---------------------------------------------------------------- commandes
+def cmd_arme(target: str):
+    st = read_json(STATE)
+    if target in st.get("ignorees", []):
+        publish("ignoree", message="cette version n'avait pas démarré : elle n'est pas réinstallée", digest=target)
+        return 3
+    if st.get("retour"):
+        publish("retour", message="décision en attente : mise à jour non armée", **st["retour"])
+        return 4
+    set_counter(ESSAIS)
+    st.update({"attendu": target, "arme": now()})
+    write_json(STATE, st)
+    publish("armee", digest=target)
+    return 0
+
+
+def cmd_verifie(wait: int):
+    st = read_json(STATE)
+    target = st.get("attendu")
+    c = counter()
+    if not target:
+        if c is not None:
+            set_counter(None)          # compteur orphelin : on nettoie
+        publish("ok")
+        return 0
+    booted = digest(bootc_status().get("booted"))
+    if booted == target:
+        ok, why = healthy(wait)
+        if not ok:
+            publish("douteux", message=why, digest=target)
+            return 1                   # compteur laissé : un démarrage raté de plus → retour arrière
+        set_counter(None)
+        st.pop("attendu", None)
+        st.pop("retour", None)
+        st["dernier_succes"] = {"digest": target, "time": now()}
+        write_json(STATE, st)
+        publish("ok", message="nouvelle version démarrée correctement", digest=target)
+        return 0
+    if c == "0":
+        st["retour"] = {"rate": target, "actuel": booted, "time": now()}
+        write_json(STATE, st)
+        publish("retour", message="la mise à jour n'a pas démarré : retour à la version précédente", **st["retour"])
+        return 2
+    publish("en_attente", message="nouvelle version pas encore démarrée", digest=target)
+    return 0
+
+
+def ostree_ref(entry) -> str:
+    """« <commit>.<n° de déploiement> », tel qu'affiché par « ostree admin status »."""
+    o = (entry or {}).get("ostree") or {}
+    return f"{o.get('checksum', '')}.{o.get('deploySerial', 0)}" if o.get("checksum") else ""
+
+
+def ostree_index(ref: str) -> int | None:
+    """Position (0 = entrée par défaut) du déploiement « commit.n° » dans « ostree admin status »."""
+    r = subprocess.run(["ostree", "admin", "status"], capture_output=True, text=True, check=True)
+    idx = -1
+    for line in r.stdout.splitlines():
+        if not line.strip() or line.startswith("    "):
+            continue                   # lignes de détail (Version:, origin:…)
+        idx += 1                       # « * default abc….0 » ou « default def….0 (rollback) »
+        if ref and ref in line.split():
+            return idx
+    return None
+
+
+def cmd_garder():
+    st = read_json(STATE)
+    ret = st.get("retour")
+    if not ret:
+        print("aucun retour arrière en cours")
+        return 1
+    status = bootc_status()
+    bad = status.get("rollback")
+    if digest(bad) != ret["rate"]:
+        publish("erreur", message="la version ratée n'est plus là : rien à retirer")
+    else:
+        idx = ostree_index(ostree_ref(bad))
+        if idx is None or idx == ostree_index(ostree_ref(status.get("booted"))):
+            publish("erreur", message="position de la version ratée introuvable : rien n'est retiré")
+            return 1
+        subprocess.run(["ostree", "admin", "undeploy", str(idx)], check=True)
+    set_counter(None)
+    st.setdefault("ignorees", [])
+    if ret["rate"] not in st["ignorees"]:
+        st["ignorees"] = (st["ignorees"] + [ret["rate"]])[-10:]
+    st.pop("retour", None)
+    st.pop("attendu", None)
+    write_json(STATE, st)
+    publish("ok", message="version précédente gardée ; la version ratée ne sera pas réinstallée")
+    return 0
+
+
+def cmd_reessayer():
+    st = read_json(STATE)
+    ret = st.get("retour")
+    if not ret:
+        print("aucun retour arrière en cours")
+        return 1
+    set_counter(ESSAIS)
+    st["attendu"] = ret["rate"]
+    st.pop("retour", None)
+    write_json(STATE, st)
+    publish("armee", message="nouvel essai au prochain redémarrage", digest=ret["rate"])
+    return 0
+
+
+def main(argv):
+    if not argv:
+        print(__doc__)
+        return 64
+    c, args = argv[0], argv[1:]
+    if c == "arme" and args:
+        return cmd_arme(args[0])
+    if c == "verifie":
+        return cmd_verifie(int(os.environ.get("SMOKY_SANTE_WAIT", "120")))
+    if c == "garder":
+        return cmd_garder()
+    if c == "reessayer":
+        return cmd_reessayer()
+    if c == "etat":
+        print(json.dumps({"compteur": counter(), **read_json(STATE)}, ensure_ascii=False, indent=1))
+        return 0
+    print(__doc__)
+    return 64
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

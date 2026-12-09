@@ -73,7 +73,23 @@ def main():
         write({"state": "error", "message": str(e)})
         return 1
     if staged and staged["digest"] and staged["digest"] != booted["digest"]:
-        write({"state": "ready", "staged": staged, "booted": booted})
+        # Démarrage surveillé : si la nouvelle version ne démarre pas deux fois de suite,
+        # GRUB revient tout seul à la version actuelle (voir /usr/libexec/smoky/sante).
+        sante = os.environ.get("SMOKY_SANTE", "/usr/libexec/smoky/sante")
+        rc = subprocess.run([sante, "arme", staged["digest"]]).returncode if os.path.exists(sante) else 0
+        if rc == 3:
+            # version qui avait déjà raté son démarrage : on retire la mise à jour en attente
+            subprocess.run(["rpm-ostree", "cleanup", "--pending"], capture_output=True)
+            write({"state": "ignored", "staged": staged, "booted": booted,
+                   "message": "cette version n'avait pas démarré : elle n'est pas installée"})
+            return 0
+        if rc == 4:
+            write({"state": "waiting", "staged": staged, "booted": booted,
+                   "message": "choisis d'abord dans SMOKY Helper : garder cette version ou réessayer"})
+            return 0
+        if rc not in (0, 3, 4):
+            print("démarrage surveillé non armé : la mise à jour reste prête, sans retour automatique", file=sys.stderr)
+        write({"state": "ready", "staged": staged, "booted": booted, "watched": rc == 0})
         print(f"mise à jour prête ({staged['digest'][:19]}) : redémarrer pour l'installer")
     else:
         write({"state": "up-to-date", "booted": booted})

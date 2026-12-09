@@ -1,0 +1,145 @@
+"""Démarrage surveillé (/usr/libexec/smoky/sante) avec de faux grub2-editenv, bootc, systemctl et ostree.
+    python3 -m unittest discover -s tests/sante
+Scénarios : armer, succès, démarrage douteux, retour arrière, garder, réessayer, version ignorée.
+"""
+import json, os, subprocess, tempfile, textwrap, unittest
+from pathlib import Path
+SANTE = os.environ.get("SMOKY_SANTE", str(Path(__file__).resolve().parents[2] / "system/usr/libexec/smoky/sante"))
+OLD, NEW = "sha256:ancienne", "sha256:nouvelle"
+
+FAKES = {
+    "grub2-editenv": r'''#!/usr/bin/python3
+import sys
+f, cmd = sys.argv[1], sys.argv[2]
+try: env = dict(l.strip().split("=", 1) for l in open(f) if "=" in l)
+except FileNotFoundError: env = {}
+if cmd == "list": print("\n".join(f"{k}={v}" for k, v in env.items()))
+elif cmd == "set": k, v = sys.argv[3].split("=", 1); env[k] = v
+elif cmd == "unset": env.pop(sys.argv[3], None)
+if cmd != "list": open(f, "w").write("".join(f"{k}={v}\n" for k, v in env.items()))
+''',
+    "bootc": '#!/bin/sh\ncat "$FAKE/bootc.json"\n',
+    "systemctl": '#!/bin/sh\ncase "$1" in is-active) cat "$FAKE/dm" ;; --failed) cat "$FAKE/failed" 2>/dev/null ;; esac\n',
+    "ostree": '#!/bin/sh\nif [ "$2" = status ]; then cat "$FAKE/ostree-status"; else echo "$@" >> "$FAKE/ostree-appels"; fi\n',
+}
+
+
+def entry(dig, commit):
+    return {"image": {"imageDigest": dig}, "ostree": {"checksum": commit, "deploySerial": 0, "stateroot": "default"}}
+
+
+class Sante(unittest.TestCase):
+    def setUp(self):
+        self.d = Path(tempfile.mkdtemp())
+        (self.d / "bin").mkdir()
+        for n, body in FAKES.items():
+            p = self.d / "bin" / n; p.write_text(body); p.chmod(0o755)
+        self.env = {**os.environ, "PATH": f"{self.d}/bin:{os.environ['PATH']}", "FAKE": str(self.d),
+                    "SMOKY_GRUBENV": str(self.d / "grubenv"), "SMOKY_SANTE_STATE": str(self.d / "var/sante.json"),
+                    "SMOKY_RUN_DIR": str(self.d / "run"), "SMOKY_SANTE_WAIT": "0"}
+        self.dm("active")
+        self.booted(OLD)
+
+    def dm(self, state): (self.d / "dm").write_text(state + "\n")
+
+    def booted(self, dig, rollback=None):
+        st = {"booted": entry(dig, "c-" + dig[7:])}
+        if rollback:
+            st["rollback"] = entry(rollback, "c-" + rollback[7:])
+        (self.d / "bootc.json").write_text(json.dumps({"status": st}))
+
+    def run_s(self, *args):
+        r = subprocess.run(["python3", SANTE, *args], env=self.env, capture_output=True, text=True)
+        pub = json.loads((self.d / "run/sante.json").read_text()) if (self.d / "run/sante.json").exists() else {}
+        return r.returncode, pub
+
+    def counter(self):
+        f = self.d / "grubenv"
+        env = dict(l.strip().split("=", 1) for l in f.read_text().splitlines() if "=" in l) if f.exists() else {}
+        return env.get("smoky_essais")
+
+    def grub_boot(self):
+        """Ce que fait custom.cfg au démarrage : 2 → 1 → 0 ; à 0, GRUB lance l'entrée 1 (version précédente)."""
+        c = self.counter()
+        nxt = {"2": "1", "1": "0"}.get(c)
+        if nxt:
+            subprocess.run(["grub2-editenv", str(self.d / "grubenv"), "set", f"smoky_essais={nxt}"], env=self.env)
+        return 1 if c == "0" else 0
+
+    def test_succes(self):
+        self.assertEqual(self.run_s("arme", NEW)[0], 0)
+        self.assertEqual(self.counter(), "2")
+        self.assertEqual(self.grub_boot(), 0)
+        self.booted(NEW, rollback=OLD)
+        rc, pub = self.run_s("verifie")
+        self.assertEqual((rc, pub["state"]), (0, "ok"))
+        self.assertIsNone(self.counter())
+        self.assertNotIn("attendu", json.loads((self.d / "var/sante.json").read_text()))
+
+    def test_demarrage_douteux_garde_le_compteur(self):
+        self.run_s("arme", NEW); self.grub_boot()
+        self.booted(NEW, rollback=OLD); self.dm("failed")
+        rc, pub = self.run_s("verifie")
+        self.assertEqual((rc, pub["state"]), (1, "douteux"))
+        self.assertEqual(self.counter(), "1")
+
+    def test_pas_encore_redemarre(self):
+        self.run_s("arme", NEW)
+        rc, pub = self.run_s("verifie")
+        self.assertEqual(pub["state"], "en_attente")
+        self.assertEqual(self.counter(), "2")
+
+    def retour(self):
+        self.run_s("arme", NEW)
+        self.assertEqual(self.grub_boot(), 0)   # essai 1 : planté avant la vérification
+        self.assertEqual(self.grub_boot(), 0)   # essai 2 : planté aussi
+        self.assertEqual(self.grub_boot(), 1)   # GRUB lance la version précédente
+        self.booted(OLD, rollback=NEW)
+        return self.run_s("verifie")
+
+    def test_retour_arriere_constate(self):
+        rc, pub = self.retour()
+        self.assertEqual((rc, pub["state"]), (2, "retour"))
+        self.assertEqual(pub["rate"], NEW)
+        self.assertEqual(self.counter(), "0")    # GRUB continue de lancer la version précédente
+        self.assertFalse((self.d / "ostree-appels").exists())   # rien n'est supprimé sans demande
+        # pendant ce temps, une nouvelle mise à jour n'est pas armée
+        self.assertEqual(self.run_s("arme", "sha256:autre")[0], 4)
+
+    def test_garder(self):
+        self.retour()
+        (self.d / "ostree-status").write_text(textwrap.dedent("""\
+              default c-nouvelle.0
+                origin: <unknown origin type>
+            * default c-ancienne.0 (rollback)
+                origin: <unknown origin type>
+            """))
+        rc, pub = self.run_s("garder")
+        self.assertEqual((rc, pub["state"]), (0, "ok"), pub)
+        self.assertEqual((self.d / "ostree-appels").read_text().split(), ["admin", "undeploy", "0"])
+        self.assertIsNone(self.counter())
+        self.assertEqual(self.run_s("arme", NEW)[0], 3)        # la version ratée est ignorée ensuite
+        self.assertEqual(self.run_s("arme", "sha256:corrigee")[0], 0)
+
+    def test_garder_refuse_si_position_inconnue(self):
+        self.retour()
+        (self.d / "ostree-status").write_text("* default autre.0\n")
+        rc, pub = self.run_s("garder")
+        self.assertEqual(rc, 1)
+        self.assertFalse((self.d / "ostree-appels").exists())
+
+    def test_reessayer(self):
+        self.retour()
+        rc, pub = self.run_s("reessayer")
+        self.assertEqual((rc, pub["state"]), (0, "armee"))
+        self.assertEqual(self.counter(), "2")
+
+    def test_compteur_orphelin_nettoye(self):
+        subprocess.run(["grub2-editenv", str(self.d / "grubenv"), "set", "smoky_essais=1"], env=self.env)
+        rc, pub = self.run_s("verifie")
+        self.assertEqual(pub["state"], "ok")
+        self.assertIsNone(self.counter())
+
+
+if __name__ == "__main__":
+    unittest.main()

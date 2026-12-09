@@ -1,0 +1,11 @@
+[Unit]
+Description=SMOKY OS : vérifier que la nouvelle version a bien démarré (retour arrière sinon)
+Documentation=file:///usr/libexec/smoky/sante
+After=display-manager.service smokyd.service
+RequiresMountsFor=/boot /var/lib
+
+[Service]
+Type=oneshot
+ExecStart=/usr/libexec/smoky/sante verifie
+# 0 = ok, 1 = démarrage douteux, 2 = retour arrière constaté : tous attendus
+SuccessExitStatus=1 2

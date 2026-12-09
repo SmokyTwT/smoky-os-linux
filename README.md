@@ -3,7 +3,7 @@
 Système d'exploitation personnel pour **ASUS ROG Flow Z13 (GZ301ZE)** et **XG Mobile RTX 3080 (GC31S)**.
 Image Fedora atomique (bootc) avec KDE Plasma / KWin, pilote NVIDIA et SMOKY Helper.
 
-> Version 0.12 : menu de démarrage chrome liquide, débranchement guidé du XG Mobile. 0.11 : identité « chrome liquide » (logo, typo Nunito + Fredoka). 0.10 : écran de connexion SMOKY. 0.9 : SMOKY BUDGET et mises à jour automatiques. Depuis la 0.8 : bureau façon maquette (verre fumé, widgets Énergie et Aujourd'hui, fenêtres à boutons à gauche),
+> Version 0.13 : démarrage surveillé avec retour arrière automatique après une mise à jour ratée. 0.12 : menu de démarrage chrome liquide, débranchement guidé du XG Mobile. 0.11 : identité « chrome liquide » (logo, typo Nunito + Fredoka). 0.10 : écran de connexion SMOKY. 0.9 : SMOKY BUDGET et mises à jour automatiques. Depuis la 0.8 : bureau façon maquette (verre fumé, widgets Énergie et Aujourd'hui, fenêtres à boutons à gauche),
 > SMOKY Helper, NOTES, PLANNER, CAMPUS, BUDGET. Installé et démarré sur le vrai Z13 ; la détection du XG Mobile reste à corriger.
 
 ## Aperçu
@@ -195,6 +195,9 @@ Si le thème ne se chargeait pas, SDDM affiche son écran de secours : la connex
   `bootc-fetch-apply-updates.timer` (qui redémarre sans prévenir) est désactivé.
 - SMOKY Helper → carte **Système** : version, état, « Chercher une mise à jour ». En ligne de commande : `smokyctl maj`.
 - Retour arrière : l'ancienne version reste dans le menu de démarrage (`sudo bootc rollback`).
+- **Démarrage surveillé (v0.13)** : si la nouvelle version ne démarre pas deux fois de suite (écran de connexion jamais
+  affiché), le menu de démarrage revient **tout seul** à la version précédente ; SMOKY Helper propose ensuite
+  « Garder cette version » ou « Réessayer la mise à jour ». Détails : `docs/architecture.md`.
 
 ## Construire
 

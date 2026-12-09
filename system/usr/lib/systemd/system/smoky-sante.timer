@@ -1,0 +1,9 @@
+[Unit]
+Description=SMOKY OS : contrôle du démarrage 3 minutes après l'allumage
+
+[Timer]
+OnBootSec=3min
+AccuracySec=15s
+
+[Install]
+WantedBy=timers.target

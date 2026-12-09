@@ -187,6 +187,25 @@ fn handle(cmd: &str, root: &Path, shared: &Mutex<Shared>, wake: &AtomicBool) -> 
             g.settings.fans = p;
             format!("ok ventilos {}", p.name())
         }
+        "sante" => {
+            drop(g);
+            // Après un retour arrière automatique : l'utilisateur garde la version précédente ou réessaie.
+            let action = match arg {
+                "garder" | "reessayer" => arg,
+                _ => return "err sante garder | reessayer".into(),
+            };
+            if std::env::var("SMOKY_NO_REBOOT").is_ok() {
+                return format!("ok sante {}", action);
+            }
+            return match Command::new("/usr/libexec/smoky/sante").arg(action).output() {
+                Ok(o) if o.status.success() => {
+                    log(&format!("santé : {}", action));
+                    format!("ok {}", String::from_utf8_lossy(&o.stdout).trim())
+                }
+                Ok(o) => format!("err {}", String::from_utf8_lossy(&o.stdout).trim()),
+                Err(e) => format!("err {}", e),
+            };
+        }
         "maj" => {
             drop(g);
             // Le téléchargement est long : on lance le service et on répond tout de suite.
@@ -202,7 +221,7 @@ fn handle(cmd: &str, root: &Path, shared: &Mutex<Shared>, wake: &AtomicBool) -> 
                 _ => "err impossible de lancer smoky-maj.service".into(),
             };
         }
-        _ => return "err commandes : etat, profil, gpu, charge, ventilos, windows, maj".into(),
+        _ => return "err commandes : etat, profil, gpu, charge, ventilos, windows, maj, sante".into(),
     };
 
     if let Err(e) = g.settings.save(&path) {

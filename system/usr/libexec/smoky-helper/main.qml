@@ -382,12 +382,43 @@ ApplicationWindow {
                     Text {
                         Layout.fillWidth: true; wrapMode: Text.WordWrap
                         text: sysCard.st === "checking" ? "Recherche et téléchargement en cours…"
-                            : sysCard.st === "ready" ? "Mise à jour téléchargée : elle s'installe au prochain redémarrage."
+                            : sysCard.st === "ready" ? "Mise à jour téléchargée : elle s'installe au prochain redémarrage." + (sysCard.up.watched ? " Si elle ne démarre pas, retour automatique à cette version." : "")
                             : sysCard.st === "up-to-date" ? "À jour · vérifié le " + (sysCard.up.checked || "").slice(0, 16).replace("T", " à ")
                             : sysCard.st === "error" ? "Échec de la vérification : " + (sysCard.up.message || "")
+                            : (sysCard.st === "ignored" || sysCard.st === "waiting") ? (sysCard.up.message || "")
                             : "Vérification automatique toutes les 6 h quand le PC est branché."
                         color: sysCard.st === "ready" ? "#9FB8FF" : (sysCard.st === "error" ? "#FF8A6B" : win.dim)
                         font.pixelSize: 12
+                    }
+                    // Retour arrière automatique : la mise à jour n'a pas démarré deux fois de suite
+                    ColumnLayout {
+                        visible: helper.sante.state === "retour"
+                        Layout.fillWidth: true
+                        spacing: 8
+                        Text {
+                            Layout.fillWidth: true; wrapMode: Text.WordWrap
+                            text: "La dernière mise à jour n'a pas réussi à démarrer : SMOKY OS est revenu tout seul à la version précédente. Tes fichiers ne sont pas touchés."
+                            color: "#FF8A6B"; font.pixelSize: 13
+                        }
+                        RowLayout {
+                            Layout.fillWidth: true
+                            spacing: 8
+                            Repeater {
+                                model: [{ k: "garder", t: "Garder cette version" }, { k: "reessayer", t: "Réessayer la mise à jour" }]
+                                delegate: Button {
+                                    id: sb
+                                    required property var modelData
+                                    Layout.fillWidth: true
+                                    Layout.preferredHeight: 44
+                                    onClicked: helper.send("sante " + modelData.k)
+                                    background: Rectangle { radius: 12; color: sb.hovered ? "#1A1A20" : "#141418"; border.color: "#24242B" }
+                                    contentItem: Text {
+                                        text: sb.modelData.t; color: win.ink; font.pixelSize: 13; wrapMode: Text.WordWrap
+                                        horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter
+                                    }
+                                }
+                            }
+                        }
                     }
                     Button {
                         id: majBtn
