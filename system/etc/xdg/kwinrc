@@ -8,3 +8,11 @@ ButtonsOnRight=
 [Plugins]
 blurEnabled=true
 contrastEnabled=true
+# coins arrondis (effet compilé par SMOKY OS, voir build/coins-arrondis.sh)
+kwin4_effect_shapecornersEnabled=true
+
+[Round-Corners]
+Size=14
+InactiveCornerRadius=14
+OutlineThickness=1
+InactiveOutlineThickness=1

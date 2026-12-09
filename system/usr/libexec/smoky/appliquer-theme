@@ -2,9 +2,9 @@
 # SMOKY OS : applique le thème SMOKY une seule fois par compte, à l'ouverture de session.
 # Utile pour les comptes créés avant la v0.8 (leurs réglages KDE gardaient Breeze).
 # Ensuite, chaque réglage reste modifiable dans Paramètres : ce script ne repasse plus.
-# Forcer une nouvelle application :  rm ~/.config/smoky/theme-v2 puis se reconnecter.
+# Forcer une nouvelle application :  rm ~/.config/smoky/theme-v3 puis se reconnecter.
 set -u
-marque="${XDG_CONFIG_HOME:-$HOME/.config}/smoky/theme-v2"
+marque="${XDG_CONFIG_HOME:-$HOME/.config}/smoky/theme-v3"
 [ -e "$marque" ] && exit 0
 mkdir -p "$(dirname "$marque")"
 
@@ -24,6 +24,10 @@ ok kwriteconfig6 --file kdeglobals --group General --key menuFont "Nunito,10,-1,
 ok kwriteconfig6 --file kdeglobals --group General --key toolBarFont "Nunito,9,-1,5,400,0,0,0,0,0,0,0,0,0,0,1"
 ok kwriteconfig6 --file kdeglobals --group General --key smallestReadableFont "Nunito,8,-1,5,400,0,0,0,0,0,0,0,0,0,0,1"
 ok kwriteconfig6 --file kdeglobals --group WM --key activeFont "Fredoka,10,-1,5,500,0,0,0,0,0,0,0,0,0,0,1"
+# fenêtres aux coins arrondis (effet KWin compilé par SMOKY OS)
+ok kwriteconfig6 --file kwinrc --group Plugins --key kwin4_effect_shapecornersEnabled true
+ok kwriteconfig6 --file kwinrc --group Round-Corners --key Size 14
+ok kwriteconfig6 --file kwinrc --group Round-Corners --key InactiveCornerRadius 14
 # fenêtres : boutons à gauche, titre centré, sans trait sous le titre
 ok kwriteconfig6 --file kwinrc --group org.kde.kdecoration2 --key library org.kde.breeze
 ok kwriteconfig6 --file kwinrc --group org.kde.kdecoration2 --key ButtonsOnLeft XIA

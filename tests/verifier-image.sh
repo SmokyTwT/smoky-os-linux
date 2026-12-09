@@ -66,6 +66,12 @@ check "menu : Dolphin et outils techniques cachés"  bash -c '! bash /tests/inve
 check "menu : Terminal, Paramètres en français"     bash -c 'bash /tests/inventaire-apps.sh | grep -q "| Terminal " && bash /tests/inventaire-apps.sh | grep -q "| Paramètres "'
 # krfb (bureau à distance) : retiré avec sa bibliothèque ; caché si un autre paquet en dépend
 if rpm -q krfb >/dev/null 2>&1; then echo "  info  krfb gardé (dépendance : $(rpm -q --whatrequires krfb 2>/dev/null | head -1)), caché du menu"; fi
+if [[ -f /usr/share/smoky/coins-arrondis.kwin ]]; then
+  check "coins arrondis : effet compilé"      bash -c 'find /usr/lib64/qt6/plugins -name "kwin4_effect_shapecorners*.so" | grep -q .'
+  check "coins arrondis : même KWin"          bash -c '[ "$(rpm -q --qf "%{VERSION}-%{RELEASE}" kwin)" = "$(cat /usr/share/smoky/coins-arrondis.kwin)" ]'
+else
+  echo "  info  coins arrondis : effet non compilé pour ce KWin (fenêtres non arrondies)"
+fi
 check "SMOKY FICHIERS installé"               bash -c 'test -x /usr/bin/smoky-fichiers && test -s /usr/share/applications/smoky-fichiers.desktop'
 check "dossiers ouverts par SMOKY FICHIERS"  grep -q "inode/directory=smoky-fichiers.desktop" /etc/xdg/mimeapps.list
 check "udisks (ouvrir clé USB / Windows)"    bash -c 'command -v udisksctl && command -v lsblk'

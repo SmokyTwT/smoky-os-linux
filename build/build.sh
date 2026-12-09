@@ -56,7 +56,7 @@ systemctl --global enable smoky-notify.service smoky-planner-rappels.service smo
 #    ID=fedora est gardé exprès : les outils de Fedora en dépendent.
 sed -i \
   -e 's/^NAME=.*/NAME="SMOKY OS"/' \
-  -e "s/^PRETTY_NAME=.*/PRETTY_NAME=\"SMOKY OS 0.16 (Fedora ${FEDORA})\"/" \
+  -e "s/^PRETTY_NAME=.*/PRETTY_NAME=\"SMOKY OS 0.17 (Fedora ${FEDORA})\"/" \
   -e '/^VARIANT=/d' -e '/^VARIANT_ID=/d' \
   /usr/lib/os-release
 {
@@ -94,6 +94,15 @@ for vmlinuz in /usr/lib/modules/*/vmlinuz; do
   noyaux=$((noyaux + 1))
 done
 [[ "$noyaux" -ge 1 ]] || { echo "ERREUR : aucun noyau trouvé"; exit 1; }
+
+# 6 ter. Coins arrondis : l'effet n'est gardé que si KWin n'a pas changé depuis sa compilation
+if [[ -f /usr/share/smoky/coins-arrondis.kwin ]]; then
+  if [[ "$(rpm -q --qf '%{VERSION}-%{RELEASE}' kwin)" != "$(cat /usr/share/smoky/coins-arrondis.kwin)" ]]; then
+    echo "SMOKY : KWin a changé depuis la compilation des coins arrondis → effet retiré"
+    find /usr/lib64/qt6/plugins -name 'kwin4_effect_shapecorners*' -delete
+    rm -f /usr/share/smoky/coins-arrondis.kwin
+  fi
+fi
 
 # 6 bis. Applications de base : retirer / cacher / renommer (build/apps.py, décisions journalisées)
 python3 /tmp/apps.py
