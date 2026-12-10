@@ -54,6 +54,45 @@ def icon(name, color="#E6E6EA"):
     return QIcon(pm)
 
 
+class ChromeLabel(QWidget):
+    """Nom de l'appli en chrome liquide (police « Smoky Liquide », dégradé métal, liseré, halo).
+    Même rendu que le composant QML ChromeText des autres applis SMOKY."""
+    STOPS = ((0.0, "#FFFFFF"), (0.34, "#D3D5DB"), (0.50, "#767982"), (0.58, "#F5F6F9"), (0.80, "#B4B7BF"), (1.0, "#62656D"))
+
+    def __init__(self, text, px=34, parent=None):
+        super().__init__(parent)
+        from PySide6.QtGui import QFont, QFontMetricsF
+        self.setObjectName("nomAppli")
+        self.setAccessibleName(text)
+        self._text = text
+        self._font = QFont("Smoky Liquide")
+        self._font.setPixelSize(px)
+        fm = QFontMetricsF(self._font)
+        self._pad = round(px * 0.3)
+        self.setFixedSize(int(fm.horizontalAdvance(text)) + 2 * self._pad, int(fm.height()) + self._pad)
+        self._ascent = fm.ascent()
+
+    def text(self):
+        return self._text
+
+    def paintEvent(self, _e):
+        from PySide6.QtGui import QLinearGradient, QPainterPath, QPen
+        px = self._font.pixelSize()
+        base = self._pad / 2 + self._ascent
+        path = QPainterPath()
+        path.addText(self._pad, base, self._font, self._text)
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing)
+        for i, a in ((6, 10), (4, 18), (2, 30)):          # halo doux : traits clairs de plus en plus fins
+            p.strokePath(path, QPen(QColor(255, 255, 255, a), i * px / 34, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
+        g = QLinearGradient(0, base - px * 0.78, 0, base + px * 0.12)
+        for pos, col in self.STOPS:
+            g.setColorAt(pos, QColor(col))
+        p.fillPath(path, g)
+        p.strokePath(path, QPen(QColor(255, 255, 255, 97), max(1.0, px / 42)))
+        p.end()
+
+
 class ElidedLabel(QLabel):
     """Titre qui se coupe proprement avec « … » selon la place réellement disponible."""
 
@@ -221,6 +260,10 @@ class NotesWindow(QMainWindow):
         self.side.setFixedWidth(250)
         sl = QVBoxLayout(self.side)
         sl.setContentsMargins(10, 16, 10, 12)
+        nom = ChromeLabel("notes")
+        nom.setContentsMargins(0, 0, 0, 0)
+        sl.addWidget(nom)
+        sl.addSpacing(6)
         lab = QLabel("CAHIERS", objectName="sous")
         lab.setContentsMargins(10, 0, 0, 6)
         sl.addWidget(lab)

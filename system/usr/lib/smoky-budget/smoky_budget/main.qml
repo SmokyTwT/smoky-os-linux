@@ -65,7 +65,7 @@ ApplicationWindow {
                 Layout.preferredHeight: 48; Layout.preferredWidth: 84
                 fillMode: Image.PreserveAspectFit; smooth: true; mipmap: true
             }
-            Text { text: "budget"; color: win.dim; font.pixelSize: 15; Layout.alignment: Qt.AlignBottom; Layout.bottomMargin: 14 }
+            ChromeText { objectName: "nomAppli"; text: "budget"; pixelSize: 30; Layout.alignment: Qt.AlignVCenter; Accessible.name: "budget" }   // nom de l'appli en chrome liquide
             Item { Layout.preferredWidth: 12 }
             Chip { text: "‹"; Layout.preferredWidth: 44; onClicked: budget.prevMonth(); Accessible.name: "Mois précédent" }
             Chip { text: "›"; Layout.preferredWidth: 44; onClicked: budget.nextMonth(); Accessible.name: "Mois suivant" }

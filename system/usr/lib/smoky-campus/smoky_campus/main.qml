@@ -36,7 +36,7 @@ ApplicationWindow {
                 spacing: 12
                 RowLayout {
                     Image { source: logoUrl; visible: logoUrl !== ""; Layout.preferredHeight: 52; Layout.preferredWidth: 92; fillMode: Image.PreserveAspectFit; mipmap: true }
-                    Text { text: "campus"; color: win.dim; font.pixelSize: 17; Layout.alignment: Qt.AlignBottom; Layout.bottomMargin: 6 }
+                    ChromeText { objectName: "nomAppli"; text: "campus"; pixelSize: 34; Layout.alignment: Qt.AlignVCenter; Accessible.name: "campus" }   // nom de l'appli en chrome liquide
                 }
                 Text {
                     Layout.fillWidth: true; wrapMode: Text.WordWrap; color: win.dim; font.pixelSize: 13
@@ -89,7 +89,7 @@ ApplicationWindow {
             Layout.fillWidth: true
             spacing: 8
             Image { source: logoUrl; visible: logoUrl !== ""; Layout.preferredHeight: 48; Layout.preferredWidth: 84; fillMode: Image.PreserveAspectFit; mipmap: true }
-            Text { text: "campus"; color: win.dim; font.pixelSize: 15; Layout.alignment: Qt.AlignBottom; Layout.bottomMargin: 6 }
+            ChromeText { objectName: "nomAppli"; text: "campus"; pixelSize: 30; Layout.alignment: Qt.AlignVCenter; Accessible.name: "campus" }   // nom de l'appli en chrome liquide
             Item { Layout.preferredWidth: 12 }
             Rectangle {
                 implicitWidth: stateRow.implicitWidth + 24; implicitHeight: 30; radius: 15

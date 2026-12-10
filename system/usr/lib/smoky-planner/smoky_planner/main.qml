@@ -51,7 +51,7 @@ ApplicationWindow {
                 Layout.preferredHeight: 48; Layout.preferredWidth: 84
                 fillMode: Image.PreserveAspectFit; smooth: true; mipmap: true
             }
-            Text { text: "planner"; color: win.dim; font.pixelSize: 15; Layout.alignment: Qt.AlignBottom; Layout.bottomMargin: 14 }
+            ChromeText { objectName: "nomAppli"; text: "planner"; pixelSize: 30; Layout.alignment: Qt.AlignVCenter; Accessible.name: "planner" }   // nom de l'appli en chrome liquide
             Item { Layout.preferredWidth: 12 }
             Chip { text: "‹"; Layout.preferredWidth: 44; onClicked: planner.prev(); Accessible.name: "Précédent" }
             Chip { text: "›"; Layout.preferredWidth: 44; onClicked: planner.next(); Accessible.name: "Suivant" }

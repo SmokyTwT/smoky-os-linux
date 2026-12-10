@@ -60,6 +60,7 @@ check "lsusb / lspci (diagnostic XG Mobile)"  bash -c 'command -v lsusb && comma
 check "typo SMOKY (Nunito, Fredoka)"         bash -c 'fc-list | grep -q Nunito && fc-list | grep -q Fredoka'
 check "police Smoky Liquide installée"       bash -c 'fc-list : family | grep -qx "Smoky Liquide"'
 check "texte chrome (ChromeText)"            bash -c 'grep -q "ChromeText" /usr/lib/smoky-ui/qml/Smoky/qmldir && cmp -s /usr/lib/smoky-ui/qml/Smoky/ChromeText.qml /usr/share/sddm/themes/smoky/ChromeText.qml'
+check "noms d'applis en chrome liquide"      bash -c 'for f in /usr/lib/smoky-planner/smoky_planner/main.qml /usr/lib/smoky-budget/smoky_budget/main.qml /usr/lib/smoky-campus/smoky_campus/main.qml /usr/lib/smoky-fichiers/smoky_fichiers/main.qml /usr/libexec/smoky-helper/main.qml; do grep -q "objectName: \"nomAppli\"" "$f" || exit 1; done; grep -q "class ChromeLabel" /usr/lib/smoky-notes/smoky_notes/main.py'
 check "fonds chrome (Smoky, Braise, Fumée)"  bash -c 'for d in Smoky SmokyBraise SmokyFumee; do test -s /usr/share/wallpapers/$d/metadata.json || exit 1; done'
 check "logo chrome liquide"                  test -s /usr/share/sddm/themes/smoky/logo.png
 check "système de design SMOKY (QML)"        bash -c 'test -s /usr/lib/smoky-ui/qml/Smoky/qmldir && test -s /usr/lib/smoky-ui/qml/Smoky/Theme.qml'

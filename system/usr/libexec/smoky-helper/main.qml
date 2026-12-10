@@ -136,8 +136,8 @@ ApplicationWindow {
                     smooth: true
                     mipmap: true
                 }
-                Text { visible: logoUrl === ""; text: "smoky"; color: win.ink; font.pixelSize: 26; font.weight: Font.Bold }
-                Text { text: "helper"; color: win.dim; font.pixelSize: 15; Layout.alignment: Qt.AlignBottom; Layout.bottomMargin: 8 }
+                ChromeText { visible: logoUrl === ""; text: "smoky"; pixelSize: 34 }
+                ChromeText { objectName: "nomAppli"; text: "helper"; pixelSize: 30; Layout.alignment: Qt.AlignVCenter; Accessible.name: "helper" }   // nom de l'appli en chrome liquide
                 Item { Layout.fillWidth: true }
                 Rectangle {
                     implicitWidth: pill.implicitWidth + 30; implicitHeight: 30; radius: 15

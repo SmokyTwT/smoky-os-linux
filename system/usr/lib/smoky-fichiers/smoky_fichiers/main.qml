@@ -83,7 +83,7 @@ ApplicationWindow {
                 Layout.preferredHeight: 48; Layout.preferredWidth: 84
                 fillMode: Image.PreserveAspectFit; smooth: true; mipmap: true
             }
-            Text { text: "fichiers"; color: Theme.dim; font.pixelSize: 15; Layout.alignment: Qt.AlignBottom; Layout.bottomMargin: 14 }
+            ChromeText { objectName: "nomAppli"; text: "fichiers"; pixelSize: 30; Layout.alignment: Qt.AlignVCenter; Accessible.name: "fichiers" }   // nom de l'appli en chrome liquide
             Item { Layout.preferredWidth: 8 }
             Chip { text: "‹"; Layout.preferredWidth: 44; enabled: files.canBack; onClicked: files.back(); Accessible.name: "Précédent" }
             Chip { text: "›"; Layout.preferredWidth: 44; enabled: files.canForward; onClicked: files.forward(); Accessible.name: "Suivant" }

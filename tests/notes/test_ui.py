@@ -20,6 +20,13 @@ from smoky_notes import model as m
 from smoky_notes.main import NotesWindow, build_style, export_pdf, theme_tokens
 
 app = QApplication.instance() or QApplication([])
+# polices SMOKY comme sur le système (le nom de l'appli est en « Smoky Liquide »)
+from PySide6.QtGui import QFontDatabase
+_fonts = Path(os.environ.get("SMOKY_FONTS_DIR", "/usr/share/fonts/smoky"))
+if not _fonts.is_dir():
+    _fonts = Path(__file__).resolve().parents[2] / "system/usr/share/fonts/smoky"
+for _f in sorted(_fonts.glob("*.ttf")):
+    QFontDatabase.addApplicationFont(str(_f))
 app.setStyleSheet(build_style(theme_tokens()))
 
 PEN = QPointingDevice("stylet", 7, QInputDevice.DeviceType.Stylus, QPointingDevice.PointerType.Pen,
@@ -171,6 +178,20 @@ class Jetons(unittest.TestCase):
         css = build_style(t)
         self.assertIn(t["bg"], css)
         self.assertNotIn("{t[", css)
+
+
+class NomChrome(unittest.TestCase):
+    def test_nom_de_l_appli_en_chrome_liquide(self):
+        from PySide6.QtGui import QFontInfo
+        from PySide6.QtWidgets import QWidget
+        w = NotesWindow()
+        nom = w.findChild(QWidget, "nomAppli")
+        self.assertIsNotNone(nom, "le nom « notes » en chrome doit être en haut de la colonne")
+        self.assertEqual(nom.text(), "notes")
+        self.assertEqual(QFontInfo(nom._font).family(), "Smoky Liquide")
+        img = nom.grab().toImage()
+        self.assertGreater(img.width(), 40)
+        w.close()
 
 
 if __name__ == "__main__":
