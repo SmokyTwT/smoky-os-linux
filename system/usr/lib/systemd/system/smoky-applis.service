@@ -1,8 +1,8 @@
 [Unit]
-Description=SMOKY OS : installer les applis tierces (Heroic/Epic, Steam si besoin)
+Description=SMOKY OS : installer les applis tierces (Epic Games, Steam si besoin)
 Wants=network-online.target
 After=network-online.target
-ConditionPathExists=!/var/lib/smoky/applis-v1
+ConditionPathExists=!/var/lib/smoky/applis-v2
 
 [Service]
 Type=oneshot

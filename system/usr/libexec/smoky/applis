@@ -1,13 +1,14 @@
 #!/bin/bash
 # SMOKY OS : applis tierces installées au premier démarrage (Flathub, pour tout le système).
-#   - Heroic Games Launcher : la bibliothèque Epic Games (et GOG, Amazon) sous Linux
+#   - Epic Games Launcher : le lanceur officiel d'Epic pour Linux (Preview, sorti le 14 octobre 2026),
+#     paquet Flathub com.epicgames.launcher (fait par la communauté, mis à jour par Flathub)
 #   - Steam : seulement si l'image n'a pas pu inclure Steam (paquet RPM Fusion)
 # Recommence à chaque démarrage tant que tout n'est pas installé ; ensuite ne fait plus rien.
 set -u
-marque=/var/lib/smoky/applis-v1
+marque=/var/lib/smoky/applis-v2
 [ -e "$marque" ] && exit 0
 flatpak remote-add --system --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo || exit 1
-applis=(com.heroicgameslauncher.hgl)
+applis=(com.epicgames.launcher)
 command -v steam >/dev/null 2>&1 || applis+=(com.valvesoftware.Steam)
 tout=1
 for a in "${applis[@]}"; do

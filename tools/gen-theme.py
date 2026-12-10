@@ -223,7 +223,7 @@ DOCK_NAMES = {
     "helper": ["smoky-helper"], "viewer": ["smoky-visionneuse"],
     "nas": ["smoky-nas"], "claude": ["smoky-claude"],
     "steam": ["steam", "com.valvesoftware.Steam"],
-    "heroic": ["com.heroicgameslauncher.hgl", "heroic"],
+    "heroic": ["com.epicgames.launcher", "com.heroicgameslauncher.hgl", "heroic"],
 }
 
 
