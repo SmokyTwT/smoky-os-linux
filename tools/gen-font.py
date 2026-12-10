@@ -37,9 +37,9 @@ RES = 140                 # pixels par hauteur d'x pour le tracé
 # Les deux sont en couleur (COLRv1) : chrome dessiné dans la police elle-même, donc partout.
 STYLES = {
     "Smoky Liquide": dict(file="SmokyLiquide-Regular.ttf", xh=460, track=0.10, width=0.30, wobble=0.045,
-                          drop=2.0, vary=0.20, melt=0.06, tilt=0.12, asc=1.95, desc=0.95, weight=700, cap=la.CAP),
+                          drop=2.0, vary=0.20, melt=0.06, tilt=0.12, asc=1.95, desc=0.95, weight=700, cap=la.CAP, stars=3),
     "Smoky Liquide Texte": dict(file="SmokyLiquideTexte-Regular.ttf", xh=540, track=0.13, width=0.235, wobble=0.022,
-                                drop=1.75, vary=0.12, melt=0.046, tilt=0.08, asc=1.66, desc=0.66, weight=600, cap=1.36),
+                                drop=1.75, vary=0.12, melt=0.046, tilt=0.08, asc=1.66, desc=0.66, weight=600, cap=1.36, stars=5),
 }
 XH, TRACK, ST = 460, 0.06, STYLES["Smoky Liquide"]
 
@@ -114,23 +114,49 @@ def outline(ch: str):
     inner = dist > R * 0.72
     s2 = max(1, int(round(R * 0.16)))
     glint = soft(inner & ~ndimage.shift(inner, (s2, s2), order=0, cval=False))   # reflet fin dans le verre
-    layers = {"base": trace(m, ox, base_y), "coeur": trace(core, ox, base_y),
-              "clair": trace(hi, ox, base_y), "reflet": trace(lo, ox, base_y), "eclat": trace(glint, ox, base_y)}
+    # halo : la lettre élargie, peinte d'un dégradé radial blanc qui s'éteint (lueur autour du métal)
+    outside = ndimage.distance_transform_edt(~inside_)
+    halos = [soft(outside < R * k) for k in HALO_RINGS]
+    # étoile d'éclat (4 branches) posée sur le point le plus haut-gauche du liseré, une lettre sur trois
+    star = np.zeros_like(m)
+    if ST["stars"] and (ord(ch) * 7) % ST["stars"] == 0:
+        ys, xs = np.where(hi > 0.5)
+        if len(xs):
+            i = int(np.argmin(ys * 1.0 + xs * 0.6))
+            x, y = float(xs[i]), float(ys[i])
+            L, w = R * 1.25, max(1.0, R * 0.13)
+            im = Image.new("L", (m.shape[1], m.shape[0]), 0)
+            d = ImageDraw.Draw(im)
+            d.polygon([(x - L, y), (x, y - w), (x + L, y), (x, y + w)], fill=255)
+            d.polygon([(x, y - L), (x - w, y), (x, y + L), (x + w, y)], fill=255)
+            d.ellipse((x - R * 0.24, y - R * 0.24, x + R * 0.24, y + R * 0.24), fill=255)
+            star = ndimage.gaussian_filter(np.asarray(im, float) / 255.0, max(0.6, R * 0.03))
+    layers = {"base": trace(m, ox, base_y), "halo": [trace(h, ox, base_y) for h in halos], "coeur": trace(core, ox, base_y),
+              "clair": trace(hi, ox, base_y), "reflet": trace(lo, ox, base_y), "eclat": trace(glint, ox, base_y),
+              "etoile": trace(star, ox, base_y) if star.any() else []}
     return adv, layers
 
 
-# ---- verre chromé (COLRv1) : une palette, quatre peintures en dégradé vertical par lettre
-PALETTE = [(1.0, 1.0, 1.0, 1.0), (0.83, 0.84, 0.87, 1.0), (0.56, 0.57, 0.61, 1.0), (0.95, 0.96, 0.98, 1.0),
-           (0.55, 0.57, 0.61, 1.0), (0.22, 0.23, 0.26, 1.0), (0.36, 0.37, 0.41, 1.0), (0.78, 0.80, 0.86, 1.0)]
-#          0 blanc        1 argent clair           2 horizon sombre        3 reflet du sol
-#          4 acier          5 verre fumé foncé       6 verre fumé            7 glace
-CHROME = [(0.00, 0, 1.0), (0.34, 1, 1.0), (0.50, 2, 1.0), (0.60, 3, 1.0), (1.00, 4, 1.0)]
+# ---- verre chromé (COLRv1) : une palette, des peintures en dégradé par lettre
+PALETTE = [(1.0, 1.0, 1.0, 1.0), (0.90, 0.91, 0.94, 1.0), (0.20, 0.21, 0.24, 1.0), (0.97, 0.98, 1.0, 1.0),
+           (0.48, 0.50, 0.55, 1.0), (0.30, 0.31, 0.35, 1.0), (0.46, 0.48, 0.53, 1.0), (0.82, 0.86, 0.95, 1.0),
+           (0.66, 0.68, 0.73, 1.0)]
+#          0 blanc        1 argent clair      2 horizon (noir miroir)   3 ligne de reflet
+#          4 acier        5 verre fumé foncé  6 verre fumé              7 glace
+#          8 argent moyen
+# chrome miroir : ciel blanc, argent, horizon très sombre coupé net par une ligne de reflet blanche, sol argent
+CHROME = [(0.00, 0, 1.0), (0.20, 1, 1.0), (0.40, 8, 1.0), (0.485, 2, 1.0), (0.515, 3, 1.0),
+          (0.66, 1, 1.0), (0.84, 4, 1.0), (1.00, 0, 1.0)]
 PAINTS = {
-    "coeur": [(0.0, 6, 0.55), (0.55, 5, 0.62), (1.0, 6, 0.45)],     # centre du tube : le fond transparaît
-    "clair": [(0.0, 0, 1.0), (1.0, 0, 0.55)],                         # liseré blanc vif
-    "reflet": [(0.0, 7, 0.45), (1.0, 7, 0.85)],
-    "eclat": [(0.0, 0, 0.85), (1.0, 0, 0.35)],                         # reflet fin à l'intérieur du tube                       # liseré doux, côté sol
+    "coeur": [(0.0, 6, 0.30), (0.50, 5, 0.42), (1.0, 6, 0.25)],     # centre du tube : verre, le fond transparaît à peine
+    "clair": [(0.0, 0, 1.0), (1.0, 0, 0.95)],                         # liseré blanc éclatant
+    "reflet": [(0.0, 7, 0.55), (1.0, 0, 0.95)],                       # liseré côté sol, glace → blanc
+    "eclat": [(0.0, 0, 1.0), (1.0, 0, 0.70)],                         # reflet fin à l'intérieur du tube
+    "etoile": [(0.0, 0, 1.0), (1.0, 0, 1.0)],                         # étoile d'éclat
 }
+# halo : anneaux de plus en plus larges et transparents (lueur douce sans bord net)
+HALO_RINGS = (0.22, 0.45, 0.72, 1.05, 1.45)
+HALO_ALPHA = (0.10, 0.08, 0.06, 0.045, 0.03)
 
 
 def paint_glyph(glyph_name, stops, _kind):
@@ -157,7 +183,7 @@ def build(family: str):
     chars = sorted(set(la.G) - {"ı"} | set(la.COMPOSED) | {c.upper() for c in la.G if c.isalpha() and c != "ı"}
                    | {c.upper() for c in la.COMPOSED})
     names = {c: (f"uni{ord(c):04X}" if c != " " else "space") for c in chars}
-    LAYERS = ("coeur", "clair", "reflet", "eclat")
+    LAYERS = ("coeur", "clair", "reflet", "eclat", "etoile")
     order = [".notdef"] + [names[c] for c in chars]
     glyphs, metrics, cmap, colr = {}, {}, {}, {}
 
@@ -182,7 +208,17 @@ def build(family: str):
         metrics[n] = (width, lsb)
         cmap[ord(c)] = n
         if base:
-            paints = [paint_glyph(n, CHROME, "chrome")]
+            paints = []
+            for j, ring in reversed(list(enumerate(layers["halo"]))):     # du plus large au plus serré
+                if not ring:
+                    continue
+                hn = f"{n}.halo{j}"
+                order.append(hn)
+                glyphs[hn] = make(ring)
+                metrics[hn] = (width, min(int(p[:, 0].min()) for p in ring))
+                paints.append({"Format": ot.PaintFormat.PaintGlyph, "Glyph": hn,
+                               "Paint": {"Format": ot.PaintFormat.PaintSolid, "PaletteIndex": 0, "Alpha": HALO_ALPHA[j]}})
+            paints.append(paint_glyph(n, CHROME, "chrome"))
             for k in LAYERS:
                 if layers[k]:
                     ln = f"{n}.{k}"
