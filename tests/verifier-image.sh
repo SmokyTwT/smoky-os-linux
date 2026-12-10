@@ -88,6 +88,12 @@ check "SMOKY FICHIERS installé"               bash -c 'test -x /usr/bin/smoky-f
 check "dossiers ouverts par SMOKY FICHIERS"  grep -q "inode/directory=smoky-fichiers.desktop" /etc/xdg/mimeapps.list
 check "udisks (ouvrir clé USB / Windows)"    bash -c 'command -v udisksctl && command -v lsblk'
 check "SMOKY BUDGET installé"                 bash -c 'test -x /usr/bin/smoky-budget && test -s /usr/share/applications/smoky-budget.desktop && test -s /usr/share/icons/hicolor/scalable/apps/smoky-budget.svg'
+check "SMOKY NAS installé (rclone, trousseau)" bash -c 'test -x /usr/bin/smoky-nas && command -v rclone >/dev/null && command -v secret-tool >/dev/null && test -s /usr/share/applications/smoky-nas.desktop && test -s /usr/lib/systemd/user/smoky-nas-sync.timer'
+check "Claude Code (lanceur, install. officielle)" bash -c 'test -x /usr/bin/smoky-claude && grep -q "claude.ai/install.sh" /usr/bin/smoky-claude && test -s /usr/share/applications/smoky-claude.desktop'
+check "applis tierces au 1er démarrage (Heroic)" bash -c 'test -x /usr/libexec/smoky/applis && systemctl is-enabled smoky-applis.timer | grep -q enabled && grep -q com.heroicgameslauncher.hgl /usr/libexec/smoky/applis'
+check "icônes chrome Steam, Epic, NAS, Claude"  bash -c 'for n in steam com.valvesoftware.Steam com.heroicgameslauncher.hgl smoky-nas smoky-claude; do grep -q "data:image/png;base64" /usr/share/icons/Smoky/apps/scalable/$n.svg || exit 1; done'
+if rpm -q steam >/dev/null 2>&1; then echo "  ok    Steam inclus dans l'image ($(rpm -q steam))"
+else echo "  info  Steam pas dans l'image : installé depuis Flathub au premier démarrage"; fi
 check "mises à jour automatiques activées"   bash -c 'systemctl is-enabled smoky-maj-auto.timer | grep -q enabled'
 check "jamais de redémarrage automatique"    bash -c '! systemctl is-enabled bootc-fetch-apply-updates.timer 2>/dev/null | grep -qx enabled'
 check "démarrage surveillé activé"          bash -c 'systemctl is-enabled smoky-sante.timer | grep -q enabled && test -x /usr/libexec/smoky/sante'
@@ -180,6 +186,14 @@ rm -rf "$tmp"
 
 # SMOKY VISIONNEUSE : photos, PDF, corbeille, fenêtre
 tmp=$(mktemp -d)
+if [[ -d /tests/nas ]]; then
+  if (cd "$tmp" && HOME="$tmp" SMOKY_NAS_LIB=/usr/lib/smoky-nas QT_QPA_PLATFORM=offscreen PYTHONDONTWRITEBYTECODE=1 \
+        timeout 180 python3 -m unittest discover -s /tests/nas) >"$tmp/log-nas" 2>&1; then
+    ok "SMOKY NAS : $(grep -o 'Ran [0-9]* tests' "$tmp/log-nas")"
+  else
+    ko "SMOKY NAS : tests"; tail -30 "$tmp/log-nas"
+  fi
+fi
 if [[ -d /tests/visionneuse ]]; then
   if (cd "$tmp" && HOME="$tmp" QT_QPA_PLATFORM=offscreen SMOKY_VISIONNEUSE_LIB=/usr/lib/smoky-visionneuse PYTHONDONTWRITEBYTECODE=1 \
         SMOKY_VISIONNEUSE_CAPTURE="${CAPTURE_DIR:+$CAPTURE_DIR/smoky-visionneuse.png}" \

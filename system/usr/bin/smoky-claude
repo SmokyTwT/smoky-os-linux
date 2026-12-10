@@ -1,0 +1,21 @@
+#!/bin/bash
+# Claude Code dans SMOKY OS : ouvre un terminal sur le dossier donné (ou le dossier personnel) et lance claude.
+# Au premier lancement, installe Claude Code avec l'installateur natif officiel d'Anthropic, pour ton compte
+# (~/.local/bin/claude, mises à jour automatiques en arrière-plan). Rien n'est installé pour les autres comptes.
+dossier="${1:-$HOME}"
+[ -d "$dossier" ] || dossier="$HOME"
+script='
+export PATH="$HOME/.local/bin:$PATH"
+if ! command -v claude >/dev/null 2>&1; then
+  printf "\n  Installation de Claude Code (installateur officiel d’Anthropic)…\n\n"
+  if ! curl -fsSL https://claude.ai/install.sh | bash; then
+    printf "\n  Échec de l’installation : vérifie la connexion Internet puis relance Claude Code.\n"
+    read -r -p "  Entrée pour fermer " _; exit 1
+  fi
+fi
+claude
+exec bash -l'
+if command -v konsole >/dev/null 2>&1; then
+  exec konsole --workdir "$dossier" -p tabtitle="Claude Code" -e bash -lc "$script"
+fi
+cd "$dossier" && exec bash -lc "$script"

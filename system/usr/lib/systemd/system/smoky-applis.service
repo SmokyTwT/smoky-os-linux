@@ -1,0 +1,12 @@
+[Unit]
+Description=SMOKY OS : installer les applis tierces (Heroic/Epic, Steam si besoin)
+Wants=network-online.target
+After=network-online.target
+ConditionPathExists=!/var/lib/smoky/applis-v1
+
+[Service]
+Type=oneshot
+ExecStart=/usr/libexec/smoky/applis
+Nice=10
+IOSchedulingClass=idle
+TimeoutStartSec=45min

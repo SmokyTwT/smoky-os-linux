@@ -1,0 +1,9 @@
+[Unit]
+Description=SMOKY NAS : synchronisation des dossiers avec le NAS
+After=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/smoky-nas sync
+Nice=10
+IOSchedulingClass=idle

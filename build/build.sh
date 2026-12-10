@@ -18,6 +18,22 @@ dnf5 -y install python3-pyside6 plymouth-plugin-script
 dnf5 -y install --skip-unavailable maliit-keyboard powertop grub2-tools-extra efibootmgr usbutils pciutils qt6-qtvirtualkeyboard poppler-utils qt6-qtpdf
 python3 -c "import PySide6.QtQuick" # la fenêtre ne s'ouvrirait pas sans ça
 
+# Applis tierces
+#   - rclone + secret-tool : SMOKY NAS (synchro avec un NAS UGREEN en SMB, mot de passe dans le trousseau)
+#   - Steam : paquet RPM Fusion (le mieux avec le pilote NVIDIA et le XG Mobile). Si ça échoue ici,
+#     l'image se construit quand même et Steam vient de Flathub au premier démarrage (smoky-applis).
+#   - Heroic (Epic Games) : Flathub au premier démarrage (smoky-applis). Claude Code : installateur
+#     officiel d'Anthropic, pour le compte, au premier lancement (smoky-claude).
+dnf5 -y install --skip-unavailable rclone libsecret samba-client
+if dnf5 -y install "https://mirrors.rpmfusion.org/free/fedora/rpmfusion-free-release-${FEDORA}.noarch.rpm" \
+                   "https://mirrors.rpmfusion.org/nonfree/fedora/rpmfusion-nonfree-release-${FEDORA}.noarch.rpm" \
+   && dnf5 -y install steam steam-devices; then
+  echo "SMOKY : Steam (RPM Fusion) inclus"
+else
+  echo "SMOKY : Steam RPM indisponible ici → installé depuis Flathub au premier démarrage"
+fi
+command -v rclone >/dev/null   # SMOKY NAS n'a pas de sens sans rclone
+
 # 1b. Polices du menu de démarrage SMOKY (GRUB ne lit que son propre format .pf2).
 #     Sans elles, custom.cfg garde le menu texte habituel : jamais de menu cassé.
 police=/usr/share/fonts/smoky/SmokyLiquideTexte-Regular.ttf   # typo SMOKY (liquide)
@@ -30,10 +46,10 @@ if command -v grub2-mkfont >/dev/null && [[ -f "$police" ]]; then
 else
   echo "AVERTISSEMENT : polices du menu de démarrage non générées (menu texte)"
 fi
-chmod 0755 /usr/libexec/smoky/grub-sync /usr/libexec/smoky/appliquer-theme /usr/libexec/smoky/police /usr/libexec/smoky/maj /usr/libexec/smoky/sante /usr/libexec/smoky/purger-qmlcache /usr/libexec/smoky/stats /usr/libexec/smoky/centre
+chmod 0755 /usr/libexec/smoky/grub-sync /usr/libexec/smoky/appliquer-theme /usr/libexec/smoky/police /usr/libexec/smoky/maj /usr/libexec/smoky/sante /usr/libexec/smoky/purger-qmlcache /usr/libexec/smoky/stats /usr/libexec/smoky/centre /usr/libexec/smoky/applis
 
 # 2. Droits : la fenêtre et le lanceur sont exécutables
-chmod 0755 /usr/bin/smoky-visionneuse /usr/bin/smoky-fichiers /usr/bin/smoky-budget /usr/bin/smoky-campus /usr/bin/smoky-planner /usr/bin/smoky-notes /usr/bin/smoky-helper /usr/libexec/smoky-helper/smoky_helper.py /usr/libexec/smoky-helper/smoky_notify.py
+chmod 0755 /usr/bin/smoky-visionneuse /usr/bin/smoky-fichiers /usr/bin/smoky-budget /usr/bin/smoky-campus /usr/bin/smoky-planner /usr/bin/smoky-notes /usr/bin/smoky-nas /usr/bin/smoky-claude /usr/bin/smoky-helper /usr/libexec/smoky-helper/smoky_helper.py /usr/libexec/smoky-helper/smoky_notify.py
 gtk-update-icon-cache -f /usr/share/icons/hicolor 2>/dev/null || true
 gtk-update-icon-cache -f /usr/share/icons/Smoky 2>/dev/null || true
 fc-cache -f /usr/share/fonts/smoky   # typo SMOKY : Nunito + Fredoka (OFL)
@@ -51,13 +67,14 @@ systemctl enable smoky-maj-auto.timer
 systemctl enable smoky-sante.timer
 systemctl mask bootc-fetch-apply-updates.timer 2>/dev/null || true
 # Notifications (XG Mobile détecté → BEAST), lancées dans chaque session graphique
-systemctl --global enable smoky-notify.service smoky-planner-rappels.service smoky-qmlcache.service
+systemctl --global enable smoky-notify.service smoky-planner-rappels.service smoky-qmlcache.service smoky-nas-sync.timer
+systemctl enable smoky-applis.timer      # lance smoky-applis.service 2 min après le démarrage
 
 # 4. Nom du système : le menu de démarrage et « À propos » afficheront SMOKY OS.
 #    ID=fedora est gardé exprès : les outils de Fedora en dépendent.
 sed -i \
   -e 's/^NAME=.*/NAME="SMOKY OS"/' \
-  -e "s/^PRETTY_NAME=.*/PRETTY_NAME=\"SMOKY OS 0.25 (Fedora ${FEDORA})\"/" \
+  -e "s/^PRETTY_NAME=.*/PRETTY_NAME=\"SMOKY OS 0.26 (Fedora ${FEDORA})\"/" \
   -e '/^VARIANT=/d' -e '/^VARIANT_ID=/d' \
   /usr/lib/os-release
 {

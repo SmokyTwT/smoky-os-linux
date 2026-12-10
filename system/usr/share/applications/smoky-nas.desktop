@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=SMOKY NAS
+GenericName=Synchronisation NAS UGREEN
+Comment=Synchroniser tes dossiers avec ton NAS UGREEN (NASync)
+Exec=smoky-nas
+Icon=smoky-nas
+Terminal=false
+Categories=Network;FileTransfer;Utility;
+Keywords=nas;ugreen;nasync;ugos;synchro;sauvegarde;backup;smb;
+StartupNotify=true

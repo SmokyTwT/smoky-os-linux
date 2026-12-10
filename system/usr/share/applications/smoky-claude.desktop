@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Claude Code
+GenericName=Assistant de code
+Comment=Claude Code dans le terminal (installé pour ton compte au premier lancement)
+Exec=smoky-claude
+Icon=smoky-claude
+Terminal=false
+Categories=Development;
+Keywords=claude;code;ia;ai;anthropic;terminal;développement;
+StartupNotify=true
