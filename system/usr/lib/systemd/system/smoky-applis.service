@@ -2,7 +2,7 @@
 Description=SMOKY OS : installer les applis tierces (Epic Games, Steam si besoin)
 Wants=network-online.target
 After=network-online.target
-ConditionPathExists=!/var/lib/smoky/applis-v2
+ConditionPathExists=!/var/lib/smoky/applis-v3
 
 [Service]
 Type=oneshot

@@ -265,6 +265,18 @@ if [[ -f /tests/police/couleur.py ]]; then
   esac
 fi
 
+# Applis tierces : Epic installé, Heroic retiré, Steam Flathub seulement sans Steam RPM
+tmp=$(mktemp -d)
+if [[ -d /tests/applis ]]; then
+  if (cd "$tmp" && SMOKY_APPLIS_SCRIPT=/usr/libexec/smoky/applis PYTHONDONTWRITEBYTECODE=1 \
+        timeout 60 python3 -m unittest discover -s /tests/applis) >"$tmp/log" 2>&1; then
+    ok "applis tierces : $(grep -o 'Ran [0-9]* tests' "$tmp/log")"
+  else
+    ko "applis tierces : tests"; tail -20 "$tmp/log"
+  fi
+fi
+rm -rf "$tmp"
+
 # Interrupteur de police système (liquide ↔ classique)
 tmp=$(mktemp -d)
 if [[ -d /tests/police ]]; then

@@ -212,7 +212,7 @@ DOCK_PATHS = {   # tracés de la maquette (grille 24)
     "nas": "M4 4h16v7H4zM4 13h16v7H4zM7.5 7.5h.01M7.5 16.5h.01M12 7.5h5M12 16.5h5",
     "claude": "M8 7l-5 5 5 5M16 7l5 5-5 5M13.5 4.5l-3 15",
     "steam": "M7 8h10a5 5 0 0 1 5 5v1a3 3 0 0 1-5.4 1.8L15 14H9l-1.6 1.8A3 3 0 0 1 2 14v-1a5 5 0 0 1 5-5zM7 10.5v4M5 12.5h4M16 11.5h.01M18 13.5h.01",
-    "heroic": "M8 4h8v5a4 4 0 0 1-8 0zM8 6H5a3 3 0 0 0 3 4M16 6h3a3 3 0 0 1-3 4M12 13v4M8 20h8M10 17h4",
+    "epic": "M8 4h8v5a4 4 0 0 1-8 0zM8 6H5a3 3 0 0 0 3 4M16 6h3a3 3 0 0 1-3 4M12 13v4M8 20h8M10 17h4",
 }
 DOCK_NAMES = {
     "notes": ["smoky-notes"], "planner": ["smoky-planner"], "budget": ["smoky-budget"], "campus": ["smoky-campus"],
@@ -223,7 +223,7 @@ DOCK_NAMES = {
     "helper": ["smoky-helper"], "viewer": ["smoky-visionneuse"],
     "nas": ["smoky-nas"], "claude": ["smoky-claude"],
     "steam": ["steam", "com.valvesoftware.Steam"],
-    "heroic": ["com.epicgames.launcher", "com.heroicgameslauncher.hgl", "heroic"],
+    "epic": ["com.epicgames.launcher"],
 }
 
 

@@ -3,11 +3,18 @@
 #   - Epic Games Launcher : le lanceur officiel d'Epic pour Linux (Preview, sorti le 14 octobre 2026),
 #     paquet Flathub com.epicgames.launcher (fait par la communauté, mis à jour par Flathub)
 #   - Steam : seulement si l'image n'a pas pu inclure Steam (paquet RPM Fusion)
+# Retire aussi les applis que SMOKY n'installe plus : Heroic (installé par la 0.26, remplacé par Epic).
+#   Seul le programme part ; les données de ton compte (~/.var/app/…, jeux téléchargés) restent.
 # Recommence à chaque démarrage tant que tout n'est pas installé ; ensuite ne fait plus rien.
 set -u
-marque=/var/lib/smoky/applis-v2
+marque="${SMOKY_APPLIS_MARQUE:-/var/lib/smoky/applis-v3}"
 [ -e "$marque" ] && exit 0
 flatpak remote-add --system --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo || exit 1
+for vieux in com.heroicgameslauncher.hgl; do
+  if flatpak info --system "$vieux" >/dev/null 2>&1; then
+    flatpak uninstall --system -y --noninteractive "$vieux" && echo "SMOKY applis : $vieux retiré"
+  fi
+done
 applis=(com.epicgames.launcher)
 command -v steam >/dev/null 2>&1 || applis+=(com.valvesoftware.Steam)
 tout=1
@@ -16,5 +23,6 @@ for a in "${applis[@]}"; do
   if flatpak install --system -y --noninteractive flathub "$a"; then echo "SMOKY applis : $a installé"
   else echo "SMOKY applis : $a pas encore installé (réseau ?), nouvel essai plus tard"; tout=0; fi
 done
-[ "$tout" = 1 ] && mkdir -p /var/lib/smoky && touch "$marque"
+flatpak uninstall --system -y --noninteractive --unused >/dev/null 2>&1 || true   # runtimes devenus inutiles
+[ "$tout" = 1 ] && mkdir -p "$(dirname "$marque")" && touch "$marque"
 exit 0
