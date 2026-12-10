@@ -16,7 +16,7 @@ for vieux in com.heroicgameslauncher.hgl; do
   fi
 done
 applis=(com.epicgames.launcher)
-command -v steam >/dev/null 2>&1 || applis+=(com.valvesoftware.Steam)
+command -v "${SMOKY_STEAM_CMD:-steam}" >/dev/null 2>&1 || applis+=(com.valvesoftware.Steam)   # SMOKY_STEAM_CMD : pour les tests
 tout=1
 for a in "${applis[@]}"; do
   if flatpak info --system "$a" >/dev/null 2>&1; then echo "SMOKY applis : $a déjà là"; continue; fi

@@ -24,7 +24,9 @@ class Applis(unittest.TestCase):
         if steam:
             s = b / "steam"; s.write_text("#!/bin/sh\n"); s.chmod(0o755)
         log = d / "log"
+        # le vrai Steam de l'image ne doit pas compter : le test choisit s'il y a un Steam
         env = dict(PATH=f"{b}:/usr/bin:/bin", FAKE_LOG=str(log), FAKE_INSTALLED=installed,
+                   SMOKY_STEAM_CMD=str(b / "steam") if steam else str(b / "pas-de-steam"),
                    FAKE_OFFLINE="1" if offline else "", SMOKY_APPLIS_MARQUE=str(d / "marque"))
         r = subprocess.run(["bash", SCRIPT], env=env, capture_output=True, text=True, timeout=30)
         self.assertEqual(r.returncode, 0, r.stderr)
