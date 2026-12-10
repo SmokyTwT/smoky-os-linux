@@ -1,0 +1,76 @@
+#!/bin/bash
+# SMOKY OS : police du système, pour le compte courant.
+#
+#   police liquide     → « Smoky Liquide Texte » partout (menus, fenêtres, applis, barre, GTK, Firefox),
+#                        « Smoky Liquide » pour les titres de fenêtres
+#   police classique   → retour à Nunito (texte) et Fredoka (titres)
+#   police etat        → affiche « liquide » ou « classique »
+#
+# Ce qui change : kdeglobals (polices KDE/Qt, reprises par GTK via Plasma) et une règle
+# fontconfig du compte (~/.config/fontconfig/conf.d/60-smoky-police.conf) qui fait passer
+# « sans-serif » / « system-ui » sur la police liquide pour les applis non-KDE.
+# Jamais touché : la police à chasse fixe (Terminal, code) — elle doit rester alignée.
+# Rien d'écrit en dehors du dossier personnel : on revient en arrière avec « police classique ».
+set -u
+cfg="${XDG_CONFIG_HOME:-$HOME/.config}"
+choix="$cfg/smoky/police"
+fc="$cfg/fontconfig/conf.d/60-smoky-police.conf"
+
+ok() { "$@" >/dev/null 2>&1 || echo "SMOKY police : échec de : $*" >&2; }
+
+etat() { if [ -s "$choix" ]; then cat "$choix"; else echo classique; fi; }
+
+kde_fonts() {   # $1 texte, $2 titres, $3 taille
+    local t="$1" d="$2" n="$3"
+    ok kwriteconfig6 --file kdeglobals --group General --key font "$t,$n,-1,5,400,0,0,0,0,0,0,0,0,0,0,1"
+    ok kwriteconfig6 --file kdeglobals --group General --key menuFont "$t,$n,-1,5,400,0,0,0,0,0,0,0,0,0,0,1"
+    ok kwriteconfig6 --file kdeglobals --group General --key toolBarFont "$t,$((n - 1)),-1,5,400,0,0,0,0,0,0,0,0,0,0,1"
+    ok kwriteconfig6 --file kdeglobals --group General --key smallestReadableFont "$t,$((n - 2)),-1,5,400,0,0,0,0,0,0,0,0,0,0,1"
+    ok kwriteconfig6 --file kdeglobals --group WM --key activeFont "$d,$n,-1,5,500,0,0,0,0,0,0,0,0,0,0,1"
+}
+
+recharger() {
+    for q in qdbus6 qdbus-qt6 qdbus; do
+        command -v "$q" >/dev/null && { "$q" org.kde.KWin /KWin reconfigure >/dev/null 2>&1; break; }
+    done
+    # prévient les applis KDE ouvertes (KGlobalSettings::notifyChange, type 1 = polices)
+    command -v dbus-send >/dev/null && dbus-send --session --type=signal /KGlobalSettings \
+        org.kde.KGlobalSettings.notifyChange int32:1 int32:0 >/dev/null 2>&1
+    command -v fc-cache >/dev/null && fc-cache -f "$cfg/fontconfig" >/dev/null 2>&1
+    return 0
+}
+
+case "${1:-etat}" in
+    liquide)
+        mkdir -p "$(dirname "$choix")" "$(dirname "$fc")"
+        kde_fonts "Smoky Liquide Texte" "Smoky Liquide" 10
+        cat > "$fc" <<'EOF'
+<?xml version="1.0"?>
+<!DOCTYPE fontconfig SYSTEM "urn:fontconfig:fonts.dtd">
+<!-- SMOKY OS : police système liquide (écrit par /usr/libexec/smoky/police ; « police classique » l'enlève) -->
+<fontconfig>
+  <alias binding="strong"><family>sans-serif</family><prefer><family>Smoky Liquide Texte</family></prefer></alias>
+  <alias binding="strong"><family>system-ui</family><prefer><family>Smoky Liquide Texte</family></prefer></alias>
+  <alias binding="strong"><family>Nunito</family><prefer><family>Smoky Liquide Texte</family></prefer></alias>
+</fontconfig>
+EOF
+        echo liquide > "$choix"
+        recharger
+        echo "police système : liquide (déconnecte-toi puis reconnecte-toi pour tout redessiner)"
+        ;;
+    classique)
+        mkdir -p "$(dirname "$choix")"
+        kde_fonts "Nunito" "Fredoka" 10
+        rm -f "$fc"
+        echo classique > "$choix"
+        recharger
+        echo "police système : classique (déconnecte-toi puis reconnecte-toi pour tout redessiner)"
+        ;;
+    etat)
+        etat
+        ;;
+    *)
+        echo "usage : police liquide | classique | etat" >&2
+        exit 2
+        ;;
+esac

@@ -40,7 +40,7 @@ ApplicationWindow {
         Text {
             visible: parent.title !== ""
             text: parent.title.toUpperCase()
-            color: win.dim; font.pixelSize: 11; font.family: "Fredoka"; font.letterSpacing: 2; font.weight: Font.DemiBold
+            color: win.dim; font.pixelSize: 11; font.family: Theme.display; font.letterSpacing: 2; font.weight: Font.DemiBold
             x: 20; y: 18
         }
         ColumnLayout {
@@ -156,7 +156,7 @@ ApplicationWindow {
                                 NumberAnimation { to: 0.3; duration: 800 } NumberAnimation { to: 1; duration: 800 }
                             }
                         }
-                        Text { text: win.mode; color: win.ink; font.pixelSize: 12; font.family: "Fredoka"; font.letterSpacing: 2; font.weight: Font.DemiBold }
+                        Text { text: win.mode; color: win.ink; font.pixelSize: 12; font.family: Theme.display; font.letterSpacing: 2; font.weight: Font.DemiBold }
                     }
                 }
             }
@@ -321,6 +321,24 @@ ApplicationWindow {
                             { key: "perf", label: "Perf", sub: "jeux, rendu", enabled: win.hp.fan_curves === true }
                         ]
                         onPicked: (k) => helper.send("ventilos " + k)
+                    }
+                }
+
+                Card {
+                    title: "Police du système"
+                    Segmented {
+                        objectName: "choixPolice"
+                        current: helper.police
+                        options: [
+                            { key: "liquide", label: "Liquide", sub: "chrome SMOKY partout" },
+                            { key: "classique", label: "Classique", sub: "Nunito, plus sobre" }
+                        ]
+                        onPicked: (k) => helper.setPolice(k)
+                    }
+                    Text {
+                        Layout.fillWidth: true; wrapMode: Text.WordWrap
+                        text: "Menus, fenêtres, barre et applis. Le Terminal garde sa police à chasse fixe. Déconnecte-toi puis reconnecte-toi pour tout redessiner."
+                        color: win.dim; font.pixelSize: 12
                     }
                 }
 

@@ -26,8 +26,11 @@ QtObject {
     // ---- typo : Smoky Liquide (chrome) pour les grands titres et chiffres ≥ 22 px (composant ChromeText),
     //      Fredoka pour les petits titres et chiffres, Nunito pour le texte
     readonly property string liquid: "Smoky Liquide"
-    readonly property string display: "Fredoka"
-    readonly property string text: "Nunito"
+    // Suit la police système (Helper → Apparence → Police) : l'appli SMOKY ou Plasma a déjà
+    // réglé sa police par défaut ; « liquide » → Smoky Liquide Texte partout, sinon Nunito/Fredoka.
+    readonly property bool liquidSystem: Qt.application.font.family === "Smoky Liquide Texte"
+    readonly property string display: liquidSystem ? "Smoky Liquide Texte" : "Fredoka"
+    readonly property string text: liquidSystem ? "Smoky Liquide Texte" : "Nunito"
     readonly property int sizeCaption: 12
     readonly property int sizeSmall: 12
     readonly property int sizeBody: 14

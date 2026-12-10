@@ -24,11 +24,21 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import liquid_alphabet as la  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
-OUT = ROOT / "system/usr/share/fonts/smoky/SmokyLiquide-Regular.ttf"
 UPM = 1000
-XH = 460                  # hauteur d'x en unités de police
+FONTS = ROOT / "system/usr/share/fonts/smoky"
 RES = 140                 # pixels par hauteur d'x pour le tracé
-TRACK = 0.06              # approche entre lettres
+
+# Deux styles tirés du même alphabet :
+#  - « Smoky Liquide »       : titres et grands chiffres, traits gras et gouttes (≥ 22 px)
+#  - « Smoky Liquide Texte » : police système, réglée pour être lisible en petit
+#    (trait fin, grand œil, lettres droites, approche large, fusion légère)
+STYLES = {
+    "Smoky Liquide": dict(file="SmokyLiquide-Regular.ttf", xh=460, track=0.06, width=la.STROKE, wobble=0.025,
+                          drop=la.DROP, vary=0.12, melt=0.05, tilt=0.10, asc=1.95, desc=0.95, weight=700, cap=la.CAP),
+    "Smoky Liquide Texte": dict(file="SmokyLiquideTexte-Regular.ttf", xh=540, track=0.15, width=0.150, wobble=0.008,
+                                drop=1.28, vary=0.04, melt=0.03, tilt=0.04, asc=1.62, desc=0.62, weight=400, cap=1.40),
+}
+XH, TRACK, ST = 460, 0.06, STYLES["Smoky Liquide"]
 
 
 def area(poly):
@@ -50,7 +60,7 @@ def inside(pt, poly):
 
 def outline(ch: str):
     """Contours (en unités de police) d'un caractère, ou [] pour l'espace."""
-    g = la.glyph(ch)
+    g = la.glyph(ch, ST["cap"])
     adv, strokes = g
     if not strokes:
         return adv, []
@@ -60,8 +70,9 @@ def outline(ch: str):
     base_y = (pad + top) * RES
     ox = pad * RES
     img = Image.new("L", (W, H), 0)
-    la.draw_strokes(ImageDraw.Draw(img), strokes, ox, base_y, RES, seed=ord(ch) * 13 + 5)
-    m = la.liquid(np.asarray(img, float) / 255.0, RES)
+    la.draw_strokes(ImageDraw.Draw(img), strokes, ox, base_y, RES, seed=ord(ch) * 13 + 5,
+                    width=ST["width"], tilt=ST["tilt"], wobble=ST["wobble"], drop=ST["drop"], vary=ST["vary"])
+    m = la.liquid(np.asarray(img, float) / 255.0, RES, melt=ST["melt"])
     m = np.pad(m, 2)
     polys = []
     for c in measure.find_contours(m, 0.5):
@@ -85,7 +96,12 @@ def outline(ch: str):
     return adv, out
 
 
-def main():
+def build(family: str):
+    global XH, TRACK, ST
+    ST = STYLES[family]
+    XH, TRACK = ST["xh"], ST["track"]
+    OUT = FONTS / ST["file"]
+    ps = family.replace(" ", "") + "-Regular"
     chars = sorted(set(la.G) - {"ı"} | set(la.COMPOSED) | {c.upper() for c in la.G if c.isalpha() and c != "ı"}
                    | {c.upper() for c in la.COMPOSED})
     names = {c: (f"uni{ord(c):04X}" if c != " " else "space") for c in chars}
@@ -109,24 +125,29 @@ def main():
         metrics[names[c]] = (width, lsb)
         cmap[ord(c)] = names[c]
     cmap[0x00A0] = cmap[0x202F] = cmap[0x2009] = "space"     # espaces insécables (milliers, « 6 h 40 »)
-    asc, desc = int(1.95 * XH), int(-0.95 * XH)
+    asc, desc = int(ST["asc"] * XH), int(-ST["desc"] * XH)
     fb = FontBuilder(UPM, isTTF=True)
     fb.setupGlyphOrder(order)
     fb.setupCharacterMap(cmap)
     fb.setupGlyf(glyphs)
     fb.setupHorizontalMetrics(metrics)
     fb.setupHorizontalHeader(ascent=asc, descent=desc)
-    fb.setupNameTable({"familyName": "Smoky Liquide", "styleName": "Regular",
-                       "uniqueFontIdentifier": "SMOKY:SmokyLiquide-Regular", "fullName": "Smoky Liquide",
-                       "psName": "SmokyLiquide-Regular", "version": "Version 1.0",
+    fb.setupNameTable({"familyName": family, "styleName": "Regular",
+                       "uniqueFontIdentifier": "SMOKY:" + ps, "fullName": family,
+                       "psName": ps, "version": "Version 1.1",
                        "copyright": "SMOKY OS, dessin génératif", "licenseDescription": "SIL Open Font License 1.1"})
     fb.setupOS2(sTypoAscender=asc, sTypoDescender=desc, sTypoLineGap=0, usWinAscent=asc, usWinDescent=-desc,
-                sxHeight=XH, sCapHeight=int(XH * la.CAP), achVendID="SMKY", fsType=0, usWeightClass=700)
+                sxHeight=XH, sCapHeight=int(XH * ST["cap"]), achVendID="SMKY", fsType=0, usWeightClass=ST["weight"])
     fb.setupPost()
     fb.setupHead(unitsPerEm=UPM)
     OUT.parent.mkdir(parents=True, exist_ok=True)
     fb.save(str(OUT))
     print(f"police : {OUT.relative_to(ROOT)} ({len(chars)} caractères, {OUT.stat().st_size // 1024} Kio)")
+
+
+def main():
+    for family in STYLES:
+        build(family)
 
 
 if __name__ == "__main__":

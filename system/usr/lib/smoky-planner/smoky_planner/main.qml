@@ -228,7 +228,7 @@ ApplicationWindow {
                     id: nextCol
                     x: 18; y: 18; width: parent.width - 36
                     spacing: 6
-                    Text { text: "PROCHAIN COURS"; color: win.dim; font.pixelSize: 11; font.family: "Fredoka"; font.letterSpacing: 2; font.weight: Font.DemiBold }
+                    Text { text: "PROCHAIN COURS"; color: win.dim; font.pixelSize: 11; font.family: Theme.display; font.letterSpacing: 2; font.weight: Font.DemiBold }
                     Text {
                         visible: planner.nextClass.valid === true
                         Layout.fillWidth: true; wrapMode: Text.WordWrap
@@ -255,7 +255,7 @@ ApplicationWindow {
                     anchors.fill: parent
                     anchors.margins: 18
                     spacing: 10
-                    Text { text: "DEVOIRS"; color: win.dim; font.pixelSize: 11; font.family: "Fredoka"; font.letterSpacing: 2; font.weight: Font.DemiBold }
+                    Text { text: "DEVOIRS"; color: win.dim; font.pixelSize: 11; font.family: Theme.display; font.letterSpacing: 2; font.weight: Font.DemiBold }
                     ListView {
                         id: hwList
                         Layout.fillWidth: true
@@ -353,7 +353,7 @@ ApplicationWindow {
             RowLayout {
                 spacing: 10
                 Rectangle { width: 10; height: 10; radius: 5; color: details.ev.color || win.glacier }
-                Text { text: details.ev.kind || ""; color: details.ev.color || win.glacier; font.pixelSize: 12; font.family: "Fredoka"; font.letterSpacing: 2; font.weight: Font.DemiBold }
+                Text { text: details.ev.kind || ""; color: details.ev.color || win.glacier; font.pixelSize: 12; font.family: Theme.display; font.letterSpacing: 2; font.weight: Font.DemiBold }
                 Text { visible: details.ev.imported === true; text: "· importé"; color: win.dim; font.pixelSize: 12 }
             }
             Text { text: details.ev.title || ""; color: win.ink; font.pixelSize: 22; font.weight: Font.DemiBold; wrapMode: Text.WordWrap; Layout.fillWidth: true }

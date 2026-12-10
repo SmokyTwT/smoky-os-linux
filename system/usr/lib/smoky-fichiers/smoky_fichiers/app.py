@@ -543,7 +543,10 @@ def main():
         return 0
     for _f in sorted(Path(os.environ.get("SMOKY_FONTS_DIR", "/usr/share/fonts/smoky")).glob("*.ttf")):
         QFontDatabase.addApplicationFont(str(_f))
-    font = QFont("Nunito")
+    # police système choisie dans Helper (« police liquide / classique », ~/.config/smoky/police)
+    _choix = os.environ.get("SMOKY_POLICE") or ((lambda f: f.read_text().strip() if f.is_file() else "")(
+        Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "smoky/police"))
+    font = QFont("Smoky Liquide Texte" if _choix == "liquide" else "Nunito")
     font.setPointSizeF(max(10.0, app.font().pointSizeF()))
     app.setFont(font)
     app.setApplicationName("SMOKY FICHIERS")

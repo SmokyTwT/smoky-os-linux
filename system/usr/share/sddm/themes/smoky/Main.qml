@@ -12,8 +12,8 @@ Rectangle {
     height: 1200
     color: "#050506"
 
-    readonly property string uiFont: "Nunito"
-    readonly property string displayFont: "Fredoka"
+    readonly property string uiFont: "Smoky Liquide Texte"
+    readonly property string displayFont: "Smoky Liquide Texte"
     readonly property color ink: "#F2F2F4"
     readonly property color dim: "#A4A4AC"
     readonly property color accent: config && config.accent ? config.accent : "#C8D2E8"

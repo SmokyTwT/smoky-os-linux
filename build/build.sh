@@ -20,7 +20,8 @@ python3 -c "import PySide6.QtQuick" # la fenêtre ne s'ouvrirait pas sans ça
 
 # 1b. Polices du menu de démarrage SMOKY (GRUB ne lit que son propre format .pf2).
 #     Sans elles, custom.cfg garde le menu texte habituel : jamais de menu cassé.
-police=/usr/share/fonts/smoky/Nunito-SemiBold.ttf      # typo SMOKY
+police=/usr/share/fonts/smoky/SmokyLiquideTexte-Regular.ttf   # typo SMOKY (liquide)
+[[ -f "$police" ]] || police=/usr/share/fonts/smoky/Nunito-SemiBold.ttf
 [[ -f "$police" ]] || police=$(fc-match -f '%{file}' 'Noto Sans:style=Regular' 2>/dev/null || true)
 if command -v grub2-mkfont >/dev/null && [[ -f "$police" ]]; then
   for taille in 16 20; do
@@ -29,7 +30,7 @@ if command -v grub2-mkfont >/dev/null && [[ -f "$police" ]]; then
 else
   echo "AVERTISSEMENT : polices du menu de démarrage non générées (menu texte)"
 fi
-chmod 0755 /usr/libexec/smoky/grub-sync /usr/libexec/smoky/appliquer-theme /usr/libexec/smoky/maj /usr/libexec/smoky/sante /usr/libexec/smoky/purger-qmlcache /usr/libexec/smoky/stats /usr/libexec/smoky/centre
+chmod 0755 /usr/libexec/smoky/grub-sync /usr/libexec/smoky/appliquer-theme /usr/libexec/smoky/police /usr/libexec/smoky/maj /usr/libexec/smoky/sante /usr/libexec/smoky/purger-qmlcache /usr/libexec/smoky/stats /usr/libexec/smoky/centre
 
 # 2. Droits : la fenêtre et le lanceur sont exécutables
 chmod 0755 /usr/bin/smoky-visionneuse /usr/bin/smoky-fichiers /usr/bin/smoky-budget /usr/bin/smoky-campus /usr/bin/smoky-planner /usr/bin/smoky-notes /usr/bin/smoky-helper /usr/libexec/smoky-helper/smoky_helper.py /usr/libexec/smoky-helper/smoky_notify.py
@@ -56,7 +57,7 @@ systemctl --global enable smoky-notify.service smoky-planner-rappels.service smo
 #    ID=fedora est gardé exprès : les outils de Fedora en dépendent.
 sed -i \
   -e 's/^NAME=.*/NAME="SMOKY OS"/' \
-  -e "s/^PRETTY_NAME=.*/PRETTY_NAME=\"SMOKY OS 0.21 (Fedora ${FEDORA})\"/" \
+  -e "s/^PRETTY_NAME=.*/PRETTY_NAME=\"SMOKY OS 0.22 (Fedora ${FEDORA})\"/" \
   -e '/^VARIANT=/d' -e '/^VARIANT_ID=/d' \
   /usr/lib/os-release
 {

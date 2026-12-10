@@ -19,7 +19,7 @@ ApplicationWindow {
     readonly property color glacier: Theme.glacier
     readonly property color ember: Theme.ember
 
-    component Label2: Text { color: win.dim; font.pixelSize: 11; font.family: "Fredoka"; font.letterSpacing: 2; font.weight: Font.DemiBold }
+    component Label2: Text { color: win.dim; font.pixelSize: 11; font.family: Theme.display; font.letterSpacing: 2; font.weight: Font.DemiBold }
 
     // ---------------------------------------------------------------- page de connexion
     Item {

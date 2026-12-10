@@ -59,6 +59,7 @@ check "aucun autre thème SDDM imposé"         bash -c '! grep -rs "^Current=" 
 check "lsusb / lspci (diagnostic XG Mobile)"  bash -c 'command -v lsusb && command -v lspci'
 check "typo SMOKY (Nunito, Fredoka)"         bash -c 'fc-list | grep -q Nunito && fc-list | grep -q Fredoka'
 check "police Smoky Liquide installée"       bash -c 'fc-list : family | grep -qx "Smoky Liquide"'
+check "police système Smoky Liquide Texte"   bash -c 'fc-list : family | grep -qx "Smoky Liquide Texte" && grep -q "^font=Smoky Liquide Texte," /etc/xdg/kdeglobals && test -x /usr/libexec/smoky/police'
 check "texte chrome (ChromeText)"            bash -c 'grep -q "ChromeText" /usr/lib/smoky-ui/qml/Smoky/qmldir && cmp -s /usr/lib/smoky-ui/qml/Smoky/ChromeText.qml /usr/share/sddm/themes/smoky/ChromeText.qml'
 check "noms d'applis en chrome liquide"      bash -c 'for f in /usr/lib/smoky-planner/smoky_planner/main.qml /usr/lib/smoky-budget/smoky_budget/main.qml /usr/lib/smoky-campus/smoky_campus/main.qml /usr/lib/smoky-fichiers/smoky_fichiers/main.qml /usr/libexec/smoky-helper/main.qml; do grep -q "objectName: \"nomAppli\"" "$f" || exit 1; done; grep -q "class ChromeLabel" /usr/lib/smoky-notes/smoky_notes/main.py'
 check "fonds chrome (Smoky, Braise, Fumée)"  bash -c 'for d in Smoky SmokyBraise SmokyFumee; do test -s /usr/share/wallpapers/$d/metadata.json || exit 1; done'
@@ -234,6 +235,18 @@ if [[ -d /tests/maj ]]; then
     ok "mises à jour : $(grep -o 'Ran [0-9]* tests' "$tmp/log")"
   else
     ko "mises à jour : tests"; tail -25 "$tmp/log"
+  fi
+fi
+rm -rf "$tmp"
+
+# Interrupteur de police système (liquide ↔ classique)
+tmp=$(mktemp -d)
+if [[ -d /tests/police ]]; then
+  if (cd "$tmp" && HOME="$tmp" SMOKY_POLICE_SCRIPT=/usr/libexec/smoky/police PYTHONDONTWRITEBYTECODE=1 \
+        timeout 60 python3 -m unittest discover -s /tests/police) >"$tmp/log" 2>&1; then
+    ok "police système : $(grep -o 'Ran [0-9]* tests' "$tmp/log")"
+  else
+    ko "police système : tests"; tail -25 "$tmp/log"
   fi
 fi
 rm -rf "$tmp"

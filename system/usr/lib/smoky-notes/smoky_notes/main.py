@@ -138,6 +138,8 @@ def build_style(t: dict) -> str:
     g = QColor(t["glacier"])
     sel = f"rgba({g.red()},{g.green()},{g.blue()},0.14)"
     sel_line = f"rgba({g.red()},{g.green()},{g.blue()},0.6)"
+    app = QApplication.instance()
+    titres = "Smoky Liquide Texte" if app and app.font().family() == "Smoky Liquide Texte" else "Fredoka"
     return f"""
 QMainWindow, QWidget#fond {{ background: {t['bg']}; }}
 QWidget {{ color: {t['ink']}; font-size: 13px; }}
@@ -148,8 +150,8 @@ QToolButton:hover {{ background: {t['hover']}; }}
 QToolButton:checked {{ background: {sel}; border: 1px solid {sel_line}; }}
 QToolButton#couleur {{ border-radius: 14px; }}
 QToolButton#couleur:checked {{ border: 2px solid {t['ink']}; }}
-QLabel#titre {{ font-family: Fredoka; font-size: 16px; font-weight: 600; }}
-QLabel#sous {{ color: {t['dim']}; font-family: Fredoka; font-size: 11px; font-weight: 600; letter-spacing: 2px; }}
+QLabel#titre {{ font-family: "{titres}"; font-size: 16px; font-weight: 600; }}
+QLabel#sous {{ color: {t['dim']}; font-family: "{titres}"; font-size: 11px; font-weight: 600; letter-spacing: 2px; }}
 QListWidget {{ background: transparent; border: none; outline: none; }}
 QListWidget::item {{ padding: 10px 12px; border-radius: 10px; margin: 2px 6px; }}
 QListWidget::item:selected {{ background: {t['raised']}; color: #FFFFFF; border: 1px solid {t['strokeStrong']}; }}
@@ -661,7 +663,10 @@ def main():
     from PySide6.QtGui import QFont, QFontDatabase
     for _f in sorted(Path(os.environ.get("SMOKY_FONTS_DIR", "/usr/share/fonts/smoky")).glob("*.ttf")):
         QFontDatabase.addApplicationFont(str(_f))
-    _font = QFont("Nunito")
+    # police système choisie dans Helper (« police liquide / classique », ~/.config/smoky/police)
+    _choix = os.environ.get("SMOKY_POLICE") or ((lambda f: f.read_text().strip() if f.is_file() else "")(
+        Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "smoky/police"))
+    _font = QFont("Smoky Liquide Texte" if _choix == "liquide" else "Nunito")
     _font.setPointSizeF(max(10.0, app.font().pointSizeF()))
     app.setFont(_font)
     app.setApplicationName(APP_NAME)

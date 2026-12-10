@@ -30,6 +30,7 @@ class Helper(QObject):
     displayChanged = Signal()
     updateChanged = Signal()
     santeChanged = Signal()
+    policeChanged = Signal()
 
     def __init__(self):
         super().__init__()
@@ -39,6 +40,7 @@ class Helper(QObject):
         self._update = {}
         self._sante = {}
         self._version = self._os_version()
+        self._police = self._read_police()
         self._timer = QTimer(self)
         self._timer.timeout.connect(self.refresh)
         self._timer.start(2000)
@@ -183,8 +185,41 @@ class Helper(QObject):
             self._set_message("fréquence d'écran non modifiable ici")
         self.refreshDisplay()
 
+    # ---------------------------------------------------------------- police du système
+    @staticmethod
+    def _read_police():
+        try:
+            out = subprocess.run([POLICE_CMD, "etat"], capture_output=True, text=True, timeout=5).stdout.strip()
+        except (OSError, subprocess.SubprocessError):
+            out = ""
+        return out if out in ("liquide", "classique") else "classique"
+
+    def _get_police(self):
+        return self._police
+
+    police = Property(str, _get_police, notify=policeChanged)
+
+    @Slot(str)
+    def setPolice(self, choix):
+        """Change la police de tout le système pour ce compte (script /usr/libexec/smoky/police)."""
+        if choix not in ("liquide", "classique") or choix == self._police:
+            return
+        try:
+            ok = subprocess.run([POLICE_CMD, choix], capture_output=True, text=True, timeout=30).returncode == 0
+        except (OSError, subprocess.SubprocessError):
+            ok = False
+        if ok:
+            self._police = choix
+            self.policeChanged.emit()
+            self._set_message("police " + choix + " : déconnecte-toi puis reconnecte-toi pour tout redessiner")
+        else:
+            self._set_message("police non modifiée (outil police introuvable)")
 
 
+
+
+
+POLICE_CMD = os.environ.get("SMOKY_POLICE_CMD", "/usr/libexec/smoky/police")
 
 
 def single_instance(key):
@@ -236,7 +271,10 @@ def main():
     from PySide6.QtGui import QFont, QFontDatabase
     for _f in sorted(Path(os.environ.get("SMOKY_FONTS_DIR", "/usr/share/fonts/smoky")).glob("*.ttf")):
         QFontDatabase.addApplicationFont(str(_f))
-    _font = QFont("Nunito")
+    # police système choisie dans Helper (« police liquide / classique », ~/.config/smoky/police)
+    _choix = os.environ.get("SMOKY_POLICE") or ((lambda f: f.read_text().strip() if f.is_file() else "")(
+        Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "smoky/police"))
+    _font = QFont("Smoky Liquide Texte" if _choix == "liquide" else "Nunito")
     _font.setPointSizeF(max(10.0, app.font().pointSizeF()))
     app.setFont(_font)
     app.setApplicationName("SMOKY Helper")
