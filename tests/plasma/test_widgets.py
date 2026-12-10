@@ -145,6 +145,17 @@ class Widgets(unittest.TestCase):
             self.assertIn(cmd, v._log.calls)
         self.assertIsNotNone(find_text(r, "Retirer le XG Mobile en sécurité"))
 
+    def test_logo_smoky_ouvre_le_menu(self):
+        v = self.check("org.smoky.logo", "panel", 120, 38, "logo")
+        r = v.rootObject()
+        t = find_text(r, "smoky")
+        self.assertIsNotNone(t)
+        self.assertEqual(t.property("font").family(), "Smoky Liquide")
+        c = t.mapToScene(QPointF(t.width() / 2, t.height() / 2))
+        QTest.mouseClick(v, Qt.LeftButton, Qt.NoModifier, c.toPoint())
+        QTest.qWait(60)
+        self.assertTrue(any("activateLauncherMenu" in x for x in v._log.calls), v._log.calls)
+
     def test_aujourdhui(self):
         v = self.check("org.smoky.aujourdhui", "desktop", 320, 260, "aujourdhui")
         rows = v.rootObject().upcoming()

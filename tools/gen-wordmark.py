@@ -111,7 +111,7 @@ def render(text="smoky", unit=220, tint=(1.0, 1.0, 1.03), stars=6, glow=1.0, see
 
 def backdrop(W, H, ember=False):
     yy, xx = np.mgrid[0:H, 0:W]
-    r = np.sqrt(((xx - W * 0.57) / W) ** 2 + ((yy - H * 0.47) / H) ** 2)
+    r = np.sqrt(((xx - W * 0.50) / W) ** 2 + ((yy - H * 0.47) / H) ** 2)
     v = 0.060 * np.exp(-(r / 0.40) ** 2) + 0.014
     col = np.array([0.95, 0.97, 1.05])
     bg = v[..., None] * col
@@ -122,9 +122,8 @@ def backdrop(W, H, ember=False):
     return Image.fromarray((np.clip(bg, 0, 1) * 255).astype(np.uint8), "RGB").convert("RGBA")
 
 
-def wallpaper(logo, W, H, ember=False, scale=0.58, cx_rel=0.57):
-    """Fond : l'écriture occupe `scale` de la largeur, un peu à droite du centre pour rester
-    visible à côté de la colonne de widgets (Énergie, Aujourd'hui) posée à gauche."""
+def wallpaper(logo, W, H, ember=False, scale=0.58, cx_rel=0.50):
+    """Fond : l'écriture occupe `scale` de la largeur, centrée."""
     img = backdrop(W, H, ember)
     box = logo.getchannel("A").point(lambda v: 255 if v > 160 else 0).getbbox()   # le métal, sans le halo
     f = W * scale / (box[2] - box[0])
@@ -152,7 +151,7 @@ def write_wallpaper(folder: str, name: str, logo, ember=False):
     (wp / "contents/images").mkdir(parents=True)
     for W, H in ((2560, 1600), (1920, 1200), (3840, 2400)):
         wallpaper(logo, W, H, ember).save(wp / f"contents/images/{W}x{H}.jpg", quality=92)
-    wallpaper(logo, 400, 250, ember, cx_rel=0.5).save(wp / "contents/screenshot.jpg", quality=88)
+    wallpaper(logo, 400, 250, ember).save(wp / "contents/screenshot.jpg", quality=88)
     (wp / "metadata.json").write_text(json.dumps(
         {"KPlugin": {"Authors": [{"Name": "Smoky"}], "Id": folder, "License": "CC-BY-SA-4.0", "Name": name}},
         indent=4, ensure_ascii=False) + "\n")

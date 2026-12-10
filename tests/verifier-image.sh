@@ -78,6 +78,8 @@ else
   echo "  info  coins arrondis : effet non compilé pour ce KWin (fenêtres non arrondies)"
 fi
 check "barre façon maquette (centre, mesures)" bash -c 'test -x /usr/libexec/smoky/stats && test -x /usr/libexec/smoky/centre && test -s /usr/share/plasma/plasmoids/org.smoky.centre/contents/ui/main.qml && test -s /usr/share/smoky/barre/smoky.png'
+check "barre chrome (logo smoky, menu au dock)" bash -c 'test -s /usr/share/plasma/plasmoids/org.smoky.logo/contents/ui/main.qml && test -s /usr/share/plasma/shells/org.kde.plasma.desktop/contents/updates/smoky-zzz-barre-chrome.js'
+check "icônes du dock en chrome liquide"      bash -c 'for n in smoky-notes smoky-planner smoky-budget smoky-campus smoky-fichiers firefox utilities-terminal systemsettings start-here; do grep -q "data:image/png;base64" /usr/share/icons/Smoky/apps/scalable/$n.svg || exit 1; done'
 check "mesures sans réveiller le GPU"          bash -c 'XDG_RUNTIME_DIR=$(mktemp -d) /usr/libexec/smoky/stats | python3 -c "import json,sys; d=json.load(sys.stdin); assert \"gpu\" not in d"'
 check "centre de contrôle : état lisible"      bash -c '/usr/libexec/smoky/centre etat | python3 -c "import json,sys; d=json.load(sys.stdin); assert set(d) >= {\"wifi\",\"bt\",\"screen\",\"brightness\"}"'
 check "SMOKY VISIONNEUSE installée"          bash -c 'test -x /usr/bin/smoky-visionneuse && grep -q "application/pdf=smoky-visionneuse" /etc/xdg/mimeapps.list'

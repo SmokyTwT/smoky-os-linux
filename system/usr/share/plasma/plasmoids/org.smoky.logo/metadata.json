@@ -1,0 +1,15 @@
+{
+    "KPackageStructure": "Plasma/Applet",
+    "KPlugin": {
+        "Authors": [{ "Name": "Smoky" }],
+        "Category": "Application Launchers",
+        "Description": "« smoky » en chrome liquide dans la barre du haut ; un clic ouvre le menu des applications",
+        "Icon": "start-here",
+        "Id": "org.smoky.logo",
+        "License": "GPL-2.0-or-later",
+        "Name": "Logo SMOKY",
+        "Version": "0.25",
+        "FormFactors": ["panel"]
+    },
+    "X-Plasma-API-Minimum-Version": "6.0"
+}

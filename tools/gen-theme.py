@@ -7,6 +7,7 @@ Les SVG produits sont versionnés : l'image n'a pas besoin de Python pour le th�
 Cadres Plasma = « 9 tranches » : chaque morceau (topleft, top, …, center) est un élément SVG
 à part, dessiné sans clipPath (pas toujours géré par QtSvg). Les éléments mask-* servent au flou.
 """
+import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -77,13 +78,13 @@ def frame(r, fill, rim_top, rim, fill_opacity, hint=None):
 
 
 FRAMES = {
-    # barre du haut + dock : verre très fumé, liseré chromé en haut
-    "widgets/panel-background.svg": frame(18, "#0c0c10", "#5a5a64", "#2a2a32", 0.62, hint=6),
+    # barre du haut + dock : verre très fumé, liseré chrome (arête blanche en haut, acier sur les côtés)
+    "widgets/panel-background.svg": frame(18, "#0a0a0d", "#F2F3F7", "#8A8D96", 0.70, hint=6),
     # menus, calendrier, notifications
-    "dialogs/background.svg": frame(20, "#101014", "#4c4c56", "#26262e", 0.82, hint=10),
+    "dialogs/background.svg": frame(20, "#0e0e12", "#E2E4EA", "#646770", 0.86, hint=10),
     # widgets posés sur le bureau (Énergie, Aujourd'hui)
-    "widgets/background.svg": frame(24, "#0e0e12", "#4a4a54", "#24242c", 0.58, hint=12),
-    "widgets/tooltip.svg": frame(12, "#121216", "#4c4c56", "#26262e", 0.9, hint=6),
+    "widgets/background.svg": frame(24, "#0c0c10", "#D6D8DE", "#5A5D66", 0.60, hint=12),
+    "widgets/tooltip.svg": frame(12, "#101014", "#E2E4EA", "#646770", 0.92, hint=6),
 }
 
 METADATA = """{
@@ -287,6 +288,9 @@ def main():
             (apps / f"{n}.svg").write_text(svg)
             if n.startswith("smoky-"):
                 (HICOLOR / f"{n}.svg").write_text(svg)
+    # puis les icônes définitives du dock, en chrome liquide (remplacent les tuiles ci-dessus)
+    import subprocess
+    subprocess.run([sys.executable, str(Path(__file__).with_name("gen-icones-chrome.py"))], check=True)
     print("thème et icônes générés")
 
 
