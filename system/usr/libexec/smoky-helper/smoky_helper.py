@@ -31,6 +31,7 @@ class Helper(QObject):
     updateChanged = Signal()
     santeChanged = Signal()
     policeChanged = Signal()
+    _diagDone = Signal(str)             # rapport fini (fil de travail → fil de l'interface)
 
     def __init__(self):
         super().__init__()
@@ -41,6 +42,8 @@ class Helper(QObject):
         self._sante = {}
         self._version = self._os_version()
         self._police = self._read_police()
+        self._diag_busy = False
+        self._diagDone.connect(self._diag_finished)
         self._timer = QTimer(self)
         self._timer.timeout.connect(self.refresh)
         self._timer.start(2000)
@@ -185,6 +188,36 @@ class Helper(QObject):
             self._set_message("fréquence d'écran non modifiable ici")
         self.refreshDisplay()
 
+    # ---------------------------------------------------------------- rapport de diagnostic
+    @Slot()
+    def diagnostic(self):
+        """Écrit le rapport /usr/libexec/smoky/diag dans Documents (lecture seule, sans droits admin)."""
+        if self._diag_busy:
+            return
+        self._diag_busy = True
+        self._set_message("rapport de diagnostic en cours (une minute au plus)…")
+        import threading
+
+        def work():
+            try:
+                r = subprocess.run([DIAG_CMD], capture_output=True, text=True, timeout=180)
+                out = r.stdout.strip().splitlines()[-1] if r.returncode == 0 and r.stdout.strip() else ""
+            except (OSError, subprocess.SubprocessError):
+                out = ""
+            self._diagDone.emit(out)
+        threading.Thread(target=work, daemon=True).start()
+
+    def _diag_finished(self, path):
+        self._diag_busy = False
+        if path:
+            self._set_message("rapport enregistré : " + path.replace(str(Path.home()), "~") + " · envoie-le tel quel")
+            try:
+                subprocess.Popen(["xdg-open", path], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            except OSError:
+                pass
+        else:
+            self._set_message("le rapport de diagnostic n'a pas pu être créé")
+
     # ---------------------------------------------------------------- police du système
     @staticmethod
     def _read_police():
@@ -220,6 +253,7 @@ class Helper(QObject):
 
 
 POLICE_CMD = os.environ.get("SMOKY_POLICE_CMD", "/usr/libexec/smoky/police")
+DIAG_CMD = os.environ.get("SMOKY_DIAG_CMD", "/usr/libexec/smoky/diag")
 
 
 def single_instance(key):

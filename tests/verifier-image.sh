@@ -265,6 +265,18 @@ if [[ -f /tests/police/couleur.py ]]; then
   esac
 fi
 
+# Rapport de diagnostic : toutes les rubriques, rien de privé, jamais bloqué
+tmp=$(mktemp -d)
+if [[ -d /tests/diag ]]; then
+  if (cd "$tmp" && SMOKY_DIAG_SCRIPT=/usr/libexec/smoky/diag PYTHONDONTWRITEBYTECODE=1 \
+        timeout 200 python3 -m unittest discover -s /tests/diag) >"$tmp/log" 2>&1; then
+    ok "rapport de diagnostic : $(grep -o 'Ran [0-9]* tests' "$tmp/log")"
+  else
+    ko "rapport de diagnostic : tests"; tail -20 "$tmp/log"
+  fi
+fi
+rm -rf "$tmp"
+
 # Applis tierces : Epic installé, Heroic retiré, Steam Flathub seulement sans Steam RPM
 tmp=$(mktemp -d)
 if [[ -d /tests/applis ]]; then

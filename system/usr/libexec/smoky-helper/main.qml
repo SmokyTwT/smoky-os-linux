@@ -430,6 +430,20 @@ ApplicationWindow {
                             horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter
                         }
                     }
+                    // Rapport de diagnostic (lecture seule) : à envoyer tel quel pour valider le Z13
+                    Button {
+                        id: diagBtn
+                        objectName: "boutonDiagnostic"
+                        Layout.fillWidth: true
+                        Layout.preferredHeight: 44
+                        onClicked: helper.diagnostic()
+                        background: Rectangle { radius: Theme.radiusMd; color: diagBtn.hovered ? "#1A1A20" : "#141418"; border.color: "#24242B" }
+                        contentItem: Text {
+                            text: "Créer un rapport de diagnostic"
+                            color: win.ink; font.pixelSize: 14
+                            horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter
+                        }
+                    }
                 }
 
                 Text {
