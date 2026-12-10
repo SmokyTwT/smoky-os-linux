@@ -3,7 +3,7 @@
 Système d'exploitation personnel pour **ASUS ROG Flow Z13 (GZ301ZE)** et **XG Mobile RTX 3080 (GC31S)**.
 Image Fedora atomique (bootc) avec KDE Plasma / KWin, pilote NVIDIA et SMOKY Helper.
 
-> Version 0.22 : police système liquide partout (« Smoky Liquide Texte »), réglable dans Helper (Liquide / Classique). 0.21 : nom de chaque appli écrit en chrome liquide (Notes, Planner, Budget, Campus, Fichiers, Helper). 0.20 : tout en chrome liquide (police « Smoky Liquide », fond d'écran, écran de connexion, titres chromés). 0.19 : bureau fidèle à la maquette (barre, centre de contrôle, panneau Performance, dock). 0.18 : SMOKY VISIONNEUSE (photos et PDF). 0.17 : fenêtres aux coins arrondis (effet KWin compilé par SMOKY OS). 0.16 : SMOKY FICHIERS remplace Dolphin, tri des applis de base. 0.15 : widgets qui se commandent au doigt (mode, limite de charge, devoirs à cocher), interface plus arrondie, une seule fenêtre par appli, pastille réparée. 0.14 : système de design partagé (module QML « Smoky »). 0.13 : démarrage surveillé avec retour arrière automatique après une mise à jour ratée. 0.12 : menu de démarrage chrome liquide, débranchement guidé du XG Mobile. 0.11 : identité « chrome liquide » (logo, typo Nunito + Fredoka). 0.10 : écran de connexion SMOKY. 0.9 : SMOKY BUDGET et mises à jour automatiques. Depuis la 0.8 : bureau façon maquette (verre fumé, widgets Énergie et Aujourd'hui, fenêtres à boutons à gauche),
+> Version 0.23 : la police elle-même est en chrome liquide (COLRv1 : dégradé, liserés, reflets dessinés dans chaque lettre), lettres grasses et gouttes comme l'affiche de référence. 0.22 : police système liquide partout (« Smoky Liquide Texte »), réglable dans Helper (Liquide / Classique). 0.21 : nom de chaque appli écrit en chrome liquide (Notes, Planner, Budget, Campus, Fichiers, Helper). 0.20 : tout en chrome liquide (police « Smoky Liquide », fond d'écran, écran de connexion, titres chromés). 0.19 : bureau fidèle à la maquette (barre, centre de contrôle, panneau Performance, dock). 0.18 : SMOKY VISIONNEUSE (photos et PDF). 0.17 : fenêtres aux coins arrondis (effet KWin compilé par SMOKY OS). 0.16 : SMOKY FICHIERS remplace Dolphin, tri des applis de base. 0.15 : widgets qui se commandent au doigt (mode, limite de charge, devoirs à cocher), interface plus arrondie, une seule fenêtre par appli, pastille réparée. 0.14 : système de design partagé (module QML « Smoky »). 0.13 : démarrage surveillé avec retour arrière automatique après une mise à jour ratée. 0.12 : menu de démarrage chrome liquide, débranchement guidé du XG Mobile. 0.11 : identité « chrome liquide » (logo, typo Nunito + Fredoka). 0.10 : écran de connexion SMOKY. 0.9 : SMOKY BUDGET et mises à jour automatiques. Depuis la 0.8 : bureau façon maquette (verre fumé, widgets Énergie et Aujourd'hui, fenêtres à boutons à gauche),
 > SMOKY Helper, NOTES, PLANNER, CAMPUS, BUDGET. Installé et démarré sur le vrai Z13 ; la détection du XG Mobile reste à corriger.
 
 ## Aperçu
@@ -269,6 +269,16 @@ Si le thème ne se chargeait pas, SDDM affiche son écran de secours : la connex
 - **Budgets** : un plafond par poste ; la barre passe en braise en cas de dépassement.
 - **Exporter** : le mois en CSV pour LibreOffice / Excel (`~/Documents/budget-AAAA-MM.csv`).
 - Données : `~/.local/share/smoky-budget/budget.json` (montants en centimes, copie de secours `.bak`).
+
+## Police chromée (v0.23)
+
+- Les deux polices SMOKY sont des **polices couleur COLRv1** : chaque lettre porte son propre chrome
+  (dégradé métal, cœur de verre fumé, liseré blanc en haut à gauche, liseré doux en bas, reflet fin).
+  Le chrome suit donc le texte partout, sans code dans les applis.
+- Lettres plus grasses, plus fondues, gouttes plus grosses (comme l'affiche « smoky favori »).
+- Lu par Chrome/Chromium, Firefox, Cairo/Pango (GTK) et les Qt récents. Un moteur sans couleur dessine les
+  mêmes lettres en uni : jamais de texte manquant. L'image vérifie au build si son Qt dessine le chrome.
+- Une police couleur ignore la couleur du texte : tout le texte devient argent (thème sombre, contraste gardé).
 
 ## Police système liquide (v0.22)
 

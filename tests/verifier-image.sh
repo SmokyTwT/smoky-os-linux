@@ -239,6 +239,16 @@ if [[ -d /tests/maj ]]; then
 fi
 rm -rf "$tmp"
 
+# Chrome dans la police (COLRv1) : le moteur Qt de l'image le dessine-t-il ? (sinon : silhouettes unies, lisibles)
+if [[ -f /tests/police/couleur.py ]]; then
+  rendu=$(cd /tmp && timeout 60 python3 /tests/police/couleur.py "Smoky Liquide Texte" 2>/dev/null | tail -1)
+  case "$rendu" in
+    couleur) ok "police chromée dessinée en couleur par Qt (COLRv1)" ;;
+    mono)    echo "  info  Qt de l'image dessine la police sans le chrome (formes unies) : ChromeText reste chromé" ;;
+    *)       ko "police Smoky Liquide Texte introuvable pour Qt" ;;
+  esac
+fi
+
 # Interrupteur de police système (liquide ↔ classique)
 tmp=$(mktemp -d)
 if [[ -d /tests/police ]]; then
