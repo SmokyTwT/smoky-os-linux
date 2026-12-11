@@ -56,6 +56,7 @@ ApplicationWindow {
         id: seg
         property var options: []        // [{key, label, sub, enabled}]
         property string current: ""
+        property bool needsDaemon: true   // false : marche même si smokyd ne répond pas (police, écran)
         signal picked(string key)
         Layout.fillWidth: true
         spacing: 8
@@ -67,7 +68,7 @@ ApplicationWindow {
                 readonly property bool active: modelData.key === seg.current
                 Layout.fillWidth: true
                 Layout.preferredHeight: modelData.sub ? 58 : 44
-                enabled: modelData.enabled !== false && win.online
+                enabled: modelData.enabled !== false && (win.online || !seg.needsDaemon)
                 onClicked: seg.picked(modelData.key)
                 Accessible.name: modelData.label
                 background: Rectangle {
@@ -287,12 +288,15 @@ ApplicationWindow {
 
                 Card {
                     title: "Écran"
-                    visible: win.online && helper.display.rates.length > 1
+                    visible: helper.display.rates.length > 1
                     Segmented {
-                        current: String(helper.display.current)
-                        options: helper.display.rates.map(r => ({ key: String(r), label: r + " Hz",
-                                     sub: r <= 60 ? "économie" : "fluide" }))
-                        onPicked: (k) => helper.setRefresh(parseInt(k))
+                        objectName: "choixFrequence"
+                        needsDaemon: false
+                        current: helper.display.auto ? "auto" : String(helper.display.current)
+                        options: [{ key: "auto", label: "Auto", sub: "60 batterie · 120 secteur" }].concat(
+                                 helper.display.rates.map(r => ({ key: String(r), label: r + " Hz",
+                                     sub: r <= 60 ? "économie" : "fluide" })))
+                        onPicked: (k) => k === "auto" ? helper.setRefreshAuto() : helper.setRefresh(parseInt(k))
                     }
                 }
 
@@ -328,6 +332,7 @@ ApplicationWindow {
                     title: "Police du système"
                     Segmented {
                         objectName: "choixPolice"
+                        needsDaemon: false
                         current: helper.police
                         options: [
                             { key: "liquide", label: "Liquide", sub: "chrome SMOKY partout" },

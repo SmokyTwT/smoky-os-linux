@@ -5,7 +5,8 @@
   Si tu acceptes : le mode XG Mobile est enregistré, puis on propose de redémarrer.
 - Arrivée en mode BEAST → courte notification de confirmation.
 - Mise à jour de SMOKY OS téléchargée (/run/smoky/update.json) → « Redémarrer pour installer ».
-- Écran à 60 Hz sur batterie (SILENT), 120 Hz sinon (désactivable : « non » dans ~/.config/smoky/hz-auto).
+- Écran à 60 Hz sur batterie (SILENT), 120 Hz sinon, au branchement et au débranchement
+  (« Auto » dans Helper → Écran ; choisir 60 ou 120 Hz là-bas le désactive).
 - Fond d'écran qui suit le mode : chrome « Smoky » en SILENT, « Smoky Braise » en BEAST,
   seulement si tu as gardé un des deux fonds SMOKY (un fond choisi par toi n'est jamais touché).
 
@@ -157,30 +158,74 @@ def sync_wallpaper(mode):
         return False
 
 
-HZ_CMD = os.environ.get("SMOKY_HZ_CMD", "smoky-helper")
+KSCREEN = os.environ.get("SMOKY_KSCREEN_CMD", "kscreen-doctor")
+
+
+def hz_auto_on():
+    """Fréquence automatique, sauf si tu as choisi 60 ou 120 Hz toi-même dans Helper (« non »)."""
+    reglage = Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config")) / "smoky/hz-auto"
+    try:
+        return reglage.read_text().strip().lower() != "non"
+    except OSError:
+        return True
+
+
+def _session_env():
+    """kscreen-doctor parle à KWin : il lui faut l'affichage Wayland, même si le service a démarré sans."""
+    env = dict(os.environ)
+    run = env.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}"
+    env["XDG_RUNTIME_DIR"] = run
+    if not env.get("WAYLAND_DISPLAY"):
+        socks = sorted(Path(run).glob("wayland-[0-9]"))
+        if socks:
+            env["WAYLAND_DISPLAY"] = socks[0].name
+    return env
+
+
+def set_refresh(hz):
+    """Met l'écran interne au mode de même taille le plus proche de hz. Renvoie le Hz obtenu ou None."""
+    env = _session_env()
+    try:
+        out = subprocess.run([KSCREEN, "-j"], capture_output=True, text=True, timeout=10, env=env)
+        outs = json.loads(out.stdout).get("outputs", [])
+    except (OSError, ValueError, subprocess.SubprocessError) as e:
+        print(f"SMOKY notify : écran illisible ({e})", flush=True)
+        return None
+    internes = [o for o in outs if o.get("connected") and o.get("enabled")
+                and str(o.get("name", "")).startswith(("eDP", "LVDS", "DSI"))]
+    if not internes:
+        print("SMOKY notify : écran interne introuvable", flush=True)
+        return None
+    o = internes[0]
+    modes = o.get("modes", [])
+    cur = next((m for m in modes if str(m.get("id")) == str(o.get("currentModeId"))), None)
+    if not cur:
+        return None
+    cible = min((m for m in modes if m.get("size") == cur.get("size")), key=lambda m: abs(m.get("refreshRate", 0) - hz))
+    if str(cible.get("id")) == str(cur.get("id")):
+        return round(cible.get("refreshRate", hz))                  # déjà bon
+    r = subprocess.run([KSCREEN, f"output.{o['name']}.mode.{cible['id']}"], capture_output=True, text=True, timeout=10, env=env)
+    if r.returncode != 0:
+        print(f"SMOKY notify : kscreen-doctor a refusé ({(r.stderr or r.stdout).strip()[:200]})", flush=True)
+        return None
+    return round(cible.get("refreshRate", hz))
 
 
 def sync_refresh(mode, on_ac):
     """Écran à 60 Hz sur batterie (SILENT), 120 Hz sur secteur ou en BEAST : moins de travail pour
-    l'écran et le GPU intégré. Désactivable : « non » dans ~/.config/smoky/hz-auto."""
-    reglage = Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config")) / "smoky/hz-auto"
-    try:
-        if reglage.read_text().strip().lower() == "non":
-            return None
-    except OSError:
-        pass
-    hz = 60 if (mode == "SILENT" and not on_ac) else 120
-    try:
-        subprocess.run([HZ_CMD, "--taux", str(hz)], timeout=30,
-                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    except (OSError, subprocess.SubprocessError):
+    l'écran et le GPU intégré. Désactivé si tu choisis 60 ou 120 Hz toi-même dans Helper."""
+    if not hz_auto_on():
         return None
-    return hz
+    hz = 60 if (mode == "SILENT" and not on_ac) else 120
+    got = set_refresh(hz)
+    print(f"SMOKY notify : écran {got or '?'} Hz (mode {mode}, {'secteur' if on_ac else 'batterie'})", flush=True)
+    return got
 
 
 def main():
     last_hint = None
     last_mode = None
+    last_power = None   # (mode, secteur ?) : la fréquence suit le branchement, pas seulement le mode
     told_update = None  # empreinte de la mise à jour déjà annoncée dans cette session
     told_rollback = None
     asking = threading.Event()
@@ -215,7 +260,10 @@ def main():
 
         if mode and mode != last_mode:
             sync_wallpaper(mode)
-            sync_refresh(mode, bool(st.get("on_ac")))
+        power = (mode, bool(st.get("on_ac")))
+        if mode and power != last_power:
+            sync_refresh(*power)
+            last_power = power
 
         if st:
             last_hint, last_mode = hint, mode

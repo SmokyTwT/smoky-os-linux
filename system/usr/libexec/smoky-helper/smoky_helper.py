@@ -37,7 +37,7 @@ class Helper(QObject):
         super().__init__()
         self._state = {}
         self._message = ""
-        self._display = {"output": "", "current": 0, "rates": []}
+        self._display = {"output": "", "current": 0, "rates": [], "auto": True}
         self._update = {}
         self._sante = {}
         self._version = self._os_version()
@@ -159,8 +159,12 @@ class Helper(QObject):
             o = self._kscreen()
         except (OSError, ValueError, subprocess.SubprocessError):
             o = None
+        try:
+            auto = self._hz_auto_file().read_text().strip().lower() != "non"
+        except OSError:
+            auto = True
         if not o:
-            self._display = {"output": "", "current": 0, "rates": []}
+            self._display = {"output": "", "current": 0, "rates": [], "auto": auto}
         else:
             modes = o.get("modes", [])
             cur = next((m for m in modes if str(m.get("id")) == str(o.get("currentModeId"))), None)
@@ -170,11 +174,36 @@ class Helper(QObject):
                 "output": o.get("name", ""),
                 "current": round(cur.get("refreshRate", 0)) if cur else 0,
                 "rates": [r for r in rates if r >= 48],
+                "auto": auto,
             }
         self.displayChanged.emit()
 
     @Slot(int)
     def setRefresh(self, hz):
+        self._write_hz_auto(False)          # un choix à la main garde l'écran à cette fréquence
+        self._apply_refresh(hz)
+
+    @staticmethod
+    def _hz_auto_file():
+        return Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "smoky/hz-auto"
+
+    def _write_hz_auto(self, on):
+        f = self._hz_auto_file()
+        try:
+            f.parent.mkdir(parents=True, exist_ok=True)
+            f.write_text("oui\n" if on else "non\n")
+        except OSError:
+            pass
+
+    @Slot()
+    def setRefreshAuto(self):
+        """Auto : 60 Hz sur batterie, 120 Hz sur secteur (appliqué tout de suite puis par smoky-notify)."""
+        self._write_hz_auto(True)
+        on_ac = bool(self._state.get("on_ac"))
+        self._apply_refresh(60 if (self._state.get("mode") == "SILENT" and not on_ac) else 120)
+        self._set_message("écran automatique : 60 Hz sur batterie, 120 Hz sur secteur")
+
+    def _apply_refresh(self, hz):
         try:
             o = self._kscreen()
             modes = o.get("modes", [])

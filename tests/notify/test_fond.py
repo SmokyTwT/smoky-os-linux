@@ -54,29 +54,49 @@ class Fond(unittest.TestCase):
         self.assertEqual(self.appels(), [])
 
 
-class Frequence(Fond):
-    def setUp(self):
-        super().setUp()
-        h = self.tmp / "bin/smoky-helper"
-        h.write_text(f'#!/bin/sh\necho "$@" >> {self.tmp / "hz"}\n')
-        h.chmod(h.stat().st_mode | stat.S_IEXEC)
-        self.m.HZ_CMD = str(h)
+FAKE_KSCREEN = r'''#!/usr/bin/env python3
+import json, os, sys
+st = os.environ["FAKE_KS"]
+cur = open(st).read().strip() if os.path.exists(st) else "1"
+if sys.argv[1] == "-j":
+    print(json.dumps({"outputs": [{"name": "eDP-1", "connected": True, "enabled": True, "currentModeId": cur,
+        "modes": [{"id": "1", "size": {"width": 1920, "height": 1200}, "refreshRate": 120.0},
+                  {"id": "2", "size": {"width": 1920, "height": 1200}, "refreshRate": 60.0},
+                  {"id": "11", "size": {"width": 1920, "height": 1080}, "refreshRate": 59.96}]}]}))
+else:
+    open(st, "w").write(sys.argv[1].rsplit(".", 1)[1])
+    open(st + ".log", "a").write(sys.argv[1] + "\n")
+'''
 
-    def hz(self):
-        f = self.tmp / "hz"
+
+class Frequence(unittest.TestCase):
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp())
+        (self.tmp / "bin").mkdir()
+        k = self.tmp / "bin/kscreen-doctor"
+        k.write_text(FAKE_KSCREEN); k.chmod(k.stat().st_mode | stat.S_IEXEC)
+        os.environ.update(XDG_CONFIG_HOME=str(self.tmp), FAKE_KS=str(self.tmp / "mode"),
+                          SMOKY_KSCREEN_CMD=str(k), XDG_RUNTIME_DIR=str(self.tmp))
+        spec = importlib.util.spec_from_file_location("smoky_notify", os.environ.get("SMOKY_NOTIFY", str(ROOT / "system/usr/libexec/smoky-helper/smoky_notify.py")))
+        self.m = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(self.m)
+
+    def commandes(self):
+        f = self.tmp / "mode.log"
         return f.read_text().split() if f.exists() else []
 
-    def test_60_hz_sur_batterie_120_sinon(self):
-        self.assertEqual(self.m.sync_refresh("SILENT", False), 60)
-        self.assertEqual(self.m.sync_refresh("SILENT", True), 120)
-        self.assertEqual(self.m.sync_refresh("BEAST", True), 120)
-        self.assertEqual(self.hz(), ["--taux", "60", "--taux", "120", "--taux", "120"])
+    def test_suit_le_branchement(self):
+        self.assertEqual(self.m.sync_refresh("SILENT", False), 60)       # débranché
+        self.assertEqual(self.m.sync_refresh("SECTEUR", True), 120)      # branché
+        self.assertEqual(self.m.sync_refresh("SILENT", True), 120)       # SILENT forcé mais sur secteur
+        self.assertEqual(self.m.sync_refresh("BEAST", True), 120)        # déjà à 120 : rien à refaire
+        self.assertEqual(self.commandes(), ["output.eDP-1.mode.2", "output.eDP-1.mode.1"])
 
-    def test_desactivable(self):
+    def test_choix_a_la_main_respecte(self):
         (self.tmp / "smoky").mkdir()
         (self.tmp / "smoky/hz-auto").write_text("non\n")
         self.assertIsNone(self.m.sync_refresh("SILENT", False))
-        self.assertEqual(self.hz(), [])
+        self.assertEqual(self.commandes(), [])
 
 
 if __name__ == "__main__":
