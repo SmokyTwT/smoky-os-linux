@@ -89,6 +89,8 @@ check "dossiers ouverts par SMOKY FICHIERS"  grep -q "inode/directory=smoky-fich
 check "udisks (ouvrir clé USB / Windows)"    bash -c 'command -v udisksctl && command -v lsblk'
 check "SMOKY BUDGET installé"                 bash -c 'test -x /usr/bin/smoky-budget && test -s /usr/share/applications/smoky-budget.desktop && test -s /usr/share/icons/hicolor/scalable/apps/smoky-budget.svg'
 check "pas de réglages NVIDIA X11 au démarrage" bash -c '! test -e /etc/xdg/autostart/nvidia-settings-load.desktop'
+check "initrd sans pilote NVIDIA (démarrage plus court)" bash -c 'for i in /usr/lib/modules/*/initramfs.img; do lsinitrd "$i" 2>/dev/null | grep -qE "/nvidia[a-z_-]*\.ko" && exit 1; done; exit 0'
+check "veille : lecteur SD déchargé, Flatpak sur secteur" bash -c 'test -x /usr/lib/systemd/system-sleep/smoky-lecteur-sd && grep -q ConditionACPower /usr/lib/systemd/system/flatpak-system-update.service.d/10-smoky.conf'
 check "services NVIDIA calmes en mode Éco"    bash -c '! systemctl is-enabled nvidia-persistenced.service 2>/dev/null | grep -qx enabled && grep -q "ConditionPathExistsGlob=/dev/nvidia" /usr/lib/systemd/system/nvidia-cdi-refresh.service.d/10-smoky.conf'
 check "SMOKY NAS installé (rclone, trousseau)" bash -c 'test -x /usr/bin/smoky-nas && command -v rclone >/dev/null && command -v secret-tool >/dev/null && test -s /usr/share/applications/smoky-nas.desktop && test -s /usr/lib/systemd/user/smoky-nas-sync.timer'
 check "Claude Code (lanceur, install. officielle)" bash -c 'test -x /usr/bin/smoky-claude && grep -q "claude.ai/install.sh" /usr/bin/smoky-claude && test -s /usr/share/applications/smoky-claude.desktop'

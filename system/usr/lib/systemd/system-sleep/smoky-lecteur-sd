@@ -1,0 +1,10 @@
+#!/bin/sh
+# SMOKY OS : lecteur de cartes Realtek (rtsx_pci) du Z13.
+# Il ne se réveille pas (« pci_pm_resume returns -110 », diagnostic du Z13), ce qui fait rater la veille
+# (« Some devices failed to suspend »). On le décharge avant la veille et on le recharge au réveil.
+# Une carte microSD montée l'empêche d'être déchargé : dans ce cas rien ne change.
+case "$1" in
+  pre)  modprobe -r rtsx_pci_sdmmc rtsx_pci 2>/dev/null ;;
+  post) modprobe rtsx_pci 2>/dev/null ;;
+esac
+exit 0

@@ -95,6 +95,19 @@ rapport() {
   echo "profil : ${prof:-introuvable}$(command -v tuned-adm >/dev/null && echo " · tuned : $(timeout 5 tuned-adm active 2>/dev/null | sed 's/.*: //')")"
   cmd 10 upower -i "$(upower -e 2>/dev/null | grep -m1 BAT)" | grep -E 'state|percentage|energy-rate|time to|capacity' | sed 's/^ *//'
 
+  # Consommation réelle : énergie de la batterie lue deux fois à 30 s d'écart. power_now/upower peuvent
+  # afficher 0 W après une veille (vu sur le Z13) ; cette mesure-là ne dépend pas de ce chiffre.
+  bat=$(ls -d /sys/class/power_supply/BAT* 2>/dev/null | head -1)
+  if [ -n "$bat" ] && [ "$(cat "$bat/status" 2>/dev/null)" = "Discharging" ] && [ -r "$bat/energy_now" ]; then
+    e1=$(cat "$bat/energy_now"); sleep 30; e2=$(cat "$bat/energy_now")
+    if [ "$e1" -gt "$e2" ] 2>/dev/null; then
+      awk -v d=$((e1 - e2)) 'BEGIN { printf "consommation mesurée sur 30 s : %.1f W\n", d * 120 / 1e6 }'
+    else
+      echo "consommation mesurée sur 30 s : batterie pas encore redescendue (moins de 1 W, ou jauge lente)"
+    fi
+  else
+    echo "consommation mesurée : seulement sur batterie"
+  fi
   echo "-- processus les plus actifs (mesurés sur 3 s) --"
   timeout 10 top -b -n 2 -d 3 -o %CPU -w 120 2>/dev/null | awk '/^top -/{n++} n==2' | sed -n '8,15p' | awk '{printf "%6s %%  %s\n", $9, $12}'
 
@@ -116,6 +129,9 @@ rapport() {
   cmd 20 flatpak list --app --columns=application,version
 
   rubrique "Services en échec : leur journal"
+  echo "(connus : systemd-remount-fs échoue toujours sur une racine composefs en lecture seule, sans effet ;"
+  echo " bootloader-update refuse de mettre à jour le chargeur tant que le micrologiciel n'a pas le certificat"
+  echo " Microsoft UEFI CA 2023 — le démarrage actuel n'est pas touché)"
   for u in $(systemctl --failed --no-legend --plain 2>/dev/null | awk '{print $1}' | head -5) dracut-pre-udev.service; do
     echo "-- $u --"
     cmd 10 journalctl -b -u "$u" --no-pager -o short-monotonic -n 8 | grep -v '^-- ' | cut -c1-220

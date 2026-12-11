@@ -81,7 +81,7 @@ systemctl enable smoky-applis.timer      # lance smoky-applis.service 2 min apr�
 #    ID=fedora est gardé exprès : les outils de Fedora en dépendent.
 sed -i \
   -e 's/^NAME=.*/NAME="SMOKY OS"/' \
-  -e "s/^PRETTY_NAME=.*/PRETTY_NAME=\"SMOKY OS 0.32 (Fedora ${FEDORA})\"/" \
+  -e "s/^PRETTY_NAME=.*/PRETTY_NAME=\"SMOKY OS 0.33 (Fedora ${FEDORA})\"/" \
   -e '/^VARIANT=/d' -e '/^VARIANT_ID=/d' \
   /usr/lib/os-release
 {
@@ -104,6 +104,18 @@ plymouth-set-default-theme smoky
 # Dans une image bootc, /root pointe vers /var/roothome, qui n'existe pas pendant la
 # construction : sans ce dossier, dracut échoue en silence et le thème n'est pas inclus.
 mkdir -p /var/roothome
+# Pilote NVIDIA chargé après l'initrd, pas dedans : l'écran du Z13 est sur le GPU Intel, et en mode Éco
+# la carte est absente → l'initrd perdait ~7 s à essayer (« modprobe nvidia_drm : No such device »,
+# diagnostic du Z13). Le pilote se charge ensuite normalement depuis le système (udev).
+for f in /usr/lib/dracut/dracut.conf.d/*.conf /etc/dracut.conf.d/*.conf; do
+  [[ -f "$f" ]] && grep -q 'force_drivers.*nvidia' "$f" || continue
+  echo "SMOKY : pilotes NVIDIA retirés de force_drivers dans $f"
+  sed -i -E '/force_drivers/ s/\bnvidia[a-z_]*\b//g' "$f"
+done
+cat > /usr/lib/dracut/dracut.conf.d/99-smoky-nvidia-tard.conf <<'EOF'
+# SMOKY OS : pas de pilote NVIDIA ni nouveau dans l'initrd (chargés plus tard, depuis le système)
+omit_drivers+=" nvidia nvidia_drm nvidia_modeset nvidia_uvm nvidia_peermem nouveau "
+EOF
 noyaux=0
 for vmlinuz in /usr/lib/modules/*/vmlinuz; do
   [[ -f "$vmlinuz" ]] || continue
@@ -115,6 +127,7 @@ for vmlinuz in /usr/lib/modules/*/vmlinuz; do
   grep "plymouth/themes/smoky" <<<"$contenu" || true
   grep -q "plymouth/themes/smoky/smoky.script" <<<"$contenu" \
     || { echo "ERREUR : thème SMOKY absent de l'image de démarrage ($kver)"; exit 1; }
+  grep -E '/nvidia[a-z_-]*\.ko' <<<"$contenu" && echo "ATTENTION : pilote NVIDIA encore dans l'initrd ($kver)" || true
   chmod 0600 "/usr/lib/modules/$kver/initramfs.img"
   noyaux=$((noyaux + 1))
 done
