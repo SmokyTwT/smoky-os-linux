@@ -37,6 +37,9 @@ command -v rclone >/dev/null   # SMOKY NAS n'a pas de sens sans rclone
 # Démarrage de session : « NVIDIA X Server Settings » (réglages X11) échoue à chaque connexion sous Wayland
 # (vu dans le rapport de diagnostic du Z13) → retiré du démarrage automatique ; l'appli reste installée.
 rm -f /etc/xdg/autostart/nvidia-settings-load.desktop /usr/share/autostart/nvidia-settings-load.desktop
+# NVIDIA Persistence Daemon : fait pour les serveurs de calcul. Sur un portable il garde le pilote ouvert
+# (la carte dort moins) et, en mode Éco, il échoue 6 fois par démarrage (diagnostic du Z13) → désactivé.
+systemctl disable nvidia-persistenced.service 2>/dev/null || true
 
 # 1b. Polices du menu de démarrage SMOKY (GRUB ne lit que son propre format .pf2).
 #     Sans elles, custom.cfg garde le menu texte habituel : jamais de menu cassé.
@@ -78,7 +81,7 @@ systemctl enable smoky-applis.timer      # lance smoky-applis.service 2 min apr�
 #    ID=fedora est gardé exprès : les outils de Fedora en dépendent.
 sed -i \
   -e 's/^NAME=.*/NAME="SMOKY OS"/' \
-  -e "s/^PRETTY_NAME=.*/PRETTY_NAME=\"SMOKY OS 0.30 (Fedora ${FEDORA})\"/" \
+  -e "s/^PRETTY_NAME=.*/PRETTY_NAME=\"SMOKY OS 0.31 (Fedora ${FEDORA})\"/" \
   -e '/^VARIANT=/d' -e '/^VARIANT_ID=/d' \
   /usr/lib/os-release
 {

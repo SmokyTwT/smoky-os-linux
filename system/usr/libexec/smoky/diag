@@ -28,7 +28,10 @@ rapport() {
 
   rubrique "Système"
   grep -E '^(PRETTY_NAME|VERSION_ID)=' /etc/os-release
-  echo "noyau : $(uname -r) · allumé depuis : $(cut -d. -f1 /proc/uptime) s"
+  up=$(cut -d. -f1 /proc/uptime)
+  echo "noyau : $(uname -r) · allumé depuis : $up s"
+  [ "$up" -lt 300 ] && echo "ATTENTION : allumé depuis moins de 5 min, la consommation mesurée est gonflée par le démarrage"
+  echo "options du noyau : $(sed -E 's/(root|rd\.luks\.uuid|ostree)=[^ ]*/\1=…/g' /proc/cmdline)"
   cmd 20 rpm-ostree status --booted | grep -E 'Version|Digest|ostree-' | head -4
 
   rubrique "Démarrage"
@@ -92,6 +95,9 @@ rapport() {
   echo "profil : ${prof:-introuvable}$(command -v tuned-adm >/dev/null && echo " · tuned : $(timeout 5 tuned-adm active 2>/dev/null | sed 's/.*: //')")"
   cmd 10 upower -i "$(upower -e 2>/dev/null | grep -m1 BAT)" | grep -E 'state|percentage|energy-rate|time to|capacity' | sed 's/^ *//'
 
+  echo "-- processus les plus actifs (mesurés sur 3 s) --"
+  timeout 10 top -b -n 2 -d 3 -o %CPU -w 120 2>/dev/null | awk '/^top -/{n++} n==2' | sed -n '8,15p' | awk '{printf "%6s %%  %s\n", $9, $12}'
+
   rubrique "Écran"
   cmd 10 kscreen-doctor -o | sed 's/\x1b\[[0-9;]*m//g' | grep -E 'Output|Modes|Scale|Rotation|enabled' | head -12
 
@@ -108,6 +114,17 @@ rapport() {
   echo "Claude Code : $([ -x "$HOME/.local/bin/claude" ] && "$HOME/.local/bin/claude" --version 2>/dev/null | head -1 || echo 'pas encore installé')"
   echo "-- Flatpak --"
   cmd 20 flatpak list --app --columns=application,version
+
+  rubrique "Services en échec : leur journal"
+  for u in $(systemctl --failed --no-legend --plain 2>/dev/null | awk '{print $1}' | head -5) dracut-pre-udev.service; do
+    echo "-- $u --"
+    cmd 10 journalctl -b -u "$u" --no-pager -o short-monotonic -n 8 | grep -v '^-- ' | cut -c1-220
+  done
+  echo "-- pilotes dans l'initrd --"
+  img="/usr/lib/modules/$(uname -r)/initramfs.img"
+  if [ -r "$img" ] && command -v lsinitrd >/dev/null; then
+    timeout 30 lsinitrd "$img" 2>/dev/null | grep -oE '(nvidia[a-z_-]*|i915|xe)\.ko[^ ]*' | sort -u | tr '\n' ' '; echo
+  else echo "(initrd illisible)"; fi
 
   rubrique "Erreurs depuis le démarrage (30 dernières)"
   cmd 20 journalctl -b -p err --no-pager -o short-monotonic | tail -30 | sed -E "s/^(\[[^]]*\]) $(hostname -s 2>/dev/null) /\1 /"

@@ -89,6 +89,7 @@ check "dossiers ouverts par SMOKY FICHIERS"  grep -q "inode/directory=smoky-fich
 check "udisks (ouvrir clé USB / Windows)"    bash -c 'command -v udisksctl && command -v lsblk'
 check "SMOKY BUDGET installé"                 bash -c 'test -x /usr/bin/smoky-budget && test -s /usr/share/applications/smoky-budget.desktop && test -s /usr/share/icons/hicolor/scalable/apps/smoky-budget.svg'
 check "pas de réglages NVIDIA X11 au démarrage" bash -c '! test -e /etc/xdg/autostart/nvidia-settings-load.desktop'
+check "services NVIDIA calmes en mode Éco"    bash -c '! systemctl is-enabled nvidia-persistenced.service 2>/dev/null | grep -qx enabled && grep -q "ConditionPathExistsGlob=/dev/nvidia" /usr/lib/systemd/system/nvidia-cdi-refresh.service.d/10-smoky.conf'
 check "SMOKY NAS installé (rclone, trousseau)" bash -c 'test -x /usr/bin/smoky-nas && command -v rclone >/dev/null && command -v secret-tool >/dev/null && test -s /usr/share/applications/smoky-nas.desktop && test -s /usr/lib/systemd/user/smoky-nas-sync.timer'
 check "Claude Code (lanceur, install. officielle)" bash -c 'test -x /usr/bin/smoky-claude && grep -q "claude.ai/install.sh" /usr/bin/smoky-claude && test -s /usr/share/applications/smoky-claude.desktop'
 check "applis tierces au 1er démarrage (Epic)" bash -c 'test -x /usr/libexec/smoky/applis && systemctl is-enabled smoky-applis.timer | grep -q enabled && grep -q "applis=(com.epicgames.launcher)" /usr/libexec/smoky/applis'
