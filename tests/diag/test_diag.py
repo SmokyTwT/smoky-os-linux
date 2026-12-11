@@ -14,7 +14,7 @@ class Diag(unittest.TestCase):
         b = self.home / "bin"; b.mkdir()
         # faux outils : l'un affiche des données privées, l'autre ne répond jamais
         f = b / "free"
-        f.write_text(f"#!/bin/sh\necho 'Mem: 15Gi  ip 192.168.1.42 mac aa:bb:cc:dd:ee:ff dossier {self.home}/secret'\n")
+        f.write_text(f"#!/bin/sh\necho 'Mem: 15Gi  ip 192.168.1.42 mac aa:bb:cc:dd:ee:ff dossier {self.home}/secret steam-1.0.0.87-4'\n")
         f.chmod(f.stat().st_mode | stat.S_IEXEC)
         g = b / "flatpak"; g.write_text("#!/bin/sh\nsleep 60\n"); g.chmod(0o755)
         self.env = dict(os.environ, HOME=str(self.home), PATH=f"{b}:/usr/bin:/bin", XDG_DOCUMENTS_DIR=str(self.home / "Documents"))
@@ -29,6 +29,8 @@ class Diag(unittest.TestCase):
         self.assertNotIn("192.168.1.42", out); self.assertIn("<ip>", out)
         self.assertNotIn("aa:bb:cc:dd:ee:ff", out); self.assertIn("<mac>", out)
         self.assertNotIn(str(self.home), out); self.assertIn("~/secret", out)
+        self.assertIn("steam-1.0.0.87-4", out)                    # un numéro de version n'est pas une IP
+        self.assertIn("veille des cartes NVIDIA", out)
 
     def test_ecrit_dans_documents(self):
         r = subprocess.run(["bash", SCRIPT], env=self.env, capture_output=True, text=True, timeout=120)

@@ -9,15 +9,23 @@
 set -u
 marque="${SMOKY_APPLIS_MARQUE:-/var/lib/smoky/applis-v3}"
 [ -e "$marque" ] && exit 0
-flatpak remote-add --system --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo || exit 1
+# Flathub : déjà présent dans l'image en général ; sinon on l'ajoute (il faut Internet).
+# Hors ligne ou erreur : on note la raison et on sort sans « échec » (le minuteur réessaie dans 1 h).
+if ! flatpak remotes --system --columns=name 2>/dev/null | grep -qx flathub; then
+  if ! flatpak remote-add --system --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo; then
+    echo "SMOKY applis : Flathub injoignable (pas encore de réseau ?), nouvel essai dans 1 h"
+    exit 0
+  fi
+fi
+tout=1
 for vieux in com.heroicgameslauncher.hgl; do
   if flatpak info --system "$vieux" >/dev/null 2>&1; then
-    flatpak uninstall --system -y --noninteractive "$vieux" && echo "SMOKY applis : $vieux retiré"
+    if flatpak uninstall --system -y --noninteractive "$vieux"; then echo "SMOKY applis : $vieux retiré"
+    else echo "SMOKY applis : $vieux pas encore retiré, nouvel essai plus tard"; tout=0; fi
   fi
 done
 applis=(com.epicgames.launcher)
 command -v "${SMOKY_STEAM_CMD:-steam}" >/dev/null 2>&1 || applis+=(com.valvesoftware.Steam)   # SMOKY_STEAM_CMD : pour les tests
-tout=1
 for a in "${applis[@]}"; do
   if flatpak info --system "$a" >/dev/null 2>&1; then echo "SMOKY applis : $a déjà là"; continue; fi
   if flatpak install --system -y --noninteractive flathub "$a"; then echo "SMOKY applis : $a installé"

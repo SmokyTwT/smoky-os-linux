@@ -6,7 +6,8 @@
 #
 # Lecture seule : ne change aucun réglage, ne demande aucun droit administrateur.
 # Vie privée : pas d'adresse IP ni MAC, pas de nom de réseau Wi-Fi, pas de numéro de série ;
-# le nom du compte et le dossier personnel sont remplacés par « <moi> » et « ~ ».
+# le dossier personnel devient « ~ », le nom du compte dans les chemins « <moi> », le nom du PC est retiré
+# des lignes du journal.
 # Chaque rubrique a un délai maximum : une commande bloquée ne bloque pas le rapport.
 set -u
 export LC_ALL=C.UTF-8
@@ -66,11 +67,29 @@ rapport() {
 
   rubrique "Cartes graphiques"
   cmd 10 lspci -nnk | grep -A3 -E 'VGA|3D|Display' | grep -vE 'Subsystem'
+  # La carte NVIDIA dort-elle ? (lu dans /sys : ne la réveille pas). « suspended » = éteinte, bien sur batterie.
+  echo "-- veille des cartes NVIDIA (sans les réveiller) --"
+  eveillee=0
+  for d in /sys/bus/pci/devices/*; do
+    [ "$(cat "$d/vendor" 2>/dev/null)" = "0x10de" ] || continue
+    case "$(cat "$d/class" 2>/dev/null)" in 0x03*) ;; *) continue ;; esac
+    st=$(cat "$d/power/runtime_status" 2>/dev/null); ps=$(cat "$d/power_state" 2>/dev/null)
+    printf '%s  runtime=%s  état=%s  gestion=%s\n' "${d##*/}" "${st:-?}" "${ps:-?}" "$(cat "$d/power/control" 2>/dev/null)"
+    [ "$st" = "active" ] && eveillee=1
+  done
+  echo "NVreg_DynamicPowerManagement=$(grep -o 'DynamicPowerManagement: [0-9a-fx]*' /proc/driver/nvidia/params 2>/dev/null | cut -d' ' -f2 || echo ?)"
   echo "-- nvidia-smi --"
-  cmd 15 nvidia-smi --query-gpu=name,driver_version,pstate,temperature.gpu,power.draw --format=csv,noheader
+  if [ "$eveillee" = 1 ]; then
+    cmd 15 nvidia-smi --query-gpu=name,driver_version,pstate,temperature.gpu,power.draw --format=csv,noheader
+  else
+    echo "(pas interrogée : la carte dort, nvidia-smi la réveillerait)"
+  fi
 
   rubrique "Énergie"
-  echo "profil : $(cmd 5 powerprofilesctl get)"
+  # profil d'énergie lu sur D-Bus (power-profiles-daemon ou tuned-ppd : même interface)
+  prof=$(timeout 5 busctl get-property org.freedesktop.UPower.PowerProfiles /org/freedesktop/UPower/PowerProfiles \
+         org.freedesktop.UPower.PowerProfiles ActiveProfile 2>/dev/null | cut -d'"' -f2)
+  echo "profil : ${prof:-introuvable}$(command -v tuned-adm >/dev/null && echo " · tuned : $(timeout 5 tuned-adm active 2>/dev/null | sed 's/.*: //')")"
   cmd 10 upower -i "$(upower -e 2>/dev/null | grep -m1 BAT)" | grep -E 'state|percentage|energy-rate|time to|capacity' | sed 's/^ *//'
 
   rubrique "Écran"
@@ -78,7 +97,7 @@ rapport() {
 
   rubrique "Mémoire et disque"
   cmd 5 free -h
-  cmd 10 df -h / /var /var/home 2>/dev/null | sort -u
+  cmd 10 df -h /var /var/home 2>/dev/null | sort -u     # « / » est l'image en lecture seule : toujours pleine, normal
   echo "-- partitions (sans numéros de série) --"
   cmd 10 lsblk -o NAME,FSTYPE,SIZE,MOUNTPOINTS
   echo "Secure Boot : $(cmd 10 mokutil --sb-state | head -1)"
@@ -91,12 +110,12 @@ rapport() {
   cmd 20 flatpak list --app --columns=application,version
 
   rubrique "Erreurs depuis le démarrage (30 dernières)"
-  cmd 20 journalctl -b -p err --no-pager -o short-monotonic | tail -30
+  cmd 20 journalctl -b -p err --no-pager -o short-monotonic | tail -30 | sed -E "s/^(\[[^]]*\]) $(hostname -s 2>/dev/null) /\1 /"
 }
 
-nettoyer() {   # vie privée : compte, dossier perso, IP, MAC
-  sed -E -e "s#$HOME#~#g" -e "s#\b$moi\b#<moi>#g" \
-         -e 's/\b([0-9]{1,3}\.){3}[0-9]{1,3}\b/<ip>/g' \
+nettoyer() {   # vie privée : dossier perso, compte dans les chemins, IP (pas les numéros de version), MAC
+  sed -E -e "s#$HOME#~#g" -e "s#/home/$moi\b#/home/<moi>#g" -e "s#\b$moi@#<moi>@#g" \
+         -e 's/(^|[^-.0-9A-Za-z])([0-9]{1,3}\.){3}[0-9]{1,3}([^-.0-9A-Za-z]|$)/\1<ip>\3/g' \
          -e 's/\b([0-9a-fA-F]{2}:){5}[0-9a-fA-F]{2}\b/<mac>/g'
 }
 

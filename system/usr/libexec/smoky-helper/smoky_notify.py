@@ -5,6 +5,7 @@
   Si tu acceptes : le mode XG Mobile est enregistré, puis on propose de redémarrer.
 - Arrivée en mode BEAST → courte notification de confirmation.
 - Mise à jour de SMOKY OS téléchargée (/run/smoky/update.json) → « Redémarrer pour installer ».
+- Écran à 60 Hz sur batterie (SILENT), 120 Hz sinon (désactivable : « non » dans ~/.config/smoky/hz-auto).
 - Fond d'écran qui suit le mode : chrome « Smoky » en SILENT, « Smoky Braise » en BEAST,
   seulement si tu as gardé un des deux fonds SMOKY (un fond choisi par toi n'est jamais touché).
 
@@ -156,6 +157,27 @@ def sync_wallpaper(mode):
         return False
 
 
+HZ_CMD = os.environ.get("SMOKY_HZ_CMD", "smoky-helper")
+
+
+def sync_refresh(mode, on_ac):
+    """Écran à 60 Hz sur batterie (SILENT), 120 Hz sur secteur ou en BEAST : moins de travail pour
+    l'écran et le GPU intégré. Désactivable : « non » dans ~/.config/smoky/hz-auto."""
+    reglage = Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config")) / "smoky/hz-auto"
+    try:
+        if reglage.read_text().strip().lower() == "non":
+            return None
+    except OSError:
+        pass
+    hz = 60 if (mode == "SILENT" and not on_ac) else 120
+    try:
+        subprocess.run([HZ_CMD, "--taux", str(hz)], timeout=30,
+                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    return hz
+
+
 def main():
     last_hint = None
     last_mode = None
@@ -193,6 +215,7 @@ def main():
 
         if mode and mode != last_mode:
             sync_wallpaper(mode)
+            sync_refresh(mode, bool(st.get("on_ac")))
 
         if st:
             last_hint, last_mode = hint, mode

@@ -54,5 +54,30 @@ class Fond(unittest.TestCase):
         self.assertEqual(self.appels(), [])
 
 
+class Frequence(Fond):
+    def setUp(self):
+        super().setUp()
+        h = self.tmp / "bin/smoky-helper"
+        h.write_text(f'#!/bin/sh\necho "$@" >> {self.tmp / "hz"}\n')
+        h.chmod(h.stat().st_mode | stat.S_IEXEC)
+        self.m.HZ_CMD = str(h)
+
+    def hz(self):
+        f = self.tmp / "hz"
+        return f.read_text().split() if f.exists() else []
+
+    def test_60_hz_sur_batterie_120_sinon(self):
+        self.assertEqual(self.m.sync_refresh("SILENT", False), 60)
+        self.assertEqual(self.m.sync_refresh("SILENT", True), 120)
+        self.assertEqual(self.m.sync_refresh("BEAST", True), 120)
+        self.assertEqual(self.hz(), ["--taux", "60", "--taux", "120", "--taux", "120"])
+
+    def test_desactivable(self):
+        (self.tmp / "smoky").mkdir()
+        (self.tmp / "smoky/hz-auto").write_text("non\n")
+        self.assertIsNone(self.m.sync_refresh("SILENT", False))
+        self.assertEqual(self.hz(), [])
+
+
 if __name__ == "__main__":
     unittest.main()

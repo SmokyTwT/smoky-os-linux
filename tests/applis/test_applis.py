@@ -11,7 +11,8 @@ FAKE = '''#!/bin/sh
 echo "$@" >> "$FAKE_LOG"
 case "$1" in
   info) for a in $FAKE_INSTALLED; do [ "$a" = "$3" ] && exit 0; done; exit 1 ;;
-  install) [ -n "$FAKE_OFFLINE" ] && exit 1; exit 0 ;;
+  install|remote-add) [ -n "$FAKE_OFFLINE" ] && exit 1; exit 0 ;;
+  remotes) [ -n "$FAKE_HAS_FLATHUB" ] && echo flathub; exit 0 ;;
 esac
 exit 0
 '''
@@ -26,6 +27,7 @@ class Applis(unittest.TestCase):
         log = d / "log"
         # le vrai Steam de l'image ne doit pas compter : le test choisit s'il y a un Steam
         env = dict(PATH=f"{b}:/usr/bin:/bin", FAKE_LOG=str(log), FAKE_INSTALLED=installed,
+                   FAKE_HAS_FLATHUB=os.environ.get("FAKE_HAS_FLATHUB", ""),
                    SMOKY_STEAM_CMD=str(b / "steam") if steam else str(b / "pas-de-steam"),
                    FAKE_OFFLINE="1" if offline else "", SMOKY_APPLIS_MARQUE=str(d / "marque"))
         r = subprocess.run(["bash", SCRIPT], env=env, capture_output=True, text=True, timeout=30)
@@ -46,6 +48,14 @@ class Applis(unittest.TestCase):
     def test_steam_flathub_si_pas_de_rpm(self):
         log, _ = self.run_it(steam=False)
         self.assertIn("flathub com.valvesoftware.Steam", log)
+
+    def test_flathub_deja_la_pas_de_reseau_pour_l_ajouter(self):
+        os.environ["FAKE_HAS_FLATHUB"] = "1"
+        try:
+            log, _ = self.run_it(steam=True)
+        finally:
+            os.environ.pop("FAKE_HAS_FLATHUB")
+        self.assertNotIn("remote-add", log)
 
     def test_hors_ligne_reessaiera(self):
         _, fait = self.run_it(steam=True, offline=True)
