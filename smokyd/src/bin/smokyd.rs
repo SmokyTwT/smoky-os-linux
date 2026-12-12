@@ -347,6 +347,7 @@ fn main() {
     let mut last_mode: Option<Mode> = None;
     let mut last_fans: Option<FanPreset> = None;
     let mut last_hint = Hint::Rien;
+    let mut charge_warned = false;
 
     loop {
         let snap = sys.snapshot();
@@ -384,6 +385,25 @@ fn main() {
                 log(h.message());
             }
             last_hint = h;
+        }
+        // Limite de charge : le micrologiciel ASUS la remet parfois à 100 % (démarrage trop tôt pour le
+        // pilote de batterie, veille, coupure). On la réaffirme dès qu'elle diffère du choix enregistré.
+        if !once {
+            if let Some(c) = settings.charge {
+                if let Some(cur) = smokyd::asus::charge_limit(&root) {
+                    if cur != c {
+                        match smokyd::asus::set_charge_limit(&root, c) {
+                            Ok(()) => log(&format!("limite de charge remise à {} % (trouvée à {} %)", c, cur)),
+                            Err(e) => {
+                                if !charge_warned {
+                                    log(&format!("limite de charge : impossible de remettre {} % : {}", c, e));
+                                    charge_warned = true;
+                                }
+                            }
+                        }
+                    }
+                }
+            }
         }
 
         let mut json = state_json(&snap, mode, forced, h, now());

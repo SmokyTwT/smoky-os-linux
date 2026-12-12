@@ -111,6 +111,25 @@ rapport() {
   echo "-- processus les plus actifs (mesurés sur 3 s) --"
   timeout 10 top -b -n 2 -d 3 -o %CPU -w 120 2>/dev/null | awk '/^top -/{n++} n==2' | sed -n '8,15p' | awk '{printf "%6s %%  %s\n", $9, $12}'
 
+  rubrique "Bluetooth et claviers, souris, pavés tactiles"
+  echo "Bluetooth : $(timeout 5 bluetoothctl show 2>/dev/null | grep -E 'Powered' | sed 's/^\s*//' || echo '?')"
+  echo "-- appareils connectés (noms seulement) --"
+  timeout 5 bluetoothctl devices Connected 2>/dev/null | cut -d' ' -f3- || true
+  echo "-- appareils HID (0003 = USB, 0005 = Bluetooth, 0018 = I2C) --"
+  for d in /sys/bus/hid/devices/*; do
+    [ -e "$d" ] || continue
+    id=${d##*/}; drv=$(basename "$(readlink "$d/driver" 2>/dev/null)" 2>/dev/null)
+    taille=$(wc -c < "$d/report_descriptor" 2>/dev/null)
+    nom=$(grep -m1 '^HID_NAME=' "$d/uevent" 2>/dev/null | cut -d= -f2-)
+    printf '%s  pilote=%s  descripteur=%s octets  %s\n' "$id" "${drv:-AUCUN}" "${taille:-?}" "$nom"
+    # Appareil sans pilote : son descripteur, pour écrire une correction (aucune donnée personnelle dedans)
+    if [ -z "$drv" ] && [ -r "$d/report_descriptor" ]; then
+      od -An -tx1 -v "$d/report_descriptor" | tr -s ' ' | sed 's/^ //'
+    fi
+  done
+  echo "-- messages du noyau (HID, Bluetooth) --"
+  cmd 10 journalctl -k -b --no-pager -o short-monotonic | grep -iE 'hid|bluetooth|input:' | tail -25 | cut -c1-200
+
   rubrique "Écran"
   cmd 10 kscreen-doctor -o | sed 's/\x1b\[[0-9;]*m//g' | grep -E 'Output|Modes|Scale|Rotation|enabled' | head -12
 

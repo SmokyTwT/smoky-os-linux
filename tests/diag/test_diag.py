@@ -22,7 +22,7 @@ class Diag(unittest.TestCase):
     def test_rubriques_et_vie_privee(self):
         r = subprocess.run(["bash", SCRIPT, "-"], env=self.env, capture_output=True, text=True, timeout=120)
         out = r.stdout
-        for titre in ("Système", "Démarrage", "Services SMOKY", "Matériel ASUS", "Cartes graphiques",
+        for titre in ("Système", "Démarrage", "Services SMOKY", "Matériel ASUS", "Cartes graphiques", "Bluetooth",
                       "Énergie", "Écran", "Mémoire et disque", "Apparence et applis", "Erreurs"):
             self.assertIn(f"== {titre}", out)
         self.assertIn("Mem: 15Gi", out)
