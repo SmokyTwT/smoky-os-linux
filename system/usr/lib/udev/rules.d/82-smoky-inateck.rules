@@ -1,0 +1,8 @@
+# SMOKY OS : clavier Bluetooth Inateck KB01105 (0005:3373:7713).
+# Son descripteur HID arrive coupé à 512 octets : sans correctif, ni les touches ni le pavé tactile ne marchent.
+# Le programme HID-BPF répare le descripteur (il ne se charge que si la taille est celle de la coupure).
+# Source : /usr/src/smoky-hid-bpf/smoky-inateck-kb01105.bpf.c ; journal : journalctl -t smoky-hid-bpf
+ACTION=="add", SUBSYSTEM=="hid", ENV{MODALIAS}=="hid:b0005g*v00003373p00007713", \
+  RUN+="/bin/sh -c '/usr/bin/udev-hid-bpf add $sys_path /usr/lib/firmware/hid/bpf/smoky-inateck-kb01105.bpf.o 2>&1 | systemd-cat -t smoky-hid-bpf'"
+ACTION=="remove", SUBSYSTEM=="hid", ENV{MODALIAS}=="hid:b0005g*v00003373p00007713", \
+  RUN+="/usr/bin/udev-hid-bpf remove $sys_path"

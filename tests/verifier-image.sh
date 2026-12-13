@@ -95,6 +95,7 @@ check "services NVIDIA calmes en mode Éco"    bash -c 'grep -q "ConditionPathEx
 check "SMOKY NAS installé (rclone, trousseau)" bash -c 'test -x /usr/bin/smoky-nas && command -v rclone >/dev/null && command -v secret-tool >/dev/null && test -s /usr/share/applications/smoky-nas.desktop && test -s /usr/lib/systemd/user/smoky-nas-sync.timer'
 check "Claude Code (lanceur, install. officielle)" bash -c 'test -x /usr/bin/smoky-claude && grep -q "claude.ai/install.sh" /usr/bin/smoky-claude && test -s /usr/share/applications/smoky-claude.desktop'
 check "applis tierces au 1er démarrage (Epic)" bash -c 'test -x /usr/libexec/smoky/applis && systemctl is-enabled smoky-applis.timer | grep -q enabled && grep -q "applis=(com.epicgames.launcher)" /usr/libexec/smoky/applis'
+check "clavier Inateck : correctif HID-BPF prêt"  bash -c 'command -v udev-hid-bpf >/dev/null && test -s /usr/lib/firmware/hid/bpf/smoky-inateck-kb01105.bpf.o && grep -q 3373 /usr/lib/udev/rules.d/82-smoky-inateck.rules && udev-hid-bpf inspect /usr/lib/firmware/hid/bpf/smoky-inateck-kb01105.bpf.o >/dev/null'
 check "SMOKY Moniteur installé"            bash -c 'test -x /usr/bin/smoky-moniteur && test -s /usr/share/applications/smoky-moniteur.desktop && smoky-moniteur --texte | grep -q "^Processeur"'
 check "icônes chrome Steam, Epic, NAS, Claude, Moniteur"  bash -c 'for n in steam com.valvesoftware.Steam com.epicgames.launcher smoky-nas smoky-claude smoky-moniteur; do grep -q "data:image/png;base64" /usr/share/icons/Smoky/apps/scalable/$n.svg || exit 1; done'
 if rpm -q steam >/dev/null 2>&1; then echo "  ok    Steam inclus dans l'image ($(rpm -q steam))"
@@ -197,6 +198,14 @@ if [[ -d /tests/nas ]]; then
     ok "SMOKY NAS : $(grep -o 'Ran [0-9]* tests' "$tmp/log-nas")"
   else
     ko "SMOKY NAS : tests"; tail -30 "$tmp/log-nas"
+  fi
+fi
+if [[ -d /tests/clavier ]]; then
+  if (cd "$tmp" && SMOKY_HID_BPF_SRC=/usr/src/smoky-hid-bpf SMOKY_HID_BPF_OBJ=/usr/lib/firmware/hid/bpf/smoky-inateck-kb01105.bpf.o \
+        PYTHONDONTWRITEBYTECODE=1 timeout 120 python3 -m unittest discover -s /tests/clavier) >"$tmp/log-clavier" 2>&1; then
+    ok "clavier Inateck : $(grep -o 'Ran [0-9]* tests' "$tmp/log-clavier")$(grep -o 'skipped=[0-9]*' "$tmp/log-clavier" | sed 's/^/, /')"
+  else
+    ko "clavier Inateck : tests"; tail -30 "$tmp/log-clavier"
   fi
 fi
 if [[ -d /tests/moniteur ]]; then

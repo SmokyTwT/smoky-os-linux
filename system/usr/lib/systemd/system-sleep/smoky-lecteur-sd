@@ -1,12 +1,17 @@
 #!/bin/sh
-# SMOKY OS : lecteur de cartes microSD Realtek (rtsx_pci) du Z13.
+# SMOKY OS : lecteur de cartes microSD Realtek (rtsx_pci, 10ec:525a) du Z13.
 # Au réveil, il ne répond plus (« pci_pm_resume returns -110 », puis « probe … failed with error -110 »
 # dans les rapports du Z13) : sans rien faire, la carte microSD n'est plus lue jusqu'au redémarrage.
-#   avant la veille : on décharge le pilote (une carte microSD montée l'en empêche : rien ne change alors)
-#   au réveil       : on recharge le pilote ; si le lecteur ne se lie pas, on le retire du bus PCI et on
-#                     refait une recherche (le lecteur repart de zéro, comme au démarrage), deux essais.
+#   prévention       : la règle udev 83-smoky-lecteur-sd.rules interdit au lecteur l'arrêt complet (D3cold),
+#                      dont il ne revient pas toujours
+#   avant la veille  : on note l'adresse du lecteur et on décharge son pilote
+#   au réveil        : on recharge le pilote ; si le lecteur n'a pas de pilote, ou a disparu du bus PCI,
+#                      on le retire (s'il est encore là) et on relance la recherche PCI, deux essais,
+#                      en attendant jusqu'à 8 s qu'il revienne.
 # Journal : journalctl -b -t smoky-lecteur-sd
 SYS="${SMOKY_SYS:-/sys}"
+NOTE="${SMOKY_SD_NOTE:-/run/smoky/lecteur-sd}"
+ATTENTE="${SMOKY_SD_ATTENTE:-8}"
 log() { echo "$*" | systemd-cat -t smoky-lecteur-sd 2>/dev/null || echo "$*"; }
 
 lecteurs() {   # adresses PCI des lecteurs Realtek de cartes (vendeur 10ec, classe 0xff00xx)
@@ -16,21 +21,36 @@ lecteurs() {   # adresses PCI des lecteurs Realtek de cartes (vendeur 10ec, clas
   done
 }
 lie() { [ -e "$SYS/bus/pci/devices/$1/driver" ]; }
+attendre() {   # attendre que le lecteur $1 réapparaisse avec son pilote
+  n=0
+  while [ "$n" -lt "$ATTENTE" ]; do
+    lie "$1" && return 0
+    sleep 1; n=$((n + 1))
+  done
+  lie "$1"
+}
 
 case "$1" in
   pre)
+    mkdir -p "$(dirname "$NOTE")" 2>/dev/null
+    lecteurs > "$NOTE" 2>/dev/null
     modprobe -r rtsx_pci_sdmmc rtsx_pci 2>/dev/null
     ;;
   post)
     modprobe rtsx_pci 2>/dev/null
-    for a in $(lecteurs); do
+    # ceux d'avant la veille (même s'ils ont disparu du bus) et ceux visibles maintenant
+    for a in $( { cat "$NOTE" 2>/dev/null; lecteurs; } | sort -u); do
       essai=1
       while ! lie "$a" && [ "$essai" -le 2 ]; do
-        log "lecteur $a sans pilote après le réveil : remise à zéro (essai $essai)"
-        echo 1 > "$SYS/bus/pci/devices/$a/remove" 2>/dev/null
-        sleep 1
-        echo 1 > "$SYS/bus/pci/rescan" 2>/dev/null
-        sleep 2
+        if [ -e "$SYS/bus/pci/devices/$a" ]; then
+          log "lecteur $a sans pilote après le réveil : remise à zéro (essai $essai)"
+          { echo 1 > "$SYS/bus/pci/devices/$a/remove"; } 2>/dev/null
+          sleep 1
+        else
+          log "lecteur $a absent du bus après le réveil : nouvelle recherche (essai $essai)"
+        fi
+        { echo 1 > "$SYS/bus/pci/rescan"; } 2>/dev/null
+        attendre "$a"
         essai=$((essai + 1))
       done
       if lie "$a"; then log "lecteur $a prêt"; else log "lecteur $a toujours sans pilote : il reviendra au redémarrage"; fi

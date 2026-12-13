@@ -23,7 +23,8 @@ class LecteurSD(unittest.TestCase):
             f = b / n; f.write_text("#!/bin/sh\ncat >/dev/null 2>&1 || true\n" if n == "systemd-cat" else "#!/bin/sh\nexit 0\n")
             f.chmod(f.stat().st_mode | stat.S_IEXEC)
         (b / "systemd-cat").write_text("#!/bin/sh\nexit 1\n")   # pas de journal : le message va sur la sortie
-        self.env = dict(PATH=f"{b}:/usr/bin:/bin", SMOKY_SYS=str(self.sys))
+        self.env = dict(PATH=f"{b}:/usr/bin:/bin", SMOKY_SYS=str(self.sys),
+                        SMOKY_SD_NOTE=str(self.t / "note"), SMOKY_SD_ATTENTE="1")
 
     def run_hook(self, phase):
         return subprocess.run(["sh", HOOK, phase, "suspend"], env=self.env, capture_output=True, text=True, timeout=30)
@@ -40,6 +41,20 @@ class LecteurSD(unittest.TestCase):
         self.assertEqual((self.dev / "remove").read_text().strip(), "1")
         self.assertEqual((self.sys / "bus/pci/rescan").read_text().strip(), "1")
         self.assertIn("reviendra au redémarrage", r.stdout)
+
+    def test_lecteur_disparu_du_bus_recherche(self):
+        # avant la veille il était là ; au réveil il a disparu : on relance la recherche, sans erreur
+        self.run_hook("pre")
+        import shutil
+        shutil.rmtree(self.dev)
+        r = self.run_hook("post")
+        self.assertIn("absent du bus", r.stdout)
+        self.assertEqual((self.sys / "bus/pci/rescan").read_text().strip(), "1")
+        self.assertEqual(r.stderr, "")
+
+    def test_pas_de_message_derreur_shell(self):
+        r = self.run_hook("post")
+        self.assertEqual(r.stderr, "")
 
     def test_autre_carte_realtek_ignoree(self):
         (self.dev / "class").write_text("0x020000\n")   # carte réseau Realtek, pas un lecteur de cartes

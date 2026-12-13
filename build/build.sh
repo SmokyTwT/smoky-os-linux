@@ -33,6 +33,9 @@ else
   echo "SMOKY : Steam RPM indisponible ici → installé depuis Flathub au premier démarrage"
 fi
 command -v rclone >/dev/null   # SMOKY NAS n'a pas de sens sans rclone
+# udev-hid-bpf : charge les correctifs HID-BPF (clavier Inateck KB01105 au descripteur coupé)
+dnf5 -y install udev-hid-bpf
+command -v udev-hid-bpf >/dev/null
 
 # Démarrage de session : « NVIDIA X Server Settings » (réglages X11) échoue à chaque connexion sous Wayland
 # (vu dans le rapport de diagnostic du Z13) → retiré du démarrage automatique ; l'appli reste installée.
@@ -81,7 +84,7 @@ systemctl enable smoky-applis.timer      # lance smoky-applis.service 2 min apr�
 #    ID=fedora est gardé exprès : les outils de Fedora en dépendent.
 sed -i \
   -e 's/^NAME=.*/NAME="SMOKY OS"/' \
-  -e "s/^PRETTY_NAME=.*/PRETTY_NAME=\"SMOKY OS 0.38 (Fedora ${FEDORA})\"/" \
+  -e "s/^PRETTY_NAME=.*/PRETTY_NAME=\"SMOKY OS 0.39 (Fedora ${FEDORA})\"/" \
   -e '/^VARIANT=/d' -e '/^VARIANT_ID=/d' \
   /usr/lib/os-release
 {

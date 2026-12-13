@@ -136,6 +136,10 @@ rapport() {
   echo "-- messages du noyau (HID, Bluetooth) --"
   cmd 10 journalctl -k -b --no-pager -o short-monotonic | grep -iE 'hid|bluetooth|input:' | tail -25 | cut -c1-200
 
+  echo "-- correctif clavier Inateck (HID-BPF) --"
+  timeout 10 journalctl -b --no-pager -o short-monotonic -t smoky-hid-bpf 2>/dev/null | grep -v '^-- ' | tail -6
+  ls /sys/fs/bpf/hid 2>/dev/null | head -5 | sed 's/^/épinglé : /'
+
   rubrique "Écran"
   cmd 10 kscreen-doctor -o | sed 's/\x1b\[[0-9;]*m//g' | grep -E 'Output|Modes|Scale|Rotation|enabled' | head -12
 
@@ -208,7 +212,16 @@ if not d:
     echo "${d##*/}  Realtek $(cat "$d/device" 2>/dev/null)  pilote=$pil"
   done
   ls /sys/class/mmc_host 2>/dev/null | sed 's/^/hôte : /'
-  cmd 5 lsblk -dno NAME,SIZE,RM,TRAN | grep -E '^mmcblk' | sed 's/^/carte : /' || true
+  cartes=$(timeout 5 lsblk -dno NAME,SIZE 2>/dev/null | grep -E '^mmcblk')
+  echo "carte : ${cartes:-aucune détectée}"
+  for d in /sys/bus/pci/devices/*; do
+    [ "$(cat "$d/vendor" 2>/dev/null)" = 0x10ec ] && [ "$(cat "$d/device" 2>/dev/null)" = 0x525a ] \
+      && echo "arrêt complet (D3cold) autorisé : $(cat "$d/d3cold_allowed" 2>/dev/null) (0 = interdit par SMOKY)"
+  done
+  echo "-- messages du lecteur (ce démarrage) --"
+  timeout 10 journalctl -b --no-pager -o short-monotonic -g 'rtsx|mmc[0-9]|mmcblk|smoky-lecteur-sd|lecteur ' 2>/dev/null \
+    | grep -v '^-- ' | tail -15 | cut -c1-170
+  timeout 10 journalctl -b --no-pager -o short-monotonic -t smoky-lecteur-sd 2>/dev/null | grep -v '^-- ' | tail -6
 
   rubrique "Erreurs depuis le démarrage (30 dernières)"
   cmd 20 journalctl -b -p err --no-pager -o short-monotonic | tail -30 | sed -E "s/^(\[[^]]*\]) $(hostname -s 2>/dev/null) /\1 /"

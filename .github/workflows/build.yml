@@ -68,6 +68,16 @@ jobs:
             bash /tests/verifier-image.sh | tee /tmp/verif.txt
           { echo '### Vérification'; echo '```'; cat /tmp/verif.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
 
+      - name: Clavier Inateck sur un vrai noyau (informatif)
+        continue-on-error: true
+        run: |
+          sudo modprobe uhid || true
+          uname -r
+          sudo podman run --rm --privileged --network=none -v /sys:/sys -v /dev/uhid:/dev/uhid \
+            -v "$PWD/tests:/tests:ro" localhost/smoky-os:build \
+            python3 /tests/clavier/uhid_reel.py | tee /tmp/clavier.txt
+          { echo '### Clavier Inateck (vrai noyau, faux clavier)'; echo '```'; cat /tmp/clavier.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+
       - name: Inventaire des applications (informatif)
         run: |
           sudo podman run --rm --network=none -v "$PWD/tests:/tests:ro" localhost/smoky-os:build \

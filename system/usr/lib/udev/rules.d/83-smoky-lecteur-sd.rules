@@ -1,0 +1,3 @@
+# SMOKY OS : lecteur microSD Realtek RTS525A du Z13. Il ne revient pas toujours de l'arrêt complet (D3cold)
+# au réveil (erreur -110) : on le lui interdit. Il reste en veille légère (D3hot) : écart de consommation minime.
+ACTION=="add", SUBSYSTEM=="pci", ATTR{vendor}=="0x10ec", ATTR{device}=="0x525a", ATTR{d3cold_allowed}="0"
