@@ -6,6 +6,14 @@ desktop-color: "#050506"
 terminal-font: "Smoky Regular 16"
 message-font: "Smoky Regular 16"
 message-color: "#8E8E96"
+# Console de GRUB (pendant le chargement de Linux) en plein écran, noire, sans bord : sinon il reste
+# un rectangle noir et la barre du compte à rebours figée pendant ~8 s, et ce reste réapparaît
+# un instant entre l'écran de démarrage et celui de connexion.
+terminal-left: "0"
+terminal-top: "0"
+terminal-width: "100%"
+terminal-height: "100%"
+terminal-border: "0"
 
 + boot_menu {
     left = 33%

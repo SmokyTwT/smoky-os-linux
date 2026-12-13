@@ -17,11 +17,12 @@ logo.SetX(W / 2 - lw / 2);
 logo.SetY(H * 0.42 - lh / 2);
 logo.SetOpacity(0);
 
-# Trois points de progression
-dot_img = Image.Text("•", 0.85, 0.85, 0.88, 1, "Sans 22");
+# Trois points de progression : une image (point.png), pas un caractère « • » : dans l'initrd,
+# aucune police ne l'a et le Z13 affichait trois carrés « ▯▯▯ ».
+dot_img = Image("point.png");
 for (i = 0; i < 3; i++) {
   dots[i] = Sprite(dot_img);
-  dots[i].SetX(W / 2 - 24 + i * 22 - dot_img.GetWidth() / 2);
+  dots[i].SetX(W / 2 - 28 + i * 28 - dot_img.GetWidth() / 2);
   dots[i].SetY(H * 0.42 + lh / 2 + H * 0.06);
   dots[i].SetOpacity(0);
 }
@@ -40,29 +41,36 @@ fun refresh_callback() {
 Plymouth.SetRefreshFunction(refresh_callback);
 
 # --- Mot de passe du disque chiffré (LUKS) ---
-prompt_sprite = Sprite();
-bullets_sprite = Sprite();
+mdp_img = Image("mot-de-passe.png");
+prompt_sprite = Sprite(mdp_img);
+prompt_sprite.SetX(W / 2 - mdp_img.GetWidth() / 2);
+prompt_sprite.SetY(H * 0.72);
+prompt_sprite.SetOpacity(0);
+puce_img = Image("puce.png");
+for (i = 0; i < 40; i++) {
+  puces[i] = Sprite(puce_img);
+  puces[i].SetY(H * 0.72 + 50);
+  puces[i].SetOpacity(0);
+}
 
 fun display_password_callback(prompt, bullets) {
-  txt = "Mot de passe du disque";
-  p = Image.Text(txt, 0.75, 0.75, 0.8, 1, "Sans 13");
-  prompt_sprite.SetImage(p);
-  prompt_sprite.SetX(W / 2 - p.GetWidth() / 2);
-  prompt_sprite.SetY(H * 0.72);
   prompt_sprite.SetOpacity(1);
-  s = "";
-  for (i = 0; i < bullets; i++) s = s + "● ";
-  if (bullets == 0) s = "_";
-  b = Image.Text(s, 0.95, 0.95, 0.97, 1, "Sans 16");
-  bullets_sprite.SetImage(b);
-  bullets_sprite.SetX(W / 2 - b.GetWidth() / 2);
-  bullets_sprite.SetY(H * 0.72 + 34);
-  bullets_sprite.SetOpacity(1);
+  n = Math.Min(bullets, 40);
+  pas = puce_img.GetWidth() + 6;
+  x0 = W / 2 - (n * pas) / 2;
+  for (i = 0; i < 40; i++) {
+    if (i < n) {
+      puces[i].SetX(x0 + i * pas);
+      puces[i].SetOpacity(1);
+    } else {
+      puces[i].SetOpacity(0);
+    }
+  }
 }
 
 fun display_normal_callback() {
   prompt_sprite.SetOpacity(0);
-  bullets_sprite.SetOpacity(0);
+  for (i = 0; i < 40; i++) puces[i].SetOpacity(0);
 }
 
 Plymouth.SetDisplayPasswordFunction(display_password_callback);
