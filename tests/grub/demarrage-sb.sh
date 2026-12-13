@@ -55,4 +55,12 @@ PY
 wait $q 2>/dev/null
 for f in "$OUT"/*.ppm; do python3 -c "from PIL import Image; import sys; im=Image.open(sys.argv[1]); print(sys.argv[1], im.size); im.save(sys.argv[1][:-4]+'.png')" "$f" 2>/dev/null || echo "conversion impossible : $f"; done
 tail -c 1500 "$OUT/serie.log" | tr -d '\033' | tail -15
+# miniature lisible dans le journal de la CI (les captures complètes sont dans l'artefact)
+for f in "$OUT"/menu-50.png; do
+  [[ -f $f ]] && python3 -c "
+import sys, io, base64
+from PIL import Image
+im = Image.open(sys.argv[1]).convert('RGB'); im.thumbnail((800, 500))
+b = io.BytesIO(); im.save(b, 'JPEG', quality=70); print('MINIATURE ' + base64.b64encode(b.getvalue()).decode())" "$f"
+done
 exit 0

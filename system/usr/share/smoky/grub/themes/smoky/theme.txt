@@ -25,13 +25,17 @@ message-color: "#8E8E96"
     scrollbar = false
 }
 
-+ label {
+# Compte à rebours en barre fine, sans texte : avec le démarrage sécurisé, GRUB refuse de charger les
+# polices (« prohibited by secure boot policy ») et sa police de secours n'a pas d'accents.
++ progress_bar {
     id = "__timeout__"
-    left = 0
-    top = 92%
-    width = 100%
-    align = "center"
-    font = "Smoky Regular 16"
-    color = "#8E8E96"
-    text = "Démarrage automatique dans %d s"
+    left = 40%
+    top = 88%
+    width = 20%
+    height = 4
+    fg_color = "#C8D2E8"
+    bg_color = "#1E1E24"
+    border_color = "#1E1E24"
+    text = ""
+    show_text = false
 }
