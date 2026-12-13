@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Fabrique les polices « Smoky Fumée » (titres) et « Smoky Fumée Texte » (système), assorties au fond
+"""Fabrique la police « Smoky Fumée Texte » (système ; « Smoky Fumée », les titres, vient des planches
+dessinées de Smoky : tools/gen-police-fumee.py), assortie au fond
 d'écran fumée de SMOKY OS : lettres en ruban de pinceau effilé, volutes de fumée qui s'échappent
 des traits et s'enroulent, halo doux, quelques étincelles.
 
@@ -272,7 +273,9 @@ def build(family: str):
 
 
 def main():
-    for family in (sys.argv[1:] or STYLES):
+    # « Smoky Fumée » (titres) vient désormais des planches dessinées de Smoky : tools/gen-police-fumee.py.
+    # Ici, par défaut, seulement la police du texte système.
+    for family in (sys.argv[1:] or ["Smoky Fumée Texte"]):
         build(family)
 
 
