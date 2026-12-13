@@ -4,7 +4,8 @@
 #   police liquide     → « Smoky Liquide Texte » partout (menus, fenêtres, applis, barre, GTK, Firefox),
 #                        « Smoky Liquide » pour les titres de fenêtres
 #   police classique   → retour à Nunito (texte) et Fredoka (titres)
-#   police etat        → affiche « liquide » ou « classique »
+#   police fumee       → « Smoky Fumée Texte » partout, « Smoky Fumée » pour les titres (assortie au fond fumée)
+#   police etat        → affiche « fumee », « liquide » ou « classique »
 #
 # Ce qui change : kdeglobals (polices KDE/Qt, reprises par GTK via Plasma) et une règle
 # fontconfig du compte (~/.config/fontconfig/conf.d/60-smoky-police.conf) qui fait passer
@@ -40,23 +41,30 @@ recharger() {
     return 0
 }
 
-case "${1:-etat}" in
-    liquide)
-        mkdir -p "$(dirname "$choix")" "$(dirname "$fc")"
-        kde_fonts "Smoky Liquide Texte" "Smoky Liquide" 10
-        cat > "$fc" <<'EOF'
+police_smoky() {   # $1 choix, $2 police du texte, $3 police des titres
+    mkdir -p "$(dirname "$choix")" "$(dirname "$fc")"
+    kde_fonts "$2" "$3" 10
+    cat > "$fc" <<EOF
 <?xml version="1.0"?>
 <!DOCTYPE fontconfig SYSTEM "urn:fontconfig:fonts.dtd">
-<!-- SMOKY OS : police système liquide (écrit par /usr/libexec/smoky/police ; « police classique » l'enlève) -->
+<!-- SMOKY OS : police système $1 (écrit par /usr/libexec/smoky/police ; « police classique » l'enlève) -->
 <fontconfig>
-  <alias binding="strong"><family>sans-serif</family><prefer><family>Smoky Liquide Texte</family></prefer></alias>
-  <alias binding="strong"><family>system-ui</family><prefer><family>Smoky Liquide Texte</family></prefer></alias>
-  <alias binding="strong"><family>Nunito</family><prefer><family>Smoky Liquide Texte</family></prefer></alias>
+  <alias binding="strong"><family>sans-serif</family><prefer><family>$2</family></prefer></alias>
+  <alias binding="strong"><family>system-ui</family><prefer><family>$2</family></prefer></alias>
+  <alias binding="strong"><family>Nunito</family><prefer><family>$2</family></prefer></alias>
 </fontconfig>
 EOF
-        echo liquide > "$choix"
-        recharger
-        echo "police système : liquide (déconnecte-toi puis reconnecte-toi pour tout redessiner)"
+    echo "$1" > "$choix"
+    recharger
+    echo "police système : $1 (déconnecte-toi puis reconnecte-toi pour tout redessiner)"
+}
+
+case "${1:-etat}" in
+    fumee|fumée)
+        police_smoky fumee "Smoky Fumée Texte" "Smoky Fumée"
+        ;;
+    liquide)
+        police_smoky liquide "Smoky Liquide Texte" "Smoky Liquide"
         ;;
     classique)
         mkdir -p "$(dirname "$choix")"
@@ -70,7 +78,7 @@ EOF
         etat
         ;;
     *)
-        echo "usage : police liquide | classique | etat" >&2
+        echo "usage : police fumee | liquide | classique | etat" >&2
         exit 2
         ;;
 esac

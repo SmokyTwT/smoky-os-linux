@@ -36,7 +36,7 @@ PlasmoidItem {
             anchors.verticalCenterOffset: -height * 0.04
             text: "smoky"
             color: "#F2F3F7"                 // couleur de secours si le moteur ne dessine pas le chrome
-            font.family: "Smoky Liquide"
+            font.family: "Smoky Fumée"
             font.pixelSize: Math.max(14, Math.round(zone.height * 0.66))
             scale: zone.pressed ? 0.94 : (zone.containsMouse ? 1.06 : 1.0)
             Behavior on scale { NumberAnimation { duration: 140; easing.type: Easing.OutCubic } }

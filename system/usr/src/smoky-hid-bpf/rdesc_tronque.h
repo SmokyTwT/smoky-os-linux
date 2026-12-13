@@ -22,72 +22,90 @@
 #ifdef __bpf__
 /* boucle vérifiable : itérateur numérique ouvert (bpf_for de libbpf) */
 #define BOUCLE(n, max) bpf_for(n, 0, max)
+/* cache une valeur au compilateur : il ne peut plus supprimer le masque qui suit (le vérificateur en a besoin) */
+#define OPAQUE(x) asm volatile("" : "+r"(x))
 #else
 #define BOUCLE(n, max) for ((n) = 0; (n) < (max); (n)++)
+#define OPAQUE(x) do { } while (0)
 #endif
 
+/* État de lecture rangé en mémoire globale (volatile) : relu à chaque octet, il est « inconnu mais
+ * borné » pour le vérificateur du noyau, qui n'a donc pas à suivre chaque combinaison de valeurs
+ * (sinon la vérification dépasse le million d'instructions). Un seul clavier : pas de concurrence. */
+static volatile struct {
+	unsigned int reste, lire_longueur, prof, debut, prof_debut;
+} rdesc_etat;
+
 /* Renvoie la nouvelle taille si le descripteur est réparé (et l'écrit si ecrire), 0 s'il est complet.
- *
- * Forme choisie pour le vérificateur du noyau : une seule boucle sur les octets (n vient de l'itérateur,
- * donc d[n] est toujours dans les bornes), avec un compteur « reste » d'octets à sauter. Aucun index
- * calculé à partir du contenu : le vérificateur converge en quelques passages.
+ * Une seule boucle sur les octets : n vient de l'itérateur, donc d[n] est toujours dans les bornes.
  */
 static __always_inline int rdesc_reparer(unsigned char *d, unsigned int taille, int ecrire)
 {
-	unsigned int reste = 0, lire_longueur = 0, prof = 0, debut = 0, prof_debut = 0, k, idx;
+	unsigned int reste, prof, debut, prof_debut, fin, t;
 	int n;
-	unsigned char b, t;
+	unsigned char b;
 
 	if (taille == 0 || taille > RDESC_MAX)
 		return 0;
+	rdesc_etat.reste = 0;
+	rdesc_etat.lire_longueur = 0;
+	rdesc_etat.prof = 0;
+	rdesc_etat.debut = 0;
+	rdesc_etat.prof_debut = 0;
 
 	BOUCLE(n, RDESC_MAX) {
 		if ((unsigned int)n >= taille)
 			break;
 		b = d[n];
-		if (lire_longueur) {                   /* 2e octet d'un élément long : sa longueur */
-			lire_longueur = 0;
-			reste = 1 + b;                 /* étiquette + données */
+		if (rdesc_etat.lire_longueur) {        /* 2e octet d'un élément long : sa longueur */
+			rdesc_etat.lire_longueur = 0;
+			rdesc_etat.reste = 1 + b;      /* étiquette + données */
 			continue;
 		}
+		reste = rdesc_etat.reste;
 		if (reste) {                           /* octet de données de l'élément en cours */
-			reste--;
+			rdesc_etat.reste = reste - 1;
 			continue;
 		}
 		/* préfixe d'un nouvel élément */
-		debut = n;
-		prof_debut = prof;
+		prof = rdesc_etat.prof;
+		rdesc_etat.debut = n;
+		rdesc_etat.prof_debut = prof;
 		if (b == 0xFE) {
-			lire_longueur = 1;
+			rdesc_etat.lire_longueur = 1;
 			continue;
 		}
 		t = b & 3;
-		reste = t == 3 ? 4 : t;
+		rdesc_etat.reste = t == 3 ? 4 : t;
 		if ((b & 0xFC) == 0xA0) {              /* Collection */
 			if (prof < PROFONDEUR_MAX)
-				prof++;
+				rdesc_etat.prof = prof + 1;
 		} else if ((b & 0xFC) == 0xC0) {       /* End Collection */
 			if (prof > 0)
-				prof--;
+				rdesc_etat.prof = prof - 1;
 		}
 	}
 
-	if (!reste && !lire_longueur)                  /* dernier élément complet : on n'y touche pas */
-		return 0;
+	if (!rdesc_etat.reste && !rdesc_etat.lire_longueur)
+		return 0;                              /* dernier élément complet : on n'y touche pas */
 	/* le dernier élément (à « debut ») est coupé : on le retire et on referme les collections */
-	if (debut + prof_debut > RDESC_MAX)
+	debut = rdesc_etat.debut;
+	prof_debut = rdesc_etat.prof_debut;
+	if (debut > RDESC_MAX || prof_debut > PROFONDEUR_MAX)
+		return 0;
+	fin = debut + prof_debut;
+	if (fin > RDESC_MAX)
 		return 0;
 	if (ecrire) {
-		for (k = 0; k < PROFONDEUR_MAX; k++) {
-			if (k >= prof_debut)
+		/* d[n] avec n venant de l'itérateur : la position de la coupure n'est que comparée */
+		BOUCLE(n, RDESC_MAX) {
+			if ((unsigned int)n >= fin)
 				break;
-			idx = debut + k;
-			if (idx > RDESC_MAX - 1)
-				break;
-			d[idx] = 0xC0;
+			if ((unsigned int)n >= debut)
+				d[n] = 0xC0;
 		}
 	}
-	return (int)(debut + prof_debut);
+	return (int)fin;
 }
 
 #endif

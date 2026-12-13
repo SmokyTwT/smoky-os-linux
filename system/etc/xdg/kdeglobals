@@ -2,13 +2,13 @@
 [General]
 ColorScheme=SmokyDark
 AccentColor=200,210,232
-font=Smoky Liquide Texte,10,-1,5,400,0,0,0,0,0,0,0,0,0,0,1
-menuFont=Smoky Liquide Texte,10,-1,5,400,0,0,0,0,0,0,0,0,0,0,1
-toolBarFont=Smoky Liquide Texte,9,-1,5,400,0,0,0,0,0,0,0,0,0,0,1
-smallestReadableFont=Smoky Liquide Texte,8,-1,5,400,0,0,0,0,0,0,0,0,0,0,1
+font=Smoky Fumée Texte,10,-1,5,400,0,0,0,0,0,0,0,0,0,0,1
+menuFont=Smoky Fumée Texte,10,-1,5,400,0,0,0,0,0,0,0,0,0,0,1
+toolBarFont=Smoky Fumée Texte,9,-1,5,400,0,0,0,0,0,0,0,0,0,0,1
+smallestReadableFont=Smoky Fumée Texte,8,-1,5,400,0,0,0,0,0,0,0,0,0,0,1
 
 [WM]
-activeFont=Smoky Liquide,10,-1,5,500,0,0,0,0,0,0,0,0,0,0,1
+activeFont=Smoky Fumée,10,-1,5,500,0,0,0,0,0,0,0,0,0,0,1
 
 [KDE]
 LookAndFeelPackage=org.smoky.desktop

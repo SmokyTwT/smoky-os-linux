@@ -150,7 +150,7 @@ class Widgets(unittest.TestCase):
         r = v.rootObject()
         t = find_text(r, "smoky")
         self.assertIsNotNone(t)
-        self.assertEqual(t.property("font").family(), "Smoky Liquide")
+        self.assertEqual(t.property("font").family(), "Smoky Fumée")
         c = t.mapToScene(QPointF(t.width() / 2, t.height() / 2))
         QTest.mouseClick(v, Qt.LeftButton, Qt.NoModifier, c.toPoint())
         QTest.qWait(60)

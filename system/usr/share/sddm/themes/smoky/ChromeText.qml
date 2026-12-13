@@ -1,4 +1,4 @@
-// Texte en chrome liquide : police « Smoky Liquide » remplie d'un dégradé métal,
+// Titres SMOKY : police « Smoky Fumée » (couleur, dessinée par Qt) ; ou « Smoky Liquide » remplie d'un dégradé métal,
 // liseré clair et halo doux, comme le logo et le fond d'écran.
 // Dessiné avec Canvas (Context2D) : pas de shader, fonctionne partout
 // (Plasma, applis, écran de connexion SDDM, rendu logiciel).
@@ -9,7 +9,10 @@ Item {
     id: root
     property string text: ""
     property real pixelSize: 44
-    property string family: "Smoky Liquide"
+    property string family: "Smoky Fumée"
+    // Police en couleur (COLRv1 : ruban, volutes, halo dans la police elle-même) : Qt la dessine
+    // telle quelle. Le Canvas ne sait tracer que le contour : on le garde pour « Smoky Liquide ».
+    readonly property bool couleur: family.indexOf("Fumée") >= 0
     property bool glow: true              // halo blanc autour des lettres
     property bool warm: false             // reflets braise (BEAST)
     property int horizontalAlignment: Text.AlignLeft
@@ -26,8 +29,20 @@ Item {
         ? [[0.0, "#FFF4EE"], [0.34, "#E9CFC4"], [0.50, "#8A5A4E"], [0.58, "#FFE6DA"], [0.80, "#D49A86"], [1.0, "#6E3C30"]]
         : [[0.0, "#FFFFFF"], [0.34, "#D3D5DB"], [0.50, "#767982"], [0.58, "#F5F6F9"], [0.80, "#B4B7BF"], [1.0, "#62656D"]]
 
+    Text {
+        visible: root.couleur
+        text: root.text
+        font.family: root.family
+        font.pixelSize: Math.max(1, Math.round(root.pixelSize))
+        color: root.warm ? "#FFD9C9" : "#F2F2F4"      // seulement pour un moteur sans couleur
+        width: root.width
+        horizontalAlignment: root.horizontalAlignment
+        renderType: Text.QtRendering
+    }
+
     Canvas {
         id: cv
+        visible: !root.couleur
         x: -root.pad; y: -root.pad
         width: Math.max(1, root.width + 2 * root.pad)
         height: Math.max(1, root.height + 2 * root.pad)

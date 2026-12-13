@@ -59,10 +59,11 @@ check "aucun autre thème SDDM imposé"         bash -c '! grep -rs "^Current=" 
 check "lsusb / lspci (diagnostic XG Mobile)"  bash -c 'command -v lsusb && command -v lspci'
 check "typo SMOKY (Nunito, Fredoka)"         bash -c 'fc-list | grep -q Nunito && fc-list | grep -q Fredoka'
 check "police Smoky Liquide installée"       bash -c 'fc-list : family | grep -qx "Smoky Liquide"'
-check "police système Smoky Liquide Texte"   bash -c 'fc-list : family | grep -qx "Smoky Liquide Texte" && grep -q "^font=Smoky Liquide Texte," /etc/xdg/kdeglobals && test -x /usr/libexec/smoky/police'
+check "police système Smoky Liquide Texte"   bash -c 'fc-list : family | grep -qx "Smoky Liquide Texte" && test -x /usr/libexec/smoky/police'
+check "polices Smoky Fumée (titres et texte)" bash -c 'fc-list : family | grep -qx "Smoky Fumée" && fc-list : family | grep -qx "Smoky Fumée Texte" && grep -q "^font=Smoky Fumée Texte," /etc/xdg/kdeglobals'
 check "texte chrome (ChromeText)"            bash -c 'grep -q "ChromeText" /usr/lib/smoky-ui/qml/Smoky/qmldir && cmp -s /usr/lib/smoky-ui/qml/Smoky/ChromeText.qml /usr/share/sddm/themes/smoky/ChromeText.qml'
 check "noms d'applis en chrome liquide"      bash -c 'for f in /usr/lib/smoky-planner/smoky_planner/main.qml /usr/lib/smoky-budget/smoky_budget/main.qml /usr/lib/smoky-campus/smoky_campus/main.qml /usr/lib/smoky-fichiers/smoky_fichiers/main.qml /usr/libexec/smoky-helper/main.qml; do grep -q "objectName: \"nomAppli\"" "$f" || exit 1; done; grep -q "class ChromeLabel" /usr/lib/smoky-notes/smoky_notes/main.py'
-check "fonds chrome (Smoky, Braise, Fumée)"  bash -c 'for d in Smoky SmokyBraise SmokyFumee; do test -s /usr/share/wallpapers/$d/metadata.json || exit 1; done'
+check "fonds fumée (Smoky, Braise) et chrome" bash -c 'for d in Smoky SmokyBraise SmokyChrome; do test -s /usr/share/wallpapers/$d/metadata.json || exit 1; done'
 check "logo chrome liquide"                  test -s /usr/share/sddm/themes/smoky/logo.png
 check "système de design SMOKY (QML)"        bash -c 'test -s /usr/lib/smoky-ui/qml/Smoky/qmldir && test -s /usr/lib/smoky-ui/qml/Smoky/Theme.qml'
 check "module Smoky visible par Plasma"      bash -c 'test -f "$(qtpaths6 --query QT_INSTALL_QML 2>/dev/null || echo /usr/lib64/qt6/qml)/Smoky/qmldir"'
@@ -279,11 +280,11 @@ rm -rf "$tmp"
 
 # Chrome dans la police (COLRv1) : le moteur Qt de l'image le dessine-t-il ? (sinon : silhouettes unies, lisibles)
 if [[ -f /tests/police/couleur.py ]]; then
-  rendu=$(cd /tmp && timeout 60 python3 /tests/police/couleur.py "Smoky Liquide Texte" 2>/dev/null | tail -1)
+  rendu=$(cd /tmp && timeout 60 python3 /tests/police/couleur.py "Smoky Fumée" 2>/dev/null | tail -1)
   case "$rendu" in
-    couleur) ok "police chromée dessinée en couleur par Qt (COLRv1)" ;;
+    couleur) ok "police fumée dessinée en couleur par Qt (COLRv1, volutes comprises)" ;;
     mono)    echo "  info  Qt de l'image dessine la police sans le chrome (formes unies) : ChromeText reste chromé" ;;
-    *)       ko "police Smoky Liquide Texte introuvable pour Qt" ;;
+    *)       ko "police Smoky Fumée introuvable pour Qt" ;;
   esac
 fi
 

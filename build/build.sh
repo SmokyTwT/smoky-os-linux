@@ -46,7 +46,7 @@ systemctl disable nvidia-persistenced.service 2>/dev/null || true
 
 # 1b. Polices du menu de démarrage SMOKY (GRUB ne lit que son propre format .pf2).
 #     Sans elles, custom.cfg garde le menu texte habituel : jamais de menu cassé.
-police=/usr/share/fonts/smoky/SmokyLiquideTexte-Regular.ttf   # typo SMOKY (liquide)
+police=/usr/share/fonts/smoky/SmokyFumeeTexte-Regular.ttf    # typo SMOKY (fumée ; GRUB lit le ruban, sans couleur)
 [[ -f "$police" ]] || police=/usr/share/fonts/smoky/Nunito-SemiBold.ttf
 [[ -f "$police" ]] || police=$(fc-match -f '%{file}' 'Noto Sans:style=Regular' 2>/dev/null || true)
 if command -v grub2-mkfont >/dev/null && [[ -f "$police" ]]; then
@@ -84,7 +84,7 @@ systemctl enable smoky-applis.timer      # lance smoky-applis.service 2 min apr�
 #    ID=fedora est gardé exprès : les outils de Fedora en dépendent.
 sed -i \
   -e 's/^NAME=.*/NAME="SMOKY OS"/' \
-  -e "s/^PRETTY_NAME=.*/PRETTY_NAME=\"SMOKY OS 0.39 (Fedora ${FEDORA})\"/" \
+  -e "s/^PRETTY_NAME=.*/PRETTY_NAME=\"SMOKY OS 0.40 (Fedora ${FEDORA})\"/" \
   -e '/^VARIANT=/d' -e '/^VARIANT_ID=/d' \
   /usr/lib/os-release
 {

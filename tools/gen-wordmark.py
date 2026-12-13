@@ -157,40 +157,87 @@ def write_wallpaper(folder: str, name: str, logo, ember=False):
         indent=4, ensure_ascii=False) + "\n")
 
 
+# ---- fond fumée (l'œuvre d'origine de SMOKY OS, tools/art/fumee.jpg) ----
+ART = ROOT / "tools/art/fumee.jpg"
+
+
+def fumee(W, H, braise=False):
+    """L'œuvre fumée en W×H : agrandie à la largeur, bandes du haut et du bas prolongées dans sa teinte
+    de fond (elle est plus large que l'écran 16:10). braise=True : la fumée devient braise (mode BEAST)."""
+    art = Image.open(ART).convert("RGB")
+    f = W / art.width
+    a = art.resize((W, round(art.height * f)), Image.LANCZOS)
+    fond = tuple(int(v) for v in np.asarray(a)[:8].reshape(-1, 3).mean(0))
+    img = Image.new("RGB", (W, H), fond)
+    img.paste(a, (0, (H - a.height) // 2))
+    if braise:
+        x = np.asarray(img).astype(np.float32) / 255.0
+        lum = x.mean(-1, keepdims=True)
+        t = np.clip((lum - 0.065) / 0.935, 0, 1)
+        sombre, braisec, clair = np.array([0.05, 0.03, 0.03]), np.array([0.95, 0.36, 0.16]), np.array([1.0, 0.90, 0.80])
+        y = np.where(t < 0.55, sombre + (braisec - sombre) * (t / 0.55), braisec + (clair - braisec) * ((t - 0.55) / 0.45))
+        w = np.clip((lum - 0.09) / 0.12, 0, 1)                 # le fond reste neutre, seule la fumée rougeoie
+        w = w * w * (3 - 2 * w)
+        y = x * (1 - w) + y * w
+        img = Image.fromarray((np.clip(y, 0, 1) * 255).astype(np.uint8), "RGB")
+    return img
+
+
+def ecrire_fumee(folder, name, braise=False):
+    wp = ROOT / "system/usr/share/wallpapers" / folder
+    if (wp / "contents/images").exists():
+        shutil.rmtree(wp / "contents/images")
+    (wp / "contents/images").mkdir(parents=True)
+    for W, H in ((2560, 1600), (1920, 1200), (3840, 2400)):
+        fumee(W, H, braise).save(wp / f"contents/images/{W}x{H}.jpg", quality=92)
+    fumee(400, 250, braise).save(wp / "contents/screenshot.jpg", quality=88)
+    (wp / "metadata.json").write_text(json.dumps(
+        {"KPlugin": {"Authors": [{"Name": "Smoky"}], "Id": folder, "License": "CC-BY-SA-4.0", "Name": name}},
+        indent=4, ensure_ascii=False) + "\n")
+
+
+def logo_fumee():
+    """« smoky » découpé dans l'œuvre fumée, sur fond transparent (lumière → opacité)."""
+    art = np.asarray(Image.open(ART).convert("RGB")).astype(np.float32)
+    lum = art.mean(-1)
+    alpha = np.clip((lum - 22) / 150, 0, 1)
+    ys, xs = np.where(alpha > 0.25)
+    y0, y1, x0, x1 = ys.min(), ys.max(), xs.min(), xs.max()
+    m = int(0.03 * art.shape[1])
+    y0, x0 = max(0, y0 - m), max(0, x0 - m)
+    y1, x1 = min(art.shape[0], y1 + m), min(art.shape[1], x1 + m)
+    rgb = np.clip(art / np.maximum(alpha[..., None], 1e-3), 0, 255)        # couleur sans le fond noir
+    rgba = np.dstack([rgb, alpha * 255]).astype(np.uint8)[y0:y1, x0:x1]
+    return Image.fromarray(rgba, "RGBA")
+
+
 def main():
     walls = ROOT / "system/usr/share/wallpapers"
-    # l'ancien fond fumé devient une variante (une seule fois)
-    old = walls / "Smoky/contents/images/2576x1438.jpg"
-    if old.exists() and not (walls / "SmokyFumee").exists():
-        (walls / "SmokyFumee/contents/images").mkdir(parents=True)
-        shutil.copy(old, walls / "SmokyFumee/contents/images/2576x1438.jpg")
-        Image.open(old).resize((400, 223), Image.LANCZOS).save(walls / "SmokyFumee/contents/screenshot.jpg", quality=88)
-        (walls / "SmokyFumee/metadata.json").write_text(json.dumps(
-            {"KPlugin": {"Authors": [{"Name": "Smoky"}], "Id": "SmokyFumee", "License": "CC-BY-SA-4.0",
-                         "Name": "Smoky Fumée"}}, indent=4, ensure_ascii=False) + "\n")
-    shutil.rmtree(walls / "SmokyLiquide", ignore_errors=True)       # remplacé par le fond par défaut
-
+    shutil.rmtree(walls / "SmokyLiquide", ignore_errors=True)
+    shutil.rmtree(walls / "SmokyFumee", ignore_errors=True)        # la fumée est redevenue le fond par défaut
+    # fond par défaut (suit le mode : Smoky, SmokyBraise en BEAST) : la fumée
+    ecrire_fumee("Smoky", "Smoky")
+    ecrire_fumee("SmokyBraise", "Smoky Braise", braise=True)
+    # le chrome liquide reste au choix dans les fonds d'écran
     big = render(unit=240, stars=7)
-    write_wallpaper("Smoky", "Smoky", big)
-    warm = render(unit=240, stars=7, tint=(1.0, 0.93, 0.88), seed=5)
-    write_wallpaper("SmokyBraise", "Smoky Braise", warm, ember=True)
+    write_wallpaper("SmokyChrome", "Smoky Chrome", big)
 
-    # logo seul (Plymouth, écran de connexion) : halo léger, quelques éclats
-    lg = render(unit=200, stars=4, glow=0.8, wide=False); lg.thumbnail((1000, 1000), Image.LANCZOS)
+    # logo seul (Plymouth, écran de connexion) : la fumée découpée
+    lg = logo_fumee(); lg.thumbnail((1000, 1000), Image.LANCZOS)
     lg.save(ROOT / "system/usr/share/plymouth/themes/smoky/logo.png", optimize=True)
     lg.save(ROOT / "system/usr/share/sddm/themes/smoky/logo.png", optimize=True)
-    # menu de démarrage GRUB : logo en haut, le menu dessous (theme.txt : top = 56 %)
+    # menu de démarrage GRUB : logo fumée en haut, le menu dessous (theme.txt : top = 56 %)
     W, H = 1920, 1200
-    g = backdrop(W, H)
-    t = lg.copy(); t.thumbnail((int(W * 0.40), int(H * 0.34)), Image.LANCZOS)
-    g.alpha_composite(t, ((W - t.width) // 2, int(H * 0.30 - t.height / 2)))
+    g = Image.new("RGBA", (W, H), (14, 14, 15, 255))
+    t = logo_fumee(); t.thumbnail((int(W * 0.52), int(H * 0.40)), Image.LANCZOS)
+    g.alpha_composite(t, ((W - t.width) // 2, int(H * 0.29 - t.height / 2)))
     g.convert("RGB").save(ROOT / "system/usr/share/smoky/grub/themes/smoky/background.png", optimize=True)
-    # bouton de la barre du haut : net, sans halo (petite taille)
-    b = render(unit=120, stars=0, glow=0.0)
+    # bouton de la barre du haut
+    b = logo_fumee()
     b = b.resize((round(b.width * 56 / b.height), 56), Image.LANCZOS)
     bar = ROOT / "system/usr/share/smoky/barre"; bar.mkdir(parents=True, exist_ok=True)
     b.save(bar / "smoky.png", optimize=True)
-    print("écriture chrome liquide : fonds, logo, GRUB, barre")
+    print("fumée : fonds Smoky et Smoky Braise, logo, GRUB, barre ; chrome : fond Smoky Chrome")
 
 
 if __name__ == "__main__":

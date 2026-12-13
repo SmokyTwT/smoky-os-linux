@@ -5,7 +5,7 @@
 # Forcer une nouvelle application :  rm ~/.config/smoky/theme-v3 puis se reconnecter.
 set -u
 # police système : liquide par défaut, une seule fois par compte (ensuite c'est le choix fait dans Helper)
-[ -s "${XDG_CONFIG_HOME:-$HOME/.config}/smoky/police" ] || /usr/libexec/smoky/police liquide >/dev/null 2>&1
+[ -s "${XDG_CONFIG_HOME:-$HOME/.config}/smoky/police" ] || /usr/libexec/smoky/police fumee >/dev/null 2>&1
 
 marque="${XDG_CONFIG_HOME:-$HOME/.config}/smoky/theme-v3"
 [ -e "$marque" ] && exit 0

@@ -78,6 +78,22 @@ jobs:
             python3 /tests/clavier/uhid_reel.py | tee /tmp/clavier.txt
           { echo '### Clavier Inateck (vrai noyau, faux clavier)'; echo '```'; cat /tmp/clavier.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
 
+      - name: Menu de démarrage avec Secure Boot (informatif)
+        continue-on-error: true
+        run: |
+          sudo apt-get install -y -q qemu-system-x86 ovmf python3-pil >/dev/null 2>&1 || true
+          sudo bash tests/grub/demarrage-sb.sh localhost/smoky-os:build /tmp/grub-sb | tee /tmp/grub-sb.txt
+          { echo '### Menu de démarrage (Secure Boot, shim et GRUB de Fedora)'; echo '```'; cat /tmp/grub-sb.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Captures du menu de démarrage
+        if: always()
+        continue-on-error: true
+        uses: actions/upload-artifact@v4
+        with:
+          name: menu-demarrage
+          path: /tmp/grub-sb
+          if-no-files-found: ignore
+
       - name: Inventaire des applications (informatif)
         run: |
           sudo podman run --rm --network=none -v "$PWD/tests:/tests:ro" localhost/smoky-os:build \
