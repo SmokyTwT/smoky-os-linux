@@ -132,6 +132,22 @@ class Reparation(unittest.TestCase):
         self.assertEqual(self.reparer(b"")[0], 0)
 
 
+class Regle(unittest.TestCase):
+    """La règle udev doit donner à udev-hid-bpf le vrai chemin du clavier. « $sys_path » n'existe pas
+    pour udev (il lit « $sys » puis « _path » → « /sys_path ») : c'est ce qui a empêché le correctif
+    de se charger sur le Z13 en 0.41."""
+    REGLE = Path(os.environ.get("SMOKY_REGLE_INATECK", ROOT / "system/usr/lib/udev/rules.d/82-smoky-inateck.rules"))
+
+    def test_chemin_du_peripherique(self):
+        r = self.REGLE.read_text()
+        self.assertNotIn("$sys_path", r)
+        self.assertIn("$sys$devpath", r)
+        import re
+        for var in re.findall(r"\$([a-z_]+)", r):
+            self.assertIn(var, {"sys", "devpath", "kernel", "env", "attr", "driver", "name", "id", "number", "major", "minor", "result", "parent", "links", "root", "devnode", "tempnode"},
+                          f"substitution udev inconnue : ${var}")
+
+
 class Objet(unittest.TestCase):
     def test_objet_bpf_present(self):
         o = OBJ.read_bytes()

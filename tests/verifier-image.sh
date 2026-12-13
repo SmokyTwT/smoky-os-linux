@@ -202,7 +202,7 @@ if [[ -d /tests/nas ]]; then
   fi
 fi
 if [[ -d /tests/clavier ]]; then
-  if (cd "$tmp" && SMOKY_HID_BPF_SRC=/usr/src/smoky-hid-bpf SMOKY_HID_BPF_OBJ=/usr/lib/firmware/hid/bpf/smoky-inateck-kb01105.bpf.o \
+  if (cd "$tmp" && SMOKY_REGLE_INATECK=/usr/lib/udev/rules.d/82-smoky-inateck.rules SMOKY_HID_BPF_SRC=/usr/src/smoky-hid-bpf SMOKY_HID_BPF_OBJ=/usr/lib/firmware/hid/bpf/smoky-inateck-kb01105.bpf.o \
         PYTHONDONTWRITEBYTECODE=1 timeout 120 python3 -m unittest discover -s /tests/clavier) >"$tmp/log-clavier" 2>&1; then
     ok "clavier Inateck : $(grep -o 'Ran [0-9]* tests' "$tmp/log-clavier")$(grep -o 'skipped=[0-9]*' "$tmp/log-clavier" | sed 's/^/, /')"
   else
