@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=SMOKY Moniteur
+GenericName=Moniteur système
+Comment=Processeur, mémoire, consommation, températures, ventilateurs et carte RTX en direct
+Exec=smoky-moniteur
+Icon=smoky-moniteur
+Terminal=false
+Categories=System;Monitor;
+Keywords=moniteur;système;processeur;cpu;mémoire;ram;batterie;watts;température;ventilateur;gpu;rtx;
+StartupNotify=true

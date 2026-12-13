@@ -1,0 +1,4 @@
+#!/usr/bin/sh
+# SMOKY Moniteur : processeur, mémoire, watts, températures, ventilateurs, RTX (lecture seule)
+export PYTHONPATH=/usr/lib/smoky-moniteur${PYTHONPATH:+:$PYTHONPATH}
+exec /usr/bin/python3 -m smoky_moniteur.app "$@"

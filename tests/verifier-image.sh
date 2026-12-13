@@ -95,7 +95,8 @@ check "services NVIDIA calmes en mode Éco"    bash -c 'grep -q "ConditionPathEx
 check "SMOKY NAS installé (rclone, trousseau)" bash -c 'test -x /usr/bin/smoky-nas && command -v rclone >/dev/null && command -v secret-tool >/dev/null && test -s /usr/share/applications/smoky-nas.desktop && test -s /usr/lib/systemd/user/smoky-nas-sync.timer'
 check "Claude Code (lanceur, install. officielle)" bash -c 'test -x /usr/bin/smoky-claude && grep -q "claude.ai/install.sh" /usr/bin/smoky-claude && test -s /usr/share/applications/smoky-claude.desktop'
 check "applis tierces au 1er démarrage (Epic)" bash -c 'test -x /usr/libexec/smoky/applis && systemctl is-enabled smoky-applis.timer | grep -q enabled && grep -q "applis=(com.epicgames.launcher)" /usr/libexec/smoky/applis'
-check "icônes chrome Steam, Epic, NAS, Claude"  bash -c 'for n in steam com.valvesoftware.Steam com.epicgames.launcher smoky-nas smoky-claude; do grep -q "data:image/png;base64" /usr/share/icons/Smoky/apps/scalable/$n.svg || exit 1; done'
+check "SMOKY Moniteur installé"            bash -c 'test -x /usr/bin/smoky-moniteur && test -s /usr/share/applications/smoky-moniteur.desktop && smoky-moniteur --texte | grep -q "^Processeur"'
+check "icônes chrome Steam, Epic, NAS, Claude, Moniteur"  bash -c 'for n in steam com.valvesoftware.Steam com.epicgames.launcher smoky-nas smoky-claude smoky-moniteur; do grep -q "data:image/png;base64" /usr/share/icons/Smoky/apps/scalable/$n.svg || exit 1; done'
 if rpm -q steam >/dev/null 2>&1; then echo "  ok    Steam inclus dans l'image ($(rpm -q steam))"
 else echo "  info  Steam pas dans l'image : installé depuis Flathub au premier démarrage"; fi
 check "mises à jour automatiques activées"   bash -c 'systemctl is-enabled smoky-maj-auto.timer | grep -q enabled'
@@ -196,6 +197,14 @@ if [[ -d /tests/nas ]]; then
     ok "SMOKY NAS : $(grep -o 'Ran [0-9]* tests' "$tmp/log-nas")"
   else
     ko "SMOKY NAS : tests"; tail -30 "$tmp/log-nas"
+  fi
+fi
+if [[ -d /tests/moniteur ]]; then
+  if (cd "$tmp" && HOME="$tmp" SMOKY_MONITEUR_LIB=/usr/lib/smoky-moniteur QT_QPA_PLATFORM=offscreen PYTHONDONTWRITEBYTECODE=1 \
+        timeout 180 python3 -m unittest discover -s /tests/moniteur) >"$tmp/log-moniteur" 2>&1; then
+    ok "SMOKY Moniteur : $(grep -o 'Ran [0-9]* tests' "$tmp/log-moniteur")"
+  else
+    ko "SMOKY Moniteur : tests"; tail -30 "$tmp/log-moniteur"
   fi
 fi
 if [[ -d /tests/visionneuse ]]; then

@@ -1,0 +1,300 @@
+// SMOKY Moniteur : ce que fait le Z13 en ce moment, style SMOKY.
+// Ligne du haut : 4 grands chiffres en chrome (processeur, mémoire, énergie, chaleur) avec leur courbe sur 2 min.
+// Dessous : cartes graphiques (la RTX endormie ou réveillée), capteurs, programmes les plus actifs.
+import QtQuick
+import QtQuick.Controls.Basic
+import QtQuick.Layouts
+import Smoky
+
+ApplicationWindow {
+    id: win
+    width: 1180
+    height: 760
+    minimumWidth: 820
+    minimumHeight: 560
+    visible: true
+    title: "SMOKY Moniteur"
+    color: Theme.bg
+
+    readonly property var d: moniteur.donnees
+    readonly property bool beast: d.mode === "BEAST"
+    readonly property color accent: beast ? Theme.ember : Theme.glacier
+
+    function go(n) { return n === undefined || n === null ? "" : (n / 1073741824).toFixed(1).replace(".", ",") + " Go" }
+    function chiffre(v, dec) { return v === undefined || v === null ? "—" : Number(v).toFixed(dec || 0).replace(".", ",") }
+    function couleurChaleur(t) { return t >= 90 ? Theme.ember : (t >= 75 ? Theme.amber : Theme.mint) }
+
+    // ---------------------------------------------------------------- courbe sur 2 minutes
+    component Courbe: Canvas {
+        id: cb
+        property var valeurs: []
+        property real maxi: 100
+        property color teinte: win.accent
+        onValeursChanged: requestPaint()
+        onPaint: {
+            const c = getContext("2d")
+            c.reset()
+            const v = valeurs || []
+            if (v.length < 2) return
+            const m = Math.max(maxi, Math.max.apply(null, v))
+            const pas = width / 119
+            const x0 = width - (v.length - 1) * pas
+            c.beginPath()
+            for (let i = 0; i < v.length; i++) {
+                const x = x0 + i * pas, y = height - 2 - (height - 4) * v[i] / m
+                if (i === 0) c.moveTo(x, y); else c.lineTo(x, y)
+            }
+            c.lineWidth = 2
+            c.lineJoin = "round"
+            const g = c.createLinearGradient(0, 0, 0, height)
+            g.addColorStop(0, "#FFFFFF"); g.addColorStop(0.5, teinte); g.addColorStop(1, "#62656D")
+            c.strokeStyle = g
+            c.stroke()
+            c.lineTo(width, height); c.lineTo(x0, height); c.closePath()
+            const f = c.createLinearGradient(0, 0, 0, height)
+            f.addColorStop(0, Qt.rgba(teinte.r, teinte.g, teinte.b, 0.22)); f.addColorStop(1, Qt.rgba(teinte.r, teinte.g, teinte.b, 0))
+            c.fillStyle = f
+            c.fill()
+        }
+    }
+
+    // ---------------------------------------------------------------- grande tuile chiffrée
+    component Tuile: Glass {
+        id: t
+        property string titre
+        property string valeur
+        property string unite
+        property string detail
+        property var histo: []
+        property real maxi: 100
+        property color teinte: win.accent
+        Layout.fillWidth: true
+        Layout.preferredHeight: 190
+        ColumnLayout {
+            anchors.fill: parent; anchors.margins: Theme.space4
+            spacing: 2
+            Caption { text: t.titre }
+            RowLayout {
+                spacing: 6
+                ChromeText { objectName: "valeur"; text: t.valeur; pixelSize: 48; warm: win.beast; Accessible.name: t.titre + " " + t.valeur + " " + t.unite }
+                Text { text: t.unite; color: Theme.dim; font.family: Theme.display; font.pixelSize: 18; Layout.alignment: Qt.AlignBottom; Layout.bottomMargin: 8 }
+            }
+            Text { text: t.detail; color: Theme.dim; font.family: Theme.text; font.pixelSize: Theme.sizeSmall; elide: Text.ElideRight; Layout.fillWidth: true }
+            Courbe { Layout.fillWidth: true; Layout.fillHeight: true; valeurs: t.histo; maxi: t.maxi; teinte: t.teinte }
+        }
+    }
+
+    // ---------------------------------------------------------------- barre du haut
+    header: Rectangle {
+        height: 64
+        color: Theme.bar
+        Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: Theme.stroke }
+        RowLayout {
+            anchors.fill: parent
+            anchors.leftMargin: 16; anchors.rightMargin: 16
+            spacing: 10
+            Image {
+                source: logoUrl; visible: logoUrl !== ""
+                Layout.preferredHeight: 48; Layout.preferredWidth: 84
+                fillMode: Image.PreserveAspectFit; smooth: true; mipmap: true
+            }
+            ChromeText { objectName: "nomAppli"; text: "moniteur"; pixelSize: 34; Layout.alignment: Qt.AlignVCenter; Accessible.name: "moniteur" }
+            Item { Layout.fillWidth: true }
+            Rectangle {
+                visible: d.mode !== undefined && d.mode !== ""
+                radius: 14; height: 28; width: modeTxt.implicitWidth + 24
+                color: Theme.alpha(win.accent, 0.12); border.color: Theme.alpha(win.accent, 0.5)
+                Text { id: modeTxt; anchors.centerIn: parent; text: d.mode || ""; color: win.accent; font.family: Theme.display; font.pixelSize: 13; font.letterSpacing: 2; font.weight: Font.DemiBold }
+            }
+            Text {
+                objectName: "alimentation"
+                text: d.secteur ? "⚡ secteur" : "batterie"
+                color: Theme.dim; font.family: Theme.text; font.pixelSize: Theme.sizeBody
+            }
+        }
+    }
+
+    ColumnLayout {
+        anchors.fill: parent
+        anchors.margins: Theme.space6
+        spacing: Theme.space4
+
+        // ============================================================ chiffres
+        RowLayout {
+            Layout.fillWidth: true
+            spacing: Theme.space4
+            Tuile {
+                objectName: "tuileCpu"
+                titre: "PROCESSEUR"
+                valeur: chiffre(d.cpu ? d.cpu.total : null); unite: "%"
+                detail: d.cpu && d.cpu.mhz ? (d.cpu.mhz / 1000).toFixed(1).replace(".", ",") + " GHz · " + d.cpu.coeurs.length + " cœurs" : ""
+                histo: d.histo ? d.histo.cpu : []
+            }
+            Tuile {
+                objectName: "tuileMemoire"
+                titre: "MÉMOIRE"
+                valeur: chiffre(d.memoire ? d.memoire.pourcent : null); unite: "%"
+                detail: d.memoire ? go(d.memoire.utilise) + " sur " + go(d.memoire.total) : ""
+                histo: d.histo ? d.histo.memoire : []
+            }
+            Tuile {
+                objectName: "tuileEnergie"
+                titre: d.secteur ? "ÉNERGIE · SECTEUR" : "ÉNERGIE · BATTERIE"
+                valeur: d.batterie && d.batterie.watts !== null ? chiffre(d.batterie.watts, 1) : "—"; unite: "W"
+                detail: d.batterie ? d.batterie.pourcent + " %" + (d.batterie.reste ? " · " + d.batterie.reste + (d.batterie.etat === "Charging" ? " avant la fin de charge" : " restantes") : "")
+                                     + (d.batterie.limite && d.batterie.limite < 100 ? " · limite " + d.batterie.limite + " %" : "") : "pas de batterie"
+                histo: d.histo ? d.histo.watts : []
+                maxi: 20
+                teinte: Theme.mint
+            }
+            Tuile {
+                objectName: "tuileChaleur"
+                titre: "CHALEUR"
+                valeur: chiffre(d.chaleur); unite: "°C"
+                detail: d.capteurs && d.capteurs.temperatures.length ? "le plus chaud : " + d.capteurs.temperatures[0].nom : ""
+                histo: d.histo ? d.histo.chaleur : []
+                teinte: couleurChaleur(d.chaleur || 0)
+            }
+        }
+
+        // ============================================================ détails
+        RowLayout {
+            Layout.fillWidth: true
+            Layout.fillHeight: true
+            spacing: Theme.space4
+
+            ColumnLayout {
+                Layout.fillWidth: false
+                Layout.preferredWidth: 360
+                Layout.maximumWidth: 360
+                Layout.fillHeight: true
+                spacing: Theme.space4
+
+                Glass {
+                    Layout.fillWidth: true
+                    Layout.preferredHeight: gpuCol.implicitHeight + 2 * Theme.space4
+                    ColumnLayout {
+                        id: gpuCol
+                        anchors.fill: parent; anchors.margins: Theme.space4
+                        spacing: Theme.space2
+                        Caption { text: "CARTES GRAPHIQUES" }
+                        Repeater {
+                            model: d.cartes || []
+                            RowLayout {
+                                objectName: "carte"
+                                Layout.fillWidth: true; spacing: 10
+                                Rectangle {
+                                    width: 10; height: 10; radius: 5
+                                    color: modelData.eveillee ? (modelData.nom.indexOf("RTX") >= 0 ? Theme.ember : Theme.mint) : Theme.faint
+                                }
+                                Text { text: modelData.nom; color: Theme.ink; font.family: Theme.text; font.pixelSize: Theme.sizeBody; Layout.fillWidth: true }
+                                Text {
+                                    color: Theme.dim; font.family: Theme.text; font.pixelSize: Theme.sizeSmall
+                                    text: !modelData.eveillee ? "endormie · 0 W"
+                                          : modelData.charge !== undefined && modelData.charge !== null ? modelData.charge + " %" + (modelData.degres ? " · " + modelData.degres + " °C" : "")
+                                          : modelData.mhz ? modelData.mhz + " MHz" : "active"
+                                }
+                            }
+                        }
+                        Text {
+                            Layout.fillWidth: true; wrapMode: Text.WordWrap
+                            visible: (d.cartes || []).some(c => c.nom.indexOf("RTX") >= 0 && !c.eveillee)
+                            text: "La RTX dort tant qu'aucun jeu ne la demande : le Moniteur ne la réveille jamais."
+                            color: Theme.faint; font.family: Theme.text; font.pixelSize: Theme.sizeSmall
+                        }
+                    }
+                }
+
+                Glass {
+                    Layout.fillWidth: true
+                    Layout.fillHeight: true
+                    ColumnLayout {
+                        anchors.fill: parent; anchors.margins: Theme.space4
+                        spacing: Theme.space2
+                        Caption { text: "CAPTEURS" }
+                        Repeater {
+                            model: d.capteurs ? d.capteurs.temperatures : []
+                            RowLayout {
+                                Layout.fillWidth: true
+                                Text { text: modelData.nom; color: Theme.ink; font.family: Theme.text; font.pixelSize: Theme.sizeBody; Layout.fillWidth: true }
+                                Text { text: modelData.degres + " °C"; color: couleurChaleur(modelData.degres); font.family: Theme.display; font.pixelSize: Theme.sizeBody }
+                            }
+                        }
+                        Repeater {
+                            model: d.capteurs ? d.capteurs.ventilateurs : []
+                            RowLayout {
+                                Layout.fillWidth: true
+                                Text { text: modelData.nom; color: Theme.ink; font.family: Theme.text; font.pixelSize: Theme.sizeBody; Layout.fillWidth: true }
+                                Text { text: modelData.trmin > 0 ? modelData.trmin + " tr/min" : "à l'arrêt"; color: Theme.dim; font.family: Theme.display; font.pixelSize: Theme.sizeBody }
+                            }
+                        }
+                        Rectangle { Layout.fillWidth: true; height: 1; color: Theme.stroke }
+                        RowLayout {
+                            Layout.fillWidth: true
+                            Text { text: "Disque"; color: Theme.ink; font.family: Theme.text; font.pixelSize: Theme.sizeBody; Layout.fillWidth: true }
+                            Text { text: d.disque ? go(d.disque.utilise) + " / " + go(d.disque.total) : ""; color: Theme.dim; font.family: Theme.display; font.pixelSize: Theme.sizeBody }
+                        }
+                        Rectangle {
+                            Layout.fillWidth: true; height: 6; radius: 3; color: Theme.track
+                            Rectangle { height: parent.height; radius: 3; width: parent.width * (d.disque ? d.disque.pourcent : 0) / 100; color: win.accent }
+                        }
+                        RowLayout {
+                            Layout.fillWidth: true
+                            visible: !!(d.batterie && d.batterie.sante)
+                            Text { text: "Santé de la batterie"; color: Theme.ink; font.family: Theme.text; font.pixelSize: Theme.sizeBody; Layout.fillWidth: true }
+                            Text { text: d.batterie && d.batterie.sante ? d.batterie.sante + " %" : ""; color: Theme.dim; font.family: Theme.display; font.pixelSize: Theme.sizeBody }
+                        }
+                        Item { Layout.fillHeight: true }
+                    }
+                }
+            }
+
+            // ======================================================== programmes
+            Glass {
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                ColumnLayout {
+                    anchors.fill: parent; anchors.margins: Theme.space4
+                    spacing: Theme.space2
+                    RowLayout {
+                        Layout.fillWidth: true
+                        Caption { text: "PROGRAMMES LES PLUS ACTIFS"; Layout.fillWidth: true }
+                        Caption { text: "PROCESSEUR"; Layout.preferredWidth: 110; horizontalAlignment: Text.AlignRight }
+                        Caption { text: "MÉMOIRE"; Layout.preferredWidth: 90; horizontalAlignment: Text.AlignRight }
+                    }
+                    ListView {
+                        id: liste
+                        objectName: "listeProcessus"
+                        Layout.fillWidth: true
+                        Layout.fillHeight: true
+                        clip: true
+                        interactive: false
+                        model: d.processus || []
+                        delegate: Item {
+                            width: liste.width
+                            height: 40
+                            Rectangle {
+                                anchors.left: parent.left; anchors.verticalCenter: parent.verticalCenter
+                                height: 30; radius: 10
+                                width: Math.max(0, parent.width - 200) * Math.min(1, modelData.cpu / 100)
+                                color: Theme.alpha(win.accent, 0.10)
+                                Behavior on width { NumberAnimation { duration: Theme.base } }
+                            }
+                            RowLayout {
+                                anchors.fill: parent; anchors.leftMargin: 10
+                                Text { text: modelData.nom; color: Theme.ink; font.family: Theme.text; font.pixelSize: Theme.sizeBody; elide: Text.ElideRight; Layout.fillWidth: true }
+                                Text { text: chiffre(modelData.cpu, 1) + " %"; color: modelData.cpu >= 50 ? Theme.amber : Theme.dim; font.family: Theme.display; font.pixelSize: Theme.sizeBody; Layout.preferredWidth: 110; horizontalAlignment: Text.AlignRight }
+                                Text { text: modelData.memoire >= 1073741824 ? go(modelData.memoire) : Math.round(modelData.memoire / 1048576) + " Mo"; color: Theme.dim; font.family: Theme.display; font.pixelSize: Theme.sizeBody; Layout.preferredWidth: 90; horizontalAlignment: Text.AlignRight }
+                            }
+                        }
+                    }
+                    Text {
+                        Layout.fillWidth: true
+                        text: "Mesuré chaque seconde · moyenne des watts sur 10 s"
+                        color: Theme.faint; font.family: Theme.text; font.pixelSize: Theme.sizeSmall
+                    }
+                }
+            }
+        }
+    }
+}
