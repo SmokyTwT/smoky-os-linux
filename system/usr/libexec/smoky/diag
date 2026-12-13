@@ -156,7 +156,8 @@ rapport() {
   rubrique "Services en échec : leur journal"
   echo "(connus : systemd-remount-fs échoue toujours sur une racine composefs en lecture seule, sans effet ;"
   echo " bootloader-update refuse de mettre à jour le chargeur tant que le micrologiciel n'a pas le certificat"
-  echo " Microsoft UEFI CA 2023 — le démarrage actuel n'est pas touché)"
+  echo " Microsoft UEFI CA 2023 — le démarrage actuel n'est pas touché ;"
+  echo " systemd-tmpfiles « /home, /srv, /root already exists » : ce sont des liens sur une image ostree, normal)"
   for u in $(systemctl --failed --no-legend --plain 2>/dev/null | awk '{print $1}' | head -5) dracut-pre-udev.service; do
     echo "-- $u --"
     cmd 10 journalctl -b -u "$u" --no-pager -o short-monotonic -n 8 | grep -v '^-- ' | cut -c1-220
@@ -165,12 +166,49 @@ rapport() {
   img="/usr/lib/modules/$(uname -r)/initramfs.img"
   if [ -r "$img" ] && command -v lsinitrd >/dev/null; then
     timeout 30 lsinitrd "$img" 2>/dev/null | grep -oE '(nvidia[a-z_-]*|i915|xe)\.ko[^ ]*' | sort -u | tr '\n' ' '; echo
-  else echo "(initrd illisible)"; fi
+  else echo "(lisible seulement par l'administrateur ; l'absence de NVIDIA est vérifiée à la construction de l'image)"; fi
+  # Que fait le noyau pendant dracut-pre-udev (≈ 5 s) ? Messages entre son début et sa fin.
+  echo "-- noyau pendant dracut-pre-udev --"
+  deb=$(journalctl -b -u dracut-pre-udev.service -o short-monotonic --no-pager 2>/dev/null | grep -m1 Starting | grep -oE '^\[ *[0-9.]+' | tr -d '[ ')
+  fin=$(journalctl -b -u dracut-pre-udev.service -o short-monotonic --no-pager 2>/dev/null | grep -m1 Finished | grep -oE '^\[ *[0-9.]+' | tr -d '[ ')
+  if [ -n "$deb" ] && [ -n "$fin" ]; then
+    journalctl -b -o short-monotonic --no-pager 2>/dev/null \
+      | awk -v a="$deb" -v b="$fin" '{t=$0; sub(/^\[ */,"",t); sub(/\].*/,"",t); if (t+0>=a && t+0<=b) print}' \
+      | grep -v 'dracut-pre-udev' | cut -c1-170 | head -25
+  else echo "(pas de mesure)"; fi
 
   rubrique "Programmes plantés (7 derniers jours)"
-  cmd 10 coredumpctl list --since=-7d --no-pager --no-legend 2>/dev/null | awk '{print $2, $3, $NF}' | tail -15
-  echo "-- veilles et réveils --"
-  cmd 10 journalctl -b --no-pager -o short-monotonic -g 'PM: suspend (entry|exit)|smoky-lecteur-sd|lecteur' | tail -10 | cut -c1-160
+  # date, programme, signal ; regroupés (un même plantage en rafale = une ligne avec ×N)
+  if command -v coredumpctl >/dev/null; then
+    timeout 10 coredumpctl list --since=-7d --no-pager --json=short 2>/dev/null | python3 -c '
+import json, sys, time, collections
+try:
+    d = json.load(sys.stdin)
+except ValueError:
+    d = []
+c = collections.Counter()
+for e in d:
+    quand = time.strftime("%Y-%m-%d %H:%M", time.localtime(e.get("time", 0) / 1e6))
+    c[(quand, (e.get("exe") or "?").rsplit("/", 1)[-1], e.get("sig") or "")] += 1
+for (q, exe, sig), n in sorted(c.items())[-20:]:
+    print(q, exe, "signal %s" % sig if sig else "", "×%d" % n if n > 1 else "")
+if not d:
+    print("(aucun)")'
+  else echo "(coredumpctl absent)"; fi
+  echo "-- veilles et réveils (7 derniers jours) --"
+  timeout 15 journalctl --since=-7d --no-pager -o short-iso -g 'PM: suspend (entry|exit)|smoky-lecteur-sd' 2>/dev/null \
+    | grep -v '^-- ' | tail -12 | cut -c1-160
+  [ "${PIPESTATUS[0]}" = 0 ] || echo "(aucune veille dans le journal)"
+
+  rubrique "Lecteur microSD"
+  for d in /sys/bus/pci/devices/*; do
+    [ "$(cat "$d/vendor" 2>/dev/null)" = "0x10ec" ] || continue
+    case "$(cat "$d/class" 2>/dev/null)" in 0xff00*) ;; *) continue ;; esac
+    pil=$( [ -L "$d/driver" ] && basename "$(readlink "$d/driver")" || echo "AUCUN (lecteur bloqué)")
+    echo "${d##*/}  Realtek $(cat "$d/device" 2>/dev/null)  pilote=$pil"
+  done
+  ls /sys/class/mmc_host 2>/dev/null | sed 's/^/hôte : /'
+  cmd 5 lsblk -dno NAME,SIZE,RM,TRAN | grep -E '^mmcblk' | sed 's/^/carte : /' || true
 
   rubrique "Erreurs depuis le démarrage (30 dernières)"
   cmd 20 journalctl -b -p err --no-pager -o short-monotonic | tail -30 | sed -E "s/^(\[[^]]*\]) $(hostname -s 2>/dev/null) /\1 /"

@@ -48,6 +48,7 @@ CACHER = {
     "org.kde.filelight.desktop": "occupation du disque (outil technique)",
     "org.kde.plasma-welcome.desktop": "accueil KDE",
     "org.kde.khelpcenter.desktop": "aide KDE",
+    "org.kde.plasma-systemmonitor.desktop": "remplacé par SMOKY Moniteur (reste lançable par son nom)",
 }
 
 # .desktop → (nom, icône ou None)
@@ -56,7 +57,6 @@ RENOMMER = {
     "systemsettings.desktop": ("Paramètres", "preferences-system"),
     "org.kde.kate.desktop": ("Éditeur de texte", None),
     "org.kde.spectacle.desktop": ("Capture d'écran", None),
-    "org.kde.plasma-systemmonitor.desktop": ("Moniteur système", None),
     "org.kde.discover.desktop": ("Logithèque", None),
     "org.kde.kdeconnect.app.desktop": ("Téléphone (KDE Connect)", None),
 }
