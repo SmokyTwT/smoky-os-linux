@@ -93,9 +93,13 @@ int smoky_inateck_rdesc(unsigned long long *ctx)
 	struct hid_bpf_ctx *hctx = (struct hid_bpf_ctx *)ctx[0];
 	__u8 *data = hid_bpf_get_data(hctx, 0, RDESC_MAX);
 	__s32 taille = hctx->size;
+	int n;
 
 	if (!data || taille <= 0 || taille > RDESC_MAX)
 		return 0;
+	n = inateck_mode_souris(data, (unsigned int)taille);
+	if (n)
+		return n;                        /* pavé de précision incomplet retiré : la souris prend le relais */
 	return rdesc_reparer(data, (unsigned int)taille, 1);
 }
 

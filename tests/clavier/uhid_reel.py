@@ -72,7 +72,8 @@ def main():
     if not Path(OBJ).exists():
         print(f"ÉCHEC : {OBJ} absent")
         return 1
-    rdesc = couper_comme_le_z13(clavier_et_pave())
+    vrai = Path(__file__).resolve().parent / "inateck-kb01105-512.hex"
+    rdesc = bytes.fromhex(vrai.read_text().strip()) if vrai.exists() else couper_comme_le_z13(clavier_et_pave())
     fd = os.open("/dev/uhid", os.O_RDWR | os.O_NONBLOCK)
     stop = threading.Event()
     threading.Thread(target=repondre, args=(fd, stop), daemon=True).start()
@@ -102,9 +103,13 @@ def main():
             time.sleep(0.2)
         taille = len(Path(dev2, "report_descriptor").read_bytes()) if Path(dev2, "report_descriptor").exists() else -1
         print(f"avec correctif : pilote={apres or 'AUCUN'}  descripteur={taille} octets")
+        noms = sorted(Path(p).read_text().strip() for p in glob.glob(dev2 + "/input/input*/name"))
+        print("périphériques créés : " + ", ".join(noms))
         if avant is None and apres:
             print("OK : le descripteur coupé est réparé et le clavier reçoit un pilote")
-            code = 0
+            code = 0 if not vrai.exists() or any("Mouse" in n for n in noms) else 1
+            if code:
+                print("ÉCHEC : pas de souris (le pavé tactile ne marcherait pas)")
         elif avant:
             print("NON CONCLUANT : ce noyau accepte déjà le descripteur coupé")
             code = 0

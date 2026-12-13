@@ -21,7 +21,8 @@ int main(void) {
     static unsigned char d[RDESC_MAX + 64];
     unsigned int n = 0, x;
     while (n < RDESC_MAX && scanf("%2x", &x) == 1) d[n++] = (unsigned char)x;
-    int r = rdesc_reparer(d, n, 1);
+    int r = inateck_mode_souris(d, n);
+    if (!r) r = rdesc_reparer(d, n, 1);
     printf("%d\n", r);
     for (int i = 0; i < (r ? r : (int)n); i++) printf("%02x", d[i]);
     printf("\n");
@@ -127,6 +128,19 @@ class Reparation(unittest.TestCase):
         d = bytes.fromhex("05010906a101") + bytes.fromhex("fe0a01") + bytes(4)   # élément long de 10 octets coupé
         taille, rep = self.reparer(d)
         self.assertEqual(rep, bytes.fromhex("05010906a101c0"))
+
+    def test_vrai_inateck_mode_souris(self):
+        """Vrai descripteur du KB01105 (relevé sur le Z13) : pavé de précision incomplet retiré,
+        clavier, multimédia et souris gardés, collections équilibrées."""
+        d = bytes.fromhex((Path(__file__).parent / "inateck-kb01105-512.hex").read_text().strip())
+        self.assertEqual(len(d), 512)
+        self.assertIsNone(items(d))
+        taille, rep = self.reparer(d)
+        self.assertEqual(taille, 231)
+        self.assertEqual(items(rep), 0)
+        self.assertIn(bytes.fromhex("05010906a1018501"), rep)      # clavier
+        self.assertIn(bytes.fromhex("05010902a1018502"), rep)      # souris (le pavé en mode souris)
+        self.assertNotIn(bytes.fromhex("050d0905"), rep)           # pavé de précision incomplet retiré
 
     def test_vide(self):
         self.assertEqual(self.reparer(b"")[0], 0)

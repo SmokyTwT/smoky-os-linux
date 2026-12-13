@@ -108,4 +108,25 @@ static __always_inline int rdesc_reparer(unsigned char *d, unsigned int taille, 
 	return (int)fin;
 }
 
+/* Inateck KB01105 : son pavé tactile « de précision » (Windows, 4 doigts) commence à l'octet 231 et
+ * sa fin est perdue dans la coupure (nombre de doigts, réglage du mode tactile) : inutilisable.
+ * Le descripteur décrit aussi une souris complète (rapport 2 : boutons, X/Y, molette), le mode dans
+ * lequel le pavé démarre tant qu'on ne le bascule pas en tactile. On coupe donc juste avant le pavé
+ * de précision : clavier, touches multimédia et souris restent, tous complets.
+ * Renvoie 231 si la signature est exactement là, 0 sinon (autre clavier, autre micrologiciel). */
+#define INATECK_PAVE 231
+static __always_inline int inateck_mode_souris(const unsigned char *d, unsigned int taille)
+{
+	if (taille < INATECK_PAVE + 8 || taille > RDESC_MAX)
+		return 0;
+	if (d[INATECK_PAVE] != 0x05 || d[INATECK_PAVE + 1] != 0x0D ||      /* Usage Page (Digitizer) */
+	    d[INATECK_PAVE + 2] != 0x09 || d[INATECK_PAVE + 3] != 0x05 ||  /* Usage (Touch Pad) */
+	    d[INATECK_PAVE + 4] != 0xA1 || d[INATECK_PAVE + 5] != 0x01 ||  /* Collection (Application) */
+	    d[INATECK_PAVE + 6] != 0x85 || d[INATECK_PAVE + 7] != 0x06)    /* Report ID 6 */
+		return 0;
+	if (d[162] != 0x05 || d[163] != 0x01 || d[164] != 0x09 || d[165] != 0x02)  /* la souris est bien là */
+		return 0;
+	return INATECK_PAVE;
+}
+
 #endif
