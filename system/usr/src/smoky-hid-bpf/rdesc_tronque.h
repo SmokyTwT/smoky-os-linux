@@ -26,30 +26,43 @@
 #define BOUCLE(n, max) for ((n) = 0; (n) < (max); (n)++)
 #endif
 
-/* Renvoie la nouvelle taille si le descripteur est réparé (et l'écrit si ecrire), 0 s'il est complet. */
+/* Renvoie la nouvelle taille si le descripteur est réparé (et l'écrit si ecrire), 0 s'il est complet.
+ *
+ * Forme choisie pour le vérificateur du noyau : une seule boucle sur les octets (n vient de l'itérateur,
+ * donc d[n] est toujours dans les bornes), avec un compteur « reste » d'octets à sauter. Aucun index
+ * calculé à partir du contenu : le vérificateur converge en quelques passages.
+ */
 static __always_inline int rdesc_reparer(unsigned char *d, unsigned int taille, int ecrire)
 {
-	unsigned int i = 0, fin = 0, prof = 0, prof_fin = 0, suivant, t, k, idx;
+	unsigned int reste = 0, lire_longueur = 0, prof = 0, debut = 0, prof_debut = 0, k, idx;
 	int n;
-	unsigned char b;
+	unsigned char b, t;
 
 	if (taille == 0 || taille > RDESC_MAX)
 		return 0;
 
 	BOUCLE(n, RDESC_MAX) {
-		if (i >= taille || i > RDESC_MAX - 1)
+		if ((unsigned int)n >= taille)
 			break;
-		b = d[i & (RDESC_MAX - 1)];
-		if (b == 0xFE) {                       /* élément long : FE, longueur, étiquette, données */
-			if (i + 1 >= taille || i + 1 > RDESC_MAX - 1)
-				break;
-			suivant = i + 3 + d[(i + 1) & (RDESC_MAX - 1)];
-		} else {                               /* élément court : 0, 1, 2 ou 4 octets de données */
-			t = b & 3;
-			suivant = i + 1 + (t == 3 ? 4 : t);
+		b = d[n];
+		if (lire_longueur) {                   /* 2e octet d'un élément long : sa longueur */
+			lire_longueur = 0;
+			reste = 1 + b;                 /* étiquette + données */
+			continue;
 		}
-		if (suivant > taille)                  /* élément coupé : on s'arrête avant lui */
-			break;
+		if (reste) {                           /* octet de données de l'élément en cours */
+			reste--;
+			continue;
+		}
+		/* préfixe d'un nouvel élément */
+		debut = n;
+		prof_debut = prof;
+		if (b == 0xFE) {
+			lire_longueur = 1;
+			continue;
+		}
+		t = b & 3;
+		reste = t == 3 ? 4 : t;
 		if ((b & 0xFC) == 0xA0) {              /* Collection */
 			if (prof < PROFONDEUR_MAX)
 				prof++;
@@ -57,26 +70,24 @@ static __always_inline int rdesc_reparer(unsigned char *d, unsigned int taille, 
 			if (prof > 0)
 				prof--;
 		}
-		i = suivant;
-		fin = i;
-		prof_fin = prof;
 	}
 
-	if (fin == taille)                             /* complet : on n'y touche pas */
+	if (!reste && !lire_longueur)                  /* dernier élément complet : on n'y touche pas */
 		return 0;
-	if (fin + prof_fin > RDESC_MAX)
+	/* le dernier élément (à « debut ») est coupé : on le retire et on referme les collections */
+	if (debut + prof_debut > RDESC_MAX)
 		return 0;
 	if (ecrire) {
 		for (k = 0; k < PROFONDEUR_MAX; k++) {
-			if (k >= prof_fin)
+			if (k >= prof_debut)
 				break;
-			idx = fin + k;
+			idx = debut + k;
 			if (idx > RDESC_MAX - 1)
 				break;
 			d[idx] = 0xC0;
 		}
 	}
-	return (int)(fin + prof_fin);
+	return (int)(debut + prof_debut);
 }
 
 #endif

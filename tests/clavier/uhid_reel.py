@@ -86,8 +86,12 @@ def main():
         time.sleep(1.5)
         avant = pilote(dev)
         print(f"sans correctif : pilote={avant or 'AUCUN'}  (attendu : AUCUN, comme sur le Z13)")
-        r = subprocess.run(["udev-hid-bpf", "add", dev, OBJ], capture_output=True, text=True, timeout=60)
-        print((r.stdout + r.stderr).strip()[-1500:])
+        # journal détaillé (journal du vérificateur du noyau) si l'outil le permet
+        r = subprocess.run(["udev-hid-bpf", "--verbose", "add", dev, OBJ], capture_output=True, text=True, timeout=60)
+        if "unexpected argument" in r.stderr or "unrecognized" in r.stderr:
+            r = subprocess.run(["udev-hid-bpf", "add", dev, OBJ], capture_output=True, text=True, timeout=60)
+        sortie = (r.stdout + r.stderr).strip()
+        print(sortie[-1500:])
         fin = time.time() + 10
         apres = None
         while time.time() < fin:
@@ -106,6 +110,9 @@ def main():
             code = 0
         else:
             print("ÉCHEC : toujours aucun pilote après le correctif")
+            lignes = [l for l in sortie.splitlines() if "processed" in l or "verifier" in l.lower() or "libbpf" in l]
+            print("\n".join(lignes[-30:]))
+            print(subprocess.run(["udev-hid-bpf", "--help"], capture_output=True, text=True).stdout[:800])
         subprocess.run(["udev-hid-bpf", "remove", dev2], capture_output=True, timeout=30)
     finally:
         try:
