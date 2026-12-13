@@ -81,7 +81,9 @@ jobs:
       - name: Menu de démarrage avec Secure Boot (informatif)
         continue-on-error: true
         run: |
-          sudo apt-get install -y -q qemu-system-x86 ovmf python3-pil >/dev/null 2>&1 || true
+          sudo apt-get update -q >/dev/null 2>&1 || true
+          sudo apt-get install -y -q qemu-system-x86 ovmf python3-pil 2>&1 | tail -2 || true
+          ls /usr/share/OVMF/
           sudo bash tests/grub/demarrage-sb.sh localhost/smoky-os:build /tmp/grub-sb | tee /tmp/grub-sb.txt
           { echo '### Menu de démarrage (Secure Boot, shim et GRUB de Fedora)'; echo '```'; cat /tmp/grub-sb.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
 

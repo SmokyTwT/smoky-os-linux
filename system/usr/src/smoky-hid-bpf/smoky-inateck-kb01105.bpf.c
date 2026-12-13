@@ -104,12 +104,13 @@ struct hid_bpf_ops smoky_inateck = {
 	.hid_rdesc_fixup = (void *)smoky_inateck_rdesc,
 };
 
-/* Ne se charge que si le descripteur a la taille coupée observée sur le Z13 (512 octets) :
- * un futur micrologiciel du clavier au descripteur complet ne sera jamais touché. */
+/* Se charge quand le descripteur est illisible pour le noyau (vu vide : 0 octet, comme sur le Z13)
+ * ou fait la taille coupée (512 octets). Un futur micrologiciel au descripteur complet et lisible
+ * n'est pas concerné ; et même chargé, le correctif ne modifie jamais un descripteur complet. */
 SEC("syscall")
 int probe(struct hid_bpf_probe_args *ctx)
 {
-	ctx->retval = ctx->rdesc_size == 512 ? 0 : -EINVAL;
+	ctx->retval = (ctx->rdesc_size == 0 || ctx->rdesc_size == 512) ? 0 : -EINVAL;
 	return 0;
 }
 
