@@ -1,10 +1,40 @@
 #!/bin/sh
-# SMOKY OS : lecteur de cartes Realtek (rtsx_pci) du Z13.
-# Il ne se réveille pas (« pci_pm_resume returns -110 », diagnostic du Z13), ce qui fait rater la veille
-# (« Some devices failed to suspend »). On le décharge avant la veille et on le recharge au réveil.
-# Une carte microSD montée l'empêche d'être déchargé : dans ce cas rien ne change.
+# SMOKY OS : lecteur de cartes microSD Realtek (rtsx_pci) du Z13.
+# Au réveil, il ne répond plus (« pci_pm_resume returns -110 », puis « probe … failed with error -110 »
+# dans les rapports du Z13) : sans rien faire, la carte microSD n'est plus lue jusqu'au redémarrage.
+#   avant la veille : on décharge le pilote (une carte microSD montée l'en empêche : rien ne change alors)
+#   au réveil       : on recharge le pilote ; si le lecteur ne se lie pas, on le retire du bus PCI et on
+#                     refait une recherche (le lecteur repart de zéro, comme au démarrage), deux essais.
+# Journal : journalctl -b -t smoky-lecteur-sd
+SYS="${SMOKY_SYS:-/sys}"
+log() { echo "$*" | systemd-cat -t smoky-lecteur-sd 2>/dev/null || echo "$*"; }
+
+lecteurs() {   # adresses PCI des lecteurs Realtek de cartes (vendeur 10ec, classe 0xff00xx)
+  for d in "$SYS"/bus/pci/devices/*; do
+    [ "$(cat "$d/vendor" 2>/dev/null)" = "0x10ec" ] || continue
+    case "$(cat "$d/class" 2>/dev/null)" in 0xff00*) echo "${d##*/}" ;; esac
+  done
+}
+lie() { [ -e "$SYS/bus/pci/devices/$1/driver" ]; }
+
 case "$1" in
-  pre)  modprobe -r rtsx_pci_sdmmc rtsx_pci 2>/dev/null ;;
-  post) modprobe rtsx_pci 2>/dev/null ;;
+  pre)
+    modprobe -r rtsx_pci_sdmmc rtsx_pci 2>/dev/null
+    ;;
+  post)
+    modprobe rtsx_pci 2>/dev/null
+    for a in $(lecteurs); do
+      essai=1
+      while ! lie "$a" && [ "$essai" -le 2 ]; do
+        log "lecteur $a sans pilote après le réveil : remise à zéro (essai $essai)"
+        echo 1 > "$SYS/bus/pci/devices/$a/remove" 2>/dev/null
+        sleep 1
+        echo 1 > "$SYS/bus/pci/rescan" 2>/dev/null
+        sleep 2
+        essai=$((essai + 1))
+      done
+      if lie "$a"; then log "lecteur $a prêt"; else log "lecteur $a toujours sans pilote : il reviendra au redémarrage"; fi
+    done
+    ;;
 esac
 exit 0

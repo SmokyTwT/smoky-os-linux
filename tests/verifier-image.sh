@@ -281,6 +281,18 @@ if [[ -d /tests/diag ]]; then
 fi
 rm -rf "$tmp"
 
+# Veille : lecteur microSD remis en marche au réveil (faux /sys)
+tmp=$(mktemp -d)
+if [[ -d /tests/veille ]]; then
+  if (cd "$tmp" && SMOKY_SD_HOOK=/usr/lib/systemd/system-sleep/smoky-lecteur-sd PYTHONDONTWRITEBYTECODE=1 \
+        timeout 60 python3 -m unittest discover -s /tests/veille) >"$tmp/log" 2>&1; then
+    ok "lecteur microSD au réveil : $(grep -o 'Ran [0-9]* tests' "$tmp/log")"
+  else
+    ko "lecteur microSD au réveil : tests"; tail -20 "$tmp/log"
+  fi
+fi
+rm -rf "$tmp"
+
 # Applis tierces : Epic installé, Heroic retiré, Steam Flathub seulement sans Steam RPM
 tmp=$(mktemp -d)
 if [[ -d /tests/applis ]]; then

@@ -167,6 +167,11 @@ rapport() {
     timeout 30 lsinitrd "$img" 2>/dev/null | grep -oE '(nvidia[a-z_-]*|i915|xe)\.ko[^ ]*' | sort -u | tr '\n' ' '; echo
   else echo "(initrd illisible)"; fi
 
+  rubrique "Programmes plantés (7 derniers jours)"
+  cmd 10 coredumpctl list --since=-7d --no-pager --no-legend 2>/dev/null | awk '{print $2, $3, $NF}' | tail -15
+  echo "-- veilles et réveils --"
+  cmd 10 journalctl -b --no-pager -o short-monotonic -g 'PM: suspend (entry|exit)|smoky-lecteur-sd|lecteur' | tail -10 | cut -c1-160
+
   rubrique "Erreurs depuis le démarrage (30 dernières)"
   cmd 20 journalctl -b -p err --no-pager -o short-monotonic | tail -30 | sed -E "s/^(\[[^]]*\]) $(hostname -s 2>/dev/null) /\1 /"
 }
