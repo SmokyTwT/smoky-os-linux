@@ -1,0 +1,6 @@
+# SMOKY OS : Bluetooth allumé à chaque ouverture de session (clavier Inateck).
+# Par défaut KDE « se souvient » de l'état précédent et le remet parfois à éteint sans raison
+# (bug KDE 469119 : clé <adresse>_powered=false dans ~/.config/bluedevilglobalrc).
+# Tu peux toujours l'éteindre pendant la session ; ce réglage se change dans Paramètres > Bluetooth.
+[Global]
+launchState=enable

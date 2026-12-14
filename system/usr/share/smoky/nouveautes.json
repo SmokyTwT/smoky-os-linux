@@ -1,5 +1,12 @@
 [
   {
+    "version": "0.55",
+    "points": [
+      "Le Bluetooth s'allume à chaque ouverture de session : KDE le remettait parfois à éteint tout seul, et le clavier Inateck ne se reconnectait plus.",
+      "Démarrage plus court : un gros pilote de carte AMD, inutile sur le Z13, n'est plus chargé au démarrage. Le logo SMOKY apparaît donc plus tôt."
+    ]
+  },
+  {
     "version": "0.54",
     "points": [
       "Plus de message « error: no such device … bootmgfw.efi » en haut de l'écran au démarrage : le menu ne cherche plus Windows quand il n'est pas sur le PC.",

@@ -91,6 +91,8 @@ check "udisks (ouvrir clé USB / Windows)"    bash -c 'command -v udisksctl && c
 check "SMOKY BUDGET installé"                 bash -c 'test -x /usr/bin/smoky-budget && test -s /usr/share/applications/smoky-budget.desktop && test -s /usr/share/icons/hicolor/scalable/apps/smoky-budget.svg'
 check "pas de réglages NVIDIA X11 au démarrage" bash -c '! test -e /etc/xdg/autostart/nvidia-settings-load.desktop'
 check "initrd sans pilote NVIDIA (démarrage plus court)" bash -c 'for i in /usr/lib/modules/*/initramfs.img; do lsinitrd "$i" 2>/dev/null | grep -qE "/nvidia[a-z_-]*\.ko" && exit 1; done; exit 0'
+check "initrd sans amdgpu (étape pre-udev plus courte, écran de démarrage plus tôt)" bash -c '! lsinitrd /usr/lib/modules/*/initramfs.img 2>/dev/null | grep -qE "/amdgpu\.ko"'
+check "Bluetooth allumé à l'ouverture de session" grep -qx "launchState=enable" /etc/xdg/bluedevilglobalrc
 # Informatif : ce que fait l'étape dracut-pre-udev (~5 s sur le Z13, 3,4 s de calcul) : ses scripts et les
 # pilotes chargés de force (force_drivers est chargé à cette étape, avant udev).
 for i in /usr/lib/modules/*/initramfs.img; do

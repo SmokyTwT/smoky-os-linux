@@ -121,6 +121,12 @@ rapport() {
 
   rubrique "Bluetooth et claviers, souris, pavés tactiles"
   echo "Bluetooth : $(timeout 5 bluetoothctl show 2>/dev/null | grep -E 'Powered' | sed 's/^\s*//' || echo '?')"
+  echo "blocage radio : $(rfkill list bluetooth 2>/dev/null | grep -E 'blocked' | sed 's/^\s*//' | tr '\n' ' ')"
+  echo "réglage KDE à l'ouverture : $(grep -h '^launchState=' ~/.config/bluedevilglobalrc /etc/xdg/bluedevilglobalrc 2>/dev/null | head -1)" \
+       "· état mémorisé : $(grep -ho '_powered=[a-z]*' ~/.config/bluedevilglobalrc 2>/dev/null | cut -d= -f2 | tr '\n' ' ')"
+  echo "-- qui a éteint ou allumé le Bluetooth (ce démarrage) --"
+  timeout 10 journalctl -b --no-pager -o short-monotonic 2>/dev/null \
+    | grep -iE 'bluedevil|bluetoothd.*(power|Powered)|rfkill' | tail -6 | cut -c1-200
   echo "-- appareils connectés (noms seulement) --"
   timeout 5 bluetoothctl devices Connected 2>/dev/null | cut -d' ' -f3- || true
   echo "-- appareils HID (0003 = USB, 0005 = Bluetooth, 0018 = I2C) --"

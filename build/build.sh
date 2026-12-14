@@ -84,7 +84,7 @@ systemctl enable smoky-applis.timer      # lance smoky-applis.service 2 min apr�
 #    ID=fedora est gardé exprès : les outils de Fedora en dépendent.
 sed -i \
   -e 's/^NAME=.*/NAME="SMOKY OS"/' \
-  -e "s/^PRETTY_NAME=.*/PRETTY_NAME=\"SMOKY OS 0.54 (Fedora ${FEDORA})\"/" \
+  -e "s/^PRETTY_NAME=.*/PRETTY_NAME=\"SMOKY OS 0.55 (Fedora ${FEDORA})\"/" \
   -e '/^VARIANT=/d' -e '/^VARIANT_ID=/d' \
   /usr/lib/os-release
 {
@@ -115,9 +115,18 @@ for f in /usr/lib/dracut/dracut.conf.d/*.conf /etc/dracut.conf.d/*.conf; do
   echo "SMOKY : pilotes NVIDIA retirés de force_drivers dans $f"
   sed -i -E '/force_drivers/ s/\bnvidia[a-z_]*\b//g' "$f"
 done
+# amdgpu aussi : chargé de force à l'étape dracut-pre-udev (force_drivers de l'image de base), c'est
+# le plus gros module du noyau ; le Z13 n'a pas de carte AMD. Cette étape prenait 5 s (3,4 s de calcul)
+# et l'écran de démarrage ne peut s'afficher qu'après elle (diagnostic et vidéo du 14 déc.).
+for f in /usr/lib/dracut/dracut.conf.d/*.conf /etc/dracut.conf.d/*.conf; do
+  [[ -f "$f" ]] && grep -qE 'force_drivers.*(amdgpu|radeon)|rd\.driver\.pre=(amdgpu|radeon)' "$f" || continue
+  echo "SMOKY : amdgpu/radeon retirés du chargement forcé dans $f"
+  sed -i -E '/force_drivers|rd\.driver\.pre/ { s/\b(amdgpu|radeon)\b//g; s/rd\.driver\.pre=( |$)/\1/g }' "$f"
+done
 cat > /usr/lib/dracut/dracut.conf.d/99-smoky-nvidia-tard.conf <<'EOF'
-# SMOKY OS : pas de pilote NVIDIA ni nouveau dans l'initrd (chargés plus tard, depuis le système)
-omit_drivers+=" nvidia nvidia_drm nvidia_modeset nvidia_uvm nvidia_peermem nouveau "
+# SMOKY OS : pas de pilote NVIDIA ni nouveau dans l'initrd (chargés plus tard, depuis le système),
+# ni amdgpu/radeon (pas de carte AMD sur le Z13 ; chargés depuis le système si un jour il y en a une)
+omit_drivers+=" nvidia nvidia_drm nvidia_modeset nvidia_uvm nvidia_peermem nouveau amdgpu radeon "
 EOF
 noyaux=0
 for vmlinuz in /usr/lib/modules/*/vmlinuz; do
@@ -131,6 +140,7 @@ for vmlinuz in /usr/lib/modules/*/vmlinuz; do
   grep -q "plymouth/themes/smoky/smoky.script" <<<"$contenu" \
     || { echo "ERREUR : thème SMOKY absent de l'image de démarrage ($kver)"; exit 1; }
   grep -E '/nvidia[a-z_-]*\.ko' <<<"$contenu" && echo "ATTENTION : pilote NVIDIA encore dans l'initrd ($kver)" || true
+  grep -E '/amdgpu\.ko' <<<"$contenu" && echo "ATTENTION : amdgpu encore dans l'initrd ($kver)" || true
   chmod 0600 "/usr/lib/modules/$kver/initramfs.img"
   noyaux=$((noyaux + 1))
 done
