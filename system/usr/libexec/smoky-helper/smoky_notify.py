@@ -222,6 +222,41 @@ def sync_refresh(mode, on_ac):
     return got
 
 
+QDBUS = os.environ.get("SMOKY_QDBUS_CMD", "qdbus6")
+EFFETS_LOURDS = ("blur", "contrast")   # flou et contraste derrière les panneaux : le plus coûteux pour le GPU intégré
+
+
+def effets_auto_on():
+    f = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "smoky/effets-auto"
+    try:
+        return f.read_text().strip() != "non"
+    except OSError:
+        return True
+
+
+def sync_effets(mode, on_ac):
+    """SILENT sur batterie : flou et contraste coupés (KWin redessine moins, le GPU intégré se repose) ;
+    ils reviennent sur secteur et en BEAST. Désactivable : « non » dans ~/.config/smoky/effets-auto.
+    Renvoie "allégés", "complets" ou None (désactivé, ou KWin injoignable)."""
+    if not effets_auto_on():
+        return None
+    leger = mode == "SILENT" and not on_ac
+    methode = "org.kde.kwin.Effects.unloadEffect" if leger else "org.kde.kwin.Effects.loadEffect"
+    env = _session_env()
+    ok = True
+    for e in EFFETS_LOURDS:
+        try:
+            r = subprocess.run([QDBUS, "org.kde.KWin", "/Effects", methode, e], capture_output=True, text=True,
+                               timeout=10, env=env)
+            ok = ok and r.returncode == 0
+        except (OSError, subprocess.SubprocessError):
+            ok = False
+    etat = "allégés" if leger else "complets"
+    print(f"SMOKY notify : effets {etat if ok else 'inchangés (KWin injoignable)'} (mode {mode}, "
+          f"{'secteur' if on_ac else 'batterie'})", flush=True)
+    return etat if ok else None
+
+
 def main():
     last_hint = None
     last_mode = None
@@ -263,6 +298,7 @@ def main():
         power = (mode, bool(st.get("on_ac")))
         if mode and power != last_power:
             sync_refresh(*power)
+            sync_effets(*power)
             last_power = power
 
         if st:

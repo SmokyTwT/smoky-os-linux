@@ -99,5 +99,37 @@ class Frequence(unittest.TestCase):
         self.assertEqual(self.commandes(), [])
 
 
+class Effets(unittest.TestCase):
+    """SILENT sur batterie : flou et contraste de KWin coupés ; remis sur secteur et en BEAST."""
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp())
+        q = self.tmp / "qdbus6"
+        q.write_text("#!/bin/sh\necho \"$3 $4\" >> \"$FAKE_QDBUS_LOG\"\n")
+        q.chmod(0o755)
+        os.environ.update(XDG_CONFIG_HOME=str(self.tmp), SMOKY_QDBUS_CMD=str(q), FAKE_QDBUS_LOG=str(self.tmp / "log"),
+                          XDG_RUNTIME_DIR=str(self.tmp))
+        spec = importlib.util.spec_from_file_location("smoky_notify", os.environ.get("SMOKY_NOTIFY", str(ROOT / "system/usr/libexec/smoky-helper/smoky_notify.py")))
+        self.m = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(self.m)
+
+    def appels(self):
+        f = self.tmp / "log"
+        return f.read_text().splitlines() if f.exists() else []
+
+    def test_batterie_allege_secteur_retablit(self):
+        self.assertEqual(self.m.sync_effets("SILENT", False), "allégés")
+        self.assertEqual(self.m.sync_effets("SECTEUR", True), "complets")
+        self.assertEqual(self.m.sync_effets("BEAST", True), "complets")
+        a = self.appels()
+        self.assertEqual(a[:2], ["org.kde.kwin.Effects.unloadEffect blur", "org.kde.kwin.Effects.unloadEffect contrast"])
+        self.assertEqual(a[2:4], ["org.kde.kwin.Effects.loadEffect blur", "org.kde.kwin.Effects.loadEffect contrast"])
+
+    def test_desactivable(self):
+        (self.tmp / "smoky").mkdir()
+        (self.tmp / "smoky/effets-auto").write_text("non\n")
+        self.assertIsNone(self.m.sync_effets("SILENT", False))
+        self.assertEqual(self.appels(), [])
+
+
 if __name__ == "__main__":
     unittest.main()

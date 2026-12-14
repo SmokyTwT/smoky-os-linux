@@ -41,7 +41,7 @@ PlasmoidItem {
     P5Support.DataSource {
         engine: "executable"
         connectedSources: ["cat /run/smoky/state.json"]
-        interval: 2000
+        interval: 5000                 // smokyd n'écrit son état que toutes les quelques secondes
         onNewData: function (sourceName, data) {
             try { root.st = JSON.parse(data["stdout"]) } catch (e) { root.st = ({}) }
         }
@@ -49,7 +49,7 @@ PlasmoidItem {
     P5Support.DataSource {
         engine: "executable"
         connectedSources: root.beast ? ["/usr/libexec/smoky/stats --gpu-seul"] : []
-        interval: 3000
+        interval: 10000                // script Python + nvidia-smi : pas plus souvent
         onNewData: function (sourceName, data) {
             try { root.gpu = JSON.parse(data["stdout"]).gpu } catch (e) { root.gpu = null }
         }
@@ -99,12 +99,17 @@ PlasmoidItem {
                             id: dot
                             anchors.fill: parent; radius: 4
                             color: root.accent
+                            // 3 pulsations quand le mode ou l'alerte XG change, puis fixe : une animation
+                            // sans fin forçait KWin à redessiner la barre en permanence (22–31 % du processeur)
                             SequentialAnimation on opacity {
-                                running: root.beast || root.st.hint === "xg_detected"
-                                loops: Animation.Infinite
-                                NumberAnimation { to: 0.35; duration: 800; easing.type: Easing.InOutSine }
-                                NumberAnimation { to: 1; duration: 800; easing.type: Easing.InOutSine }
+                                id: pulse
+                                running: false
+                                loops: 3
+                                NumberAnimation { to: 0.35; duration: 700; easing.type: Easing.InOutSine }
+                                NumberAnimation { to: 1; duration: 700; easing.type: Easing.InOutSine }
                             }
+                            property string signal: root.mode + (root.st.hint === "xg_detected" ? "+xg" : "")
+                            onSignalChanged: if (root.beast || root.st.hint === "xg_detected") pulse.restart()
                         }
                     }
                     Text {

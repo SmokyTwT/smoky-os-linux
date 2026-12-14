@@ -60,7 +60,7 @@ PlasmoidItem {
     P5Support.DataSource {
         engine: "executable"
         connectedSources: ["cat /run/smoky/state.json"]
-        interval: 2000
+        interval: 5000                 // smokyd n'écrit son état que toutes les quelques secondes
         onNewData: function (sourceName, data) {
             try { root.st = JSON.parse(data["stdout"]) } catch (e) { root.st = ({}) }
         }
@@ -69,7 +69,7 @@ PlasmoidItem {
     P5Support.DataSource {
         engine: "executable"
         connectedSources: [root.beast ? "/usr/libexec/smoky/stats --gpu" : "/usr/libexec/smoky/stats"]
-        interval: 3000
+        interval: 10000                // script Python (et nvidia-smi en BEAST) : 13 % du processeur toutes les 3 s
         onNewData: function (sourceName, data) {
             try { root.stats = JSON.parse(data["stdout"]) } catch (e) { }
         }

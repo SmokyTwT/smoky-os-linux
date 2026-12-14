@@ -184,5 +184,20 @@ class Widgets(unittest.TestCase):
             self.assertEqual(meta["KPackageStructure"], "Plasma/Applet")
 
 
+class Sobriete(unittest.TestCase):
+    """Rien dans la barre ni sur le bureau ne doit s'animer sans fin : KWin redessinerait l'écran à chaque
+    image (vu sur le Z13 : 22–31 % du processeur au repos)."""
+    def test_pas_d_animation_infinie(self):
+        for f in sorted(PLASMOIDS.glob("org.smoky.*/contents/ui/*.qml")):
+            self.assertNotIn("Animation.Infinite", f.read_text(), f.name)
+
+    def test_lectures_espacees(self):
+        import re
+        for f in sorted(PLASMOIDS.glob("org.smoky.*/contents/ui/*.qml")):
+            s = f.read_text()
+            for m in re.finditer(r'connectedSources:[^\n]*(stats|state\.json)[^\n]*\n\s*interval: (\d+)', s):
+                self.assertGreaterEqual(int(m.group(2)), 5000, f"{f.parent.parent.parent.name} : {m.group(0)[:60]}")
+
+
 if __name__ == "__main__":
     unittest.main()

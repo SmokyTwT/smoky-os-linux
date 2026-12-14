@@ -28,7 +28,7 @@ PlasmoidItem {
     P5Support.DataSource {
         engine: "executable"
         connectedSources: ["cat /run/smoky/state.json"]
-        interval: 2000
+        interval: 5000                 // smokyd n'écrit son état que toutes les quelques secondes
         onNewData: function (s, data) { try { root.st = JSON.parse(data["stdout"]) } catch (e) { } }
     }
     // l'état réseau / écran n'est lu que panneau ouvert (inutile de lancer nmcli toutes les 3 s sinon)
