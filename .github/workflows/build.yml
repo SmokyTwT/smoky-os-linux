@@ -53,7 +53,10 @@ jobs:
 
       - name: Construire l'image
         run: |
-          sudo podman build --pull=missing \
+          # --layers=false : pas de couche enregistrée après chaque étape. Sur cette machine, chaque couche
+          # compare tout le système (~10 Go, diff « naïf » d'overlay) : 3 à 4 min par COPY, ~16 min en tout,
+          # pour un cache jamais réutilisé (chaque construction part d'une machine vide).
+          sudo podman build --pull=missing --layers=false \
             --build-arg "BASE=$BASE" \
             --build-arg "SMOKY_VERSION=$(git rev-parse --short=7 HEAD) du $(date -u +%d/%m/%Y)" \
             --label org.opencontainers.image.source="https://github.com/${GITHUB_REPOSITORY}" \
