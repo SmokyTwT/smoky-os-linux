@@ -175,6 +175,52 @@ ApplicationWindow {
                     }
                 }
 
+                // Ce qui a changé depuis la dernière mise à jour lue
+                Card {
+                    id: nouvCard
+                    objectName: "carteNouveautes"
+                    visible: helper.nouveautes.visible === true
+                    title: "Nouveautés"
+                    Repeater {
+                        model: helper.nouveautes.versions || []
+                        ColumnLayout {
+                            Layout.fillWidth: true
+                            spacing: 4
+                            Text {
+                                text: "Version " + modelData.version
+                                color: win.ink; font.pixelSize: 14; font.family: Theme.display; font.weight: Font.DemiBold
+                            }
+                            Repeater {
+                                model: modelData.points
+                                Text {
+                                    Layout.fillWidth: true
+                                    text: "•  " + modelData
+                                    wrapMode: Text.WordWrap
+                                    color: win.dim; font.pixelSize: 13
+                                }
+                            }
+                        }
+                    }
+                    Button {
+                        id: luBtn
+                        objectName: "boutonNouveautesLues"
+                        Layout.alignment: Qt.AlignRight
+                        Layout.preferredHeight: 38
+                        onClicked: helper.nouveautesLues()
+                        background: Rectangle {
+                            radius: Theme.radiusMd
+                            color: luBtn.hovered ? "#1A1A20" : "#141418"
+                            border.color: "#24242B"
+                        }
+                        contentItem: Text {
+                            text: "Compris"
+                            color: win.ink; font.pixelSize: 14
+                            leftPadding: 18; rightPadding: 18
+                            horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter
+                        }
+                    }
+                }
+
                 // État en direct
                 Card {
                     visible: win.online

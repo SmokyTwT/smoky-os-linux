@@ -22,6 +22,38 @@ from PySide6.QtQml import QQmlApplicationEngine
 RUN_DIR = Path(os.environ.get("SMOKY_RUN_DIR", "/run/smoky"))
 HERE = Path(__file__).resolve().parent
 LOGO = Path(os.environ.get("SMOKY_LOGO", "/usr/share/plymouth/themes/smoky/logo.png"))
+NOUVEAUTES = Path(os.environ.get("SMOKY_NOUVEAUTES", "/usr/share/smoky/nouveautes.json"))
+
+
+def _numero(texte):
+    """« SMOKY OS 0.48 (Fedora 44) » ou « 0.48 » → (0, 48) ; None si illisible."""
+    import re
+    m = re.search(r"(\d+(?:\.\d+)+)", texte or "")
+    return tuple(int(x) for x in m.group(1).split(".")) if m else None
+
+
+def _vues_path():
+    return Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "smoky/nouveautes-vues"
+
+
+def lire_nouveautes(version_os):
+    """Ce qui a changé depuis la dernière version lue (3 versions au plus ; la dernière seule la 1re fois).
+    {"visible": bool, "versions": [{"version", "points"}]}"""
+    actuelle = _numero(version_os)
+    try:
+        tout = json.loads(NOUVEAUTES.read_text())
+    except (OSError, ValueError):
+        tout = []
+    try:
+        vue = _numero(_vues_path().read_text())
+    except OSError:
+        vue = None
+    nouvelles = [e for e in tout if _numero(e.get("version")) and actuelle
+                 and _numero(e["version"]) <= actuelle and (vue is None or _numero(e["version"]) > vue)]
+    nouvelles.sort(key=lambda e: _numero(e["version"]), reverse=True)
+    nouvelles = nouvelles[:1] if vue is None else nouvelles[:3]
+    return {"visible": bool(nouvelles), "versions": [{"version": e["version"], "points": list(e.get("points", []))}
+                                                      for e in nouvelles]}
 
 
 class Helper(QObject):
@@ -31,6 +63,7 @@ class Helper(QObject):
     updateChanged = Signal()
     santeChanged = Signal()
     policeChanged = Signal()
+    nouveautesChanged = Signal()
     _diagDone = Signal(str)             # rapport fini (fil de travail → fil de l'interface)
 
     def __init__(self):
@@ -42,6 +75,7 @@ class Helper(QObject):
         self._sante = {}
         self._version = self._os_version()
         self._police = self._read_police()
+        self._nouveautes = lire_nouveautes(self._version)
         self._diag_busy = False
         self._diagDone.connect(self._diag_finished)
         self._timer = QTimer(self)
@@ -85,6 +119,25 @@ class Helper(QObject):
         except OSError:
             pass
         return "SMOKY OS"
+
+    def _get_nouveautes(self):
+        return self._nouveautes
+
+    nouveautes = Property("QVariantMap", _get_nouveautes, notify=nouveautesChanged)
+
+    @Slot()
+    def nouveautesLues(self):
+        """« Compris » : on retient la version, la carte ne revient qu'à la prochaine mise à jour."""
+        n = _numero(self._version)
+        if n:
+            p = _vues_path()
+            try:
+                p.parent.mkdir(parents=True, exist_ok=True)
+                p.write_text(".".join(map(str, n)) + "\n")
+            except OSError:
+                pass
+        self._nouveautes = {"visible": False, "versions": []}
+        self.nouveautesChanged.emit()
 
     def _get_update(self):
         return self._update

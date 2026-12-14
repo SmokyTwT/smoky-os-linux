@@ -214,6 +214,14 @@ if [[ -d /tests/clavier ]]; then
     ko "clavier Inateck : tests"; tail -30 "$tmp/log-clavier"
   fi
 fi
+if [[ -d /tests/helper ]]; then
+  if (cd "$tmp" && HOME="$tmp" SMOKY_HELPER_DIR=/usr/libexec/smoky-helper SMOKY_NOUVEAUTES=/usr/share/smoky/nouveautes.json \
+        QT_QPA_PLATFORM=offscreen PYTHONDONTWRITEBYTECODE=1 timeout 180 python3 -m unittest discover -s /tests/helper) >"$tmp/log-helper" 2>&1; then
+    ok "Helper, carte Nouveautés : $(grep -o 'Ran [0-9]* tests' "$tmp/log-helper")"
+  else
+    ko "Helper, carte Nouveautés : tests"; tail -30 "$tmp/log-helper"
+  fi
+fi
 if [[ -d /tests/moniteur ]]; then
   if (cd "$tmp" && HOME="$tmp" SMOKY_MONITEUR_LIB=/usr/lib/smoky-moniteur QT_QPA_PLATFORM=offscreen PYTHONDONTWRITEBYTECODE=1 \
         timeout 180 python3 -m unittest discover -s /tests/moniteur) >"$tmp/log-moniteur" 2>&1; then

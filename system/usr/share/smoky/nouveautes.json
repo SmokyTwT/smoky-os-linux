@@ -1,0 +1,48 @@
+[
+  {
+    "version": "0.50",
+    "points": [
+      "Helper montre une carte « Nouveautés » après chaque mise à jour : celle-ci.",
+      "Les nouvelles versions sortent plus vite."
+    ]
+  },
+  {
+    "version": "0.48",
+    "points": [
+      "Le bureau consomme moins : le point du widget Mode ne clignote plus sans fin, et les widgets se mettent à jour moins souvent.",
+      "Sur batterie en SILENT, le flou derrière les panneaux est coupé pour économiser la batterie ; il revient sur secteur."
+    ]
+  },
+  {
+    "version": "0.47",
+    "points": [
+      "Le démarrage est plus propre : plus de barre figée après le menu ni d'écran de chargement KDE.",
+      "Un seul clavier virtuel à l'écran de connexion."
+    ]
+  },
+  {
+    "version": "0.46",
+    "points": [
+      "Le rapport de diagnostic indique combien de temps prend le changement de mode (BEAST, Éco) au démarrage."
+    ]
+  },
+  {
+    "version": "0.45",
+    "points": [
+      "Ta police fumée dessinée est utilisée pour les titres, l'horloge et le logo de la barre."
+    ]
+  },
+  {
+    "version": "0.43",
+    "points": [
+      "Le clavier Bluetooth Inateck marche : touches et pavé tactile."
+    ]
+  },
+  {
+    "version": "0.40",
+    "points": [
+      "Retour du fond d'écran fumée, en braise quand le mode BEAST est actif.",
+      "Le menu de démarrage a le logo fumée et s'affiche correctement avec le démarrage sécurisé."
+    ]
+  }
+]
