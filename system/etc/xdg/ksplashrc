@@ -1,0 +1,5 @@
+# SMOKY OS : pas d'écran de chargement KDE entre la connexion et le bureau (il n'était pas au style SMOKY) :
+# le fond d'écran apparaît directement.
+[KSplash]
+Engine=none
+Theme=None

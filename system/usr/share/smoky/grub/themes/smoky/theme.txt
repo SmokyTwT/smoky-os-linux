@@ -33,17 +33,5 @@ terminal-border: "0"
     scrollbar = false
 }
 
-# Compte à rebours en barre fine, sans texte : avec le démarrage sécurisé, GRUB refuse de charger les
-# polices (« prohibited by secure boot policy ») et sa police de secours n'a pas d'accents.
-+ progress_bar {
-    id = "__timeout__"
-    left = 40%
-    top = 88%
-    width = 20%
-    height = 4
-    fg_color = "#C8D2E8"
-    bg_color = "#1E1E24"
-    border_color = "#1E1E24"
-    text = ""
-    show_text = false
-}
+# Pas de compte à rebours affiché : la barre restait figée à l'écran après le menu (Z13, vidéo du 14 déc.).
+# Le menu reste 3 s ; Échap ou une flèche l'arrête.

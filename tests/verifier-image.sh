@@ -98,6 +98,9 @@ check "Claude Code (lanceur, install. officielle)" bash -c 'test -x /usr/bin/smo
 check "applis tierces au 1er démarrage (Epic)" bash -c 'test -x /usr/libexec/smoky/applis && systemctl is-enabled smoky-applis.timer | grep -q enabled && grep -q "applis=(com.epicgames.launcher)" /usr/libexec/smoky/applis'
 check "clavier Inateck : correctif HID-BPF prêt"  bash -c 'command -v udev-hid-bpf >/dev/null && test -s /usr/lib/firmware/hid/bpf/smoky-inateck-kb01105.bpf.o && grep -q 3373 /usr/lib/udev/rules.d/82-smoky-inateck.rules && udev-hid-bpf inspect /usr/lib/firmware/hid/bpf/smoky-inateck-kb01105.bpf.o >/dev/null'
 check "écran de démarrage sans caractère manquant" bash -c 'd=/usr/share/plymouth/themes/smoky; test -s $d/point.png && test -s $d/puce.png && test -s $d/mot-de-passe.png && ! grep -q "Image.Text(\"•" $d/smoky.script'
+check "connexion : un seul clavier virtuel" bash -c '! grep -q "inputmethod maliit" /etc/sddm.conf.d/zz-smoky.conf && grep -q "^InputMethod=qtvirtualkeyboard" /etc/sddm.conf.d/zz-smoky.conf'
+check "GRUB : pas de barre figée après le menu" bash -c '! grep -q "progress_bar" /usr/share/smoky/grub/themes/smoky/theme.txt'
+check "pas d'\''écran de chargement KDE" grep -q "^Engine=none" /etc/xdg/ksplashrc
 check "GRUB : console plein écran (pas de rectangle au chargement)" grep -q '^terminal-width: "100%"' /usr/share/smoky/grub/themes/smoky/theme.txt
 check "SMOKY Moniteur installé"            bash -c 'test -x /usr/bin/smoky-moniteur && test -s /usr/share/applications/smoky-moniteur.desktop && smoky-moniteur --texte | grep -q "^Processeur"'
 check "icônes chrome Steam, Epic, NAS, Claude, Moniteur"  bash -c 'for n in steam com.valvesoftware.Steam com.epicgames.launcher smoky-nas smoky-claude smoky-moniteur; do grep -q "data:image/png;base64" /usr/share/icons/Smoky/apps/scalable/$n.svg || exit 1; done'
