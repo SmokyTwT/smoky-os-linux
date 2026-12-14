@@ -140,6 +140,17 @@ rapport() {
 
   echo "-- correctif clavier Inateck (HID-BPF) --"
   timeout 10 journalctl -b --no-pager -o short-monotonic -t smoky-hid-bpf 2>/dev/null | grep -v '^-- ' | tail -6
+  # La preuve la plus sûre : la taille du descripteur vu par le noyau (512 = coupé, 231 = réparé en mode souris)
+  for d in /sys/bus/hid/devices/0005:3373:7713.*; do
+    [[ -r "$d/report_descriptor" ]] || continue
+    t=$(wc -c <"$d/report_descriptor")
+    case "$t" in
+      512) echo "$(basename "$d") : descripteur de 512 octets → correctif NON appliqué" ;;
+      *)   echo "$(basename "$d") : descripteur de $t octets → correctif appliqué ($(basename "$(readlink -f "$d/driver" 2>/dev/null)" 2>/dev/null))" ;;
+    esac
+  done
+  echo "(l'échec « hid-multitouch … offset 509/512 » juste avant est normal : le noyau essaie d'abord"
+  echo " le descripteur coupé, puis le correctif le répare et hid-generic prend le relais)"
   ls /sys/fs/bpf/hid 2>/dev/null | head -5 | sed 's/^/épinglé : /'
 
   rubrique "Écran"

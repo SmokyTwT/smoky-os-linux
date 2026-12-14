@@ -3,6 +3,7 @@
 Système d'exploitation personnel pour **ASUS ROG Flow Z13 (GZ301ZE)** et **XG Mobile RTX 3080 (GC31S)**.
 Image Fedora atomique (bootc) avec KDE Plasma / KWin, pilote NVIDIA et SMOKY Helper.
 
+> Version 0.54 : diagnostic — preuve du correctif Inateck (taille du descripteur), journal du chargement ; construction — liste des étapes de l'initrd pour trouver les 5 s de dracut-pre-udev.
 > Version 0.53 : barre et dock à liseré braise en BEAST (thème Plasma « SMOKY Braise » appliqué selon le mode).
 > Version 0.52 : écran de démarrage « Activation de la RTX 3080 » (braise) pendant le passage en BEAST, « Mise en veille » au retour en Éco.
 > Version 0.51 : fenêtre SMOKY « XG Mobile détecté » (Passer en BEAST → redémarrer), à la place de la notification.

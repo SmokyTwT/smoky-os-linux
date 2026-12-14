@@ -91,6 +91,14 @@ check "udisks (ouvrir clé USB / Windows)"    bash -c 'command -v udisksctl && c
 check "SMOKY BUDGET installé"                 bash -c 'test -x /usr/bin/smoky-budget && test -s /usr/share/applications/smoky-budget.desktop && test -s /usr/share/icons/hicolor/scalable/apps/smoky-budget.svg'
 check "pas de réglages NVIDIA X11 au démarrage" bash -c '! test -e /etc/xdg/autostart/nvidia-settings-load.desktop'
 check "initrd sans pilote NVIDIA (démarrage plus court)" bash -c 'for i in /usr/lib/modules/*/initramfs.img; do lsinitrd "$i" 2>/dev/null | grep -qE "/nvidia[a-z_-]*\.ko" && exit 1; done; exit 0'
+# Informatif : ce que fait l'étape dracut-pre-udev (~5 s sur le Z13, 3,4 s de calcul) : ses scripts et les
+# pilotes chargés de force (force_drivers est chargé à cette étape, avant udev).
+for i in /usr/lib/modules/*/initramfs.img; do
+  echo "  info  initrd $(basename "$(dirname "$i")") : scripts pre-udev :" \
+    $(lsinitrd "$i" 2>/dev/null | grep -oE 'hooks/pre-udev/[^ ]+' | sed 's|hooks/pre-udev/||' | sort -u | tr '\n' ' ')
+  echo "  info  force_drivers :" $(lsinitrd -f etc/cmdline.d/*.conf "$i" 2>/dev/null | tr '\n' ' ' | head -c 300) \
+    $(grep -h force_drivers /usr/lib/dracut/dracut.conf.d/*.conf /etc/dracut.conf.d/*.conf 2>/dev/null | tr '\n' ' ')
+done
 check "veille : lecteur SD déchargé, Flatpak sur secteur" bash -c 'test -x /usr/lib/systemd/system-sleep/smoky-lecteur-sd && grep -q ConditionACPower /usr/lib/systemd/system/flatpak-system-update.service.d/10-smoky.conf'
 check "services NVIDIA calmes en mode Éco"    bash -c 'grep -q "ConditionPathExists=/etc/smoky/nvidia-persistenced" /usr/lib/systemd/system/nvidia-persistenced.service.d/10-smoky.conf && grep -q "ConditionPathExistsGlob=/dev/nvidia" /usr/lib/systemd/system/nvidia-cdi-refresh.service.d/10-smoky.conf'
 check "SMOKY NAS installé (rclone, trousseau)" bash -c 'test -x /usr/bin/smoky-nas && command -v rclone >/dev/null && command -v secret-tool >/dev/null && test -s /usr/share/applications/smoky-nas.desktop && test -s /usr/lib/systemd/user/smoky-nas-sync.timer'
