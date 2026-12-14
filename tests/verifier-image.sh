@@ -149,6 +149,16 @@ if SMOKY_GRUB_DIR="$tmp/grub2" /usr/libexec/smoky/grub-sync >/dev/null \
 else
   ko "installation du menu de démarrage"
 fi
+# Sans Windows : pas de recherche de bootmgfw.efi (message d'erreur en haut de l'écran sur le Z13)
+mkdir -p "$tmp/sans" "$tmp/avec"
+if SMOKY_WINDOWS=non SMOKY_GRUB_DIR="$tmp/sans" /usr/libexec/smoky/grub-sync >/dev/null \
+   && ! grep -q bootmgfw "$tmp/sans/custom.cfg" && grep -q smoky_essais "$tmp/sans/custom.cfg" \
+   && SMOKY_WINDOWS=oui SMOKY_GRUB_DIR="$tmp/avec" /usr/libexec/smoky/grub-sync >/dev/null \
+   && grep -q bootmgfw "$tmp/avec/custom.cfg"; then
+  ok "menu de démarrage sans recherche de Windows quand il est absent"
+else
+  ko "menu de démarrage sans recherche de Windows quand il est absent"
+fi
 rm -rf "$tmp"
 
 # SMOKY NOTES : tests du modèle et de l'interface (stylet simulé, gomme, lasso, export PDF)

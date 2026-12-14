@@ -13,8 +13,25 @@ if [[ ! -d "$DST" ]]; then
   exit 0
 fi
 
+# Windows présent ? = son chargeur est sur la partition EFI. (Pas l'entrée « Windows Boot Manager »
+# du micrologiciel : elle reste souvent après la suppression de Windows.) SMOKY_WINDOWS=oui|non : tests.
+windows() {
+  case "${SMOKY_WINDOWS:-}" in oui) return 0 ;; non) return 1 ;; esac
+  for f in /boot/efi/EFI/Microsoft/Boot/bootmgfw.efi /efi/EFI/Microsoft/Boot/bootmgfw.efi; do
+    [[ -f "$f" ]] && return 0
+  done
+  return 1
+}
+CFG=$(mktemp)
+trap 'rm -f "$CFG"' EXIT
+if windows; then
+  cp "$SRC/custom.cfg" "$CFG"
+else
+  sed '/^# >>> windows$/,/^# <<< windows$/d' "$SRC/custom.cfg" > "$CFG"
+fi
+
 a_jour() {
-  cmp -s "$SRC/custom.cfg" "$DST/custom.cfg" && diff -rq "$SRC/themes/smoky" "$DST/themes/smoky" >/dev/null 2>&1
+  cmp -s "$CFG" "$DST/custom.cfg" && diff -rq "$SRC/themes/smoky" "$DST/themes/smoky" >/dev/null 2>&1
 }
 if a_jour; then
   echo "menu de démarrage SMOKY déjà à jour"
@@ -27,7 +44,7 @@ if [[ -z "${SMOKY_GRUB_DIR:-}" ]] && findmnt -no OPTIONS /boot 2>/dev/null | tr 
   mount -o remount,rw /boot
   remonte=1
 fi
-remettre() { if [[ $remonte -eq 1 ]]; then mount -o remount,ro /boot || true; fi; }
+remettre() { if [[ $remonte -eq 1 ]]; then mount -o remount,ro /boot || true; fi; rm -f "$CFG"; }
 trap remettre EXIT
 
 mkdir -p "$DST/themes"
@@ -38,7 +55,8 @@ if [[ -d "$DST/themes/smoky" ]]; then mv "$DST/themes/smoky" "$DST/themes/smoky.
 mv "$DST/themes/smoky.nouveau" "$DST/themes/smoky"
 rm -rf "$DST/themes/smoky.ancien"
 
-cp "$SRC/custom.cfg" "$DST/custom.cfg.nouveau"
+cp "$CFG" "$DST/custom.cfg.nouveau"
 mv "$DST/custom.cfg.nouveau" "$DST/custom.cfg"
 sync
-echo "menu de démarrage SMOKY installé (entrée Windows + thème)"
+if windows; then echo "menu de démarrage SMOKY installé (entrée Windows + thème)"
+else echo "menu de démarrage SMOKY installé (thème ; pas de Windows sur ce PC)"; fi
