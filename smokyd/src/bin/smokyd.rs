@@ -289,9 +289,15 @@ fn boot(root: &Path) {
         if asus::boot_sanity(root).is_some() && s.gpu == Some(GpuMode::Xg) {
             lines.push("XG Mobile débranché pendant l'arrêt".into());
         }
+        let t1 = Instant::now();
         let (log_lines, got) = asus::apply_gpu_at_boot(root, t);
         lines.extend(log_lines);
-        lines.push(format!("mode graphique : {}", got.map(|g| g.label()).unwrap_or("inconnu")));
+        lines.push(format!(
+            "mode graphique : {} (en {:.1} s, attente du pilote ASUS {:.1} s)",
+            got.map(|g| g.label()).unwrap_or("inconnu"),
+            t1.elapsed().as_secs_f32(),
+            t1.duration_since(t0).as_secs_f32()
+        ));
     } else {
         lines.push("aucun changement de mode graphique demandé".into());
     }

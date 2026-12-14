@@ -52,6 +52,8 @@ rapport() {
   done
   echo "-- état smokyd --"
   lire /run/smoky/state.json | head -c 4000; echo
+  echo "-- démarrage de smokyd (mode graphique, durée) --"
+  lire /run/smoky/boot.log
   echo "-- mise à jour / santé --"
   lire /run/smoky/update.json; echo
   lire /run/smoky/sante.json; echo
