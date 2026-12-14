@@ -1,5 +1,11 @@
 [
   {
+    "version": "0.51",
+    "points": [
+      "Quand tu branches le XG Mobile, une fenêtre SMOKY te propose de passer en BEAST, au lieu d'une simple notification."
+    ]
+  },
+  {
     "version": "0.50",
     "points": [
       "Helper montre une carte « Nouveautés » après chaque mise à jour : celle-ci.",

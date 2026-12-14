@@ -1,7 +1,8 @@
 #!/usr/bin/python3
 """Notifications SMOKY OS (service utilisateur smoky-notify).
 
-- XG Mobile branché mais pas activé → notification « Passer en BEAST » avec boutons.
+- XG Mobile branché mais pas activé → fenêtre SMOKY « Passer en BEAST » (smoky_xg.py ; à défaut,
+  notification avec boutons).
   Si tu acceptes : le mode XG Mobile est enregistré, puis on propose de redémarrer.
 - Arrivée en mode BEAST → courte notification de confirmation.
 - Mise à jour de SMOKY OS téléchargée (/run/smoky/update.json) → « Redémarrer pour installer ».
@@ -91,7 +92,23 @@ def tell_rollback():
         subprocess.Popen(["smoky-helper"])
 
 
+XG_FENETRE = os.environ.get("SMOKY_XG_FENETRE", "/usr/libexec/smoky-helper/smoky_xg.py")
+
+
+def fenetre_beast():
+    """Ouvre la fenêtre SMOKY « XG Mobile détecté ». True si elle s'est affichée (elle gère tout elle-même)."""
+    if XG_FENETRE in ("", "non") or not Path(XG_FENETRE).is_file():
+        return False
+    try:
+        r = subprocess.run(["/usr/bin/python3", XG_FENETRE], capture_output=True, text=True, timeout=3600)
+    except (OSError, subprocess.SubprocessError):
+        return False
+    return r.returncode == 0
+
+
 def propose_beast():
+    if fenetre_beast():
+        return
     choice = notify(
         "XG Mobile RTX 3080 détecté",
         "Passer en BEAST ? La RTX 3080 sera activée au prochain redémarrage.",
