@@ -1,0 +1,12 @@
+{
+    "KPlugin": {
+        "Authors": [{ "Name": "Smoky" }],
+        "Description": "Verre fumé, liseré braise (mode BEAST) (SMOKY OS)",
+        "Id": "smoky-braise",
+        "License": "GPL-2.0-or-later",
+        "Name": "SMOKY Braise",
+        "Version": "0.8"
+    },
+    "X-Plasma-API": "5.0",
+    "X-Plasma-FallbackTheme": "breeze-dark"
+}

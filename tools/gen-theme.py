@@ -270,6 +270,24 @@ Context=Places
 """
 
 
+THEME_BRAISE = ROOT / "system/usr/share/plasma/desktoptheme/smoky-braise"
+
+
+def braise():
+    """Variante « SMOKY Braise » pour le mode BEAST (choisie par smoky-notify) : copie complète du thème,
+    barre et dock avec un verre teinté braise et un liseré braise. Copie complète plutôt qu'un thème de
+    repli : les couleurs (fichier colors) ne passent pas toujours d'un thème à l'autre."""
+    import shutil
+    shutil.rmtree(THEME_BRAISE, ignore_errors=True)
+    shutil.copytree(THEME, THEME_BRAISE)
+    (THEME_BRAISE / "widgets/panel-background.svg").write_text(
+        frame(18, "#140b09", "#FFAE90", "#B4553C", 0.74, hint=6))
+    (THEME_BRAISE / "metadata.json").write_text(
+        METADATA.replace('"Id": "smoky"', '"Id": "smoky-braise"')
+                .replace('"Name": "SMOKY"', '"Name": "SMOKY Braise"')
+                .replace("Verre fumé noir et liseré chromé", "Verre fumé, liseré braise (mode BEAST)"))
+
+
 def main():
     for rel, svg in FRAMES.items():
         p = THEME / rel
@@ -278,6 +296,7 @@ def main():
     (THEME / "metadata.json").write_text(METADATA)
     (THEME / "plasmarc").write_text(PLASMARC)
     (THEME / "colors").write_text(COLORS)
+    braise()
 
     apps = ICONS / "apps/scalable"
     apps.mkdir(parents=True, exist_ok=True)

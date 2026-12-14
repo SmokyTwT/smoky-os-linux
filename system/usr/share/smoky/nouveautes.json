@@ -1,5 +1,11 @@
 [
   {
+    "version": "0.53",
+    "points": [
+      "En BEAST, la barre du haut et le dock prennent un liseré braise assorti au fond ; ils redeviennent chromés en SILENT. Si tu as choisi un autre thème Plasma, il n'est pas touché."
+    ]
+  },
+  {
     "version": "0.52",
     "points": [
       "Au redémarrage en BEAST, l'écran de démarrage affiche « Activation de la RTX 3080 » en braise pendant que la carte s'allume, au lieu de rester figé."

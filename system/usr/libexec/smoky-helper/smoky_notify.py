@@ -8,6 +8,7 @@
 - Mise à jour de SMOKY OS téléchargée (/run/smoky/update.json) → « Redémarrer pour installer ».
 - Écran à 60 Hz sur batterie (SILENT), 120 Hz sinon, au branchement et au débranchement
   (« Auto » dans Helper → Écran ; choisir 60 ou 120 Hz là-bas le désactive).
+- Barre et dock qui suivent le mode : liseré chrome, ou braise en BEAST (thème Plasma « smoky-braise »).
 - Fond d'écran qui suit le mode : chrome « Smoky » en SILENT, « Smoky Braise » en BEAST,
   seulement si tu as gardé un des deux fonds SMOKY (un fond choisi par toi n'est jamais touché).
 
@@ -178,6 +179,39 @@ def sync_wallpaper(mode):
 KSCREEN = os.environ.get("SMOKY_KSCREEN_CMD", "kscreen-doctor")
 
 
+PLASMARC = Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config")) / "plasmarc"
+APPLY_THEME = os.environ.get("SMOKY_APPLY_THEME", "plasma-apply-desktoptheme")
+
+
+def current_theme():
+    """Thème Plasma actif ([Theme] name= de ~/.config/plasmarc ; « smoky » par défaut, cf. /etc/xdg/plasmarc)."""
+    try:
+        in_theme = False
+        for ln in PLASMARC.read_text().splitlines():
+            if ln.startswith("["):
+                in_theme = ln.strip() == "[Theme]"
+            elif in_theme and ln.startswith("name="):
+                return ln[5:].strip()
+    except OSError:
+        pass
+    return "smoky"
+
+
+def sync_theme(mode):
+    """Barre et dock en braise en BEAST (thème « smoky-braise »), chrome sinon.
+    Seulement si un des deux thèmes SMOKY est actif : un thème choisi par toi n'est jamais touché.
+    Renvoie le thème appliqué, ou None si rien n'a changé."""
+    want = "smoky-braise" if mode == "BEAST" else "smoky"
+    cur = current_theme()
+    if cur not in ("smoky", "smoky-braise") or cur == want:
+        return None
+    try:
+        subprocess.run([*APPLY_THEME.split(), want], capture_output=True, timeout=30, env=_session_env())
+    except (OSError, subprocess.SubprocessError):
+        return None
+    return want
+
+
 def hz_auto_on():
     """Fréquence automatique, sauf si tu as choisi 60 ou 120 Hz toi-même dans Helper (« non »)."""
     reglage = Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config")) / "smoky/hz-auto"
@@ -312,6 +346,7 @@ def main():
 
         if mode and mode != last_mode:
             sync_wallpaper(mode)
+            sync_theme(mode)
         power = (mode, bool(st.get("on_ac")))
         if mode and power != last_power:
             sync_refresh(*power)

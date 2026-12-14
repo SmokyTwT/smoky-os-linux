@@ -354,7 +354,7 @@ rm -rf "$tmp"
 tmp=$(mktemp -d)
 if [[ -d /tests/notify ]]; then
   if (cd "$tmp" && HOME="$tmp" SMOKY_NOTIFY=/usr/libexec/smoky-helper/smoky_notify.py PYTHONDONTWRITEBYTECODE=1 \
-        SMOKY_HELPER_DIR=/usr/libexec/smoky-helper QT_QPA_PLATFORM=offscreen \
+        SMOKY_HELPER_DIR=/usr/libexec/smoky-helper QT_QPA_PLATFORM=offscreen SMOKY_DESKTOPTHEMES=/usr/share/plasma/desktoptheme \
         timeout 180 python3 -m unittest discover -s /tests/notify) >"$tmp/log" 2>&1; then
     ok "fond selon le mode et fenêtre XG Mobile : $(grep -o 'Ran [0-9]* tests' "$tmp/log")"
   else
