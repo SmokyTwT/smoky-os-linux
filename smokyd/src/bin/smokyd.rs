@@ -289,8 +289,16 @@ fn boot(root: &Path) {
         if asus::boot_sanity(root).is_some() && s.gpu == Some(GpuMode::Xg) {
             lines.push("XG Mobile débranché pendant l'arrêt".into());
         }
+        let ecran = asus::ecran_transition(asus::current_gpu(root), t, asus::read_flag(root, "egpu_connected"));
+        if let Some(statut) = ecran {
+            // sans Plymouth (démarrage en mode texte), la commande échoue sans conséquence
+            run("plymouth", &["update", &format!("--status={}", statut)]);
+        }
         let t1 = Instant::now();
         let (log_lines, got) = asus::apply_gpu_at_boot(root, t);
+        if ecran.is_some() {
+            run("plymouth", &["update", "--status=smoky-fin"]);
+        }
         lines.extend(log_lines);
         lines.push(format!(
             "mode graphique : {} (en {:.1} s, attente du pilote ASUS {:.1} s)",

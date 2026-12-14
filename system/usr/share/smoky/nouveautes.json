@@ -1,5 +1,11 @@
 [
   {
+    "version": "0.52",
+    "points": [
+      "Au redémarrage en BEAST, l'écran de démarrage affiche « Activation de la RTX 3080 » en braise pendant que la carte s'allume, au lieu de rester figé."
+    ]
+  },
+  {
     "version": "0.51",
     "points": [
       "Quand tu branches le XG Mobile, une fenêtre SMOKY te propose de passer en BEAST, au lieu d'une simple notification."

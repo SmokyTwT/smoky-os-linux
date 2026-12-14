@@ -166,6 +166,18 @@ fn set_checked(root: &Path, name: &str, value: &str, log: &mut Vec<String>) -> b
 
 /// Applique un mode graphique. À appeler UNIQUEMENT au démarrage, avant l'écran de connexion.
 /// Renvoie le journal des actions et le mode réellement obtenu.
+/// Écran de démarrage pendant un changement de carte lent (le passage en BEAST prend ~25 s) :
+/// statut envoyé à Plymouth (`plymouth update --status=…`), que le thème SMOKY affiche en image.
+pub fn ecran_transition(now: Option<GpuMode>, target: GpuMode, xg_branche: Option<bool>) -> Option<&'static str> {
+    if target == GpuMode::Xg && xg_branche != Some(false) && now != Some(GpuMode::Xg) {
+        Some("smoky-rtx")
+    } else if now == Some(GpuMode::Xg) && target != GpuMode::Xg {
+        Some("smoky-eco")
+    } else {
+        None
+    }
+}
+
 pub fn apply_gpu_at_boot(root: &Path, target: GpuMode) -> (Vec<String>, Option<GpuMode>) {
     let mut log = Vec::new();
     let mut target = target;
@@ -348,6 +360,17 @@ pub fn apply_fans(root: &Path, preset: FanPreset) -> io::Result<Vec<String>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn ecran_de_transition() {
+        use GpuMode::*;
+        assert_eq!(ecran_transition(Some(Eco), Xg, Some(true)), Some("smoky-rtx"));
+        assert_eq!(ecran_transition(None, Xg, None), Some("smoky-rtx"));
+        assert_eq!(ecran_transition(Some(Eco), Xg, Some(false)), None); // XG absent : Standard, rapide
+        assert_eq!(ecran_transition(Some(Xg), Xg, Some(true)), None);   // déjà en BEAST
+        assert_eq!(ecran_transition(Some(Xg), Eco, Some(true)), Some("smoky-eco"));
+        assert_eq!(ecran_transition(Some(Eco), Standard, Some(false)), None);
+    }
 
     struct Fake(PathBuf);
     impl Fake {
