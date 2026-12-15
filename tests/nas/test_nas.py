@@ -191,6 +191,32 @@ class Alerte(Base):
         self.assertIn("Pas de sauvegarde sur le NAS depuis 10 jours", (self.d / "notifs").read_text())
 
 
+class Batterie(Base):
+    def alim(self, online):
+        d = self.d / "ps"
+        (d / "AC0").mkdir(parents=True, exist_ok=True)
+        (d / "AC0/type").write_text("Mains\n"); (d / "AC0/online").write_text(f"{online}\n")
+        (d / "BAT0").mkdir(exist_ok=True); (d / "BAT0/type").write_text("Battery\n")
+        os.environ["SMOKY_POWER_SUPPLY"] = str(d)
+
+    def tearDown(self):
+        os.environ.pop("SMOKY_POWER_SUPPLY", None)
+
+    def test_secteur_toujours(self):
+        self.alim(1)
+        self.assertFalse(self.core.attendre_sur_batterie({"p": {"quand": 1000}}, 1001))
+
+    def test_batterie_toutes_les_2_h(self):
+        self.alim(0)
+        self.assertTrue(self.core.attendre_sur_batterie({"p": {"quand": 1000}}, 1000 + 3600))
+        self.assertFalse(self.core.attendre_sur_batterie({"p": {"quand": 1000}}, 1000 + 2 * 3600 + 1))
+        self.assertFalse(self.core.attendre_sur_batterie({}, 5000))                 # jamais synchronisé
+
+    def test_pc_sans_batterie(self):
+        os.environ["SMOKY_POWER_SUPPLY"] = str(self.d / "rien")
+        self.assertTrue(self.core.sur_secteur())
+
+
 class Fenetre(Base):
     def test_commande_sync_sans_synchro_ne_fait_rien(self):
         env = dict(os.environ, PYTHONPATH=LIB)

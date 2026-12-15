@@ -19,6 +19,9 @@ from PySide6.QtCore import Property, QObject, QTimer, QUrl, Signal, Slot
 from PySide6.QtGui import QGuiApplication, QIcon
 from PySide6.QtQml import QQmlApplicationEngine
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import essais  # noqa: E402  (parcours « À essayer »)
+
 RUN_DIR = Path(os.environ.get("SMOKY_RUN_DIR", "/run/smoky"))
 HERE = Path(__file__).resolve().parent
 LOGO = Path(os.environ.get("SMOKY_LOGO", "/usr/share/plymouth/themes/smoky/logo.png"))
@@ -65,6 +68,7 @@ class Helper(QObject):
     policeChanged = Signal()
     animationsChanged = Signal()
     nouveautesChanged = Signal()
+    essaisChanged = Signal()
     _diagDone = Signal(str)             # rapport fini (fil de travail → fil de l'interface)
 
     def __init__(self):
@@ -78,6 +82,7 @@ class Helper(QObject):
         self._police = self._read_police()
         self._animations = self._read_animations()
         self._nouveautes = lire_nouveautes(self._version)
+        self._essais = essais.liste(self._version)
         self._diag_busy = False
         self._diagDone.connect(self._diag_finished)
         self._timer = QTimer(self)
@@ -126,6 +131,26 @@ class Helper(QObject):
         return self._nouveautes
 
     nouveautes = Property("QVariantMap", _get_nouveautes, notify=nouveautesChanged)
+
+    def _get_essais(self):
+        return self._essais
+
+    essais = Property("QVariantList", _get_essais, notify=essaisChanged)
+
+    @Slot(str, str)
+    def marquerEssai(self, ident, etat):
+        """« OK » / « Problème » sur un essai du parcours ; le même bouton une 2e fois efface."""
+        actuel = next((e["etat"] for e in self._essais if e["id"] == ident), "")
+        nouvel = "" if etat == actuel else etat
+        if essais.marquer(ident, nouvel, self._version):
+            # l'ordre ne bouge pas pendant qu'on coche : il sera trié au prochain lancement
+            for e in self._essais:
+                if e["id"] == ident:
+                    e["etat"] = nouvel
+            self._essais = [dict(e) for e in self._essais]
+            self.essaisChanged.emit()
+            if nouvel == "probleme":
+                self._set_message("noté : décris le problème dans ton prochain rapport")
 
     @Slot()
     def nouveautesLues(self):

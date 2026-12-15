@@ -8,6 +8,7 @@
 - Mise à jour de SMOKY OS téléchargée (/run/smoky/update.json) → « Redémarrer pour installer ».
 - Écran à 60 Hz sur batterie (SILENT), 120 Hz sinon, au branchement et au débranchement
   (« Auto » dans Helper → Écran ; choisir 60 ou 120 Hz là-bas le désactive).
+- Indexation des fichiers (Baloo) en pause sur batterie, reprise sur secteur.
 - Barre et dock qui suivent le mode : liseré chrome, ou braise en BEAST (thème Plasma « smoky-braise »).
 - Fond d'écran qui suit le mode : chrome « Smoky » en SILENT, « Smoky Braise » en BEAST,
   seulement si tu as gardé un des deux fonds SMOKY (un fond choisi par toi n'est jamais touché).
@@ -343,6 +344,27 @@ def sync_effets(mode, on_ac):
     return etat if ok else None
 
 
+BALOO = os.environ.get("SMOKY_BALOOCTL", "balooctl6")
+
+
+def sync_indexation(on_ac):
+    """Indexation des fichiers de KDE (Baloo) en pause sur batterie, reprise sur secteur.
+    Rien si Baloo est désactivé ou absent. Renvoie "pause", "reprise" ou None."""
+    try:
+        etat = subprocess.run([BALOO, "status"], capture_output=True, text=True, timeout=10, env=_session_env())
+    except (OSError, subprocess.SubprocessError):
+        return None
+    sortie = (etat.stdout + etat.stderr).lower()
+    if etat.returncode != 0 or "disabled" in sortie or "désactivé" in sortie or "not running" in sortie:
+        return None
+    action = "resume" if on_ac else "suspend"
+    try:
+        subprocess.run([BALOO, action], capture_output=True, timeout=10, env=_session_env())
+    except (OSError, subprocess.SubprocessError):
+        return None
+    return "reprise" if on_ac else "pause"
+
+
 def main():
     last_hint = None
     last_mode = None
@@ -387,6 +409,8 @@ def main():
         if mode and power != last_power:
             sync_refresh(*power)
             sync_effets(*power)
+            if power[1] != (last_power[1] if last_power else None):
+                sync_indexation(power[1])
             last_power = power
 
         if st:

@@ -39,6 +39,11 @@ rapport() {
   echo "-- services les plus lents --"
   cmd 20 systemd-analyze blame | head -10
 
+  rubrique "Parcours « À essayer » (Helper)"
+  if [ -f /usr/libexec/smoky-helper/essais.py ]; then
+    timeout 10 python3 /usr/libexec/smoky-helper/essais.py 2>/dev/null || echo "(lecture impossible)"
+  else echo "(absent)"; fi
+
   rubrique "Vérifications des dernières versions"
   # Chaque ligne : ce qui a changé, et ce que le Z13 montre vraiment. « ? » = impossible à lire ici.
   kr() { command -v kreadconfig6 >/dev/null 2>&1 && kreadconfig6 "$@" 2>/dev/null; }

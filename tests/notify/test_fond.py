@@ -131,5 +131,32 @@ class Effets(unittest.TestCase):
         self.assertEqual(self.appels(), [])
 
 
+
+class Indexation(unittest.TestCase):
+    def setUp(self):
+        import importlib.util, stat
+        self.d = Path(tempfile.mkdtemp())
+        self.log = self.d / "log"
+        self.faux = self.d / "balooctl6"
+        os.environ["SMOKY_BALOOCTL"] = str(self.faux)
+        spec = importlib.util.spec_from_file_location("sn", os.environ.get("SMOKY_NOTIFY", str(ROOT / "system/usr/libexec/smoky-helper/smoky_notify.py")))
+        self.m = importlib.util.module_from_spec(spec); spec.loader.exec_module(self.m)
+
+    def baloo(self, statut):
+        self.faux.write_text(f'#!/bin/sh\necho "$1" >> {self.log}\n[ "$1" = status ] && echo "{statut}"\nexit 0\n')
+        self.faux.chmod(0o755)
+
+    def test_pause_sur_batterie_reprise_sur_secteur(self):
+        self.baloo("Baloo File Indexer is running")
+        self.assertEqual(self.m.sync_indexation(False), "pause")
+        self.assertEqual(self.m.sync_indexation(True), "reprise")
+        self.assertEqual(self.log.read_text().split(), ["status", "suspend", "status", "resume"])
+
+    def test_baloo_desactive_rien(self):
+        self.baloo("Baloo is currently disabled. To enable, please run balooctl6 enable")
+        self.assertIsNone(self.m.sync_indexation(False))
+        self.assertEqual(self.log.read_text().split(), ["status"])
+
+
 if __name__ == "__main__":
     unittest.main()

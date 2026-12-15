@@ -1,5 +1,12 @@
 [
   {
+    "version": "0.66",
+    "points": [
+      "Nouvelle carte « À essayer » dans Helper : la liste de ce qu'il reste à tester sur ton PC, à marquer OK ou Problème. Tes réponses vont directement dans le rapport de diagnostic.",
+      "Sur batterie, la recherche de fichiers de KDE se met en pause et SMOKY NAS ne synchronise plus que toutes les 2 h (au lieu de 15 min). Tout reprend dès que tu branches le chargeur."
+    ]
+  },
+  {
     "version": "0.64",
     "points": [
       "Le rapport de diagnostic contrôle d'un coup tous les changements récents : tu n'as qu'à le créer et me l'envoyer."

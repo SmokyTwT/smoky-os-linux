@@ -8,6 +8,8 @@ fichiers standard d'UGOS Pro) avec rclone.
   - Deux sortes de synchro :
       « sauvegarde » : copie du PC vers le NAS, ne supprime jamais rien sur le NAS ;
       « deux sens »  : rclone bisync, les modifications vont dans les deux sens (1re fois : --resync).
+  - Sur batterie : synchro automatique toutes les 2 h au plus (au lieu de 15 min), pour la batterie ;
+    « Synchroniser maintenant » marche toujours.
   - Alerte : si une synchro n'a pas réussi depuis 7 jours (NAS éteint, hors du réseau, mot de passe
     changé…), une notification le dit, une fois par jour au plus.
 """
@@ -24,6 +26,28 @@ RCLONE = os.environ.get("SMOKY_RCLONE", "rclone")
 SECRET_TOOL = os.environ.get("SMOKY_SECRET_TOOL", "secret-tool")
 SENS = ("sauvegarde", "deux sens")
 ALERTE_JOURS = 7
+BATTERIE_INTERVALLE = 2 * 3600      # sur batterie, une synchro automatique toutes les 2 h au plus
+
+
+def sur_secteur() -> bool:
+    """Vrai si un chargeur est branché (ou si on ne sait pas : PC fixe, machine de test)."""
+    racine = Path(os.environ.get("SMOKY_POWER_SUPPLY", "/sys/class/power_supply"))
+    secteurs = [d for d in racine.glob("*") if (d / "type").is_file()
+                and (d / "type").read_text().strip() in ("Mains", "USB")]
+    if not secteurs:
+        return True
+    return any((d / "online").is_file() and (d / "online").read_text().strip() == "1" for d in secteurs)
+
+
+def attendre_sur_batterie(state: dict, maintenant: float | None = None) -> bool:
+    """Synchro automatique à sauter : sur batterie et la dernière tentative a moins de 2 h.
+    « Synchroniser maintenant » dans l'appli n'est jamais retenu."""
+    if sur_secteur():
+        return False
+    maintenant = time.time() if maintenant is None else maintenant
+    derniere = max((v.get("quand", 0) for k, v in state.items() if not k.startswith("_") and isinstance(v, dict)),
+                   default=0)
+    return bool(derniere) and maintenant - derniere < BATTERIE_INTERVALLE
 
 
 class NasError(Exception):

@@ -431,6 +431,64 @@ ApplicationWindow {
                     }
                 }
 
+                // Parcours guidé : ce qu'il reste à essayer sur le PC, marqué OK / problème
+                Card {
+                    id: essaisCard
+                    objectName: "carteEssais"
+                    readonly property int faits: helper.essais.filter(e => e.etat !== "").length
+                    visible: helper.essais.length > 0
+                    title: "À essayer · " + faits + " / " + helper.essais.length
+                    Repeater {
+                        model: helper.essais
+                        ColumnLayout {
+                            id: essai
+                            required property var modelData
+                            Layout.fillWidth: true
+                            spacing: 6
+                            RowLayout {
+                                Layout.fillWidth: true
+                                spacing: 10
+                                Rectangle {   // pastille d'état
+                                    width: 10; height: 10; radius: 5
+                                    color: essai.modelData.etat === "ok" ? Theme.mint
+                                         : essai.modelData.etat === "probleme" ? Theme.ember : "transparent"
+                                    border.color: essai.modelData.etat === "" ? Theme.faint : "transparent"
+                                    Layout.alignment: Qt.AlignVCenter
+                                }
+                                Text {
+                                    Layout.fillWidth: true; wrapMode: Text.WordWrap
+                                    text: essai.modelData.titre
+                                    color: essai.modelData.etat === "" ? win.ink : win.dim
+                                    font.pixelSize: 14; font.weight: Font.DemiBold
+                                }
+                                Chip {
+                                    objectName: "essaiOk_" + essai.modelData.id
+                                    text: "OK"; accent: Theme.mint
+                                    active: essai.modelData.etat === "ok"
+                                    onClicked: helper.marquerEssai(essai.modelData.id, "ok")
+                                }
+                                Chip {
+                                    objectName: "essaiProbleme_" + essai.modelData.id
+                                    text: "Problème"; accent: Theme.ember
+                                    active: essai.modelData.etat === "probleme"
+                                    onClicked: helper.marquerEssai(essai.modelData.id, "probleme")
+                                }
+                            }
+                            Text {
+                                visible: essai.modelData.etat === ""
+                                Layout.fillWidth: true; Layout.leftMargin: 20; wrapMode: Text.WordWrap
+                                text: essai.modelData.comment
+                                color: win.dim; font.pixelSize: 12
+                            }
+                        }
+                    }
+                    Text {
+                        Layout.fillWidth: true; wrapMode: Text.WordWrap
+                        text: "Tes réponses vont dans le rapport de diagnostic. Touche une seconde fois pour effacer."
+                        color: Theme.faint; font.pixelSize: 11
+                    }
+                }
+
                 Card {
                     id: sysCard
                     title: "Système"

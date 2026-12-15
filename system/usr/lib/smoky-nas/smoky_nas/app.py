@@ -229,6 +229,9 @@ def cli(args) -> int:
         c = core.load_config()
         if not c["paires"] or not c["adresse"]:
             return 0                                  # rien à faire : le minuteur reste silencieux
+        if core.attendre_sur_batterie(core.load_state()):
+            print("SMOKY NAS : sur batterie, prochaine synchro dans moins de 2 h", file=sys.stderr)
+            return 0
         try:
             state = core.sync_all(c)
         except core.NasError as e:
