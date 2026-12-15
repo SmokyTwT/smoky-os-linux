@@ -42,7 +42,7 @@ jobs:
           sudo apt-get update -q
           sudo apt-get install -y -q --no-install-recommends libegl1 libgl1 libxkbcommon0 libfontconfig1 \
             libdbus-1-3 fonts-dejavu-core gcc
-          pip install -q PySide6
+          pip install -q PySide6 pillow
 
       - name: Tests des applis
         env:
@@ -59,6 +59,19 @@ jobs:
             fi
           done
           exit $echc
+
+      - name: Captures de chaque appli
+        if: always()
+        run: tools/captures.sh "$RUNNER_TEMP/captures" || echo "::warning::une capture a échoué"
+
+      - name: Envoyer les captures
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: captures-applis
+          path: ${{ runner.temp }}/captures
+          if-no-files-found: ignore
+          retention-days: 30
 
   build:
     needs: tests
