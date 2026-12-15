@@ -21,14 +21,51 @@ permissions:
   packages: write
 
 jobs:
-  build:
+  # Tests de toutes les applis et de smokyd sur la machine de construction, sans l'image : une erreur
+  # s'arrête ici en ~3 min au lieu d'attendre la construction complète. Les mêmes tests repassent
+  # ensuite dans l'image (tests/verifier-image.sh), avec les vrais outils du système.
+  tests:
     runs-on: ubuntu-24.04
-    timeout-minutes: 90
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
 
       - name: Tests de smokyd (Rust)
         run: cd smokyd && cargo test
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+
+      - name: Qt sans écran
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q --no-install-recommends libegl1 libgl1 libxkbcommon0 libfontconfig1 \
+            libdbus-1-3 fonts-dejavu-core gcc
+          pip install -q PySide6
+
+      - name: Tests des applis
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: |
+          echc=0
+          for d in tests/*/; do
+            ls "$d"test_*.py >/dev/null 2>&1 || continue
+            debut=$(date +%s)
+            if timeout 300 python3 -m unittest discover -s "$d" >"/tmp/log-$(basename "$d")" 2>&1; then
+              echo "ok    $(basename "$d") : $(grep -o 'Ran [0-9]* tests*' "/tmp/log-$(basename "$d")") en $(( $(date +%s) - debut )) s"
+            else
+              echo "::error::tests $(basename "$d") en échec"; tail -40 "/tmp/log-$(basename "$d")"; echc=1
+            fi
+          done
+          exit $echc
+
+  build:
+    needs: tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
 
       - name: Libérer de l'espace disque
         run: |
