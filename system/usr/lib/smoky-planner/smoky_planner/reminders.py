@@ -2,6 +2,10 @@
 
 - Avant chaque cours (15 min par défaut) : « Dans 15 min : TD Allemand · 10:15 · Salle B204 ».
 - Chaque soir à partir de 18 h : les devoirs à rendre le lendemain, une seule fois par jour.
+- Partiels (séances de type « Examen ») : compte à rebours J-7 et J-3 (à partir de 9 h), J-1 (à partir de
+  18 h, pour réviser la veille) et le matin même (à partir de 7 h).
+- Emplois du temps en ligne (ADE, Google Agenda…) : réimportés toutes les 12 h ; un nouveau partiel
+  apparu dans l'emploi du temps est signalé tout de suite.
 Les rappels déjà envoyés sont notés dans ~/.local/state/smoky-planner/rappels.json : pas de doublon,
 même si le service redémarre.
 """
@@ -12,10 +16,28 @@ import json
 import os
 import subprocess
 import time
-from datetime import timedelta
+from datetime import datetime, timedelta
 from pathlib import Path
 
-from . import model as m
+from . import ics, model as m
+
+JOURS = ["lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi", "dimanche"]
+MOIS = ["janv.", "févr.", "mars", "avr.", "mai", "juin", "juil.", "août", "sept.", "oct.", "nov.", "déc."]
+# (jours avant le partiel, heure à partir de laquelle on prévient ce jour-là)
+COMPTE_A_REBOURS = ((7, 9), (3, 9), (1, 18), (0, 7))
+ACTUALISATION = timedelta(hours=12)
+
+
+def quand(b) -> str:
+    return f"{JOURS[b.weekday()]} {b.day} {MOIS[b.month - 1]} à {b:%H:%M}"
+
+
+def titre_examen(j: int, title: str) -> str:
+    if j == 0:
+        return f"Aujourd'hui : {title}"
+    if j == 1:
+        return f"Demain : {title}"
+    return f"Dans {j} jours : {title}"
 
 
 def state_path() -> Path:
@@ -48,6 +70,19 @@ def check(planner: m.Planner, sent: dict) -> list:
         notify(f"Dans {mins} min : {s.title}", details)
         sent[key] = n.isoformat()
         done.append(key)
+    # Partiels : compte à rebours
+    for b, e, s in planner.occurrences(n.date(), n.date() + timedelta(days=7)):
+        if s.kind != "Examen" or b <= n:
+            continue
+        j = (b.date() - n.date()).days
+        for jours, heure in COMPTE_A_REBOURS:
+            key = f"examen:{s.id}:{b.date().isoformat()}:J-{jours}"
+            if j != jours or n.hour < heure or key in sent:
+                continue
+            details = " · ".join(x for x in (quand(b), s.room) if x)
+            notify(titre_examen(j, s.title), details, "critical" if j <= 1 else "normal")
+            sent[key] = n.isoformat()
+            done.append(key)
     if n.hour >= 18:
         tomorrow = n.date() + timedelta(days=1)
         due = [h for h in planner.pending_homework() if h.due_dt and h.due_dt.date() == tomorrow]
@@ -57,11 +92,48 @@ def check(planner: m.Planner, sent: dict) -> list:
             notify(f"Pour demain : {len(due)} devoir{'s' if len(due) > 1 else ''}", body)
             sent[key] = n.isoformat()
             done.append(key)
-    # Oubli des rappels de plus de 3 jours
-    limit = (n - timedelta(days=3)).isoformat()
+    # Oubli des rappels de plus de 10 jours (le compte à rebours des partiels couvre 7 jours)
+    limit = (n - timedelta(days=10)).isoformat()
     for k in [k for k, v in sent.items() if v < limit]:
         del sent[k]
     return done
+
+
+def examens(planner: m.Planner, jours=60) -> set:
+    """Partiels à venir, sous une forme comparable d'un import à l'autre : (titre, début)."""
+    n = m.now()
+    return {(s.title, b.isoformat(timespec="minutes"))
+            for b, e, s in planner.occurrences(n.date(), n.date() + timedelta(days=jours))
+            if s.kind == "Examen" and b > n}
+
+
+def actualiser(planner: m.Planner, fetch=ics.fetch) -> list:
+    """Réimporte les emplois du temps en ligne vieux de plus de 12 h. Renvoie None si rien n'a été écrit,
+    sinon les nouveaux partiels [(titre, début)] (déjà signalés). Un échec réseau ne change rien :
+    on réessaiera au passage suivant."""
+    n = m.now()
+    dues = [src for src in planner.sources if src.url and (
+        not src.last_import or n - datetime.fromisoformat(src.last_import) >= ACTUALISATION)]
+    if not dues:
+        return None
+    with planner.locked():
+        planner.load()                           # l'appli a pu écrire entre-temps
+        avant = examens(planner)
+        change = False
+        for src in [s for s in planner.sources if s.id in {d.id for d in dues}]:
+            try:
+                events = ics.parse(fetch(src.url))
+            except Exception:
+                continue
+            planner.import_events(src, events)
+            change = True
+        if not change:
+            return None
+        planner.save()
+        nouveaux = sorted(examens(planner) - avant, key=lambda x: x[1])
+    for title, debut in nouveaux[:3]:
+        notify(f"Nouveau dans ton emploi du temps : {title}", quand(datetime.fromisoformat(debut)), "critical")
+    return nouveaux
 
 
 def load_sent(path: Path) -> dict:
@@ -90,6 +162,11 @@ def main():
             cur = None
         if planner is None or cur != mtime:
             planner, mtime = m.Planner(), cur
+        if actualiser(planner) is not None:      # fichier réécrit par nous : pas besoin de le relire
+            try:
+                mtime = f.stat().st_mtime
+            except OSError:
+                pass
         if check(planner, sent):
             save_sent(path, sent)
         if os.environ.get("SMOKY_PLANNER_ONCE"):

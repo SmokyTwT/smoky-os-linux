@@ -1,5 +1,13 @@
 [
   {
+    "version": "0.56",
+    "points": [
+      "Planner affiche ton prochain partiel avec un compte à rebours (J-3, demain…).",
+      "Rappels de partiel : une semaine avant, 3 jours avant, la veille au soir et le matin même.",
+      "Ton emploi du temps en ligne (ADE…) se met à jour tout seul deux fois par jour, et un nouveau partiel ajouté par l'école t'est signalé tout de suite."
+    ]
+  },
+  {
     "version": "0.55",
     "points": [
       "Le Bluetooth s'allume à chaque ouverture de session : KDE le remettait parfois à éteint tout seul, et le clavier Inateck ne se reconnectait plus.",

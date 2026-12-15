@@ -221,6 +221,37 @@ ApplicationWindow {
             Layout.fillHeight: true
             spacing: 16
 
+            // Prochain partiel : bandeau braise avec compte à rebours (rappels J-7, J-3, veille, matin)
+            Rectangle {
+                objectName: "prochainPartiel"
+                visible: planner.nextExam.valid === true
+                Layout.fillWidth: true
+                implicitHeight: examCol.implicitHeight + 28
+                radius: Theme.radiusLg
+                color: "#1F120E"
+                border.color: planner.nextExam.days <= 3 ? "#FF6A45" : "#5A2E22"
+                border.width: planner.nextExam.days <= 3 ? 1.5 : 1
+                RowLayout {
+                    id: examCol
+                    x: 16; y: 14; width: parent.width - 32
+                    spacing: 14
+                    Text {
+                        text: planner.nextExam.count || ""
+                        color: "#FF8A6B"; font.family: Theme.display; font.weight: Font.DemiBold
+                        font.pixelSize: (planner.nextExam.days || 0) <= 1 ? 20 : 28
+                        Layout.alignment: Qt.AlignVCenter
+                    }
+                    ColumnLayout {
+                        Layout.fillWidth: true
+                        spacing: 2
+                        Text { text: "PROCHAIN PARTIEL"; color: "#C98A76"; font.pixelSize: 10; font.family: Theme.display; font.letterSpacing: 2; font.weight: Font.DemiBold }
+                        Text { Layout.fillWidth: true; wrapMode: Text.WordWrap; text: planner.nextExam.title || ""; color: win.ink; font.pixelSize: 15; font.weight: Font.DemiBold }
+                        Text { Layout.fillWidth: true; wrapMode: Text.WordWrap; color: "#E7B3A3"; font.pixelSize: 12
+                               text: (planner.nextExam.when || "") + (planner.nextExam.room ? " · " + planner.nextExam.room : "") }
+                    }
+                }
+            }
+
             Glass {
                 Layout.fillWidth: true
                 implicitHeight: nextCol.implicitHeight + 36

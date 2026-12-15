@@ -140,6 +140,20 @@ class Backend(QObject):
                         "room": s.room, "valid": True}
         return {"valid": False}
 
+    @Property("QVariantMap", notify=changed)
+    def nextExam(self):
+        """Prochain partiel dans les 60 jours : compte à rebours en jours (comme les rappels)."""
+        n = m.now()
+        for b, e, s in self.p.occurrences(n.date(), n.date() + timedelta(days=60)):
+            if s.kind != "Examen" or b <= n:
+                continue
+            j = (b.date() - n.date()).days
+            count = "aujourd'hui" if j == 0 else "demain" if j == 1 else f"J-{j}"
+            return {"valid": True, "title": s.title, "count": count, "days": j,
+                    "when": f"{JOURS[b.weekday()].lower()}. {b.day} {MOIS[b.month - 1]} à {b:%H:%M}",
+                    "room": s.room}
+        return {"valid": False}
+
     @Property("QVariantList", notify=changed)
     def homework(self):
         out = []
