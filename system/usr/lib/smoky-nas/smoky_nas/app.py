@@ -58,7 +58,9 @@ def build_backend():
             for p in self._c["paires"]:
                 st = self._state.get(p["id"], {})
                 quand = st.get("quand")
+                j = core.jours_sans_synchro(p, self._state)
                 out.append({**p, "ok": st.get("ok"), "message": st.get("message", "jamais synchronisé"),
+                            "retard": j if (j is not None and j >= core.ALERTE_JOURS) else 0,
                             "quand": time.strftime("%d/%m %H:%M", time.localtime(quand)) if quand else "",
                             "nom": Path(p["local"]).name or p["local"]})
             return out
@@ -232,6 +234,8 @@ def cli(args) -> int:
         except core.NasError as e:
             print(f"SMOKY NAS : {e}", file=sys.stderr)
             return 1
+        if core.prevenir(c, state):
+            core.save_state(state)
         bad = [p for p in c["paires"] if not state.get(p["id"], {}).get("ok")]
         for p in bad:
             print(f"SMOKY NAS : échec {p['local']} → {p['partage']}/{p['dossier']} : "

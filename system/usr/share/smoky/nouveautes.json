@@ -1,5 +1,11 @@
 [
   {
+    "version": "0.57",
+    "points": [
+      "SMOKY NAS te prévient si aucune sauvegarde n'a réussi depuis 7 jours (NAS éteint, autre réseau, mot de passe changé…), une fois par jour au plus, et l'indique en braise dans l'appli."
+    ]
+  },
+  {
     "version": "0.56",
     "points": [
       "Planner affiche ton prochain partiel avec un compte à rebours (J-3, demain…).",

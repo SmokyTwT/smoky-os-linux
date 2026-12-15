@@ -188,8 +188,9 @@ ApplicationWindow {
                             }
                             Text {
                                 Layout.fillWidth: true; elide: Text.ElideRight
-                                text: modelData.sens + " · " + modelData.message + (modelData.quand ? " · " + modelData.quand : "")
-                                color: modelData.ok === false ? Theme.emberSoft : Theme.dim
+                                text: (modelData.retard > 0 ? "aucune synchro réussie depuis " + modelData.retard + " jours · " : "")
+                                      + modelData.sens + " · " + modelData.message + (modelData.quand ? " · " + modelData.quand : "")
+                                color: (modelData.ok === false || modelData.retard > 0) ? Theme.emberSoft : Theme.dim
                                 font.family: Theme.text; font.pixelSize: Theme.sizeSmall
                             }
                         }

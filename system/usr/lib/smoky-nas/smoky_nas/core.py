@@ -8,6 +8,8 @@ fichiers standard d'UGOS Pro) avec rclone.
   - Deux sortes de synchro :
       « sauvegarde » : copie du PC vers le NAS, ne supprime jamais rien sur le NAS ;
       « deux sens »  : rclone bisync, les modifications vont dans les deux sens (1re fois : --resync).
+  - Alerte : si une synchro n'a pas réussi depuis 7 jours (NAS éteint, hors du réseau, mot de passe
+    changé…), une notification le dit, une fois par jour au plus.
 """
 from __future__ import annotations
 
@@ -21,6 +23,7 @@ from pathlib import Path
 RCLONE = os.environ.get("SMOKY_RCLONE", "rclone")
 SECRET_TOOL = os.environ.get("SMOKY_SECRET_TOOL", "secret-tool")
 SENS = ("sauvegarde", "deux sens")
+ALERTE_JOURS = 7
 
 
 class NasError(Exception):
@@ -146,7 +149,7 @@ def new_pair(local: str, partage: str, dossier: str, sens: str) -> dict:
     if not partage:
         raise NasError("choisis un partage du NAS")
     return {"id": uuid.uuid4().hex[:8], "local": str(Path(local)), "partage": partage,
-            "dossier": dossier.strip("/"), "sens": sens}
+            "dossier": dossier.strip("/"), "sens": sens, "cree": int(time.time())}
 
 
 def pair_command(c: dict, p: dict, state: dict) -> list[str]:
@@ -179,10 +182,61 @@ def sync_all(c: dict | None = None, password: str | None = None, only: str | Non
         ok = r.returncode == 0
         st.update(ok=ok, quand=int(time.time()),
                   message="à jour" if ok else (r.stderr.strip().splitlines() or ["erreur"])[-1][:160])
+        if ok:
+            st["reussi"] = st["quand"]          # dernière synchro réussie (pour l'alerte des 7 jours)
         if ok and p["sens"] == "deux sens":
             st["initialise"] = True
     save_state(state)
     return state
+
+
+def jours_sans_synchro(p: dict, state: dict, maintenant: float | None = None) -> int | None:
+    """Jours depuis la dernière synchro réussie de cette paire (ou depuis sa création si elle n'a
+    jamais réussi). None si on ne sait pas (ancienne paire jamais synchronisée)."""
+    maintenant = time.time() if maintenant is None else maintenant
+    st = state.get(p["id"], {})
+    # « reussi » depuis la v0.57 ; avant, « quand » d'une synchro réussie en tient lieu
+    depuis = st.get("reussi") or (st.get("quand") if st.get("ok") else None) or p.get("cree")
+    return int((maintenant - depuis) // 86400) if depuis else None
+
+
+def alerte(c: dict, state: dict, maintenant: float | None = None) -> tuple[str, str] | None:
+    """(titre, texte) de la notification « pas de synchro depuis 7 jours », ou None."""
+    retard = []
+    for p in c["paires"]:
+        j = jours_sans_synchro(p, state, maintenant)
+        if j is not None and j >= ALERTE_JOURS:
+            retard.append((j, p))
+    if not retard:
+        return None
+    retard.sort(key=lambda x: -x[0])
+    j = retard[0][0]
+    titre = f"Pas de sauvegarde sur le NAS depuis {j} jours"
+    lignes = [f"• {Path(p['local']).name or p['local']} → {p['partage']} : "
+              f"{state.get(p['id'], {}).get('message', 'jamais synchronisé')}" for _, p in retard[:4]]
+    return titre, "\n".join(lignes) + "\nVérifie que le NAS est allumé et sur le même réseau, puis ouvre SMOKY NAS."
+
+
+def prevenir(c: dict, state: dict, maintenant: float | None = None, notifier=None) -> bool:
+    """Envoie l'alerte au plus une fois par jour. Renvoie True si une notification est partie."""
+    a = alerte(c, state, maintenant)
+    if not a:
+        state.pop("_alerte", None)
+        return False
+    jour = time.strftime("%Y-%m-%d", time.localtime(time.time() if maintenant is None else maintenant))
+    if state.get("_alerte") == jour:
+        return False
+    (notifier or _notify)(*a)
+    state["_alerte"] = jour
+    return True
+
+
+def _notify(titre, texte):
+    try:
+        subprocess.run(["notify-send", "-a", "SMOKY NAS", "-i", "smoky-nas", "-u", "critical", titre, texte],
+                       timeout=10, check=False)
+    except (OSError, subprocess.SubprocessError):
+        pass
 
 
 def web_url(c: dict) -> str:

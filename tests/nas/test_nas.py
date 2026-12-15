@@ -138,6 +138,59 @@ class Synchros(Base):
             self.core.new_pair(str(self.d / "nope"), "Photos", "", "sauvegarde")
 
 
+class Alerte(Base):
+    """Alerte « pas de sauvegarde depuis 7 jours », une fois par jour au plus."""
+    JOUR = 86400
+
+    def paire(self):
+        c, _ = self.connect()
+        p = self.core.new_pair(str(self.local), "Photos", "pc", "sauvegarde")
+        c["paires"] = [p]; self.core.save_config(c)
+        return c, p
+
+    def test_rien_si_synchro_recente(self):
+        c, p = self.paire()
+        st = self.core.sync_all(c)
+        self.assertIsNone(self.core.alerte(c, st, st[p["id"]]["reussi"] + 6 * self.JOUR))
+
+    def test_alerte_apres_7_jours_d_echecs_une_fois_par_jour(self):
+        c, p = self.paire()
+        st = self.core.sync_all(c)
+        t0 = st[p["id"]]["reussi"]
+        os.environ["FAKE_FAIL"] = "1"
+        st = self.core.sync_all(c)                       # échec : « reussi » ne bouge pas
+        self.assertEqual(st[p["id"]]["reussi"], t0)
+        envoyes = []
+        noter = lambda *a: envoyes.append(a)
+        self.assertTrue(self.core.prevenir(c, st, t0 + 8 * self.JOUR, noter))
+        self.assertFalse(self.core.prevenir(c, st, t0 + 8 * self.JOUR + 3600, noter))   # même jour
+        self.assertTrue(self.core.prevenir(c, st, t0 + 9 * self.JOUR, noter))           # lendemain
+        titre, texte = envoyes[0]
+        self.assertEqual(titre, "Pas de sauvegarde sur le NAS depuis 8 jours")
+        self.assertIn("Cours → Photos : ERROR : connexion perdue", texte)
+
+    def test_paire_jamais_reussie_compte_depuis_sa_creation(self):
+        c, p = self.paire()
+        self.assertIsNone(self.core.alerte(c, {}, p["cree"] + 2 * self.JOUR))
+        self.assertIsNotNone(self.core.alerte(c, {}, p["cree"] + 7 * self.JOUR))
+
+    def test_ancien_etat_sans_reussi(self):
+        c, p = self.paire()
+        st = {p["id"]: {"ok": True, "quand": 1_000_000}}
+        self.assertEqual(self.core.jours_sans_synchro(p, st, 1_000_000 + 10 * self.JOUR), 10)
+
+    def test_commande_sync_previent(self):
+        c, p = self.paire()
+        b = self.d / "bin" / "notify-send"
+        b.write_text(f'#!/bin/sh\necho "$@" >> {self.d}/notifs\n'); b.chmod(0o755)
+        c["paires"][0]["cree"] -= 10 * self.JOUR; self.core.save_config(c)
+        os.environ["FAKE_FAIL"] = "1"
+        env = dict(os.environ, PATH=f"{self.d / 'bin'}:{os.environ['PATH']}", PYTHONPATH=LIB, QT_QPA_PLATFORM="offscreen")
+        r = subprocess.run([sys.executable, "-m", "smoky_nas.app", "sync"], env=env, capture_output=True, text=True, timeout=60)
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("Pas de sauvegarde sur le NAS depuis 10 jours", (self.d / "notifs").read_text())
+
+
 class Fenetre(Base):
     def test_commande_sync_sans_synchro_ne_fait_rien(self):
         env = dict(os.environ, PYTHONPATH=LIB)
