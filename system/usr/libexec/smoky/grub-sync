@@ -33,8 +33,9 @@ fi
 a_jour() {
   cmp -s "$CFG" "$DST/custom.cfg" && diff -rq "$SRC/themes/smoky" "$DST/themes/smoky" >/dev/null 2>&1
 }
+recherche() { grep -q bootmgfw "$DST/custom.cfg" 2>/dev/null && echo "avec recherche de Windows" || echo "sans recherche de Windows"; }
 if a_jour; then
-  echo "menu de démarrage SMOKY déjà à jour"
+  echo "menu de démarrage SMOKY déjà à jour ($(recherche))"
   exit 0
 fi
 
@@ -58,5 +59,5 @@ rm -rf "$DST/themes/smoky.ancien"
 cp "$CFG" "$DST/custom.cfg.nouveau"
 mv "$DST/custom.cfg.nouveau" "$DST/custom.cfg"
 sync
-if windows; then echo "menu de démarrage SMOKY installé (entrée Windows + thème)"
-else echo "menu de démarrage SMOKY installé (thème ; pas de Windows sur ce PC)"; fi
+if windows; then echo "menu de démarrage SMOKY installé (entrée Windows + thème, $(recherche))"
+else echo "menu de démarrage SMOKY installé (thème ; pas de Windows sur ce PC, $(recherche))"; fi

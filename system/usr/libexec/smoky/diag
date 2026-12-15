@@ -39,7 +39,7 @@ rapport() {
   echo "-- services les plus lents --"
   cmd 20 systemd-analyze blame | head -10
 
-  rubrique "Vérifications des dernières versions (v0.54 → v0.63)"
+  rubrique "Vérifications des dernières versions"
   # Chaque ligne : ce qui a changé, et ce que le Z13 montre vraiment. « ? » = impossible à lire ici.
   kr() { command -v kreadconfig6 >/dev/null 2>&1 && kreadconfig6 "$@" 2>/dev/null; }
   ligne() { printf '%s : %s\n' "$1" "$2"; }
@@ -51,7 +51,10 @@ rapport() {
   ligne "écran de connexion lancé" "${t_sddm:-?} s"
   if [ -r /boot/grub2/custom.cfg ]; then
     grep -q bootmgfw /boot/grub2/custom.cfg && v="ENCORE là (message d'erreur possible)" || v="retirée (pas de Windows)"
-  else v="? (/boot/grub2/custom.cfg illisible)"; fi
+  else   # /boot/grub2 n'est lisible que par root : on lit ce qu'a écrit le service smoky-grub (root)
+    v=$(timeout 10 journalctl -b --no-pager -o cat -u smoky-grub 2>/dev/null | grep -m1 -oE '(avec|sans) recherche de Windows')
+    v=${v:-"? (service smoky-grub sans message ce démarrage)"}
+  fi
   ligne "recherche de Windows dans le menu (v0.54)" "$v"
   ligne "Bluetooth à l'ouverture (v0.55)" "$(kr --file bluedevilglobalrc --group Global --key launchState || echo '?') · radio : $(bluetoothctl show 2>/dev/null | grep -m1 Powered | awk '{print $2}')"
   ligne "curseur (v0.59)" "$(kr --file kcminputrc --group Mouse --key cursorTheme || echo '?')"
