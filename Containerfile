@@ -26,6 +26,6 @@ ARG SMOKY_VERSION="locale"
 COPY --from=smokyd /src/target/release/smokyd /src/target/release/smokyctl /usr/bin/
 COPY --from=coins /out/ /
 COPY system/ /
-COPY build/build.sh build/apps.py /tmp/
+COPY build/build.sh build/apps.py tools/chrome-icones-tray.py /tmp/
 
 RUN SMOKY_VERSION="${SMOKY_VERSION}" bash /tmp/build.sh && rm -f /tmp/build.sh && ostree container commit

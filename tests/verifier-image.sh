@@ -48,6 +48,8 @@ check "thème global SMOKY par défaut"        grep -q "LookAndFeelPackage=org.s
 check "thème d'icônes Smoky"                 test -s /usr/share/icons/Smoky/index.theme
 check "fenêtres : boutons à gauche"          grep -q "ButtonsOnLeft=XIA" /etc/xdg/kwinrc
 check "contraste du texte (4,5:1)" env SMOKY_RACINE_SYSTEME=/ python3 -m unittest discover -s /tests/contraste
+check "icônes de la barre en chrome (Wi-Fi, son, Bluetooth)" bash -c 'grep -q "smoky-chrome" /usr/share/plasma/desktoptheme/smoky/icons/network.svg && grep -q "network-wireless-100" /usr/share/plasma/desktoptheme/smoky/icons/network.svg && grep -q smoky-chrome /usr/share/plasma/desktoptheme/smoky-braise/icons/audio.svg'
+check "icônes de batterie en chrome" bash -c 'grep -q smoky-chrome /usr/share/icons/Smoky/status/22/battery-080.svg && grep -q "status/22" /usr/share/icons/Smoky/index.theme'
 check "curseur SMOKY installé et choisi par défaut" bash -c 'test -s /usr/share/icons/Smoky-cursors/cursors/left_ptr && grep -q Smoky-cursors /etc/xdg/kcminputrc && grep -q CursorTheme=Smoky-cursors /etc/sddm.conf.d/zz-smoky.conf && test -d /usr/share/icons/breeze_cursors'
 check "application du thème (script)"        bash -c 'test -x /usr/libexec/smoky/appliquer-theme && bash -n /usr/libexec/smoky/appliquer-theme'
 check "widgets Énergie et Aujourd'hui"       test -s /usr/share/plasma/plasmoids/org.smoky.aujourdhui/contents/ui/main.qml -a -s /usr/share/plasma/plasmoids/org.smoky.energie/contents/ui/main.qml
