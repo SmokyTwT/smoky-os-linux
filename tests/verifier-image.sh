@@ -221,7 +221,7 @@ rm -rf "$tmp"
 tmp=$(mktemp -d)
 if [[ -d /tests/sddm ]]; then
   if (cd "$tmp" && HOME="$tmp" QT_QPA_PLATFORM=offscreen PYTHONDONTWRITEBYTECODE=1 \
-        SMOKY_SDDM_THEME=/usr/share/sddm/themes/smoky SMOKY_WALLPAPER=/usr/share/wallpapers/Smoky/contents/images/2560x1600.jpg \
+        SMOKY_SDDM_THEME=/usr/share/sddm/themes/smoky SMOKY_SDDM_CONF=/etc/sddm.conf.d/zz-smoky.conf SMOKY_WALLPAPER=/usr/share/wallpapers/Smoky/contents/images/2560x1600.jpg \
         SMOKY_SDDM_CAPTURE="${CAPTURE_DIR:+$CAPTURE_DIR/connexion.png}" \
         timeout 90 python3 -m unittest discover -s /tests/sddm) >"$tmp/log" 2>&1; then
     ok "écran de connexion : $(grep -o 'Ran [0-9]* tests' "$tmp/log")"

@@ -100,6 +100,9 @@ Rectangle {
         anchors.horizontalCenter: parent.horizontalCenter
         y: parent.height * 0.12
         spacing: 4 * root.s
+        // clavier ouvert : la carte remonte, l'horloge s'efface au lieu de passer derrière l'avatar
+        opacity: card.kbHeight > 0 ? 0 : 1
+        Behavior on opacity { NumberAnimation { duration: 200 } }
         property date now: new Date()
         Timer { interval: 1000; running: true; repeat: true; onTriggered: clock.now = new Date() }
         ChromeText {
@@ -255,6 +258,7 @@ Rectangle {
                 }
                 TextField {
                     id: password
+                    objectName: "password"
                     anchors.left: parent.left; anchors.right: go.left; anchors.rightMargin: 10 * root.s
                     height: parent.height
                     echoMode: TextInput.Password

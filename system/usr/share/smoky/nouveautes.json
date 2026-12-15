@@ -1,5 +1,12 @@
 [
   {
+    "version": "0.68",
+    "points": [
+      "Le bouton « Clavier virtuel » de l'écran de connexion ouvre de nouveau le clavier, en AZERTY français.",
+      "Quand le clavier est ouvert, l'horloge s'efface pour ne plus passer derrière ta photo."
+    ]
+  },
+  {
     "version": "0.67",
     "points": [
       "SMOKY NAS propose d'un bouton de sauvegarder tes Documents (dont SMOKY Notes), ton Planner et ton Budget sur le NAS.",
