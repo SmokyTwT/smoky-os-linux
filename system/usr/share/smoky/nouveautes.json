@@ -2,7 +2,8 @@
   {
     "version": "0.67",
     "points": [
-      "SMOKY NAS propose d'un seul bouton de sauvegarder tes Documents (dont SMOKY Notes), ton Planner et ton Budget sur le NAS, dans un dossier « SMOKY OS ». Sens unique : rien n'est jamais supprimé sur le PC."
+      "SMOKY NAS propose d'un bouton de sauvegarder tes Documents (dont SMOKY Notes), ton Planner et ton Budget sur le NAS.",
+      "Sens unique : le NAS reçoit une copie, rien n'est jamais supprimé sur le PC."
     ]
   },
   {
