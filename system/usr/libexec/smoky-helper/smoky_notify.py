@@ -176,6 +176,41 @@ def sync_wallpaper(mode):
         return False
 
 
+KSCREENLOCKERRC = Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config")) / "kscreenlockerrc"
+KWRITE = os.environ.get("SMOKY_KWRITECONFIG", "kwriteconfig6")
+
+
+def lock_wall():
+    """Fond actuel de l'écran de verrouillage pour ce compte (None = celui du système, /etc/xdg)."""
+    try:
+        sect = False
+        for ln in KSCREENLOCKERRC.read_text().splitlines():
+            if ln.startswith("["):
+                sect = ln.strip() == "[Greeter][Wallpaper][org.kde.image][General]"
+            elif sect and ln.startswith("Image="):
+                return ln[6:].strip()
+    except OSError:
+        pass
+    return None
+
+
+def sync_lockscreen(mode):
+    """Écran de verrouillage assorti au bureau : Smoky Braise en BEAST, Smoky sinon.
+    Ne touche pas un fond de verrouillage choisi par l'utilisateur. Renvoie le fond appliqué ou None."""
+    want = "SmokyBraise" if mode == "BEAST" else "Smoky"
+    cur = lock_wall()
+    nom = Path(cur.removeprefix("file://").rstrip("/")).name if cur else "Smoky"
+    if nom not in ("Smoky", "SmokyBraise") or nom == want:
+        return None
+    try:
+        subprocess.run([KWRITE, "--file", "kscreenlockerrc", "--group", "Greeter", "--group", "Wallpaper",
+                        "--group", "org.kde.image", "--group", "General", "--key", "Image",
+                        f"file://{WALLS / want}/"], timeout=10, capture_output=True)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    return want
+
+
 KSCREEN = os.environ.get("SMOKY_KSCREEN_CMD", "kscreen-doctor")
 
 
@@ -347,6 +382,7 @@ def main():
         if mode and mode != last_mode:
             sync_wallpaper(mode)
             sync_theme(mode)
+            sync_lockscreen(mode)
         power = (mode, bool(st.get("on_ac")))
         if mode and power != last_power:
             sync_refresh(*power)

@@ -1,5 +1,12 @@
 [
   {
+    "version": "0.63",
+    "points": [
+      "Icônes chromées pour les autres applis du menu : éditeur de texte, capture d'écran, logithèque, téléphone (KDE Connect), lecteur PDF et calculatrice.",
+      "L'écran de verrouillage suit le mode comme le bureau : fond braise en BEAST, fumée sinon (un fond que tu as choisi est gardé)."
+    ]
+  },
+  {
     "version": "0.62",
     "points": [
       "Icônes de la barre du haut en chrome : Wi-Fi, Bluetooth, son, batterie et notifications, assorties au dock. Elles prennent des reflets cuivrés en BEAST, et la batterie faible passe en braise."

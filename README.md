@@ -3,6 +3,7 @@
 Système d'exploitation personnel pour **ASUS ROG Flow Z13 (GZ301ZE)** et **XG Mobile RTX 3080 (GC31S)**.
 Image Fedora atomique (bootc) avec KDE Plasma / KWin, pilote NVIDIA et SMOKY Helper.
 
+> Version 0.63 : icônes chrome pour Kate, Spectacle, Discover, KDE Connect, Okular et KCalc ; écran de verrouillage braise en BEAST.
 > Version 0.62 : icônes de la barre (Wi-Fi, Bluetooth, son, batterie, notifications) en chrome, cuivrées en BEAST, générées depuis les icônes Breeze de l'image.
 > Version 0.61 : toutes les cibles tactiles à 44 px minimum (vérifié par test).
 > Version 0.60 : option « Animations réduites » dans Helper ; texte discret relevé à 4,5:1 de contraste (vérifié par test).

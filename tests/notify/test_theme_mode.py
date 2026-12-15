@@ -47,6 +47,37 @@ class Theme(unittest.TestCase):
         self.assertEqual(self.appels(), [])
 
 
+class Verrouillage(Theme):
+    def setUp(self):
+        super().setUp()
+        k = self.tmp / "kw"
+        k.write_text(f'#!/bin/sh\necho "$@" >> {self.tmp}/kw.log\n'); k.chmod(0o755)
+        os.environ["SMOKY_KWRITECONFIG"] = str(k)
+        spec = importlib.util.spec_from_file_location("smoky_notify", os.environ.get("SMOKY_NOTIFY", str(ROOT / "system/usr/libexec/smoky-helper/smoky_notify.py")))
+        self.m = importlib.util.module_from_spec(spec); spec.loader.exec_module(self.m)
+
+    def ecrits(self):
+        f = self.tmp / "kw.log"
+        return f.read_text().strip().split("\n") if f.exists() else []
+
+    def test_beast_braise_sur_l_ecran_de_verrouillage(self):
+        self.assertEqual(self.m.sync_lockscreen("BEAST"), "SmokyBraise")
+        self.assertTrue(self.ecrits()[0].endswith("--key Image file:///usr/share/wallpapers/SmokyBraise/"))
+
+    def test_silent_rien_si_deja_smoky(self):
+        self.assertIsNone(self.m.sync_lockscreen("SILENT"))
+        self.assertEqual(self.ecrits(), [])
+
+    def test_fond_personnel_garde(self):
+        (self.tmp / "kscreenlockerrc").write_text("[Greeter][Wallpaper][org.kde.image][General]\nImage=file:///home/x/chat.jpg\n")
+        self.assertIsNone(self.m.sync_lockscreen("BEAST"))
+        self.assertEqual(self.ecrits(), [])
+
+    def test_retour_au_chrome(self):
+        (self.tmp / "kscreenlockerrc").write_text("[Greeter][Wallpaper][org.kde.image][General]\nImage=file:///usr/share/wallpapers/SmokyBraise/\n")
+        self.assertEqual(self.m.sync_lockscreen("SECTEUR"), "Smoky")
+
+
 class Fichiers(unittest.TestCase):
     def test_theme_braise_complet(self):
         a, b = THEMES / "smoky", THEMES / "smoky-braise"

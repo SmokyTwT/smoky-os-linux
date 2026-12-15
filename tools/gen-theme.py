@@ -198,6 +198,13 @@ ICON_NAMES = {
 
 # ---------- icônes du dock, style de la maquette : tuile de verre clair + icône au trait blanc ----------
 DOCK_PATHS = {   # tracés de la maquette (grille 24)
+    "editeur": "M5 3h9l5 5v13H5zM14 3v5h5M8 13h8M8 17h5",
+    "capture": "M3 8V5a2 2 0 0 1 2-2h3M16 3h3a2 2 0 0 1 2 2v3M21 16v3a2 2 0 0 1-2 2h-3M8 21H5a2 2 0 0 1-2-2v-3"
+               "M12 9a3 3 0 1 0 0 6a3 3 0 1 0 0-6",
+    "logitheque": "M5 8h14l-1.2 12H6.2zM9 8V6a3 3 0 0 1 6 0v2",
+    "telephone": "M8 2h8a2 2 0 0 1 2 2v16a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2zM11 18h2",
+    "lecteur": "M3 5h6a3 3 0 0 1 3 3v12a2 2 0 0 0-2-2H3zM21 5h-6a3 3 0 0 0-3 3v12a2 2 0 0 1 2-2h7z",
+    "calcul": "M6 3h12v18H6zM9 7h6M9 12h.01M12 12h.01M15 12h.01M9 16h.01M12 16h.01M15 16h.01",
     "notes": "M4 20h4L19 9l-4-4L4 16v4zM14 6l4 4",
     "planner": "M4 6h16v14H4zM4 10h16M8 3v5M16 3v5",
     "budget": "M3 8h18v11H3zM16 13.5h2M5 8l3-4h8l3 4",
@@ -225,6 +232,13 @@ DOCK_NAMES = {
     "nas": ["smoky-nas"], "claude": ["smoky-claude"], "moniteur": ["smoky-moniteur"],
     "steam": ["steam", "com.valvesoftware.Steam"],
     "epic": ["com.epicgames.launcher"],
+    # applis restantes du menu (v0.63)
+    "editeur": ["org.kde.kate", "kate", "accessories-text-editor"],
+    "capture": ["org.kde.spectacle", "spectacle", "applets-screenshooter"],
+    "logitheque": ["plasmadiscover", "org.kde.discover"],
+    "telephone": ["kdeconnect", "org.kde.kdeconnect.app", "org.kde.kdeconnect"],
+    "lecteur": ["okular", "org.kde.okular"],
+    "calcul": ["accessories-calculator", "org.kde.kcalc", "kcalc"],
 }
 
 
