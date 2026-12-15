@@ -1,5 +1,11 @@
 [
   {
+    "version": "0.58",
+    "points": [
+      "Planner s'ouvre sur le cours en cours ou à venir aujourd'hui, au lieu de le cacher en haut de la grille."
+    ]
+  },
+  {
     "version": "0.57",
     "points": [
       "SMOKY NAS te prévient si aucune sauvegarde n'a réussi depuis 7 jours (NAS éteint, autre réseau, mot de passe changé…), une fois par jour au plus, et l'indique en braise dans l'appli."

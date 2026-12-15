@@ -60,6 +60,21 @@ class Fenetre(unittest.TestCase):
             self.assertFalse(b.nextExam["valid"])        # passé
             os.environ.pop("SMOKY_PLANNER_NOW")
 
+    def test_defilement_initial_garde_le_cours_en_cours(self):
+        os.environ["QT_QPA_PLATFORM"] = "offscreen"
+        from PySide6.QtGui import QGuiApplication
+        app = QGuiApplication.instance() or QGuiApplication([])
+        from smoky_planner import app as a, model as m
+        with tempfile.TemporaryDirectory() as d:
+            p = m.Planner(Path(d) / "planner.json")
+            p.add_session(title="CM Mécanique", start="2026-12-15T08:00", end="2026-12-15T10:30")
+            b = a.Backend(p)
+            os.environ["SMOKY_PLANNER_NOW"] = "2026-12-15T10:00"
+            self.assertEqual(b.scrollMinutes, 7 * 60 + 45)        # le CM de 8 h reste visible
+            os.environ["SMOKY_PLANNER_NOW"] = "2026-12-15T14:00"
+            self.assertEqual(b.scrollMinutes, 13 * 60)            # cours fini : une heure avant maintenant
+            os.environ.pop("SMOKY_PLANNER_NOW")
+
     def test_capture_avec_partiel(self):
         with tempfile.TemporaryDirectory() as d:
             sys.path.insert(0, LIB)

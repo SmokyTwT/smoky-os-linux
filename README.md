@@ -3,6 +3,7 @@
 Système d'exploitation personnel pour **ASUS ROG Flow Z13 (GZ301ZE)** et **XG Mobile RTX 3080 (GC31S)**.
 Image Fedora atomique (bootc) avec KDE Plasma / KWin, pilote NVIDIA et SMOKY Helper.
 
+> Version 0.58 : Planner ouvert sur le cours du moment ; CI — tests de toutes les applis en 3 min avant la construction, captures de chaque appli à chaque version.
 > Version 0.57 : SMOKY NAS — alerte si aucune synchro réussie depuis 7 jours (notification une fois par jour, retard affiché dans l'appli).
 > Version 0.56 : Planner — prochain partiel en compte à rebours, rappels J-7 / J-3 / veille / matin, emploi du temps en ligne réimporté toutes les 12 h avec alerte « nouveau partiel ».
 > Version 0.55 : Bluetooth allumé à chaque session (bug KDE qui le coupait) ; initrd sans amdgpu (étape pre-udev de 5 s, logo affiché plus tôt).

@@ -44,7 +44,7 @@ EOF
 capturer helper      SMOKY_HELPER_SCREENSHOT      python3 "$RACINE/system/usr/libexec/smoky-helper/smoky_helper.py"
 capturer xg-mobile   SMOKY_XG_SCREENSHOT          python3 "$RACINE/system/usr/libexec/smoky-helper/smoky_xg.py"
 capturer planner     SMOKY_PLANNER_SCREENSHOT     env PYTHONPATH="$LIB/smoky-planner" SMOKY_PLANNER_DIR="$planner_dir" \
-                                                      SMOKY_PLANNER_NO_SYNC=1 SMOKY_PLANNER_NOW=2026-12-15T10:00 python3 -m smoky_planner.app
+                                                      SMOKY_PLANNER_NO_SYNC=1 SMOKY_PLANNER_NOW=2026-12-15T09:30 python3 -m smoky_planner.app
 for a in budget campus fichiers moniteur nas visionneuse; do
   capturer "$a" "SMOKY_${a^^}_SCREENSHOT" env PYTHONPATH="$LIB/smoky-$a" python3 -m "smoky_$a.app"
 done

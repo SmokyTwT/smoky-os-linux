@@ -118,6 +118,17 @@ class Backend(QObject):
         return n.hour * 60 + n.minute
 
     @Property(int, notify=changed)
+    def scrollMinutes(self):
+        """Heure (en minutes) en haut de la grille à l'ouverture : une heure avant maintenant, ou plus tôt
+        si un cours d'aujourd'hui pas encore fini commence avant (un cours en cours reste visible)."""
+        n = m.now()
+        cible = n.hour * 60 + n.minute - 60
+        for b, e, s in self.p.occurrences(n.date(), n.date()):
+            if e > n:
+                cible = min(cible, b.hour * 60 + b.minute - 15)
+        return max(0, min(cible, 18 * 60))
+
+    @Property(int, notify=changed)
     def todayIndex(self):
         d = m.now().date()
         return (d - self._week).days if 0 <= (d - self._week).days < 7 else -1

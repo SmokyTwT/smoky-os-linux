@@ -124,7 +124,7 @@ ApplicationWindow {
                 ScrollBar.vertical: ScrollBar { width: 8 }
                 readonly property int firstHour: planner.hours.length ? planner.hours[0] : 8
                 readonly property real colW: (width - 56) / Math.max(1, parent.shownDays.length)
-                Component.onCompleted: contentY = Math.max(0, (Math.min(planner.nowMinutes / 60, 18) - firstHour - 1) * win.hourH)
+                Component.onCompleted: contentY = Math.max(0, (planner.scrollMinutes / 60 - firstHour) * win.hourH)
 
                 // Lignes des heures
                 Repeater {
