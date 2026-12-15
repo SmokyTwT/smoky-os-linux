@@ -12,7 +12,7 @@ widgetStyle=Breeze
 name=smoky
 
 [kcminputrc][Mouse]
-cursorTheme=breeze_cursors
+cursorTheme=Smoky-cursors
 
 [kwinrc][org.kde.kdecoration2]
 library=org.kde.breeze

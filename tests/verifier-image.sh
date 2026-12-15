@@ -47,6 +47,7 @@ check "thème Plasma verre fumé"           test -s /usr/share/plasma/desktopthe
 check "thème global SMOKY par défaut"        grep -q "LookAndFeelPackage=org.smoky.desktop" /etc/xdg/kdeglobals
 check "thème d'icônes Smoky"                 test -s /usr/share/icons/Smoky/index.theme
 check "fenêtres : boutons à gauche"          grep -q "ButtonsOnLeft=XIA" /etc/xdg/kwinrc
+check "curseur SMOKY installé et choisi par défaut" bash -c 'test -s /usr/share/icons/Smoky-cursors/cursors/left_ptr && grep -q Smoky-cursors /etc/xdg/kcminputrc && grep -q CursorTheme=Smoky-cursors /etc/sddm.conf.d/zz-smoky.conf && test -d /usr/share/icons/breeze_cursors'
 check "application du thème (script)"        bash -c 'test -x /usr/libexec/smoky/appliquer-theme && bash -n /usr/libexec/smoky/appliquer-theme'
 check "widgets Énergie et Aujourd'hui"       test -s /usr/share/plasma/plasmoids/org.smoky.aujourdhui/contents/ui/main.qml -a -s /usr/share/plasma/plasmoids/org.smoky.energie/contents/ui/main.qml
 check "script des widgets du bureau"         test -s /usr/share/plasma/shells/org.kde.plasma.desktop/contents/updates/smoky-widgets.js
@@ -129,6 +130,12 @@ check "bootc présent (mises à jour, retour)" command -v bootc
 
 # smokyd lancé une fois sur un faux /sys : il doit produire un état SILENT valide
 tmp=$(mktemp -d)
+if (cd "$tmp" && SMOKY_CURSEURS=/usr/share/icons/Smoky-cursors SMOKY_APPLIQUER_THEME=/usr/libexec/smoky/appliquer-theme \
+      PYTHONDONTWRITEBYTECODE=1 timeout 60 python3 -m unittest discover -s /tests/curseurs) >"$tmp/log-curseurs" 2>&1; then
+  ok "curseur SMOKY : $(grep -o 'Ran [0-9]* tests' "$tmp/log-curseurs")"
+else
+  ko "curseur SMOKY : tests"; tail -20 "$tmp/log-curseurs"
+fi
 mkdir -p "$tmp/sys/class/power_supply/BAT0" "$tmp/run"
 echo Battery > "$tmp/sys/class/power_supply/BAT0/type"
 echo Discharging > "$tmp/sys/class/power_supply/BAT0/status"

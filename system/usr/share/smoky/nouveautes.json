@@ -1,5 +1,11 @@
 [
   {
+    "version": "0.59",
+    "points": [
+      "Nouveau pointeur de souris SMOKY : flèche chromée, main pour les liens, et un anneau chromé avec un éclat braise pendant les chargements. Si tu avais choisi un autre curseur, il est gardé."
+    ]
+  },
+  {
     "version": "0.58",
     "points": [
       "Planner s'ouvre sur le cours en cours ou à venir aujourd'hui, au lieu de le cacher en haut de la grille."

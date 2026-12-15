@@ -1,0 +1,4 @@
+[Icon Theme]
+Name=SMOKY
+Comment=Pointeur chromé de SMOKY OS (le reste vient de Breeze)
+Inherits=breeze_cursors

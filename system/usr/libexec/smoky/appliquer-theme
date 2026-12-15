@@ -7,6 +7,19 @@ set -u
 # police système : liquide par défaut, une seule fois par compte (ensuite c'est le choix fait dans Helper)
 [ -s "${XDG_CONFIG_HOME:-$HOME/.config}/smoky/police" ] || /usr/libexec/smoky/police fumee >/dev/null 2>&1
 
+# Curseur SMOKY (v0.59) : une fois par compte, seulement si le curseur est encore celui par défaut
+# (Breeze) ; un curseur choisi dans Paramètres n'est jamais remplacé.
+cfg="${XDG_CONFIG_HOME:-$HOME/.config}"
+if [ ! -e "$cfg/smoky/curseur-v1" ]; then
+    actuel=$(kreadconfig6 --file kcminputrc --group Mouse --key cursorTheme 2>/dev/null)
+    case "$actuel" in
+        ""|breeze_cursors|Breeze_Light|Breeze)
+            plasma-apply-cursortheme Smoky-cursors >/dev/null 2>&1 \
+                || kwriteconfig6 --file kcminputrc --group Mouse --key cursorTheme Smoky-cursors >/dev/null 2>&1 ;;
+    esac
+    mkdir -p "$cfg/smoky" && date -Is > "$cfg/smoky/curseur-v1"
+fi
+
 marque="${XDG_CONFIG_HOME:-$HOME/.config}/smoky/theme-v3"
 [ -e "$marque" ] && exit 0
 mkdir -p "$(dirname "$marque")"
