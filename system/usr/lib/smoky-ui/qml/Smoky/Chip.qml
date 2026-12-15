@@ -6,7 +6,7 @@ Button {
     id: chip
     property bool active: false
     property color accent: Theme.glacier
-    implicitHeight: 40
+    implicitHeight: Theme.touch      // 44 px : cible tactile
     leftPadding: 14; rightPadding: 14
     focusPolicy: Qt.StrongFocus
     Accessible.role: Accessible.Button

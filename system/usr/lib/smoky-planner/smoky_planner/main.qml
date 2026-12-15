@@ -322,7 +322,7 @@ ApplicationWindow {
                                     }
                                 }
                                 ToolButton {
-                                    text: "×"; implicitWidth: 36; implicitHeight: 36
+                                    text: "×"; implicitWidth: Theme.touch; implicitHeight: Theme.touch
                                     onClicked: planner.deleteHomework(modelData.id)
                                     contentItem: Text { text: "×"; color: Theme.faint; font.pixelSize: 20; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter }
                                     background: Item {}

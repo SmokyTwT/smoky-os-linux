@@ -205,7 +205,7 @@ ApplicationWindow {
                         id: luBtn
                         objectName: "boutonNouveautesLues"
                         Layout.alignment: Qt.AlignRight
-                        Layout.preferredHeight: 38
+                        Layout.preferredHeight: Theme.touch
                         onClicked: helper.nouveautesLues()
                         background: Rectangle {
                             radius: Theme.radiusMd

@@ -107,7 +107,7 @@ ApplicationWindow {
                     Chip {
                         text: modelData.name
                         active: index === crumbs.count - 1
-                        implicitHeight: 36
+                        implicitHeight: Theme.touch
                         onClicked: files.go(modelData.path)
                     }
                 }

@@ -171,7 +171,7 @@ ApplicationWindow {
                                             Text { text: itemBox.modelData.type; color: win.dim; font.pixelSize: 11 }
                                             Chip {
                                                 visible: itemBox.modelData.url !== "" && itemBox.modelData.files.length === 0
-                                                text: "Ouvrir"; implicitHeight: 34
+                                                text: "Ouvrir"; implicitHeight: Theme.touch
                                                 onClicked: campus.openLink(itemBox.modelData.url)
                                             }
                                         }
@@ -184,7 +184,7 @@ ApplicationWindow {
                                                 Text { text: modelData.size; color: Theme.faint; font.pixelSize: 11 }
                                                 Text { visible: modelData.local; text: "hors ligne ✓"; color: win.glacier; font.pixelSize: 11 }
                                                 Chip {
-                                                    text: modelData.local ? "Ouvrir" : "Télécharger"; implicitHeight: 34
+                                                    text: modelData.local ? "Ouvrir" : "Télécharger"; implicitHeight: Theme.touch
                                                     active: !modelData.local
                                                     onClicked: campus.openFile(modelData.url, modelData.name)
                                                 }
@@ -243,7 +243,7 @@ ApplicationWindow {
                                     Layout.fillWidth: true
                                     Text { text: modelData.due; color: modelData.late ? win.ember : (modelData.soon ? "#F0B46E" : win.dim); font.pixelSize: 12; Layout.fillWidth: true }
                                     Chip {
-                                        implicitHeight: 32
+                                        implicitHeight: Theme.touch
                                         text: modelData.planned ? "Dans Planner ✓" : "→ Planner"
                                         active: !modelData.planned
                                         enabled: !modelData.planned
