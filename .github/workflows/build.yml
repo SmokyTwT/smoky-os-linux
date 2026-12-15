@@ -19,6 +19,7 @@ concurrency:
 permissions:
   contents: read
   packages: write
+  id-token: write   # signature de l'image sans clé (Sigstore, identité de ce dépôt GitHub)
 
 jobs:
   # Tests de toutes les applis et de smokyd sur la machine de construction, sans l'image : une erreur
@@ -158,8 +159,26 @@ jobs:
       - name: Publier sur ghcr.io
         run: |
           echo "${{ secrets.GITHUB_TOKEN }}" | sudo podman login ghcr.io -u "${{ github.actor }}" --password-stdin
-          sudo podman push localhost/smoky-os:build "docker://$IMAGE:$TAG"
+          sudo podman push --digestfile /tmp/digest localhost/smoky-os:build "docker://$IMAGE:$TAG"
+          echo "DIGEST=$(cat /tmp/digest)" >> "$GITHUB_ENV"
           if [[ "$TAG" == latest ]]; then
             sudo podman push localhost/smoky-os:build "docker://$IMAGE:$(date -u +%Y%m%d)"
           fi
           echo "Publiée : $IMAGE:$TAG" >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: sigstore/cosign-installer@v3
+
+      # Signature sans clé : Sigstore atteste que l'image a été construite par CE dépôt (workflow build).
+      # Vérifiable par tous : cosign verify ghcr.io/smokytwt/smoky-os-linux:latest \
+      #   --certificate-identity-regexp 'https://github.com/SmokyTwT/smoky-os-linux/' \
+      #   --certificate-oidc-issuer https://token.actions.githubusercontent.com
+      # Le PC ne l'exige pas encore pour se mettre à jour (étape suivante, avec retour possible).
+      - name: Signer l'image
+        continue-on-error: true
+        run: |
+          echo "${{ secrets.GITHUB_TOKEN }}" | cosign login ghcr.io -u "${{ github.actor }}" --password-stdin
+          cosign sign --yes "$IMAGE@$DIGEST"
+          cosign verify "$IMAGE@$DIGEST" \
+            --certificate-identity-regexp "^https://github.com/${GITHUB_REPOSITORY}/" \
+            --certificate-oidc-issuer https://token.actions.githubusercontent.com >/dev/null
+          echo "Signée (Sigstore) : $IMAGE@$DIGEST" >> "$GITHUB_STEP_SUMMARY"
