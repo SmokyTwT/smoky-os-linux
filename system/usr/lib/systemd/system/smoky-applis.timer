@@ -1,6 +1,6 @@
 [Unit]
 Description=SMOKY OS : réessayer d'installer les applis tierces (toutes les heures tant que ce n'est pas fait)
-ConditionPathExists=!/var/lib/smoky/applis-v3
+ConditionPathExists=!/var/lib/smoky/applis-v4
 
 [Timer]
 OnBootSec=2min

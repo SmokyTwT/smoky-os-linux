@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Application
+Name=Epic Games
+GenericName=Boutique et lanceur de jeux
+Comment=Lanceur officiel d'Epic Games pour Linux (Fortnite, jeux Epic) — téléchargé au premier lancement
+Exec=smoky-epic %U
+Icon=com.epicgames.launcher
+Terminal=false
+Categories=Game;
+Keywords=epic;games;fortnite;jeux;boutique;store;
+MimeType=x-scheme-handler/com.epicgames.launcher;
+StartupNotify=true
+StartupWMClass=EpicGamesLauncher

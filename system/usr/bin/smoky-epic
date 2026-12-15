@@ -1,0 +1,32 @@
+#!/bin/bash
+# Epic Games Launcher dans SMOKY OS : l'AppImage OFFICIELLE d'Epic (launcher.epicgames.com), pas le Flatpak.
+# Au premier lancement, elle est téléchargée pour ton compte dans ~/Applications ; ensuite elle se met
+# à jour toute seule (Epic installe ses mises à jour quand le PC ne fait rien). Fortnite passe par elle.
+set -u
+URL="${SMOKY_EPIC_URL:-https://launcher-public-service-prod06.ol.epicgames.com/launcher/api/installer/download/EpicGamesLauncher-x86_64.AppImage}"
+DOSSIER="${SMOKY_EPIC_DIR:-$HOME/Applications}"
+APP="$DOSSIER/EpicGamesLauncher-x86_64.AppImage"
+dire() { command -v notify-send >/dev/null 2>&1 && notify-send -a "Epic Games" -i com.epicgames.launcher "$@" || echo "$*" >&2; }
+
+if [ ! -x "$APP" ]; then
+  mkdir -p "$DOSSIER"
+  dire "Epic Games" "Téléchargement du lanceur officiel d'Epic (première fois, environ 150 Mo)…"
+  tmp="$APP.partiel"
+  if ! curl -fL --retry 3 --connect-timeout 20 -o "$tmp" "$URL"; then
+    rm -f "$tmp"
+    dire -u critical "Epic Games" "Téléchargement impossible : vérifie la connexion Internet, puis relance Epic Games."
+    exit 1
+  fi
+  # une AppImage est un exécutable ELF : on refuse une page d'erreur HTML enregistrée par erreur
+  if [ "$(head -c 4 "$tmp" | od -An -c | tr -d ' ')" != "177ELF" ]; then
+    rm -f "$tmp"
+    dire -u critical "Epic Games" "Le fichier reçu n'est pas le lanceur d'Epic. Réessaie plus tard."
+    exit 1
+  fi
+  chmod +x "$tmp" && mv -f "$tmp" "$APP"
+fi
+# sans FUSE (cas rare), l'AppImage peut quand même se lancer en s'extrayant
+"$APP" "$@" && exit 0
+code=$?
+[ "$code" -eq 127 ] || [ "$code" -eq 126 ] || exit "$code"
+APPIMAGE_EXTRACT_AND_RUN=1 exec "$APP" "$@"

@@ -1,0 +1,7 @@
+# SMOKY OS : réglages du noyau demandés par Easy Anti-Cheat Linux v2 (Fortnite, déc. 2026) ; les mêmes que
+# Fedora (grubby) et Bazzite (ujust check-anticheat --set-kargs). Sur le Z13 l'IOMMU est déjà actif.
+#   lockdown=integrity      : le noyau refuse ce qui pourrait le modifier en marche
+#   iommu.passthrough=0, intel_iommu=on : les appareils (XG Mobile compris) ne lisent pas la mémoire librement
+#   kexec_load_disabled=1   : impossible de remplacer le noyau sans redémarrer
+# Retour arrière : l'entrée précédente du menu de démarrage garde les anciens réglages.
+kargs = ["lockdown=integrity", "iommu.passthrough=0", "intel_iommu=on", "sysctl.kernel.kexec_load_disabled=1"]

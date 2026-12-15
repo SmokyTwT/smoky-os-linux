@@ -1,13 +1,14 @@
 #!/bin/bash
 # SMOKY OS : applis tierces installées au premier démarrage (Flathub, pour tout le système).
-#   - Epic Games Launcher : le lanceur officiel d'Epic pour Linux (Preview, sorti le 14 octobre 2026),
-#     paquet Flathub com.epicgames.launcher (fait par la communauté, mis à jour par Flathub)
 #   - Steam : seulement si l'image n'a pas pu inclure Steam (paquet RPM Fusion)
-# Retire aussi les applis que SMOKY n'installe plus : Heroic (installé par la 0.26, remplacé par Epic).
+# Retire aussi les applis que SMOKY n'installe plus :
+#   - Heroic (installé par la 0.26, remplacé par Epic) ;
+#   - Epic en Flatpak (v0.69) : remplacé par l'AppImage OFFICIELLE d'Epic (smoky-epic, téléchargée au
+#     1er lancement) ; le Flatpak, fait par la communauté, plantait et ne fait pas tourner Fortnite.
 #   Seul le programme part ; les données de ton compte (~/.var/app/…, jeux téléchargés) restent.
 # Recommence à chaque démarrage tant que tout n'est pas installé ; ensuite ne fait plus rien.
 set -u
-marque="${SMOKY_APPLIS_MARQUE:-/var/lib/smoky/applis-v3}"
+marque="${SMOKY_APPLIS_MARQUE:-/var/lib/smoky/applis-v4}"
 [ -e "$marque" ] && exit 0
 # Flathub : déjà présent dans l'image en général ; sinon on l'ajoute (il faut Internet).
 # Hors ligne ou erreur : on note la raison et on sort sans « échec » (le minuteur réessaie dans 1 h).
@@ -18,13 +19,13 @@ if ! flatpak remotes --system --columns=name 2>/dev/null | grep -qx flathub; the
   fi
 fi
 tout=1
-for vieux in com.heroicgameslauncher.hgl; do
+for vieux in com.heroicgameslauncher.hgl com.epicgames.launcher; do
   if flatpak info --system "$vieux" >/dev/null 2>&1; then
     if flatpak uninstall --system -y --noninteractive "$vieux"; then echo "SMOKY applis : $vieux retiré"
     else echo "SMOKY applis : $vieux pas encore retiré, nouvel essai plus tard"; tout=0; fi
   fi
 done
-applis=(com.epicgames.launcher)
+applis=()
 command -v "${SMOKY_STEAM_CMD:-steam}" >/dev/null 2>&1 || applis+=(com.valvesoftware.Steam)   # SMOKY_STEAM_CMD : pour les tests
 for a in "${applis[@]}"; do
   if flatpak info --system "$a" >/dev/null 2>&1; then echo "SMOKY applis : $a déjà là"; continue; fi

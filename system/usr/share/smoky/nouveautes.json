@@ -1,5 +1,12 @@
 [
   {
+    "version": "0.69",
+    "points": [
+      "Epic Games passe au lanceur officiel d'Epic (AppImage), téléchargé au premier lancement ; le Flatpak est retiré, ton compte et tes jeux restent.",
+      "SMOKY OS est réglé pour l'anti-triche de Fortnite, et le rapport de diagnostic liste ses 8 vérifications."
+    ]
+  },
+  {
     "version": "0.68",
     "points": [
       "Le bouton « Clavier virtuel » de l'écran de connexion ouvre de nouveau le clavier, en AZERTY français.",

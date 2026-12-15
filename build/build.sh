@@ -22,9 +22,9 @@ python3 -c "import PySide6.QtQuick" # la fenêtre ne s'ouvrirait pas sans ça
 #   - rclone + secret-tool : SMOKY NAS (synchro avec un NAS UGREEN en SMB, mot de passe dans le trousseau)
 #   - Steam : paquet RPM Fusion (le mieux avec le pilote NVIDIA et le XG Mobile). Si ça échoue ici,
 #     l'image se construit quand même et Steam vient de Flathub au premier démarrage (smoky-applis).
-#   - Epic Games Launcher (officiel, Linux depuis oct. 2026) : Flathub au premier démarrage (smoky-applis). Claude Code : installateur
+#   - Epic Games Launcher : AppImage officielle d'Epic, téléchargée au 1er lancement (smoky-epic) ; le Flatpak est retiré. Claude Code : installateur
 #     officiel d'Anthropic, pour le compte, au premier lancement (smoky-claude).
-dnf5 -y install --skip-unavailable rclone libsecret samba-client
+dnf5 -y install --skip-unavailable rclone libsecret samba-client fuse fuse-libs   # fuse : AppImage officielle d'Epic
 if dnf5 -y install "https://mirrors.rpmfusion.org/free/fedora/rpmfusion-free-release-${FEDORA}.noarch.rpm" \
                    "https://mirrors.rpmfusion.org/nonfree/fedora/rpmfusion-nonfree-release-${FEDORA}.noarch.rpm" \
    && dnf5 -y install steam steam-devices; then
@@ -84,7 +84,7 @@ systemctl enable smoky-applis.timer      # lance smoky-applis.service 2 min apr�
 #    ID=fedora est gardé exprès : les outils de Fedora en dépendent.
 sed -i \
   -e 's/^NAME=.*/NAME="SMOKY OS"/' \
-  -e "s/^PRETTY_NAME=.*/PRETTY_NAME=\"SMOKY OS 0.68 (Fedora ${FEDORA})\"/" \
+  -e "s/^PRETTY_NAME=.*/PRETTY_NAME=\"SMOKY OS 0.69 (Fedora ${FEDORA})\"/" \
   -e '/^VARIANT=/d' -e '/^VARIANT_ID=/d' \
   /usr/lib/os-release
 {

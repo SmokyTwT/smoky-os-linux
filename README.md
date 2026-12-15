@@ -3,6 +3,7 @@
 Système d'exploitation personnel pour **ASUS ROG Flow Z13 (GZ301ZE)** et **XG Mobile RTX 3080 (GC31S)**.
 Image Fedora atomique (bootc) avec KDE Plasma / KWin, pilote NVIDIA et SMOKY Helper.
 
+> Version 0.69 : Epic Games en AppImage officielle (Flatpak retiré) ; réglages noyau pour Easy Anti-Cheat Linux v2 (Fortnite) et vérifications dans le diagnostic ; groupe plugdev.
 > Version 0.68 : clavier virtuel de l'écran de connexion réparé (module transmis à SDDM), en AZERTY ; test réel du clavier.
 > Version 0.67 : SMOKY NAS — sauvegarde des données SMOKY (Documents, Planner, Budget) proposée d'un bouton.
 > Version 0.66 : parcours « À essayer » dans Helper (OK / problème, repris par le diagnostic) ; sur batterie, Baloo en pause et synchro NAS toutes les 2 h.

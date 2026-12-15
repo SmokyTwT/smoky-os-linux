@@ -1,4 +1,4 @@
-"""Applis tierces au 1er démarrage : Epic installé, Heroic retiré, Steam Flathub seulement sans Steam RPM.
+"""Applis tierces au 1er démarrage : Heroic et Epic Flatpak retirés, Steam Flathub seulement sans Steam RPM.
 flatpak est remplacé par un faux qui note ses appels.
     python3 -m unittest discover -s tests/applis
 """
@@ -34,10 +34,12 @@ class Applis(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stderr)
         return (log.read_text() if log.exists() else ""), (d / "marque").exists()
 
-    def test_heroic_retire_epic_installe(self):
-        log, fait = self.run_it(installed="com.heroicgameslauncher.hgl", steam=True)
+    def test_heroic_et_epic_flatpak_retires(self):
+        log, fait = self.run_it(installed="com.heroicgameslauncher.hgl com.epicgames.launcher", steam=True)
         self.assertIn("uninstall --system -y --noninteractive com.heroicgameslauncher.hgl", log)
-        self.assertIn("install --system -y --noninteractive flathub com.epicgames.launcher", log)
+        self.assertIn("uninstall --system -y --noninteractive com.epicgames.launcher", log)
+        self.assertNotIn("--delete-data", log)                   # ton compte Epic et tes jeux restent
+        self.assertNotIn("install --system -y --noninteractive flathub com.epicgames.launcher", log)
         self.assertNotIn("com.valvesoftware.Steam", log)          # Steam RPM présent : pas de Flatpak
         self.assertTrue(fait)
 

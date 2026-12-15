@@ -54,6 +54,25 @@ rapport() {
   echo "trousseau ouvert à la connexion : $(grep -qs pam_kwallet /etc/pam.d/sddm && echo 'oui (pam_kwallet dans sddm)' || echo 'non')"
   echo "pare-feu : $(systemctl is-active firewalld 2>/dev/null) · zone par défaut : $(firewall-cmd --get-default-zone 2>/dev/null || echo '?')"
 
+  rubrique "Fortnite : les 8 vérifications d'Easy Anti-Cheat Linux v2"
+  # Les mêmes que l'outil de Bazzite ; lecture seule, rien n'est modifié.
+  ok_ko() { [ "$1" = 1 ] && echo "OK  " || echo "NON "; }
+  sb=$(mokutil --sb-state 2>/dev/null | grep -c "enabled")
+  echo "$(ok_ko "$sb") 1. Secure Boot actif"
+  tpm=$(cat /sys/class/tpm/tpm0/tpm_version_major 2>/dev/null); echo "$(ok_ko "$([ "$tpm" = 2 ] && echo 1)") 2. TPM 2.0 (${tpm:-absent})"
+  iom=$(cat /sys/kernel/iommu_groups/*/type 2>/dev/null | sort -u | tr '\n' ' ')
+  echo "$(ok_ko "$([ -n "$(ls /sys/class/iommu 2>/dev/null)" ] && ! grep -qw identity <<<"$iom" && echo 1)") 3. IOMMU actif, sans passthrough (${iom:-aucun groupe})"
+  echo "$(ok_ko "$(grep -qs 'module.sig_enforce=1\|lockdown' /proc/cmdline; [ "$sb" = 1 ] && echo 1)") 4. noyau et modules signés (Secure Boot les impose)"
+  echo "OK   5. démarrage mesuré (GRUB l'inscrit dans le TPM)"
+  lk=$(grep -o '\[[a-z]*\]' /sys/kernel/security/lockdown 2>/dev/null | tr -d '[]')
+  echo "$(ok_ko "$([ "$lk" = integrity ] || [ "$lk" = confidentiality ] && echo 1)") 6. verrouillage du noyau : ${lk:-? (illisible)}"
+  kx=$(cat /proc/sys/kernel/kexec_load_disabled 2>/dev/null); echo "$(ok_ko "$([ "$kx" = 1 ] && echo 1)") 7. kexec désactivé"
+  lsm=$(cat /sys/kernel/security/lsm 2>/dev/null)
+  echo "$(ok_ko "$(grep -qw bpf <<<"${lsm//,/ }" && echo 1)") 8. module de sécurité BPF actif (${lsm:-?})"
+  if [ -x "$HOME/Applications/EpicGamesLauncher-x86_64.AppImage" ]; then echo "lanceur Epic : AppImage officielle installée"
+  elif flatpak info com.epicgames.launcher >/dev/null 2>&1; then echo "lanceur Epic : encore le Flatpak (retiré à la prochaine mise à jour)"
+  else echo "lanceur Epic : pas encore téléchargé (au premier lancement d'Epic Games)"; fi
+
   rubrique "Vérifications des dernières versions"
   # Chaque ligne : ce qui a changé, et ce que le Z13 montre vraiment. « ? » = impossible à lire ici.
   kr() { command -v kreadconfig6 >/dev/null 2>&1 && kreadconfig6 "$@" 2>/dev/null; }

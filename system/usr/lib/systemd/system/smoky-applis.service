@@ -1,8 +1,8 @@
 [Unit]
-Description=SMOKY OS : installer les applis tierces (Epic Games, Steam si besoin)
+Description=SMOKY OS : applis tierces (Steam si besoin, retrait d'Epic en Flatpak)
 Wants=network-online.target
 After=network-online.target
-ConditionPathExists=!/var/lib/smoky/applis-v3
+ConditionPathExists=!/var/lib/smoky/applis-v4
 
 [Service]
 Type=oneshot
