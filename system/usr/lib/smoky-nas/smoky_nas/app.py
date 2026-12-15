@@ -151,6 +151,25 @@ def build_backend():
             self.say("synchro ajoutée")
             self.changed.emit()
 
+        def _get_proposition(self):
+            return core.proposition_sauvegarde(self._c) if self._c.get("adresse") else []
+
+        proposition = Property("QVariantList", _get_proposition, notify=changed)
+
+        @Slot(str)
+        def sauvegarderDonnees(self, partage):
+            if not partage:
+                self.say("choisis d'abord un partage du NAS")
+                return
+            try:
+                n = core.ajouter_sauvegarde(self._c, partage)
+            except core.NasError as e:
+                self.say(str(e))
+                return
+            core.save_config(self._c)
+            self.say(f"{len(n)} sauvegarde(s) ajoutée(s) vers {partage}/SMOKY OS")
+            self.changed.emit()
+
         @Slot(str)
         def retirerPaire(self, pid):
             self._c["paires"] = [p for p in self._c["paires"] if p["id"] != pid]

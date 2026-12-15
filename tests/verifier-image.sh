@@ -97,6 +97,10 @@ check "pas de réglages NVIDIA X11 au démarrage" bash -c '! test -e /etc/xdg/au
 check "initrd sans pilote NVIDIA (démarrage plus court)" bash -c 'for i in /usr/lib/modules/*/initramfs.img; do lsinitrd "$i" 2>/dev/null | grep -qE "/nvidia[a-z_-]*\.ko" && exit 1; done; exit 0'
 check "initrd sans amdgpu (étape pre-udev plus courte, écran de démarrage plus tôt)" bash -c '! lsinitrd /usr/lib/modules/*/initramfs.img 2>/dev/null | grep -qE "/amdgpu\.ko"'
 check "Bluetooth allumé à l'ouverture de session" grep -qx "launchState=enable" /etc/xdg/bluedevilglobalrc
+# Informatif : sécurité telle que livrée par l'image (plan, phase 3)
+echo "  info  trousseau à la connexion : $(grep -l pam_kwallet /etc/pam.d/* 2>/dev/null | tr '\n' ' ')"
+echo "  info  pare-feu : zone par défaut $(grep -h '^DefaultZone' /etc/firewalld/firewalld.conf /usr/lib/firewalld/firewalld.conf 2>/dev/null | head -1) ; activé : $(systemctl is-enabled firewalld 2>/dev/null)"
+echo "  info  zone FedoraWorkstation : $(grep -oE '<(service|port)[^>]*>' /usr/lib/firewalld/zones/FedoraWorkstation.xml 2>/dev/null | tr '\n' ' ')"
 # Informatif : ce que fait l'étape dracut-pre-udev (~5 s sur le Z13, 3,4 s de calcul) : ses scripts et les
 # pilotes chargés de force (force_drivers est chargé à cette étape, avant udev).
 for i in /usr/lib/modules/*/initramfs.img; do

@@ -176,6 +176,30 @@ def new_pair(local: str, partage: str, dossier: str, sens: str) -> dict:
             "dossier": dossier.strip("/"), "sens": sens, "cree": int(time.time())}
 
 
+def donnees_smoky() -> list[tuple[str, Path]]:
+    """Ce qui mérite une sauvegarde d'office : (nom, dossier). Documents contient SMOKY Notes."""
+    maison = Path.home()
+    data = Path(os.environ.get("XDG_DATA_HOME") or maison / ".local/share")
+    return [("Documents", maison / "Documents"), ("Planner", data / "smoky-planner"),
+            ("Budget", data / "smoky-budget")]
+
+
+def proposition_sauvegarde(c: dict) -> list[dict]:
+    """Dossiers SMOKY existants pas encore sauvegardés vers le NAS : [{nom, local}]."""
+    deja = {str(Path(p["local"])) for p in c["paires"]}
+    return [{"nom": n, "local": str(d)} for n, d in donnees_smoky() if d.is_dir() and str(d) not in deja]
+
+
+def ajouter_sauvegarde(c: dict, partage: str) -> list[dict]:
+    """Une synchro « sauvegarde » par dossier proposé, rangée dans SMOKY OS/<nom du PC>/<dossier>.
+    Sens unique : le NAS reçoit, rien n'est jamais supprimé sur le PC."""
+    pc = (os.uname().nodename or "pc").split(".")[0]
+    nouvelles = [new_pair(x["local"], partage, f"SMOKY OS/{pc}/{x['nom']}", "sauvegarde")
+                 for x in proposition_sauvegarde(c)]
+    c["paires"].extend(nouvelles)
+    return nouvelles
+
+
 def pair_command(c: dict, p: dict, state: dict) -> list[str]:
     dest = _remote(c, f"{p['partage']}/{p['dossier']}".rstrip("/"))
     common = ["--contimeout", "10s", "--exclude", ".~lock.*", "--exclude", "*.tmp"]

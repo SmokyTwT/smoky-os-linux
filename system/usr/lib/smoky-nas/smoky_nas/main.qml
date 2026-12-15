@@ -119,6 +119,40 @@ ApplicationWindow {
             Layout.fillHeight: true
             spacing: Theme.space4
 
+            // Proposition d'office : sauvegarder Documents (dont SMOKY Notes), Planner et Budget
+            Glass {
+                objectName: "propositionSauvegarde"
+                visible: nas.connecte && nas.proposition.length > 0
+                Layout.fillWidth: true
+                Layout.preferredHeight: propo.implicitHeight + 2 * Theme.space6
+                ColumnLayout {
+                    id: propo
+                    anchors.fill: parent; anchors.margins: Theme.space6
+                    spacing: Theme.space3
+                    Caption { text: "SAUVEGARDER TES DONNÉES SMOKY" }
+                    Text {
+                        Layout.fillWidth: true; wrapMode: Text.WordWrap
+                        color: Theme.dim; font.pixelSize: 13
+                        text: nas.proposition.map(x => x.nom).join(", ")
+                              + " : copiés sur le NAS, dans « SMOKY OS », toutes les 15 min sur secteur. "
+                              + "Sens unique : rien n'est jamais supprimé sur le PC."
+                    }
+                    RowLayout {
+                        Layout.fillWidth: true; spacing: 8
+                        Text {
+                            Layout.fillWidth: true; color: Theme.faint; font.pixelSize: 12; wrapMode: Text.WordWrap
+                            text: win.choixPartage ? "vers le partage « " + win.choixPartage + " »" : "choisis un partage à gauche"
+                        }
+                        Chip {
+                            objectName: "boutonSauvegarderDonnees"
+                            text: "Sauvegarder"; active: true
+                            enabled: win.choixPartage !== "" && !nas.occupe
+                            onClicked: nas.sauvegarderDonnees(win.choixPartage)
+                        }
+                    }
+                }
+            }
+
             Glass {
                 Layout.fillWidth: true
                 Layout.preferredHeight: ajout.implicitHeight + 2 * Theme.space6

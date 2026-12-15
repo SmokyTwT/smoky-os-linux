@@ -191,6 +191,27 @@ class Alerte(Base):
         self.assertIn("Pas de sauvegarde sur le NAS depuis 10 jours", (self.d / "notifs").read_text())
 
 
+class SauvegardeDonnees(Base):
+    def test_proposition_puis_ajout(self):
+        c, _ = self.connect()
+        maison = self.d / "maison"
+        (maison / "Documents/SMOKY Notes").mkdir(parents=True)
+        (maison / ".local/share/smoky-planner").mkdir(parents=True)
+        ancien = os.environ.get("HOME")
+        os.environ["HOME"] = str(maison); os.environ["XDG_DATA_HOME"] = str(maison / ".local/share")
+        try:
+            prop = self.core.proposition_sauvegarde(c)
+            self.assertEqual([x["nom"] for x in prop], ["Documents", "Planner"])     # pas de Budget : absent
+            nouvelles = self.core.ajouter_sauvegarde(c, "Photos")
+            self.assertEqual({p["sens"] for p in nouvelles}, {"sauvegarde"})
+            self.assertTrue(all(p["dossier"].startswith("SMOKY OS/") for p in nouvelles))
+            self.assertTrue(nouvelles[1]["dossier"].endswith("/Planner"))
+            self.assertEqual(self.core.proposition_sauvegarde(c), [])              # plus rien à proposer
+        finally:
+            os.environ.pop("XDG_DATA_HOME", None)
+            if ancien: os.environ["HOME"] = ancien
+
+
 class Batterie(Base):
     def alim(self, online):
         d = self.d / "ps"

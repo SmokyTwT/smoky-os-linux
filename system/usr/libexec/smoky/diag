@@ -44,6 +44,16 @@ rapport() {
     timeout 10 python3 /usr/libexec/smoky-helper/essais.py 2>/dev/null || echo "(lecture impossible)"
   else echo "(absent)"; fi
 
+  rubrique "Sécurité"
+  sb=$(mokutil --sb-state 2>/dev/null | head -1); echo "Secure Boot : ${sb:-?}"
+  mok=$(mokutil --list-enrolled 2>/dev/null | grep -ciE 'ublue|akmods|universal blue')
+  echo "clé des pilotes (MOK Universal Blue) enregistrée : $([ "${mok:-0}" -gt 0 ] && echo oui || echo 'non ou illisible')"
+  echo "pilote NVIDIA signé accepté : $(timeout 5 journalctl -k -b --no-pager 2>/dev/null | grep -q 'nvidia.*Loading of unsigned module\|Key was rejected' && echo 'NON (refusé par Secure Boot)' || echo 'aucun refus vu')"
+  chiffre=$(lsblk -no FSTYPE 2>/dev/null | grep -c crypto_LUKS)
+  echo "disque chiffré (LUKS) : $([ "${chiffre:-0}" -gt 0 ] && echo "oui ($chiffre volume(s))" || echo 'non')"
+  echo "trousseau ouvert à la connexion : $(grep -qs pam_kwallet /etc/pam.d/sddm && echo 'oui (pam_kwallet dans sddm)' || echo 'non')"
+  echo "pare-feu : $(systemctl is-active firewalld 2>/dev/null) · zone par défaut : $(firewall-cmd --get-default-zone 2>/dev/null || echo '?')"
+
   rubrique "Vérifications des dernières versions"
   # Chaque ligne : ce qui a changé, et ce que le Z13 montre vraiment. « ? » = impossible à lire ici.
   kr() { command -v kreadconfig6 >/dev/null 2>&1 && kreadconfig6 "$@" 2>/dev/null; }
