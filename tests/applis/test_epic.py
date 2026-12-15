@@ -6,7 +6,8 @@ import os, subprocess, tempfile, unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-SCRIPT = os.environ.get("SMOKY_EPIC_SCRIPT", str(ROOT / "system/usr/bin/smoky-epic"))
+_REPO = ROOT / "system/usr/bin/smoky-epic"
+SCRIPT = os.environ.get("SMOKY_EPIC_SCRIPT") or (str(_REPO) if _REPO.exists() else "/usr/bin/smoky-epic")
 
 
 class Epic(unittest.TestCase):

@@ -366,7 +366,7 @@ rm -rf "$tmp"
 # Applis tierces : Epic installé, Heroic retiré, Steam Flathub seulement sans Steam RPM
 tmp=$(mktemp -d)
 if [[ -d /tests/applis ]]; then
-  if (cd "$tmp" && SMOKY_APPLIS_SCRIPT=/usr/libexec/smoky/applis PYTHONDONTWRITEBYTECODE=1 \
+  if (cd "$tmp" && SMOKY_APPLIS_SCRIPT=/usr/libexec/smoky/applis SMOKY_EPIC_SCRIPT=/usr/bin/smoky-epic PYTHONDONTWRITEBYTECODE=1 \
         timeout 60 python3 -m unittest discover -s /tests/applis) >"$tmp/log" 2>&1; then
     ok "applis tierces : $(grep -o 'Ran [0-9]* tests' "$tmp/log")"
   else
