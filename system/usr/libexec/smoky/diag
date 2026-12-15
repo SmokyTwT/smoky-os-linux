@@ -38,6 +38,39 @@ rapport() {
   cmd 20 systemd-analyze
   echo "-- services les plus lents --"
   cmd 20 systemd-analyze blame | head -10
+
+  rubrique "Vérifications des dernières versions (v0.54 → v0.63)"
+  # Chaque ligne : ce qui a changé, et ce que le Z13 montre vraiment. « ? » = impossible à lire ici.
+  kr() { command -v kreadconfig6 >/dev/null 2>&1 && kreadconfig6 "$@" 2>/dev/null; }
+  ligne() { printf '%s : %s\n' "$1" "$2"; }
+  t_plym=$(timeout 10 journalctl -b --no-pager -o short-monotonic -u plymouth-start 2>/dev/null | grep -m1 -E 'Start|Démarr' | grep -oE '^\[ *[0-9.]+' | tr -d '[ ')
+  t_preudev=$(timeout 10 journalctl -b --no-pager -o short-monotonic -u dracut-pre-udev 2>/dev/null | grep -m1 -E 'Finished|Terminé' | grep -oE '^\[ *[0-9.]+' | tr -d '[ ')
+  t_sddm=$(timeout 10 journalctl -b --no-pager -o short-monotonic -u sddm 2>/dev/null | grep -m1 -E 'Started|Démarré' | grep -oE '^\[ *[0-9.]+' | tr -d '[ ')
+  ligne "fin de dracut-pre-udev (v0.55, sans amdgpu)" "${t_preudev:-?} s après le noyau (avant : 6,1 s)"
+  ligne "écran de démarrage lancé" "${t_plym:-?} s"
+  ligne "écran de connexion lancé" "${t_sddm:-?} s"
+  if [ -r /boot/grub2/custom.cfg ]; then
+    grep -q bootmgfw /boot/grub2/custom.cfg && v="ENCORE là (message d'erreur possible)" || v="retirée (pas de Windows)"
+  else v="? (/boot/grub2/custom.cfg illisible)"; fi
+  ligne "recherche de Windows dans le menu (v0.54)" "$v"
+  ligne "Bluetooth à l'ouverture (v0.55)" "$(kr --file bluedevilglobalrc --group Global --key launchState || echo '?') · radio : $(bluetoothctl show 2>/dev/null | grep -m1 Powered | awk '{print $2}')"
+  ligne "curseur (v0.59)" "$(kr --file kcminputrc --group Mouse --key cursorTheme || echo '?')"
+  ligne "thème Plasma (v0.53 : braise en BEAST)" "$(kr --file plasmarc --group Theme --key name || echo '?')"
+  ligne "thème d'icônes (v0.62 : barre en chrome)" "$(kr --file kdeglobals --group Icons --key Theme || echo '?')"
+  fv=$(kr --file kscreenlockerrc --group Greeter --group Wallpaper --group org.kde.image --group General --key Image | sed 's#.*/wallpapers/##')
+  ligne "fond de verrouillage (v0.63)" "${fv:-? (réglage du système : Smoky)}"
+  ligne "animations (v0.60)" "$(/usr/libexec/smoky/animations etat 2>/dev/null || echo '?') · facteur KDE : $(kr --file kdeglobals --group KDE --key AnimationDurationFactor)"
+  ligne "Nouveautés lues jusqu'à (v0.50)" "$(cat "${XDG_CONFIG_HOME:-$HOME/.config}/smoky/nouveautes-vues" 2>/dev/null || echo 'jamais')"
+  n_part=$(python3 -c "import json,sys;d=json.load(open(sys.argv[1]));print(len(d.get('sources',[])),'emploi(s) du temps importé(s),',sum(1 for s in d.get('sessions',[]) if s.get('kind')=='Examen'),'partiel(s)')" \
+           "${XDG_DATA_HOME:-$HOME/.local/share}/smoky-planner/planner.json" 2>/dev/null)
+  ligne "Planner (v0.56)" "${n_part:-aucune donnée}"
+  ligne "NAS : jours sans synchro réussie (v0.57)" "$(python3 -c "
+import json,sys,time
+try: st=json.load(open(sys.argv[1]))
+except Exception: print('aucune synchro configurée'); sys.exit()
+r=[v.get('reussi') or (v.get('quand') if v.get('ok') else None) for k,v in st.items() if not k.startswith('_')]
+r=[x for x in r if x]
+print(f'{int((time.time()-max(r))//86400)} j' if r else 'aucune réussie')" "${XDG_STATE_HOME:-$HOME/.local/state}/smoky/nas.json" 2>/dev/null)"
   echo "-- services en échec (système) --"
   cmd 10 systemctl --failed --no-legend --plain
   echo "-- services en échec (session) --"
