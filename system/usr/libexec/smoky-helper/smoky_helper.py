@@ -63,6 +63,7 @@ class Helper(QObject):
     updateChanged = Signal()
     santeChanged = Signal()
     policeChanged = Signal()
+    animationsChanged = Signal()
     nouveautesChanged = Signal()
     _diagDone = Signal(str)             # rapport fini (fil de travail → fil de l'interface)
 
@@ -75,6 +76,7 @@ class Helper(QObject):
         self._sante = {}
         self._version = self._os_version()
         self._police = self._read_police()
+        self._animations = self._read_animations()
         self._nouveautes = lire_nouveautes(self._version)
         self._diag_busy = False
         self._diagDone.connect(self._diag_finished)
@@ -330,11 +332,41 @@ class Helper(QObject):
         else:
             self._set_message("police non modifiée (outil police introuvable)")
 
+    # ---------------------------------------------------------------- animations
+    @staticmethod
+    def _read_animations():
+        try:
+            out = subprocess.run([ANIMATIONS_CMD, "etat"], capture_output=True, text=True, timeout=5).stdout.strip()
+        except (OSError, subprocess.SubprocessError):
+            out = ""
+        return out if out in ("normales", "reduites") else "normales"
+
+    def _get_animations(self):
+        return self._animations
+
+    animations = Property(str, _get_animations, notify=animationsChanged)
+
+    @Slot(str)
+    def setAnimations(self, choix):
+        if choix not in ("normales", "reduites") or choix == self._animations:
+            return
+        try:
+            ok = subprocess.run([ANIMATIONS_CMD, choix], capture_output=True, text=True, timeout=15).returncode == 0
+        except (OSError, subprocess.SubprocessError):
+            ok = False
+        if ok:
+            self._animations = choix
+            self.animationsChanged.emit()
+            self._set_message("animations réduites" if choix == "reduites" else "animations normales")
+        else:
+            self._set_message("réglage des animations impossible (outil introuvable)")
+
 
 
 
 
 POLICE_CMD = os.environ.get("SMOKY_POLICE_CMD", "/usr/libexec/smoky/police")
+ANIMATIONS_CMD = os.environ.get("SMOKY_ANIMATIONS_CMD", "/usr/libexec/smoky/animations")
 DIAG_CMD = os.environ.get("SMOKY_DIAG_CMD", "/usr/libexec/smoky/diag")
 
 

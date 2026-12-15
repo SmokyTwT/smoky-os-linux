@@ -136,7 +136,7 @@ ApplicationWindow {
                         width: grid.width; height: win.hourH
                         Text {
                             text: (modelData < 10 ? "0" : "") + modelData + ":00"
-                            color: "#62626A"; font.pixelSize: 11
+                            color: Theme.faint; font.pixelSize: 11
                             x: 10; y: -7
                             visible: index > 0
                         }
@@ -312,7 +312,7 @@ ApplicationWindow {
                                     Layout.fillWidth: true
                                     Text {
                                         width: parent.width; text: modelData.title; elide: Text.ElideRight
-                                        color: modelData.done ? "#62626A" : win.ink; font.pixelSize: 14
+                                        color: modelData.done ? Theme.faint : win.ink; font.pixelSize: 14
                                         font.strikeout: modelData.done
                                     }
                                     Text {
@@ -324,7 +324,7 @@ ApplicationWindow {
                                 ToolButton {
                                     text: "×"; implicitWidth: 36; implicitHeight: 36
                                     onClicked: planner.deleteHomework(modelData.id)
-                                    contentItem: Text { text: "×"; color: "#62626A"; font.pixelSize: 20; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter }
+                                    contentItem: Text { text: "×"; color: Theme.faint; font.pixelSize: 20; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter }
                                     background: Item {}
                                     Accessible.name: "Supprimer le devoir"
                                 }
@@ -413,7 +413,7 @@ ApplicationWindow {
                 visible: details.ev.imported === true
                 Layout.fillWidth: true; wrapMode: Text.WordWrap
                 text: "Cours importé : une modification sera remplacée à la prochaine mise à jour de l'emploi du temps."
-                color: "#62626A"; font.pixelSize: 11
+                color: Theme.faint; font.pixelSize: 11
             }
         }
     }

@@ -1,0 +1,29 @@
+#!/bin/bash
+# SMOKY OS : moins d'animations (confort visuel, mal des transports, batterie).
+#   animations reduites | normales | etat
+# « réduites » met le facteur d'animation de KDE à 0 : KWin (fenêtres, bureau virtuel), Plasma et les applis
+# Qt/KDE coupent leurs animations ; les fondus deviennent instantanés. Réglage par compte, effet immédiat.
+set -u
+cfg="${XDG_CONFIG_HOME:-$HOME/.config}"
+etat_fichier="$cfg/smoky/animations"
+kw() { "${SMOKY_KWRITECONFIG:-kwriteconfig6}" "$@" >/dev/null 2>&1; }
+recharger() {
+  for q in qdbus6 qdbus-qt6 qdbus; do
+    command -v "$q" >/dev/null 2>&1 && { "$q" org.kde.KWin /KWin reconfigure >/dev/null 2>&1; break; }
+  done
+  # signale aux applis KDE ouvertes que kdeglobals a changé (comme le fait Paramètres)
+  command -v dbus-send >/dev/null 2>&1 && dbus-send --session --type=signal /KGlobalSettings \
+    org.kde.KGlobalSettings.notifyChange int32:3 int32:0 >/dev/null 2>&1
+  return 0
+}
+case "${1:-etat}" in
+  reduites)
+    kw --file kdeglobals --group KDE --key AnimationDurationFactor 0
+    mkdir -p "$cfg/smoky" && echo reduites > "$etat_fichier"; recharger; echo reduites ;;
+  normales)
+    kw --file kdeglobals --group KDE --key AnimationDurationFactor --delete
+    mkdir -p "$cfg/smoky" && echo normales > "$etat_fichier"; recharger; echo normales ;;
+  etat)
+    v=$(cat "$etat_fichier" 2>/dev/null); echo "${v:-normales}" ;;
+  *) echo "usage : animations reduites|normales|etat" >&2; exit 64 ;;
+esac

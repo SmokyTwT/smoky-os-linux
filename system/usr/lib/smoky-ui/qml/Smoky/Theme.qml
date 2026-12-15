@@ -15,7 +15,7 @@ QtObject {
     readonly property color track: "#1C1C22"       // fond des barres de progression
     readonly property color ink: "#F2F2F4"         // texte principal
     readonly property color dim: "#9A9AA2"         // texte secondaire (contraste ≥ 4,5:1 sur surface)
-    readonly property color faint: "#62626A"       // indications, textes d'exemple
+    readonly property color faint: "#82828A"       // indications, textes d'exemple (≥ 4,5:1 même sur hover)
     readonly property color glacier: "#C8D2E8"     // chrome glacé : SILENT, sélection, information
     readonly property color ember: "#FF6A45"       // BEAST, action destructive, alerte
     readonly property color emberSoft: "#FF8A6B"   // texte d'alerte lisible

@@ -1,5 +1,12 @@
 [
   {
+    "version": "0.60",
+    "points": [
+      "Nouvelle option dans Helper : « Animations réduites », pour des fenêtres et un bureau sans mouvements.",
+      "Textes discrets plus lisibles (heures du Planner, tailles de fichiers, indications) : tous les textes respectent maintenant le contraste recommandé."
+    ]
+  },
+  {
     "version": "0.59",
     "points": [
       "Nouveau pointeur de souris SMOKY : flèche chromée, main pour les liens, et un anneau chromé avec un éclat braise pendant les chargements. Si tu avais choisi un autre curseur, il est gardé."

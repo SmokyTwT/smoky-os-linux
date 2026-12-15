@@ -395,6 +395,25 @@ ApplicationWindow {
                 }
 
                 Card {
+                    title: "Animations"
+                    Segmented {
+                        objectName: "choixAnimations"
+                        needsDaemon: false
+                        current: helper.animations
+                        options: [
+                            { key: "normales", label: "Normales", sub: "fondus et glissements" },
+                            { key: "reduites", label: "Réduites", sub: "tout s'affiche d'un coup" }
+                        ]
+                        onPicked: (k) => helper.setAnimations(k)
+                    }
+                    Text {
+                        Layout.fillWidth: true; wrapMode: Text.WordWrap
+                        text: "Fenêtres, bureau et applis. Utile si les mouvements te fatiguent les yeux ; économise aussi un peu de batterie."
+                        color: win.dim; font.pixelSize: 12
+                    }
+                }
+
+                Card {
                     title: "Démarrage"
                     visible: win.online && win.hp.windows === true
                     ConfirmButton {

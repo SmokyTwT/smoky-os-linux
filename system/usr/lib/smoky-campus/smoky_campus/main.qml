@@ -181,7 +181,7 @@ ApplicationWindow {
                                                 required property var modelData
                                                 Layout.fillWidth: true
                                                 Text { text: "▸ " + modelData.name; color: win.dim; font.pixelSize: 13; Layout.fillWidth: true; elide: Text.ElideMiddle }
-                                                Text { text: modelData.size; color: "#62626A"; font.pixelSize: 11 }
+                                                Text { text: modelData.size; color: Theme.faint; font.pixelSize: 11 }
                                                 Text { visible: modelData.local; text: "hors ligne ✓"; color: win.glacier; font.pixelSize: 11 }
                                                 Chip {
                                                     text: modelData.local ? "Ouvrir" : "Télécharger"; implicitHeight: 34

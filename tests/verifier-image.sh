@@ -47,6 +47,7 @@ check "thème Plasma verre fumé"           test -s /usr/share/plasma/desktopthe
 check "thème global SMOKY par défaut"        grep -q "LookAndFeelPackage=org.smoky.desktop" /etc/xdg/kdeglobals
 check "thème d'icônes Smoky"                 test -s /usr/share/icons/Smoky/index.theme
 check "fenêtres : boutons à gauche"          grep -q "ButtonsOnLeft=XIA" /etc/xdg/kwinrc
+check "contraste du texte (4,5:1)" env SMOKY_RACINE_SYSTEME=/ python3 -m unittest discover -s /tests/contraste
 check "curseur SMOKY installé et choisi par défaut" bash -c 'test -s /usr/share/icons/Smoky-cursors/cursors/left_ptr && grep -q Smoky-cursors /etc/xdg/kcminputrc && grep -q CursorTheme=Smoky-cursors /etc/sddm.conf.d/zz-smoky.conf && test -d /usr/share/icons/breeze_cursors'
 check "application du thème (script)"        bash -c 'test -x /usr/libexec/smoky/appliquer-theme && bash -n /usr/libexec/smoky/appliquer-theme'
 check "widgets Énergie et Aujourd'hui"       test -s /usr/share/plasma/plasmoids/org.smoky.aujourdhui/contents/ui/main.qml -a -s /usr/share/plasma/plasmoids/org.smoky.energie/contents/ui/main.qml
@@ -243,9 +244,9 @@ if [[ -d /tests/clavier ]]; then
   fi
 fi
 if [[ -d /tests/helper ]]; then
-  if (cd "$tmp" && HOME="$tmp" SMOKY_HELPER_DIR=/usr/libexec/smoky-helper SMOKY_NOUVEAUTES=/usr/share/smoky/nouveautes.json \
+  if (cd "$tmp" && HOME="$tmp" SMOKY_HELPER_DIR=/usr/libexec/smoky-helper SMOKY_NOUVEAUTES=/usr/share/smoky/nouveautes.json SMOKY_ANIMATIONS_CMD=/usr/libexec/smoky/animations \
         QT_QPA_PLATFORM=offscreen PYTHONDONTWRITEBYTECODE=1 timeout 180 python3 -m unittest discover -s /tests/helper) >"$tmp/log-helper" 2>&1; then
-    ok "Helper, carte Nouveautés : $(grep -o 'Ran [0-9]* tests' "$tmp/log-helper")"
+    ok "Helper, Nouveautés et animations : $(grep -o 'Ran [0-9]* tests' "$tmp/log-helper")"
   else
     ko "Helper, carte Nouveautés : tests"; tail -30 "$tmp/log-helper"
   fi
