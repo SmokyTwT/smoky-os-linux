@@ -25,6 +25,10 @@ if [ ! -x "$APP" ]; then
   fi
   chmod +x "$tmp" && mv -f "$tmp" "$APP"
 fi
+# Fenêtre noire puis « WebKitWebProcess » planté (rapports du 16 déc.) : bug connu WebKit + rendu DMA-BUF.
+# Contournement donné sur le forum d'Epic : WEBKIT_DISABLE_DMABUF_RENDERER=1 (les pages du lanceur sont
+# dessinées sans DMA-BUF ; les jeux, eux, gardent la carte graphique). SMOKY_EPIC_DMABUF=1 pour revenir.
+[ "${SMOKY_EPIC_DMABUF:-0}" = 1 ] || export WEBKIT_DISABLE_DMABUF_RENDERER=1
 # sans FUSE (cas rare), l'AppImage peut quand même se lancer en s'extrayant
 "$APP" "$@" && exit 0
 code=$?

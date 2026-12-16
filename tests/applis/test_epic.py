@@ -49,10 +49,10 @@ printf '%s' "$CONTENU" > "$out"
     def test_deja_installee_pas_de_telechargement(self):
         d = Path(tempfile.mkdtemp()); (d / "Applications").mkdir()
         app = d / "Applications/EpicGamesLauncher-x86_64.AppImage"
-        app.write_text("#!/bin/sh\necho lance \"$@\"\n"); app.chmod(0o755)
+        app.write_text("#!/bin/sh\necho lance \"$@\" dmabuf=$WEBKIT_DISABLE_DMABUF_RENDERER\n"); app.chmod(0o755)
         r = subprocess.run(["bash", SCRIPT, "x"], env=dict(PATH="/usr/bin:/bin", HOME=str(d), SMOKY_EPIC_DIR=str(d / "Applications")),
                            capture_output=True, text=True, timeout=30)
-        self.assertEqual(r.stdout.strip(), "lance x")
+        self.assertEqual(r.stdout.strip(), "lance x dmabuf=1")      # contournement de la fenêtre noire
 
 
 if __name__ == "__main__":

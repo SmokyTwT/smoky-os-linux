@@ -1,5 +1,11 @@
 [
   {
+    "version": "0.72",
+    "points": [
+      "Epic Games : correctif de la fenêtre noire (contournement WebKit donné sur le forum d'Epic). Les jeux gardent la carte graphique."
+    ]
+  },
+  {
     "version": "0.71",
     "points": [
       "Nouveau cadrage du fond fumée, comme la maquette : « smoky » en grand, bords en vignette, pénombre sous le dock. Même chose pour le fond braise de BEAST et l'écran de connexion."
