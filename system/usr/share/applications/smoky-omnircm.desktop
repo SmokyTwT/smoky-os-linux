@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=OmniRCM
+GenericName=Injecteur de payloads Switch
+Comment=Envoie un payload à une Nintendo Switch en mode RCM (USB)
+Exec=omnircm
+Icon=smoky-omnircm
+Terminal=false
+Categories=Utility;Game;
+Keywords=switch;rcm;payload;hekate;
+StartupWMClass=OmniRCM

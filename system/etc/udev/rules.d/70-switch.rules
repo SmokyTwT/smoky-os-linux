@@ -1,0 +1,4 @@
+# SMOKY OS : Nintendo Switch en mode RCM (puce NVIDIA « APX », 0955:7321) pour OmniRCM.
+# Même règle que le bouton « Setup udev » d'OmniRCM (groupe nintendo_switch : l'appli la reconnaît),
+# plus uaccess : la personne connectée y a accès tout de suite, sans se déconnecter ni redémarrer.
+SUBSYSTEMS=="usb", ATTRS{manufacturer}=="NVIDIA Corp.", ATTRS{product}=="APX", GROUP="nintendo_switch", MODE="0660", TAG+="uaccess"

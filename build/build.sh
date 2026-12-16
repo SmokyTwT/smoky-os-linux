@@ -33,6 +33,15 @@ else
   echo "SMOKY : Steam RPM indisponible ici → installé depuis Flathub au premier démarrage"
 fi
 command -v rclone >/dev/null   # SMOKY NAS n'a pas de sens sans rclone
+# OmniRCM (github.com/DefenderOfHyrule/OmniRCM, GPL-3.0) : injecteur de payloads pour Nintendo Switch en mode RCM.
+# Binaire Linux x64 autonome publié par l'auteur ; la règle udev et le groupe sont fournis par SMOKY (le bouton
+# « Setup udev » de l'appli n'est donc pas nécessaire : il passerait par sudo pour écrire dans /etc).
+mkdir -p /usr/lib/omnircm
+curl -fL --retry 3 --connect-timeout 30 -o /usr/lib/omnircm/OmniRCM \
+  https://github.com/DefenderOfHyrule/OmniRCM/releases/latest/download/OmniRCM-linux-x64
+[ "$(head -c 4 /usr/lib/omnircm/OmniRCM | od -An -c | tr -d ' ')" = "177ELF" ]   # pas une page d'erreur
+chmod 0755 /usr/lib/omnircm/OmniRCM
+ln -sf /usr/lib/omnircm/OmniRCM /usr/bin/omnircm
 # udev-hid-bpf : charge les correctifs HID-BPF (clavier Inateck KB01105 au descripteur coupé)
 dnf5 -y install udev-hid-bpf
 command -v udev-hid-bpf >/dev/null

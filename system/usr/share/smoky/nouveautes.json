@@ -2,7 +2,8 @@
   {
     "version": "0.72",
     "points": [
-      "Epic Games : correctif de la fenêtre noire (contournement WebKit donné sur le forum d'Epic). Les jeux gardent la carte graphique."
+      "Epic Games : correctif de la fenêtre noire (contournement WebKit donné sur le forum d'Epic). Les jeux gardent la carte graphique.",
+      "OmniRCM installé : injecteur de payloads pour Nintendo Switch en mode RCM, prêt sans réglage (accès USB fourni), icône chrome."
     ]
   },
   {

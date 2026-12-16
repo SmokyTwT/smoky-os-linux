@@ -221,6 +221,8 @@ DOCK_PATHS = {   # tracés de la maquette (grille 24)
     "claude": "M8 7l-5 5 5 5M16 7l5 5-5 5M13.5 4.5l-3 15",
     "steam": "M7 8h10a5 5 0 0 1 5 5v1a3 3 0 0 1-5.4 1.8L15 14H9l-1.6 1.8A3 3 0 0 1 2 14v-1a5 5 0 0 1 5-5zM7 10.5v4M5 12.5h4M16 11.5h.01M18 13.5h.01",
     "epic": "M8 4h8v5a4 4 0 0 1-8 0zM8 6H5a3 3 0 0 0 3 4M16 6h3a3 3 0 0 1-3 4M12 13v4M8 20h8M10 17h4",
+    # console portable générique + éclair (injection) : OmniRCM
+    "omnircm": "M7 5H5a3 3 0 0 0-3 3v8a3 3 0 0 0 3 3h2zM17 5h2a3 3 0 0 1 3 3v8a3 3 0 0 1-3 3h-2zM7 5h10v14H7zM4.5 10h.01M19.5 14h.01M12.5 8l-2 4h3l-2 4",
 }
 DOCK_NAMES = {
     "notes": ["smoky-notes"], "planner": ["smoky-planner"], "budget": ["smoky-budget"], "campus": ["smoky-campus"],
@@ -232,6 +234,7 @@ DOCK_NAMES = {
     "nas": ["smoky-nas"], "claude": ["smoky-claude"], "moniteur": ["smoky-moniteur"],
     "steam": ["steam", "com.valvesoftware.Steam"],
     "epic": ["com.epicgames.launcher"],
+    "omnircm": ["smoky-omnircm"],
     # applis restantes du menu (v0.63)
     "editeur": ["org.kde.kate", "kate", "accessories-text-editor"],
     "capture": ["org.kde.spectacle", "spectacle", "applets-screenshooter"],
