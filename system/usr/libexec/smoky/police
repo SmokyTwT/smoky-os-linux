@@ -5,7 +5,8 @@
 #                        « Smoky Liquide » pour les titres de fenêtres
 #   police classique   → retour à Nunito (texte) et Fredoka (titres)
 #   police fumee       → « Smoky Fumée Texte » partout, « Smoky Fumée » pour les titres (assortie au fond fumée)
-#   police etat        → affiche « fumee », « liquide » ou « classique »
+#   police maquette    → Inter partout, Unbounded pour les titres : la typo de la maquette du bureau (défaut v0.73)
+#   police etat        → affiche « maquette », « fumee », « liquide » ou « classique »
 #
 # Ce qui change : kdeglobals (polices KDE/Qt, reprises par GTK via Plasma) et une règle
 # fontconfig du compte (~/.config/fontconfig/conf.d/60-smoky-police.conf) qui fait passer
@@ -60,6 +61,9 @@ EOF
 }
 
 case "${1:-etat}" in
+    maquette)
+        police_smoky maquette "Inter" "Unbounded"
+        ;;
     fumee|fumée)
         police_smoky fumee "Smoky Fumée Texte" "Smoky Fumée"
         ;;
@@ -78,7 +82,7 @@ case "${1:-etat}" in
         etat
         ;;
     *)
-        echo "usage : police fumee | liquide | classique | etat" >&2
+        echo "usage : police maquette | fumee | liquide | classique | etat" >&2
         exit 2
         ;;
 esac

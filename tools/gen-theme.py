@@ -16,7 +16,7 @@ ICONS = ROOT / "system/usr/share/icons/Smoky"
 HICOLOR = ROOT / "system/usr/share/icons/hicolor/scalable/apps"
 
 
-def frame(r, fill, rim_top, rim, fill_opacity, hint=None):
+def frame(r, fill, rim_top, rim, fill_opacity, hint=None, rim_top_op=1.0, rim_op=1.0):
     """Cadre arrondi en 9 morceaux de r×r (coins) disposés en grille, plus les masques."""
     m = 20  # taille des morceaux du milieu
     pos = {"topleft": (0, 0, r, r), "top": (r, 0, m, r), "topright": (r + m, 0, r, r),
@@ -38,10 +38,11 @@ def frame(r, fill, rim_top, rim, fill_opacity, hint=None):
             g.append(f'<rect x="{x}" y="{y}" width="{w}" height="{h}" fill="{f}" fill-opacity="{op}"/>')
             if not mask:
                 c = rim_top if name == "top" else rim
-                if name == "top":    g.append(f'<rect x="{x}" y="{y}" width="{w}" height="1" fill="{c}"/>')
-                if name == "bottom": g.append(f'<rect x="{x}" y="{y + h - 1}" width="{w}" height="1" fill="{c}"/>')
-                if name == "left":   g.append(f'<rect x="{x}" y="{y}" width="1" height="{h}" fill="{c}"/>')
-                if name == "right":  g.append(f'<rect x="{x + w - 1}" y="{y}" width="1" height="{h}" fill="{c}"/>')
+                o = f' fill-opacity="{rim_top_op if name == "top" else rim_op}"'
+                if name == "top":    g.append(f'<rect x="{x}" y="{y}" width="{w}" height="1" fill="{c}"{o}/>')
+                if name == "bottom": g.append(f'<rect x="{x}" y="{y + h - 1}" width="{w}" height="1" fill="{c}"{o}/>')
+                if name == "left":   g.append(f'<rect x="{x}" y="{y}" width="1" height="{h}" fill="{c}"{o}/>')
+                if name == "right":  g.append(f'<rect x="{x + w - 1}" y="{y}" width="1" height="{h}" fill="{c}"{o}/>')
         else:
             # coin : quart de disque de rayon r, ouvert vers l'intérieur
             cx = x + (r if "left" in name else 0)
@@ -57,9 +58,10 @@ def frame(r, fill, rim_top, rim, fill_opacity, hint=None):
                 # liseré = quart d'anneau rempli entre r-1 et r (un trait déborderait de la case)
                 q = r - 1
                 c = rim_top if "top" in name else rim
+                o = rim_top_op if "top" in name else rim_op
                 a = (f"M{cx + sx * r},{cy} A{r},{r} 0 0 {1 - sweep} {cx},{cy + sy * r} "
                      f"L{cx},{cy + sy * q} A{q},{q} 0 0 {sweep} {cx + sx * q},{cy} Z")
-                g.append(f'<path d="{a}" fill="{c}"/>')
+                g.append(f'<path d="{a}" fill="{c}" fill-opacity="{o}"/>')
         g.append("</g>")
         out.append("".join(g))
 
@@ -78,19 +80,20 @@ def frame(r, fill, rim_top, rim, fill_opacity, hint=None):
 
 
 FRAMES = {
-    # barre du haut + dock : verre très fumé, liseré chrome (arête blanche en haut, acier sur les côtés)
-    "widgets/panel-background.svg": frame(18, "#0a0a0d", "#F2F3F7", "#8A8D96", 0.70, hint=6),
-    # menus, calendrier, notifications
-    "dialogs/background.svg": frame(20, "#0e0e12", "#E2E4EA", "#646770", 0.86, hint=10),
-    # widgets posés sur le bureau (Énergie, Aujourd'hui)
-    "widgets/background.svg": frame(24, "#0c0c10", "#D6D8DE", "#5A5D66", 0.60, hint=12),
-    "widgets/tooltip.svg": frame(12, "#101014", "#E2E4EA", "#646770", 0.92, hint=6),
+    # verre de la maquette (.glass) : rgba(16,16,20,.58), bord blanc à 10 %, arête du haut blanche à 18 %
+    # barre du haut + dock (dock de la maquette : bord à 12 %, arête à 20 %)
+    "widgets/panel-background.svg": frame(18, "#101014", "#FFFFFF", "#FFFFFF", 0.58, hint=6, rim_top_op=0.20, rim_op=0.12),
+    # menus, calendrier, notifications (plus opaques : texte lisible sur n'importe quel fond)
+    "dialogs/background.svg": frame(20, "#101014", "#FFFFFF", "#FFFFFF", 0.86, hint=10, rim_top_op=0.18, rim_op=0.10),
+    # widgets posés sur le bureau (Énergie, Aujourd'hui) : rayon 22 comme la maquette
+    "widgets/background.svg": frame(22, "#101014", "#FFFFFF", "#FFFFFF", 0.58, hint=12, rim_top_op=0.18, rim_op=0.10),
+    "widgets/tooltip.svg": frame(12, "#101014", "#FFFFFF", "#FFFFFF", 0.92, hint=6, rim_top_op=0.18, rim_op=0.10),
 }
 
 METADATA = """{
     "KPlugin": {
         "Authors": [{ "Name": "Smoky" }],
-        "Description": "Verre fumé noir et liseré chromé (SMOKY OS)",
+        "Description": "Verre fumé de la maquette SMOKY OS",
         "Id": "smoky",
         "License": "GPL-2.0-or-later",
         "Name": "SMOKY",
@@ -246,7 +249,7 @@ DOCK_NAMES = {
 
 
 def dock_icon(path_d: str) -> str:
-    # tuile 128 : comme la maquette (56 px, rayon 16, icône 26 px) ; trait en chrome liquide (dégradé, bouts ronds)
+    # tuile 128 : comme la maquette (.tile : 56 px, rayon 16, icône 26 px, trait #EDEDF0 de 1,5, bouts ronds)
     k = 128 / 56
     icon = 26 * k
     off = (128 - icon) / 2
@@ -254,12 +257,11 @@ def dock_icon(path_d: str) -> str:
     return f"""<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128">
 <defs>
 <linearGradient id="t" x1="0" y1="0" x2="0.45" y2="1"><stop offset="0" stop-color="#ffffff" stop-opacity="0.16"/><stop offset="1" stop-color="#ffffff" stop-opacity="0.03"/></linearGradient>
-<linearGradient id="c" gradientUnits="userSpaceOnUse" x1="0" y1="2" x2="0" y2="22"><stop offset="0" stop-color="#ffffff"/><stop offset="0.36" stop-color="#d0d2d8"/><stop offset="0.52" stop-color="#80838c"/><stop offset="0.60" stop-color="#f4f5f8"/><stop offset="1" stop-color="#a3a6ae"/></linearGradient>
 <linearGradient id="r" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffffff" stop-opacity="0.22"/><stop offset="0.08" stop-color="#ffffff" stop-opacity="0.13"/><stop offset="1" stop-color="#ffffff" stop-opacity="0.10"/></linearGradient>
 </defs>
 <rect x="1.5" y="1.5" width="125" height="125" rx="{16 * k:.1f}" fill="#141418" fill-opacity="0.55"/>
 <rect x="1.5" y="1.5" width="125" height="125" rx="{16 * k:.1f}" fill="url(#t)" stroke="url(#r)" stroke-width="2.3"/>
-<g transform="translate({off:.2f} {off:.2f}) scale({sc:.4f})" fill="none" stroke="url(#c)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="{path_d}"/></g>
+<g transform="translate({off:.2f} {off:.2f}) scale({sc:.4f})" fill="none" stroke="#EDEDF0" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="{path_d}"/></g>
 </svg>
 """
 
@@ -298,11 +300,11 @@ def braise():
     shutil.rmtree(THEME_BRAISE, ignore_errors=True)
     shutil.copytree(THEME, THEME_BRAISE)
     (THEME_BRAISE / "widgets/panel-background.svg").write_text(
-        frame(18, "#140b09", "#FFAE90", "#B4553C", 0.74, hint=6))
+        frame(18, "#140b09", "#FF8A6B", "#FF6A45", 0.66, hint=6, rim_top_op=0.55, rim_op=0.45))   # dockRim BEAST de la maquette
     (THEME_BRAISE / "metadata.json").write_text(
         METADATA.replace('"Id": "smoky"', '"Id": "smoky-braise"')
                 .replace('"Name": "SMOKY"', '"Name": "SMOKY Braise"')
-                .replace("Verre fumé noir et liseré chromé", "Verre fumé, liseré braise (mode BEAST)"))
+                .replace("Verre fumé de la maquette SMOKY OS", "Verre fumé, liseré braise (mode BEAST)"))
 
 
 def main():
@@ -333,9 +335,12 @@ def main():
             (apps / f"{n}.svg").write_text(svg)
             if n.startswith("smoky-"):
                 (HICOLOR / f"{n}.svg").write_text(svg)
-    # puis les icônes définitives du dock, en chrome liquide (remplacent les tuiles ci-dessus)
-    import subprocess
-    subprocess.run([sys.executable, str(Path(__file__).with_name("gen-icones-chrome.py"))], check=True)
+    # lanceur (logo du menu) : le « s » de fumée, au trait, dans la même tuile (v0.73 : plus de chrome)
+    start = dock_icon("M15.4 7.5c-1.5-1.5-5.6-1.5-6.4.8s1.9 2.6 3.4 3 3.8 1.1 3 3.4-4.9 2.2-6.8.8")
+    for n in ("start-here", "start-here-kde", "start-here-kde-plasma", "start-here-kde-symbolic", "smoky-start"):
+        (apps / f"{n}.svg").write_text(start)
+        (ICONS / "places/scalable" / f"{n}.svg").write_text(start)
+    (HICOLOR / "smoky-start.svg").write_text(start)
     print("thème et icônes générés")
 
 

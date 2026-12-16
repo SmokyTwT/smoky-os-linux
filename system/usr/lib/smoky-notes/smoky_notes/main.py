@@ -55,8 +55,8 @@ def icon(name, color="#E6E6EA"):
 
 
 class ChromeLabel(QWidget):
-    """Nom de l'appli dans la police des titres SMOKY (« Smoky Fumée », en couleur : Qt la dessine
-    avec ses volutes). Même rendu que le composant QML ChromeText des autres applis SMOKY."""
+    """Nom de l'appli dans la police des titres de la maquette (Unbounded, blanc, sans chrome).
+    Même rendu que le composant QML ChromeText des autres applis SMOKY."""
     STOPS = ((0.0, "#FFFFFF"), (0.34, "#D3D5DB"), (0.50, "#767982"), (0.58, "#F5F6F9"), (0.80, "#B4B7BF"), (1.0, "#62656D"))
 
     def __init__(self, text, px=34, parent=None):
@@ -65,10 +65,11 @@ class ChromeLabel(QWidget):
         self.setObjectName("nomAppli")
         self.setAccessibleName(text)
         self._text = text
-        self._font = QFont("Smoky Fumée")
+        self._font = QFont("Unbounded")
         self._font.setPixelSize(px)
+        self._font.setWeight(QFont.Light if px >= 30 else QFont.Medium)
         fm = QFontMetricsF(self._font)
-        self._pad = round(px * 0.45)                      # les volutes dépassent des lettres
+        self._pad = 2
         self.setFixedSize(int(fm.horizontalAdvance(text)) + 2 * self._pad, int(fm.height()) + self._pad)
         self._ascent = fm.ascent()
 
@@ -80,7 +81,7 @@ class ChromeLabel(QWidget):
         p.setRenderHint(QPainter.Antialiasing)
         p.setRenderHint(QPainter.TextAntialiasing)
         p.setFont(self._font)
-        p.setPen(QColor("#F2F2F4"))                       # moteur sans couleur : ruban blanc
+        p.setPen(QColor("#F2F2F4"))
         p.drawText(self._pad, int(self._pad / 2 + self._ascent), self._text)
         p.end()
 
@@ -658,7 +659,7 @@ def main():
     # police système choisie dans Helper (« police fumée / liquide / classique », ~/.config/smoky/police)
     _choix = os.environ.get("SMOKY_POLICE") or ((lambda f: f.read_text().strip() if f.is_file() else "")(
         Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "smoky/police"))
-    _font = QFont({"liquide": "Smoky Liquide Texte", "fumee": "Smoky Fumée Texte"}.get(_choix, "Nunito"))
+    _font = QFont({"liquide": "Smoky Liquide Texte", "fumee": "Smoky Fumée Texte", "maquette": "Inter", "": "Inter"}.get(_choix, "Nunito"))
     _font.setPointSizeF(max(10.0, app.font().pointSizeF()))
     app.setFont(_font)
     app.setApplicationName(APP_NAME)

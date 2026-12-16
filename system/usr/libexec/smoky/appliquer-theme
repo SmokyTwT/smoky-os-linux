@@ -4,8 +4,13 @@
 # Ensuite, chaque réglage reste modifiable dans Paramètres : ce script ne repasse plus.
 # Forcer une nouvelle application :  rm ~/.config/smoky/theme-v3 puis se reconnecter.
 set -u
-# police système : liquide par défaut, une seule fois par compte (ensuite c'est le choix fait dans Helper)
-[ -s "${XDG_CONFIG_HOME:-$HOME/.config}/smoky/police" ] || /usr/libexec/smoky/police fumee >/dev/null 2>&1
+# police système : celle de la maquette (Inter + Unbounded). v0.73 : passage à la maquette une seule fois par
+# compte, même si une autre police avait été choisie (demande du 16 déc. : « fais comme la maquette ») ;
+# ensuite c'est le choix fait dans Helper qui compte.
+if [ ! -e "${XDG_CONFIG_HOME:-$HOME/.config}/smoky/maquette-v1" ]; then
+    /usr/libexec/smoky/police maquette >/dev/null 2>&1
+    mkdir -p "${XDG_CONFIG_HOME:-$HOME/.config}/smoky" && date -Is > "${XDG_CONFIG_HOME:-$HOME/.config}/smoky/maquette-v1"
+fi
 
 # Curseur SMOKY (v0.59) : une fois par compte, seulement si le curseur est encore celui par défaut
 # (Breeze) ; un curseur choisi dans Paramètres n'est jamais remplacé.

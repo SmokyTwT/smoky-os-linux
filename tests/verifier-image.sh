@@ -48,8 +48,6 @@ check "thème global SMOKY par défaut"        grep -q "LookAndFeelPackage=org.s
 check "thème d'icônes Smoky"                 test -s /usr/share/icons/Smoky/index.theme
 check "fenêtres : boutons à gauche"          grep -q "ButtonsOnLeft=XIA" /etc/xdg/kwinrc
 check "contraste du texte (4,5:1)" env SMOKY_RACINE_SYSTEME=/ python3 -m unittest discover -s /tests/contraste
-check "icônes de la barre en chrome (Wi-Fi, son, Bluetooth)" bash -c 'grep -q "smoky-chrome" /usr/share/plasma/desktoptheme/smoky/icons/network.svg && grep -q "network-wireless-100" /usr/share/plasma/desktoptheme/smoky/icons/network.svg && grep -q smoky-chrome /usr/share/plasma/desktoptheme/smoky-braise/icons/audio.svg'
-check "icônes de batterie en chrome" bash -c 'grep -q smoky-chrome /usr/share/icons/Smoky/status/22/battery-080.svg && grep -q "status/22" /usr/share/icons/Smoky/index.theme'
 check "curseur SMOKY installé et choisi par défaut" bash -c 'test -s /usr/share/icons/Smoky-cursors/cursors/left_ptr && grep -q Smoky-cursors /etc/xdg/kcminputrc && grep -q CursorTheme=Smoky-cursors /etc/sddm.conf.d/zz-smoky.conf && test -d /usr/share/icons/breeze_cursors'
 check "application du thème (script)"        bash -c 'test -x /usr/libexec/smoky/appliquer-theme && bash -n /usr/libexec/smoky/appliquer-theme'
 check "widgets Énergie et Aujourd'hui"       test -s /usr/share/plasma/plasmoids/org.smoky.aujourdhui/contents/ui/main.qml -a -s /usr/share/plasma/plasmoids/org.smoky.energie/contents/ui/main.qml
@@ -65,10 +63,11 @@ check "typo SMOKY (Nunito, Fredoka)"         bash -c 'fc-list | grep -q Nunito &
 check "police Smoky Liquide installée"       bash -c 'fc-list : family | grep -qx "Smoky Liquide"'
 check "police système Smoky Liquide Texte"   bash -c 'fc-list : family | grep -qx "Smoky Liquide Texte" && test -x /usr/libexec/smoky/police'
 check "polices Smoky Fumée (titres et texte)" bash -c 'fc-list : family | grep -qx "Smoky Fumée" && fc-list : family | grep -qx "Smoky Fumée Texte" && grep -q "^font=Smoky Fumée Texte," /etc/xdg/kdeglobals'
-check "texte chrome (ChromeText)"            bash -c 'grep -q "ChromeText" /usr/lib/smoky-ui/qml/Smoky/qmldir && cmp -s /usr/lib/smoky-ui/qml/Smoky/ChromeText.qml /usr/share/sddm/themes/smoky/ChromeText.qml'
-check "noms d'applis en chrome liquide"      bash -c 'for f in /usr/lib/smoky-planner/smoky_planner/main.qml /usr/lib/smoky-budget/smoky_budget/main.qml /usr/lib/smoky-campus/smoky_campus/main.qml /usr/lib/smoky-fichiers/smoky_fichiers/main.qml /usr/libexec/smoky-helper/main.qml; do grep -q "objectName: \"nomAppli\"" "$f" || exit 1; done; grep -q "class ChromeLabel" /usr/lib/smoky-notes/smoky_notes/main.py'
+check "titres comme la maquette (ChromeText en Unbounded)" bash -c 'grep -q "ChromeText" /usr/lib/smoky-ui/qml/Smoky/qmldir && grep -q "Unbounded" /usr/lib/smoky-ui/qml/Smoky/ChromeText.qml && cmp -s /usr/lib/smoky-ui/qml/Smoky/ChromeText.qml /usr/share/sddm/themes/smoky/ChromeText.qml'
+check "polices de la maquette (Inter, Unbounded)" bash -c 'fc-list : family | grep -qx Inter && fc-list : family | grep -qx Unbounded && grep -q "maquette)" /usr/libexec/smoky/police'
+check "noms d'applis en titre (nomAppli)"      bash -c 'for f in /usr/lib/smoky-planner/smoky_planner/main.qml /usr/lib/smoky-budget/smoky_budget/main.qml /usr/lib/smoky-campus/smoky_campus/main.qml /usr/lib/smoky-fichiers/smoky_fichiers/main.qml /usr/libexec/smoky-helper/main.qml; do grep -q "objectName: \"nomAppli\"" "$f" || exit 1; done; grep -q "class ChromeLabel" /usr/lib/smoky-notes/smoky_notes/main.py'
 check "fonds fumée (Smoky, Braise) et chrome" bash -c 'for d in Smoky SmokyBraise SmokyChrome; do test -s /usr/share/wallpapers/$d/metadata.json || exit 1; done'
-check "logo chrome liquide"                  test -s /usr/share/sddm/themes/smoky/logo.png
+check "logo de l'écran de connexion"                  test -s /usr/share/sddm/themes/smoky/logo.png
 check "système de design SMOKY (QML)"        bash -c 'test -s /usr/lib/smoky-ui/qml/Smoky/qmldir && test -s /usr/lib/smoky-ui/qml/Smoky/Theme.qml'
 check "module Smoky visible par Plasma"      bash -c 'test -f "$(qtpaths6 --query QT_INSTALL_QML 2>/dev/null || echo /usr/lib64/qt6/qml)/Smoky/qmldir"'
 check "cache QML vidé après mise à jour"     bash -c 'test -x /usr/libexec/smoky/purger-qmlcache && bash -n /usr/libexec/smoky/purger-qmlcache && test -L /etc/systemd/user/graphical-session-pre.target.wants/smoky-qmlcache.service'
@@ -83,8 +82,8 @@ else
   echo "  info  coins arrondis : effet non compilé pour ce KWin (fenêtres non arrondies)"
 fi
 check "barre façon maquette (centre, mesures)" bash -c 'test -x /usr/libexec/smoky/stats && test -x /usr/libexec/smoky/centre && test -s /usr/share/plasma/plasmoids/org.smoky.centre/contents/ui/main.qml && test -s /usr/share/smoky/barre/smoky.png'
-check "barre chrome (logo smoky, menu au dock)" bash -c 'test -s /usr/share/plasma/plasmoids/org.smoky.logo/contents/ui/main.qml && test -s /usr/share/plasma/shells/org.kde.plasma.desktop/contents/updates/smoky-zzz-barre-chrome.js'
-check "icônes du dock en chrome liquide"      bash -c 'for n in smoky-notes smoky-planner smoky-budget smoky-campus smoky-fichiers firefox utilities-terminal systemsettings start-here; do grep -q "data:image/png;base64" /usr/share/icons/Smoky/apps/scalable/$n.svg || exit 1; done'
+check "barre du haut (logo smoky, menu au dock)" bash -c 'grep -q Unbounded /usr/share/plasma/plasmoids/org.smoky.logo/contents/ui/main.qml && test -s /usr/share/plasma/shells/org.kde.plasma.desktop/contents/updates/smoky-zzz-barre-chrome.js'
+check "icônes du dock comme la maquette (tuile, trait #EDEDF0)" bash -c 'for n in smoky-notes smoky-planner smoky-budget smoky-campus smoky-fichiers firefox utilities-terminal systemsettings start-here; do grep -q "#EDEDF0" /usr/share/icons/Smoky/apps/scalable/$n.svg || exit 1; done'
 check "mesures sans réveiller le GPU"          bash -c 'XDG_RUNTIME_DIR=$(mktemp -d) /usr/libexec/smoky/stats | python3 -c "import json,sys; d=json.load(sys.stdin); assert \"gpu\" not in d"'
 check "centre de contrôle : état lisible"      bash -c '/usr/libexec/smoky/centre etat | python3 -c "import json,sys; d=json.load(sys.stdin); assert set(d) >= {\"wifi\",\"bt\",\"screen\",\"brightness\"}"'
 check "SMOKY VISIONNEUSE installée"          bash -c 'test -x /usr/bin/smoky-visionneuse && grep -q "application/pdf=smoky-visionneuse" /etc/xdg/mimeapps.list'
@@ -114,7 +113,7 @@ check "services NVIDIA calmes en mode Éco"    bash -c 'grep -q "ConditionPathEx
 check "SMOKY NAS installé (rclone, trousseau)" bash -c 'test -x /usr/bin/smoky-nas && command -v rclone >/dev/null && command -v secret-tool >/dev/null && test -s /usr/share/applications/smoky-nas.desktop && test -s /usr/lib/systemd/user/smoky-nas-sync.timer'
 check "Claude Code (lanceur, install. officielle)" bash -c 'test -x /usr/bin/smoky-claude && grep -q "claude.ai/install.sh" /usr/bin/smoky-claude && test -s /usr/share/applications/smoky-claude.desktop'
 check "Epic : AppImage officielle (smoky-epic), Flatpak retiré" bash -c 'test -x /usr/bin/smoky-epic && grep -q "EpicGamesLauncher-x86_64.AppImage" /usr/bin/smoky-epic && test -f /usr/share/applications/smoky-epic.desktop && grep -q "com.epicgames.launcher; do" /usr/libexec/smoky/applis && systemctl is-enabled smoky-applis.timer | grep -q enabled'
-check "OmniRCM installé (binaire Linux, règle udev, groupe, icône chrome)" bash -c 'test -x /usr/lib/omnircm/OmniRCM && test -L /usr/bin/omnircm && grep -q "nintendo_switch" /etc/udev/rules.d/70-switch.rules && grep -q uaccess /etc/udev/rules.d/70-switch.rules && getent group nintendo_switch >/dev/null && test -f /usr/share/applications/smoky-omnircm.desktop && test -f /usr/share/icons/Smoky/apps/scalable/smoky-omnircm.svg'
+check "OmniRCM installé (binaire Linux, règle udev, groupe, icône)" bash -c 'test -x /usr/lib/omnircm/OmniRCM && test -L /usr/bin/omnircm && grep -q "nintendo_switch" /etc/udev/rules.d/70-switch.rules && grep -q uaccess /etc/udev/rules.d/70-switch.rules && getent group nintendo_switch >/dev/null && test -f /usr/share/applications/smoky-omnircm.desktop && test -f /usr/share/icons/Smoky/apps/scalable/smoky-omnircm.svg'
 check "FUSE pour les AppImage" bash -c 'rpm -q fuse-libs >/dev/null || rpm -q fuse3-libs >/dev/null'
 check "réglages du noyau pour Easy Anti-Cheat (Fortnite)" grep -q "lockdown=integrity" /usr/lib/bootc/kargs.d/20-smoky-anticheat.toml
 check "groupe plugdev (clés de sécurité, claviers programmables)" bash -c 'grep -q "^g plugdev" /usr/lib/sysusers.d/smoky-plugdev.conf'
@@ -126,7 +125,7 @@ check "GRUB : pas de barre figée après le menu" bash -c '! grep -q "progress_b
 check "pas d'\''écran de chargement KDE" grep -q "^Engine=none" /etc/xdg/ksplashrc
 check "GRUB : console plein écran (pas de rectangle au chargement)" grep -q '^terminal-width: "100%"' /usr/share/smoky/grub/themes/smoky/theme.txt
 check "SMOKY Moniteur installé"            bash -c 'test -x /usr/bin/smoky-moniteur && test -s /usr/share/applications/smoky-moniteur.desktop && smoky-moniteur --texte | grep -q "^Processeur"'
-check "icônes chrome Steam, Epic, NAS, Claude, Moniteur"  bash -c 'for n in steam com.valvesoftware.Steam com.epicgames.launcher smoky-nas smoky-claude smoky-moniteur; do grep -q "data:image/png;base64" /usr/share/icons/Smoky/apps/scalable/$n.svg || exit 1; done'
+check "icônes Steam, Epic, NAS, Claude, Moniteur, OmniRCM (maquette)" bash -c 'for n in steam com.valvesoftware.Steam com.epicgames.launcher smoky-nas smoky-claude smoky-moniteur smoky-omnircm; do grep -q "#EDEDF0" /usr/share/icons/Smoky/apps/scalable/$n.svg || exit 1; done'
 if rpm -q steam >/dev/null 2>&1; then echo "  ok    Steam inclus dans l'image ($(rpm -q steam))"
 else echo "  info  Steam pas dans l'image : installé depuis Flathub au premier démarrage"; fi
 check "mises à jour automatiques activées"   bash -c 'systemctl is-enabled smoky-maj-auto.timer | grep -q enabled'

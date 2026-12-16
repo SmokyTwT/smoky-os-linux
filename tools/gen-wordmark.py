@@ -161,39 +161,30 @@ def write_wallpaper(folder: str, name: str, logo, ember=False):
 ART = ROOT / "tools/art/fumee.jpg"
 
 
-# cadrage de la maquette (3 déc.) : « smoky » en grand, sur ~86 % de la largeur, un peu sous le milieu ;
-# le « s » passe derrière les widgets de gauche, le bas s'assombrit sous le dock, bords en vignette.
-LETTRES = (330, 330, 2260, 1000)        # boîte des lettres dans l'œuvre (mesurée : luminance > 90)
+# Le fond de la maquette du bureau (docs/maquette/Main.dc.html), reproduit à l'identique (v0.73) :
+#   .wall : l'œuvre fumée en « center/cover », opacité 0,6 (SILENT) ou 0,75 (BEAST) sur le noir #050506 ;
+#   lueur ambiante : radial-gradient(900px 380px at 50% 112%, rgba(159,184,255,.08), transparent 70%)
+#   en SILENT, radial-gradient(1100px 420px at 50% 112%, rgba(255,90,60,.30), transparent 70%) en BEAST
+#   (dimensions en px de la maquette 1440×900, mises à l'échelle de l'écran). La fumée reste grise en BEAST.
+MAQ_W, MAQ_H = 1440, 900
 
 
-def fumee(W, H, braise=False, largeur=0.86, cx=0.49, cy=0.45):
-    """L'œuvre fumée en W×H, cadrée comme la maquette. braise=True : la fumée devient braise (BEAST)."""
+def fumee(W, H, braise=False):
+    """Fond de la maquette en W×H. braise=True : variante BEAST de la maquette."""
     art = Image.open(ART).convert("RGB")
-    x0, y0, x1, y1 = LETTRES
-    f = largeur * W / (x1 - x0)
-    a = art.resize((round(art.width * f), round(art.height * f)), Image.LANCZOS)
-    fond = tuple(int(v) for v in np.asarray(art)[:8].reshape(-1, 3).mean(0))
-    img = Image.new("RGB", (W, H), fond)
-    img.paste(a, (round(cx * W - (x0 + x1) / 2 * f), round(cy * H - (y0 + y1) / 2 * f)))
-    x = np.asarray(img).astype(np.float32) / 255.0
+    f = max(W / art.width, H / art.height)                     # cover
+    a = art.resize((max(W, round(art.width * f)), max(H, round(art.height * f))), Image.LANCZOS)
+    x0, y0 = (a.width - W) // 2, (a.height - H) // 2
+    x = np.asarray(a.crop((x0, y0, x0 + W, y0 + H))).astype(np.float32) / 255.0
+    fond = np.array([5, 5, 6], np.float32) / 255.0
+    op = 0.75 if braise else 0.6
+    x = fond * (1 - op) + x * op
+    rx, ry, coul, al = ((1100, 420, (255, 90, 60), 0.30) if braise else (900, 380, (159, 184, 255), 0.08))
     yy, xx = np.mgrid[0:H, 0:W].astype(np.float32)
-    r = np.sqrt(((xx / W - 0.52) / 0.62) ** 2 + ((yy / H - 0.46) / 0.58) ** 2)
-    vign = 1 - 0.55 * np.clip(r - 0.55, 0, 1) ** 1.4          # bords plus sombres
-    bas = 1 - 0.35 * np.clip((yy / H - 0.78) / 0.22, 0, 1) ** 2  # pénombre sous le dock
-    x = x * (vign * bas)[..., None]
-    x = 0.93 * x * np.array([0.985, 0.99, 1.02], np.float32)   # argent un peu adouci et froid, comme la maquette
-    img = Image.fromarray((np.clip(x, 0, 1) * 255).astype(np.uint8), "RGB")
-    if braise:
-        x = np.asarray(img).astype(np.float32) / 255.0
-        lum = x.mean(-1, keepdims=True)
-        t = np.clip((lum - 0.065) / 0.935, 0, 1)
-        sombre, braisec, clair = np.array([0.05, 0.03, 0.03]), np.array([0.95, 0.36, 0.16]), np.array([1.0, 0.90, 0.80])
-        y = np.where(t < 0.55, sombre + (braisec - sombre) * (t / 0.55), braisec + (clair - braisec) * ((t - 0.55) / 0.45))
-        w = np.clip((lum - 0.09) / 0.12, 0, 1)                 # le fond reste neutre, seule la fumée rougeoie
-        w = w * w * (3 - 2 * w)
-        y = x * (1 - w) + y * w
-        img = Image.fromarray((np.clip(y, 0, 1) * 255).astype(np.uint8), "RGB")
-    return img
+    t = np.sqrt(((xx - 0.5 * W) / (rx * W / MAQ_W)) ** 2 + ((yy - 1.12 * H) / (ry * H / MAQ_H)) ** 2)
+    k = (al * np.clip(1 - t / 0.7, 0, 1))[..., None]
+    x = x * (1 - k) + np.array(coul, np.float32) / 255.0 * k
+    return Image.fromarray((np.clip(x, 0, 1) * 255 + 0.5).astype(np.uint8), "RGB")
 
 
 def ecrire_fumee(folder, name, braise=False):

@@ -1,5 +1,13 @@
 [
   {
+    "version": "0.73",
+    "points": [
+      "SMOKY reprend exactement la maquette du bureau : polices Inter et Unbounded partout, plus de chrome.",
+      "Barre, dock et widgets en verre fumé de la maquette ; icônes au trait dans des tuiles de verre ; accent bleu SILENT.",
+      "Fond d'écran de la maquette : fumée grise adoucie et lueur bleue en bas, lueur braise en BEAST."
+    ]
+  },
+  {
     "version": "0.72",
     "points": [
       "Epic Games : correctif de la fenêtre noire (contournement WebKit donné sur le forum d'Epic). Les jeux gardent la carte graphique.",

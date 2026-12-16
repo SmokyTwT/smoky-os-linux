@@ -174,21 +174,21 @@ class Interface(unittest.TestCase):
 class Jetons(unittest.TestCase):
     def test_style_depuis_les_jetons(self):
         t = theme_tokens()
-        self.assertEqual(t["glacier"].upper(), "#C8D2E8")
+        self.assertEqual(t["glacier"].upper(), "#9FB8FF")      # bleu SILENT de la maquette
         css = build_style(t)
         self.assertIn(t["bg"], css)
         self.assertNotIn("{t[", css)
 
 
 class NomChrome(unittest.TestCase):
-    def test_nom_de_l_appli_en_chrome_liquide(self):
+    def test_nom_de_l_appli_en_unbounded(self):
         from PySide6.QtGui import QFontInfo
         from PySide6.QtWidgets import QWidget
         w = NotesWindow()
         nom = w.findChild(QWidget, "nomAppli")
         self.assertIsNotNone(nom, "le nom « notes » en chrome doit être en haut de la colonne")
         self.assertEqual(nom.text(), "notes")
-        self.assertEqual(QFontInfo(nom._font).family(), "Smoky Fumée")
+        self.assertEqual(QFontInfo(nom._font).family(), "Unbounded")    # titres de la maquette
         img = nom.grab().toImage()
         self.assertGreater(img.width(), 40)
         w.close()

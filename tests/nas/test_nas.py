@@ -163,7 +163,7 @@ class Alerte(Base):
         envoyes = []
         noter = lambda *a: envoyes.append(a)
         self.assertTrue(self.core.prevenir(c, st, t0 + 8 * self.JOUR, noter))
-        self.assertFalse(self.core.prevenir(c, st, t0 + 8 * self.JOUR + 3600, noter))   # même jour
+        self.assertFalse(self.core.prevenir(c, st, t0 + 8 * self.JOUR + 1, noter))      # même jour (1 s après : jamais à cheval sur minuit)
         self.assertTrue(self.core.prevenir(c, st, t0 + 9 * self.JOUR, noter))           # lendemain
         titre, texte = envoyes[0]
         self.assertEqual(titre, "Pas de sauvegarde sur le NAS depuis 8 jours")

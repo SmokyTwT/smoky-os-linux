@@ -381,8 +381,8 @@ ApplicationWindow {
                         needsDaemon: false
                         current: helper.police
                         options: [
+                            { key: "maquette", label: "Maquette", sub: "Inter + Unbounded" },
                             { key: "fumee", label: "Fumée", sub: "assortie au fond fumée" },
-                            { key: "liquide", label: "Liquide", sub: "chrome SMOKY partout" },
                             { key: "classique", label: "Classique", sub: "Nunito, plus sobre" }
                         ]
                         onPicked: (k) => helper.setPolice(k)

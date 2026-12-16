@@ -93,7 +93,7 @@ systemctl enable smoky-applis.timer      # lance smoky-applis.service 2 min apr�
 #    ID=fedora est gardé exprès : les outils de Fedora en dépendent.
 sed -i \
   -e 's/^NAME=.*/NAME="SMOKY OS"/' \
-  -e "s/^PRETTY_NAME=.*/PRETTY_NAME=\"SMOKY OS 0.72 (Fedora ${FEDORA})\"/" \
+  -e "s/^PRETTY_NAME=.*/PRETTY_NAME=\"SMOKY OS 0.73 (Fedora ${FEDORA})\"/" \
   -e '/^VARIANT=/d' -e '/^VARIANT_ID=/d' \
   /usr/lib/os-release
 {
@@ -168,19 +168,8 @@ fi
 python3 /tmp/apps.py
 update-desktop-database /usr/share/applications 2>/dev/null || true
 
-# 6 ter. Icônes de la barre (Wi-Fi, Bluetooth, son, batterie, notifications) en chrome, à partir de celles
-# de Breeze installées ici (les noms suivent donc la version de Plasma de l'image) ; cuivrées en BEAST.
-src_tray=/usr/share/plasma/desktoptheme/default/icons
-if [[ -d $src_tray ]]; then
-  python3 /tmp/chrome-icones-tray.py "$src_tray" /usr/share/plasma/desktoptheme/smoky/icons
-  python3 /tmp/chrome-icones-tray.py "$src_tray" /usr/share/plasma/desktoptheme/smoky-braise/icons --braise
-else
-  echo "SMOKY : pas d'icônes Breeze pour la barre ($src_tray), icônes par défaut"
-fi
-if [[ -d /usr/share/icons/breeze-dark/status ]]; then
-  python3 /tmp/chrome-icones-tray.py --theme-icones /usr/share/icons/breeze-dark /usr/share/icons/Smoky
-  gtk-update-icon-cache -f /usr/share/icons/Smoky 2>/dev/null || true
-fi
+# 6 ter. Icônes de la barre (Wi-Fi, son, batterie…) : celles de Breeze sombre, blanches et unies comme sur
+# la maquette (v0.73 : plus de chrome ; tools/chrome-icones-tray.py n'est plus appelé).
 
 # 7. Ménage
 dnf5 clean all

@@ -1,5 +1,5 @@
-// Logo SMOKY de la barre du haut : « smoky » écrit dans la police chromée « Smoky Liquide »
-// (le chrome, le halo et les étoiles sont dans la police elle-même). Un clic ouvre le menu des
+// Logo SMOKY de la barre du haut, comme la maquette : « smoky » en Unbounded Bold 15 px, rempli du
+// dégradé argent de la maquette (blanc → gris → blanc → gris foncé → clair, à 100°). Un clic ouvre le menu des
 // applications (le lanceur placé au début du dock), comme le logo Pomme d'un Mac.
 import QtQuick
 import QtQuick.Layouts
@@ -30,16 +30,27 @@ PlasmoidItem {
         Layout.fillHeight: true
         onClicked: exec.connectSource("sh -c '" + root.ouvrir + "'")
 
-        Text {
+        TextMetrics { id: mesure; font.family: "Unbounded"; font.weight: Font.Bold; font.pixelSize: 15; text: "smoky" }
+        Canvas {                              // Context2D : marche partout, sans shader
             id: mot
+            objectName: "motSmoky"
             anchors.centerIn: parent
-            anchors.verticalCenterOffset: -height * 0.04
-            text: "smoky"
-            color: "#F2F3F7"                 // couleur de secours si le moteur ne dessine pas le chrome
-            font.family: "Smoky Fumée"
-            font.pixelSize: Math.max(14, Math.round(zone.height * 0.66))
-            scale: zone.pressed ? 0.94 : (zone.containsMouse ? 1.06 : 1.0)
+            readonly property real implicitW: Math.ceil(mesure.advanceWidth) + 2
+            width: implicitW; height: 22
+            implicitWidth: implicitW
+            scale: zone.pressed ? 0.94 : (zone.containsMouse ? 1.04 : 1.0)
             Behavior on scale { NumberAnimation { duration: 140; easing.type: Easing.OutCubic } }
+            onPaint: {
+                var ctx = getContext("2d")
+                ctx.reset()
+                ctx.font = "bold 15px \"Unbounded\""
+                var g = ctx.createLinearGradient(0, 0, width, height * 0.18)      // 100° comme la maquette
+                g.addColorStop(0.00, "#FFFFFF"); g.addColorStop(0.30, "#9A9AA2"); g.addColorStop(0.52, "#ECECF0")
+                g.addColorStop(0.78, "#5E5E66"); g.addColorStop(1.00, "#D8D8DE")
+                ctx.fillStyle = g
+                ctx.fillText("smoky", 1, 16)
+            }
+            Component.onCompleted: requestPaint()
         }
     }
 }

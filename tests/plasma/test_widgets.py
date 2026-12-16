@@ -150,9 +150,10 @@ class Widgets(unittest.TestCase):
     def test_logo_smoky_ouvre_le_menu(self):
         v = self.check("org.smoky.logo", "panel", 120, 38, "logo")
         r = v.rootObject()
-        t = find_text(r, "smoky")
+        from PySide6.QtQuick import QQuickItem
+        t = r.findChild(QQuickItem, "motSmoky")                    # « smoky » en Unbounded, dégradé de la maquette
         self.assertIsNotNone(t)
-        self.assertEqual(t.property("font").family(), "Smoky Fumée")
+        self.assertGreater(t.width(), 40)
         c = t.mapToScene(QPointF(t.width() / 2, t.height() / 2))
         QTest.mouseClick(v, Qt.LeftButton, Qt.NoModifier, c.toPoint())
         QTest.qWait(60)

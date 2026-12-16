@@ -85,7 +85,7 @@ class Fichiers(unittest.TestCase):
         fb = sorted(p.relative_to(b) for p in b.rglob("*") if p.is_file())
         self.assertEqual(fa, fb, "la variante braise doit contenir les mêmes fichiers que le thème SMOKY")
         self.assertIn('"Id": "smoky-braise"', (b / "metadata.json").read_text())
-        self.assertIn("#FFAE90", (b / "widgets/panel-background.svg").read_text())
+        self.assertIn("#FF8A6B", (b / "widgets/panel-background.svg").read_text())   # liseré braise de la maquette
         self.assertNotIn("#FFAE90", (a / "widgets/panel-background.svg").read_text())
 
 

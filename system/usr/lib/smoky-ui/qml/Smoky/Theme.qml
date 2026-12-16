@@ -4,7 +4,7 @@ pragma Singleton
 import QtQuick
 
 QtObject {
-    // ---- couleurs : noir fumé, verre, chrome ; trois accents porteurs de sens
+    // ---- couleurs de la maquette : noir fumé, verre ; trois accents porteurs de sens
     readonly property color bg: "#050506"          // fond des fenêtres
     readonly property color bar: "#0E0E11"         // barres (en-tête, pied)
     readonly property color surface: "#0F0F12"     // panneaux de verre
@@ -16,22 +16,24 @@ QtObject {
     readonly property color ink: "#F2F2F4"         // texte principal
     readonly property color dim: "#9A9AA2"         // texte secondaire (contraste ≥ 4,5:1 sur surface)
     readonly property color faint: "#82828A"       // indications, textes d'exemple (≥ 4,5:1 même sur hover)
-    readonly property color glacier: "#C8D2E8"     // chrome glacé : SILENT, sélection, information
+    readonly property color glacier: "#9FB8FF"     // bleu SILENT de la maquette : sélection, information
     readonly property color ember: "#FF6A45"       // BEAST, action destructive, alerte
     readonly property color emberSoft: "#FF8A6B"   // texte d'alerte lisible
     readonly property color mint: "#6FD3A0"        // revenus, succès
     readonly property color amber: "#F0B46E"
     readonly property color dangerFill: "#2A1712"  // fond d'une action à confirmer
 
-    // ---- typo : Smoky Liquide (chrome) pour les grands titres et chiffres ≥ 22 px (composant ChromeText),
-    //      Fredoka pour les petits titres et chiffres, Nunito pour le texte
-    readonly property string liquid: "Smoky Fumée"           // titres : fumée assortie au fond d'écran
-    // Suit la police système (Helper → Apparence → Police) : l'appli SMOKY ou Plasma a déjà
-    // réglé sa police par défaut ; « liquide » → Smoky Liquide Texte partout, sinon Nunito/Fredoka.
+    // ---- typo de la maquette : Unbounded pour les titres et grands chiffres (composant ChromeText),
+    //      Inter pour le texte
+    readonly property string liquid: "Unbounded"             // titres : comme la maquette (v0.73)
+    // Suit la police système (Helper → Apparence → Police) : l'appli SMOKY ou Plasma a déjà réglé sa
+    // police par défaut. Maquette (défaut) → Inter + Unbounded ; classique → Nunito + Fredoka ;
+    // fumée / liquide → leur police partout.
     readonly property string systemFamily: Qt.application.font.family
     readonly property bool liquidSystem: systemFamily === "Smoky Liquide Texte" || systemFamily === "Smoky Fumée Texte"
-    readonly property string display: liquidSystem ? systemFamily : "Fredoka"
-    readonly property string text: liquidSystem ? systemFamily : "Nunito"
+    readonly property bool classique: systemFamily === "Nunito"
+    readonly property string display: liquidSystem ? systemFamily : (classique ? "Fredoka" : "Unbounded")
+    readonly property string text: liquidSystem ? systemFamily : (classique ? "Nunito" : "Inter")
     readonly property int sizeCaption: 12
     readonly property int sizeSmall: 12
     readonly property int sizeBody: 14

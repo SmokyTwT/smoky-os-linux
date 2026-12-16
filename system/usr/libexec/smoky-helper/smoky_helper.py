@@ -334,7 +334,7 @@ class Helper(QObject):
             out = subprocess.run([POLICE_CMD, "etat"], capture_output=True, text=True, timeout=5).stdout.strip()
         except (OSError, subprocess.SubprocessError):
             out = ""
-        return out if out in ("fumee", "liquide", "classique") else "classique"
+        return out if out in ("maquette", "fumee", "liquide", "classique") else "classique"
 
     def _get_police(self):
         return self._police
@@ -344,7 +344,7 @@ class Helper(QObject):
     @Slot(str)
     def setPolice(self, choix):
         """Change la police de tout le système pour ce compte (script /usr/libexec/smoky/police)."""
-        if choix not in ("fumee", "liquide", "classique") or choix == self._police:
+        if choix not in ("maquette", "fumee", "liquide", "classique") or choix == self._police:
             return
         try:
             ok = subprocess.run([POLICE_CMD, choix], capture_output=True, text=True, timeout=30).returncode == 0
@@ -447,7 +447,7 @@ def main():
     # police système choisie dans Helper (« police fumée / liquide / classique », ~/.config/smoky/police)
     _choix = os.environ.get("SMOKY_POLICE") or ((lambda f: f.read_text().strip() if f.is_file() else "")(
         Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "smoky/police"))
-    _font = QFont({"liquide": "Smoky Liquide Texte", "fumee": "Smoky Fumée Texte"}.get(_choix, "Nunito"))
+    _font = QFont({"liquide": "Smoky Liquide Texte", "fumee": "Smoky Fumée Texte", "maquette": "Inter", "": "Inter"}.get(_choix, "Nunito"))
     _font.setPointSizeF(max(10.0, app.font().pointSizeF()))
     app.setFont(_font)
     app.setApplicationName("SMOKY Helper")

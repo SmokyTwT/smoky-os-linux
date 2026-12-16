@@ -256,7 +256,7 @@ def main():
     # police système choisie dans Helper (« police fumée / liquide / classique », ~/.config/smoky/police)
     _choix = os.environ.get("SMOKY_POLICE") or ((lambda f: f.read_text().strip() if f.is_file() else "")(
         Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "smoky/police"))
-    font = QFont({"liquide": "Smoky Liquide Texte", "fumee": "Smoky Fumée Texte"}.get(_choix, "Nunito"))
+    font = QFont({"liquide": "Smoky Liquide Texte", "fumee": "Smoky Fumée Texte", "maquette": "Inter", "": "Inter"}.get(_choix, "Nunito"))
     font.setPointSizeF(max(10.0, app.font().pointSizeF()))
     app.setFont(font)
     app.setApplicationName("SMOKY VISIONNEUSE")

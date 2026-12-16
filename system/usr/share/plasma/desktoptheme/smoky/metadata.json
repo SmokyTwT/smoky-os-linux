@@ -1,7 +1,7 @@
 {
     "KPlugin": {
         "Authors": [{ "Name": "Smoky" }],
-        "Description": "Verre fumé noir et liseré chromé (SMOKY OS)",
+        "Description": "Verre fumé de la maquette SMOKY OS",
         "Id": "smoky",
         "License": "GPL-2.0-or-later",
         "Name": "SMOKY",
