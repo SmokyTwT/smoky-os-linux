@@ -140,6 +140,10 @@ print(f'{int((time.time()-max(r))//86400)} j' if r else 'aucune réussie')" "${X
   lim=$(cat /sys/class/power_supply/BAT*/charge_control_end_threshold 2>/dev/null | head -1)
   echo "limite de charge : ${lim:-absent}${lim:+ %}"
 
+  rubrique "Thermique (mesure de base sur 5 s, lecture seule)"
+  # point de départ avant tout réglage thermique : température, fréquence, limites PL1/PL2, bridages
+  cmd 15 /usr/libexec/smoky/thermique 5
+
   rubrique "Cartes graphiques"
   cmd 10 lspci -nnk | grep -A3 -E 'VGA|3D|Display' | grep -vE 'Subsystem'
   # La carte NVIDIA dort-elle ? (lu dans /sys : ne la réveille pas). « suspended » = éteinte, bien sur batterie.

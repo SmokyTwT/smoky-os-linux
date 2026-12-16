@@ -1,0 +1,80 @@
+"""Mesure thermique en lecture seule (/usr/libexec/smoky/thermique) sur un faux /sys.
+    python3 -m unittest discover -s tests/thermique
+"""
+import json, os, subprocess, tempfile, unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+_R = ROOT / "system/usr/libexec/smoky/thermique"
+SCRIPT = os.environ.get("SMOKY_THERMIQUE_SCRIPT") or (str(_R) if _R.exists() else "/usr/libexec/smoky/thermique")
+
+
+def ecrire(base, rel, val):
+    p = base / rel.lstrip("/"); p.parent.mkdir(parents=True, exist_ok=True); p.write_text(f"{val}\n")
+
+
+class Thermique(unittest.TestCase):
+    def faux_sys(self, temp=97000, freq=1200000):
+        s = Path(tempfile.mkdtemp())
+        ecrire(s, "/sys/class/hwmon/hwmon3/name", "coretemp")
+        ecrire(s, "/sys/class/hwmon/hwmon3/temp1_input", temp)
+        ecrire(s, "/sys/class/hwmon/hwmon3/temp2_input", temp - 2000)
+        ecrire(s, "/sys/class/hwmon/hwmon3/temp1_crit", 100000)
+        ecrire(s, "/sys/class/hwmon/hwmon5/name", "asus")
+        ecrire(s, "/sys/class/hwmon/hwmon5/fan1_input", 4200)
+        ecrire(s, "/sys/class/hwmon/hwmon5/fan1_label", "cpu_fan")
+        for c in range(4):
+            ecrire(s, f"/sys/devices/system/cpu/cpu{c}/cpufreq/scaling_cur_freq", freq)
+            ecrire(s, f"/sys/devices/system/cpu/cpu{c}/thermal_throttle/core_throttle_count", 10)
+        ecrire(s, "/sys/devices/system/cpu/cpu0/cpufreq/cpuinfo_max_freq", 4700000)
+        ecrire(s, "/sys/devices/system/cpu/cpu0/cpufreq/scaling_governor", "powersave")
+        ecrire(s, "/sys/devices/system/cpu/cpu0/cpufreq/energy_performance_preference", "balance_performance")
+        ecrire(s, "/sys/devices/system/cpu/cpu0/thermal_throttle/package_throttle_count", 5)
+        ecrire(s, "/sys/devices/system/cpu/intel_pstate/no_turbo", 0)
+        ecrire(s, "/sys/devices/system/cpu/intel_pstate/max_perf_pct", 100)
+        ecrire(s, "/sys/firmware/acpi/platform_profile", "balanced")
+        ecrire(s, "/sys/class/powercap/intel-rapl:0/constraint_0_power_limit_uw", 35000000)
+        ecrire(s, "/sys/class/powercap/intel-rapl:0/constraint_1_power_limit_uw", 65000000)
+        ecrire(s, "/sys/class/firmware-attributes/asus-armoury/attributes/ppt_pl1_spl/current_value", 35)
+        ecrire(s, "/sys/class/firmware-attributes/asus-armoury/attributes/ppt_pl2_sppt/current_value", 65)
+        return s
+
+    def lancer(self, s, *args):
+        return subprocess.run(["python3", SCRIPT, *args], env=dict(os.environ, SMOKY_SYSFS_ROOT=str(s)),
+                              capture_output=True, text=True, timeout=30)
+
+    def test_releve_json(self):
+        m = json.loads(self.lancer(self.faux_sys(), "--json", "0.6").stdout)
+        self.assertEqual((m["temperature"]["paquet_moy"], m["temperature"]["max"], m["temperature"]["critique"]), (97.0, 97.0, 100.0))
+        self.assertEqual((m["frequence_mhz"]["moy"], m["frequence_mhz"]["plafond"]), (1200, 4700))
+        self.assertEqual((m["gouverneur"], m["profil_plateforme"], m["turbo_coupe"]), ("powersave", "balanced", False))
+        self.assertEqual(m["limites_w"], {"rapl_long": 35, "rapl_court": 65, "asus_pl1": 35, "asus_pl2": 65})
+        self.assertEqual(m["bridages"], {"paquet": 0, "coeurs": 0})
+        self.assertEqual(m["ventilateurs_tr_min"], {"cpu_fan": 4200})
+        self.assertIsNone(m["puissance_w"])                   # energy_uj illisible (root seulement sur Fedora)
+
+    def test_constat_bridage(self):
+        out = self.lancer(self.faux_sys(), "0").stdout
+        self.assertIn("très chaud à fréquence basse", out)
+        out = self.lancer(self.faux_sys(temp=60000, freq=3000000), "0").stdout
+        self.assertNotIn("très chaud", out)
+
+    def test_puissance_rapl_si_lisible(self):
+        s = self.faux_sys()
+        p = s / "sys/class/powercap/intel-rapl:0/energy_uj"
+        p.write_text("1000000\n")
+        # un processus fait monter le compteur de 12 J/s pendant la mesure
+        sh = subprocess.Popen(["python3", "-c", f"import time\nfor i in range(1,9):\n time.sleep(0.25); open('{p}','w').write(str(1000000+i*3000000))"])
+        m = json.loads(self.lancer(s, "--json", "1.6").stdout)
+        sh.wait()
+        self.assertGreater(m["puissance_w"], 6)
+        self.assertLess(m["puissance_w"], 20)
+
+    def test_sys_vide_ne_plante_pas(self):
+        r = self.lancer(Path(tempfile.mkdtemp()), "0")
+        self.assertEqual(r.returncode, 0)
+        self.assertIn("température : paquet ?", r.stdout)
+
+
+if __name__ == "__main__":
+    unittest.main()

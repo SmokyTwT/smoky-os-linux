@@ -363,6 +363,18 @@ if [[ -d /tests/veille ]]; then
 fi
 rm -rf "$tmp"
 
+# Mesure thermique en lecture seule (base avant tout réglage)
+tmp=$(mktemp -d)
+if [[ -d /tests/thermique ]]; then
+  if (cd "$tmp" && SMOKY_THERMIQUE_SCRIPT=/usr/libexec/smoky/thermique PYTHONDONTWRITEBYTECODE=1 \
+        timeout 60 python3 -m unittest discover -s /tests/thermique) >"$tmp/log" 2>&1; then
+    ok "mesure thermique : $(grep -o 'Ran [0-9]* tests' "$tmp/log")"
+  else
+    ko "mesure thermique : tests"; tail -20 "$tmp/log"
+  fi
+fi
+rm -rf "$tmp"
+
 # Centre de contrôle : bouton Rotation (quart de tour via kscreen-doctor)
 tmp=$(mktemp -d)
 if [[ -d /tests/centre ]]; then

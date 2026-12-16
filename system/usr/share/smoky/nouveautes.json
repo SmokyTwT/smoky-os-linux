@@ -1,5 +1,11 @@
 [
   {
+    "version": "0.75",
+    "points": [
+      "Le rapport de diagnostic mesure la chaleur sur 5 s : température, fréquence, limites de puissance, bridages et ventilateurs. C'est la base avant tout réglage."
+    ]
+  },
+  {
     "version": "0.74",
     "points": [
       "Corrigé : une mise à jour remplacée par une plus récente faisait croire à un échec et pouvait relancer l'ancienne version.",

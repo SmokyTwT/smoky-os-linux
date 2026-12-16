@@ -1,0 +1,141 @@
+#!/usr/bin/python3
+"""SMOKY OS — mesure thermique et énergétique du processeur, en lecture seule (« mesurer avant d'optimiser »).
+
+    thermique [durée_s]        relevé lisible (défaut 5 s, un échantillon toutes les 0,5 s)
+    thermique --json [durée_s] même relevé en JSON (pour SMOKY Helper ou un test)
+
+Lit seulement /sys : températures (coretemp), fréquences, gouverneur et préférence d'énergie (intel_pstate),
+profil de plateforme, limites de puissance (RAPL et asus-armoury PL1/PL2), ventilateurs (asus), compteurs
+de bridage thermique, puissance du processeur (RAPL, si lisible). Rien n'est modifié.
+Sert de point de départ avant tout réglage thermique (rapports : 97 °C à 1,2 GHz sur secteur, 98 °C en BEAST).
+"""
+import glob
+import json
+import os
+import sys
+import time
+from pathlib import Path
+
+SYS = os.environ.get("SMOKY_SYSFS_ROOT", "")
+
+
+def lire(p, conv=str):
+    try:
+        v = Path(SYS + p).read_text().strip()
+        return conv(v) if conv is not str else v
+    except (OSError, ValueError):
+        return None
+
+
+def hwmon(nom):
+    for h in sorted(glob.glob(f"{SYS}/sys/class/hwmon/hwmon*")):
+        try:
+            if Path(h, "name").read_text().strip() == nom:
+                return h[len(SYS):]
+        except OSError:
+            continue
+    return None
+
+
+def cpus():
+    return sorted(c[len(SYS):] for c in glob.glob(f"{SYS}/sys/devices/system/cpu/cpu[0-9]*"))
+
+
+def echantillon(core):
+    temps = [lire(f, int) for f in (p[len(SYS):] for p in glob.glob(f"{SYS}{core}/temp*_input"))] if core else []
+    temps = [t / 1000 for t in temps if t is not None]
+    paquet = lire(f"{core}/temp1_input", int) if core else None
+    freqs = [lire(f"{c}/cpufreq/scaling_cur_freq", int) for c in cpus()]
+    freqs = [f / 1000 for f in freqs if f]
+    bride_p = lire("/sys/devices/system/cpu/cpu0/thermal_throttle/package_throttle_count", int)
+    bride_c = sum(v for v in (lire(f"{c}/thermal_throttle/core_throttle_count", int) for c in cpus()) if v)
+    energie = lire("/sys/class/powercap/intel-rapl:0/energy_uj", int)
+    return {"t": time.monotonic(), "paquet": paquet / 1000 if paquet is not None else None,
+            "max": max(temps) if temps else None, "freqs": freqs, "bride_p": bride_p, "bride_c": bride_c,
+            "energie": energie}
+
+
+def mesure(duree: float) -> dict:
+    core = hwmon("coretemp")
+    asus = hwmon("asus")
+    pas = 0.5
+    ech = [echantillon(core)]
+    fin = time.monotonic() + duree
+    while time.monotonic() < fin:
+        time.sleep(min(pas, max(0.0, fin - time.monotonic())))
+        ech.append(echantillon(core))
+    d, f = ech[0], ech[-1]
+    freqs = [x for e in ech for x in e["freqs"]]
+    temps = [e["max"] for e in ech if e["max"] is not None]
+    paquets = [e["paquet"] for e in ech if e["paquet"] is not None]
+    watts = None
+    if d["energie"] is not None and f["energie"] is not None and f["t"] > d["t"] and f["energie"] >= d["energie"]:
+        watts = round((f["energie"] - d["energie"]) / 1e6 / (f["t"] - d["t"]), 1)
+    ventilos = {}
+    if asus:
+        for fi in sorted(glob.glob(f"{SYS}{asus}/fan*_input")):
+            n = Path(fi).name.split("_")[0]
+            ventilos[lire(f"{asus}/{n}_label") or n] = lire(fi[len(SYS):], int)
+    arm = "/sys/class/firmware-attributes/asus-armoury/attributes"
+    rapl = "/sys/class/powercap/intel-rapl:0"
+    uw = lambda v: round(v / 1e6) if v is not None else None
+    return {
+        "duree_s": round(f["t"] - d["t"], 1),
+        "temperature": {"paquet_moy": round(sum(paquets) / len(paquets), 1) if paquets else None,
+                        "max": max(temps) if temps else None,
+                        "critique": (lire(f"{core}/temp1_crit", int) or 0) / 1000 or None if core else None},
+        "frequence_mhz": {"moy": round(sum(freqs) / len(freqs)) if freqs else None, "max": round(max(freqs)) if freqs else None,
+                          "plafond": (lire("/sys/devices/system/cpu/cpu0/cpufreq/cpuinfo_max_freq", int) or 0) // 1000 or None},
+        "gouverneur": lire("/sys/devices/system/cpu/cpu0/cpufreq/scaling_governor"),
+        "preference_energie": lire("/sys/devices/system/cpu/cpu0/cpufreq/energy_performance_preference"),
+        "turbo_coupe": lire("/sys/devices/system/cpu/intel_pstate/no_turbo") == "1" if lire("/sys/devices/system/cpu/intel_pstate/no_turbo") is not None else None,
+        "perf_max_pct": lire("/sys/devices/system/cpu/intel_pstate/max_perf_pct", int),
+        "profil_plateforme": lire("/sys/firmware/acpi/platform_profile"),
+        "limites_w": {"rapl_long": uw(lire(f"{rapl}/constraint_0_power_limit_uw", int)),
+                      "rapl_court": uw(lire(f"{rapl}/constraint_1_power_limit_uw", int)),
+                      "asus_pl1": lire(f"{arm}/ppt_pl1_spl/current_value", int),
+                      "asus_pl2": lire(f"{arm}/ppt_pl2_sppt/current_value", int)},
+        "puissance_w": watts,
+        "bridages": {"paquet": (f["bride_p"] - d["bride_p"]) if None not in (f["bride_p"], d["bride_p"]) else None,
+                     "coeurs": f["bride_c"] - d["bride_c"]},
+        "ventilateurs_tr_min": ventilos,
+    }
+
+
+def texte(m: dict) -> str:
+    v = lambda x, u="": "?" if x is None else f"{x}{u}"
+    t, fq, li = m["temperature"], m["frequence_mhz"], m["limites_w"]
+    lignes = [
+        f"mesure sur {m['duree_s']} s (lecture seule)",
+        f"température : paquet {v(t['paquet_moy'], ' °C')} en moyenne, cœur le plus chaud {v(t['max'], ' °C')}"
+        f" (critique {v(t['critique'], ' °C')})",
+        f"fréquence : {v(fq['moy'], ' MHz')} en moyenne, {v(fq['max'], ' MHz')} au plus haut (plafond {v(fq['plafond'], ' MHz')})",
+        f"gouverneur {v(m['gouverneur'])} · préférence d'énergie {v(m['preference_energie'])} · "
+        f"turbo {'coupé' if m['turbo_coupe'] else ('actif' if m['turbo_coupe'] is False else '?')} · "
+        f"performance max {v(m['perf_max_pct'], ' %')} · profil {v(m['profil_plateforme'])}",
+        f"limites : RAPL {v(li['rapl_long'], ' W')} longue / {v(li['rapl_court'], ' W')} courte · "
+        f"ASUS PL1 {v(li['asus_pl1'], ' W')} / PL2 {v(li['asus_pl2'], ' W')}",
+        f"puissance du processeur : {v(m['puissance_w'], ' W') if m['puissance_w'] is not None else 'illisible sans droits administrateur'}",
+        f"bridages thermiques pendant la mesure : paquet {v(m['bridages']['paquet'])}, cœurs {v(m['bridages']['coeurs'])}",
+        "ventilateurs : " + (", ".join(f"{k} {v(x, ' tr/min')}" for k, x in m["ventilateurs_tr_min"].items()) or "?"),
+    ]
+    if t["max"] is not None and t["max"] >= 95 and fq["moy"] is not None and fq["plafond"] and fq["moy"] < 0.5 * fq["plafond"]:
+        lignes.append("constat : très chaud à fréquence basse → le processeur se bride (chaleur, pas charge)")
+    return "\n".join(lignes)
+
+
+def main(argv):
+    js = "--json" in argv
+    rest = [a for a in argv if a != "--json"]
+    try:
+        duree = float(rest[0]) if rest else float(os.environ.get("SMOKY_THERMIQUE_DUREE", "5"))
+    except ValueError:
+        print(__doc__)
+        return 64
+    m = mesure(max(0.0, duree))
+    print(json.dumps(m, ensure_ascii=False) if js else texte(m))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

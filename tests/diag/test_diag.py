@@ -23,7 +23,7 @@ class Diag(unittest.TestCase):
         r = subprocess.run(["bash", SCRIPT, "-"], env=self.env, capture_output=True, text=True, timeout=120)
         out = r.stdout
         for titre in ("Système", "Démarrage", "Services SMOKY", "Matériel ASUS", "Cartes graphiques", "Bluetooth",
-                      "Énergie", "Écran", "Mémoire et disque", "Apparence et applis", "Erreurs"):
+                      "Énergie", "Thermique", "Écran", "Mémoire et disque", "Apparence et applis", "Erreurs"):
             self.assertIn(f"== {titre}", out)
         self.assertIn("Mem: 15Gi", out)
         self.assertNotIn("192.168.1.42", out); self.assertIn("<ip>", out)
