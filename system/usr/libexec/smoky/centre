@@ -74,7 +74,10 @@ def screen():
         outputs = json.loads(out).get("outputs", []) if rc == 0 else []
     except ValueError:
         outputs = []
-    for o in outputs:
+    # l'écran du Z13 d'abord (eDP) : avec un écran externe branché, la tuile Rotation tournait l'externe
+    # (rapport du 16 déc. : DP-1 en rotation 8) et la tuile Écran affichait sa fréquence
+    interne = lambda o: not str(o.get("name", "")).startswith(("eDP", "LVDS", "DSI"))
+    for o in sorted(outputs, key=interne):
         if not o.get("enabled"):
             continue
         modes = {m["id"]: m for m in o.get("modes", [])}

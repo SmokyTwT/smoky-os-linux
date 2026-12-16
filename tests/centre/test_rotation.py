@@ -9,16 +9,21 @@ _REPO = ROOT / "system/usr/libexec/smoky/centre"
 SCRIPT = os.environ.get("SMOKY_CENTRE_SCRIPT") or (str(_REPO) if _REPO.exists() else "/usr/libexec/smoky/centre")
 
 
-def ecran(rotation):
-    return {"outputs": [{"name": "eDP-1", "enabled": True, "currentModeId": "1", "rotation": rotation,
+def externe():
+    return {"name": "DP-1", "enabled": True, "currentModeId": "7", "rotation": 1,
+            "modes": [{"id": "7", "refreshRate": 119.98, "size": {"width": 1920, "height": 1080}}]}
+
+
+def ecran(rotation, avec_externe=False):
+    return {"outputs": ([externe()] if avec_externe else []) + [{"name": "eDP-1", "enabled": True, "currentModeId": "1", "rotation": rotation,
                          "modes": [{"id": "1", "refreshRate": 120.0, "size": {"width": 2560, "height": 1600}},
                                    {"id": "2", "refreshRate": 60.0, "size": {"width": 2560, "height": 1600}}]}]}
 
 
 class Rotation(unittest.TestCase):
-    def lancer(self, rotation, *args):
+    def lancer(self, rotation, *args, avec_externe=False):
         d = Path(tempfile.mkdtemp())
-        (d / "ecran.json").write_text(json.dumps(ecran(rotation)))
+        (d / "ecran.json").write_text(json.dumps(ecran(rotation, avec_externe)))
         k = d / "kscreen-doctor"
         k.write_text(f'#!/bin/sh\nif [ "$1" = -j ]; then cat {d}/ecran.json; else echo "$@" >> {d}/log; fi\n')
         k.chmod(0o755)
@@ -32,6 +37,12 @@ class Rotation(unittest.TestCase):
             r, log = self.lancer(actuelle, "tourner")
             self.assertEqual(r.stdout.strip(), "ok")
             self.assertEqual(log, f"output.eDP-1.rotation.{suivante}")
+
+    def test_ecran_externe_branche_tourne_l_ecran_du_z13(self):
+        r, log = self.lancer(1, "tourner", avec_externe=True)
+        self.assertEqual(log, "output.eDP-1.rotation.left")
+        r, _ = self.lancer(1, "etat", avec_externe=True)
+        self.assertEqual(json.loads(r.stdout)["screen"]["output"], "eDP-1")
 
     def test_sens_explicite(self):
         r, log = self.lancer(2, "tourner", "paysage")

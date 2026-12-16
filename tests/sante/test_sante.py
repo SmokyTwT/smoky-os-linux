@@ -42,8 +42,10 @@ class Sante(unittest.TestCase):
 
     def dm(self, state): (self.d / "dm").write_text(state + "\n")
 
-    def booted(self, dig, rollback=None):
+    def booted(self, dig, rollback=None, staged=None):
         st = {"booted": entry(dig, "c-" + dig[7:])}
+        if staged:
+            st["staged"] = entry(staged, "c-" + staged[7:])
         if rollback:
             st["rollback"] = entry(rollback, "c-" + rollback[7:])
         (self.d / "bootc.json").write_text(json.dumps({"status": st}))
@@ -85,6 +87,7 @@ class Sante(unittest.TestCase):
 
     def test_pas_encore_redemarre(self):
         self.run_s("arme", NEW)
+        self.booted(OLD, staged=NEW)
         rc, pub = self.run_s("verifie")
         self.assertEqual(pub["state"], "en_attente")
         self.assertEqual(self.counter(), "2")
@@ -133,6 +136,29 @@ class Sante(unittest.TestCase):
         rc, pub = self.run_s("reessayer")
         self.assertEqual((rc, pub["state"]), (0, "armee"))
         self.assertEqual(self.counter(), "2")
+
+    def test_remplacee_avant_de_demarrer(self):
+        # rapport du 16 déc. : « maj » arme NEW, puis « sudo bootc upgrade » installe une version plus récente
+        self.run_s("arme", NEW)
+        self.booted(OLD, staged="sha256:plus-recente")
+        rc, pub = self.run_s("verifie")
+        self.assertEqual((rc, pub["state"]), (0, "ok"))
+        self.assertIsNone(self.counter())                      # GRUB ne reviendra pas en arrière
+        self.assertNotIn("attendu", json.loads((self.d / "var/sante.json").read_text()))
+
+    def test_remplacee_et_deja_demarree(self):
+        self.run_s("arme", NEW); self.grub_boot()
+        self.booted("sha256:plus-recente", rollback=OLD)
+        rc, pub = self.run_s("verifie")
+        self.assertEqual((rc, pub["state"]), (0, "ok"))
+        self.assertIsNone(self.counter())
+
+    def test_reessayer_une_version_disparue(self):
+        self.retour()
+        self.booted(OLD, rollback="sha256:plus-recente")       # la version ratée n'existe plus
+        rc, pub = self.run_s("reessayer")
+        self.assertEqual(pub["state"], "ok")
+        self.assertIsNone(self.counter())
 
     def test_compteur_orphelin_nettoye(self):
         subprocess.run(["grub2-editenv", str(self.d / "grubenv"), "set", "smoky_essais=1"], env=self.env)

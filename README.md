@@ -3,6 +3,7 @@
 Système d'exploitation personnel pour **ASUS ROG Flow Z13 (GZ301ZE)** et **XG Mobile RTX 3080 (GC31S)**.
 Image Fedora atomique (bootc) avec KDE Plasma / KWin, pilote NVIDIA et SMOKY Helper.
 
+> Version 0.74 : retour arrière plus déclenché à tort après une mise à jour remplacée ; Rotation et Écran visent l'écran du Z13 quand un écran externe est branché.
 > Version 0.73 : retour à la maquette du 3 déc. : Inter + Unbounded, verre fumé, icônes au trait, fond de la maquette ; fin du chrome.
 > Version 0.72 : Epic Games sans fenêtre noire (WEBKIT_DISABLE_DMABUF_RENDERER=1) ; OmniRCM (Switch, mode RCM) installé avec sa règle udev.
 > Version 0.71 : fond fumée recadré comme la maquette (lettres en grand, vignette, pénombre sous le dock), braise et connexion compris.

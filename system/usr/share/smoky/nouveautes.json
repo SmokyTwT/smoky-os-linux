@@ -1,5 +1,12 @@
 [
   {
+    "version": "0.74",
+    "points": [
+      "Corrigé : une mise à jour remplacée par une plus récente faisait croire à un échec et pouvait relancer l'ancienne version.",
+      "Avec un écran externe branché, la tuile Rotation tourne bien l'écran du Z13 (et la tuile Écran affiche sa fréquence)."
+    ]
+  },
+  {
     "version": "0.73",
     "points": [
       "SMOKY reprend exactement la maquette du bureau : polices Inter et Unbounded partout, plus de chrome.",

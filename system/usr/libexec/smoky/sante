@@ -103,6 +103,25 @@ def digest(entry) -> str:
     return (((entry or {}).get("image") or {}).get("imageDigest")) or ""
 
 
+def present(status: dict) -> set:
+    """Empreintes des versions encore installées (démarrée, en attente, précédente)."""
+    return {d for d in (digest(status.get(k)) for k in ("booted", "staged", "rollback")) if d}
+
+
+def remplacee(st: dict, status: dict, target: str) -> bool:
+    """La version attendue a disparu : une mise à jour plus récente l'a remplacée avant qu'elle ne démarre
+    (« sudo bootc upgrade » lancé à la main, par exemple). Rien n'a échoué : on désarme le compteur, sinon
+    GRUB finirait par démarrer la version précédente sans raison (rapport du 16 déc., 23 h 42)."""
+    if not status or target in present(status):
+        return False
+    set_counter(None)
+    st.pop("attendu", None)
+    st.pop("retour", None)
+    write_json(STATE, st)
+    publish("ok", message="mise à jour remplacée par une version plus récente", digest=digest(status.get("booted")))
+    return True
+
+
 def healthy(wait: int) -> tuple[bool, str]:
     """Le système est-il utilisable ? Écran de connexion actif depuis un moment, smokyd en marche."""
     deadline = time.monotonic() + wait
@@ -146,7 +165,10 @@ def cmd_verifie(wait: int):
             set_counter(None)          # compteur orphelin : on nettoie
         publish("ok")
         return 0
-    booted = digest(bootc_status().get("booted"))
+    status = bootc_status()
+    if remplacee(st, status, target):
+        return 0
+    booted = digest(status.get("booted"))
     if booted == target:
         ok, why = healthy(wait)
         if not ok:
@@ -220,6 +242,8 @@ def cmd_reessayer():
     if not ret:
         print("aucun retour arrière en cours")
         return 1
+    if remplacee(st, bootc_status(), ret["rate"]):
+        return 0
     set_counter(ESSAIS)
     st["attendu"] = ret["rate"]
     st.pop("retour", None)

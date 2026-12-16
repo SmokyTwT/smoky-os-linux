@@ -93,7 +93,7 @@ rapport() {
   ligne "Bluetooth à l'ouverture (v0.55)" "$(kr --file bluedevilglobalrc --group Global --key launchState || echo '?') · radio : $(bluetoothctl show 2>/dev/null | grep -m1 Powered | awk '{print $2}')"
   ligne "curseur (v0.59)" "$(kr --file kcminputrc --group Mouse --key cursorTheme || echo '?')"
   ligne "thème Plasma (v0.53 : braise en BEAST)" "$(kr --file plasmarc --group Theme --key name || echo '?')"
-  ligne "thème d'icônes (v0.62 : barre en chrome)" "$(kr --file kdeglobals --group Icons --key Theme || echo '?')"
+  ligne "thème d'icônes (v0.73 : icônes de la maquette)" "$(kr --file kdeglobals --group Icons --key Theme || echo '?')"
   fv=$(kr --file kscreenlockerrc --group Greeter --group Wallpaper --group org.kde.image --group General --key Image | sed 's#.*/wallpapers/##')
   ligne "fond de verrouillage (v0.63)" "${fv:-? (réglage du système : Smoky)}"
   ligne "animations (v0.60)" "$(/usr/libexec/smoky/animations etat 2>/dev/null || echo '?') · facteur KDE : $(kr --file kdeglobals --group KDE --key AnimationDurationFactor)"
