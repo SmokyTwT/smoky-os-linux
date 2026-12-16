@@ -161,15 +161,28 @@ def write_wallpaper(folder: str, name: str, logo, ember=False):
 ART = ROOT / "tools/art/fumee.jpg"
 
 
-def fumee(W, H, braise=False):
-    """L'œuvre fumée en W×H : agrandie à la largeur, bandes du haut et du bas prolongées dans sa teinte
-    de fond (elle est plus large que l'écran 16:10). braise=True : la fumée devient braise (mode BEAST)."""
+# cadrage de la maquette (3 déc.) : « smoky » en grand, sur ~86 % de la largeur, un peu sous le milieu ;
+# le « s » passe derrière les widgets de gauche, le bas s'assombrit sous le dock, bords en vignette.
+LETTRES = (330, 330, 2260, 1000)        # boîte des lettres dans l'œuvre (mesurée : luminance > 90)
+
+
+def fumee(W, H, braise=False, largeur=0.86, cx=0.49, cy=0.45):
+    """L'œuvre fumée en W×H, cadrée comme la maquette. braise=True : la fumée devient braise (BEAST)."""
     art = Image.open(ART).convert("RGB")
-    f = W / art.width
-    a = art.resize((W, round(art.height * f)), Image.LANCZOS)
-    fond = tuple(int(v) for v in np.asarray(a)[:8].reshape(-1, 3).mean(0))
+    x0, y0, x1, y1 = LETTRES
+    f = largeur * W / (x1 - x0)
+    a = art.resize((round(art.width * f), round(art.height * f)), Image.LANCZOS)
+    fond = tuple(int(v) for v in np.asarray(art)[:8].reshape(-1, 3).mean(0))
     img = Image.new("RGB", (W, H), fond)
-    img.paste(a, (0, (H - a.height) // 2))
+    img.paste(a, (round(cx * W - (x0 + x1) / 2 * f), round(cy * H - (y0 + y1) / 2 * f)))
+    x = np.asarray(img).astype(np.float32) / 255.0
+    yy, xx = np.mgrid[0:H, 0:W].astype(np.float32)
+    r = np.sqrt(((xx / W - 0.52) / 0.62) ** 2 + ((yy / H - 0.46) / 0.58) ** 2)
+    vign = 1 - 0.55 * np.clip(r - 0.55, 0, 1) ** 1.4          # bords plus sombres
+    bas = 1 - 0.35 * np.clip((yy / H - 0.78) / 0.22, 0, 1) ** 2  # pénombre sous le dock
+    x = x * (vign * bas)[..., None]
+    x = 0.93 * x * np.array([0.985, 0.99, 1.02], np.float32)   # argent un peu adouci et froid, comme la maquette
+    img = Image.fromarray((np.clip(x, 0, 1) * 255).astype(np.uint8), "RGB")
     if braise:
         x = np.asarray(img).astype(np.float32) / 255.0
         lum = x.mean(-1, keepdims=True)
