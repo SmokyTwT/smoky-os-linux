@@ -6,6 +6,9 @@
     centre bt on|off       BlueZ (bluetoothctl ; rfkill débloqué si besoin)
     centre lum <0-100>     luminosité de l'écran via logind (autorisé pour l'utilisateur de la session)
     centre hz <n>          fréquence d'écran (même code que SMOKY Helper : smoky-helper --taux)
+    centre tourner [sens]  tourne l'écran d'un quart de tour (ou vers paysage|portrait|inverse|portrait-inverse) ;
+                           l'écran tactile et le stylet suivent (KWin). Bouton ajouté car le noyau ne voit pas
+                           le mode tablette du Z13 : la rotation automatique de KDE ne se déclenche jamais.
 """
 import glob
 import json
@@ -80,8 +83,23 @@ def screen():
             continue
         size = cur.get("size", {})
         rates = sorted({round(m["refreshRate"]) for m in modes.values() if m.get("size") == size})
-        return {"present": True, "output": o.get("name"), "hz": round(cur["refreshRate"]), "rates": rates}
+        rot = o.get("rotation", 1)
+        nom = next((r[2] for r in ROTATIONS if r[0] == rot), "paysage")
+        return {"present": True, "output": o.get("name"), "hz": round(cur["refreshRate"]), "rates": rates,
+                "rotation": rot, "orientation": nom}
     return {"present": False}
+
+
+# kscreen-doctor -j : rotation 1 = normale, 2 = gauche, 4 = inversée, 8 = droite
+ROTATIONS = [(1, "none", "paysage"), (2, "left", "portrait"), (4, "inverted", "paysage inversé"),
+             (8, "right", "portrait inversé")]
+SENS = {"paysage": "none", "portrait": "left", "inverse": "inverted", "portrait-inverse": "right"}
+
+
+def rotation_suivante(actuelle):
+    codes = [r[0] for r in ROTATIONS]
+    i = codes.index(actuelle) if actuelle in codes else 0
+    return ROTATIONS[(i + 1) % len(ROTATIONS)][1]
 
 
 def etat():
@@ -110,6 +128,12 @@ def main(argv):
                      "org.freedesktop.login1.Session", "SetBrightness", "ssu", "backlight", name, str(value)])
     elif cmd == "hz" and arg.isdigit():
         rc, _ = run(["smoky-helper", "--taux", arg], timeout=10)
+    elif cmd == "tourner" and (arg == "" or arg in SENS):
+        sc = screen()
+        if not sc.get("present"):
+            print("err écran introuvable"); return 1
+        cible = SENS[arg] if arg else rotation_suivante(sc.get("rotation", 1))
+        rc, _ = run(["kscreen-doctor", f"output.{sc['output']}.rotation.{cible}"], timeout=8)
     else:
         print(__doc__); return 64
     print("ok" if rc == 0 else f"err {cmd} {arg} : refusé")

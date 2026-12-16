@@ -1,5 +1,5 @@
 // Centre de contrôle SMOKY (maquette) : bouton de la barre du haut + panneau de verre.
-// Tuiles Wi-Fi / Bluetooth / Mode / Écran, luminosité, limite de charge, XG Mobile.
+// Tuiles Wi-Fi / Bluetooth / Mode / Écran / Rotation, luminosité, limite de charge, XG Mobile.
 // Lecture et réglages : /usr/libexec/smoky/centre (sans droits administrateur) et smokyctl.
 import QtQuick
 import QtQuick.Layouts
@@ -149,6 +149,13 @@ PlasmoidItem {
                         var target = s.hz >= 100 ? s.rates[0] : s.rates[s.rates.length - 1]
                         root.run("/usr/libexec/smoky/centre hz " + target)
                     }
+                }
+                Tile {
+                    // le Z13 ne signale pas le mode tablette : la rotation automatique ne marche pas, d'où ce bouton
+                    title: "Rotation"
+                    readonly property var s: root.cc.screen || ({})
+                    detail: !s.present ? "…" : (s.orientation || "paysage") + " · toucher pour tourner"
+                    onTapped: if (s.present) root.run("/usr/libexec/smoky/centre tourner")
                 }
             }
 

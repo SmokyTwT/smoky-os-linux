@@ -26,8 +26,8 @@
  {
   "id": "rotation",
   "titre": "Tourner l'écran en mode tablette",
-  "comment": "Détache le clavier et tourne le Z13 : l'écran pivote, le dock suit.",
-  "depuis": "0.20"
+  "comment": "Centre de contrôle (barre du haut) → tuile Rotation : chaque appui fait un quart de tour. Vérifie que le doigt et le stylet touchent au bon endroit.",
+  "depuis": "0.70"
  },
  {
   "id": "hz",

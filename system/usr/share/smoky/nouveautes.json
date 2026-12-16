@@ -1,5 +1,11 @@
 [
   {
+    "version": "0.70",
+    "points": [
+      "Nouveau bouton Rotation dans le centre de contrôle : chaque appui tourne l'écran d'un quart de tour, l'écran tactile et le stylet suivent."
+    ]
+  },
+  {
     "version": "0.69",
     "points": [
       "Epic Games passe au lanceur officiel d'Epic (AppImage), téléchargé au premier lancement ; le Flatpak est retiré, ton compte et tes jeux restent.",

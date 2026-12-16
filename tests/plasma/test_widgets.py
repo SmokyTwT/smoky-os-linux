@@ -23,7 +23,8 @@ GPU = {"name": "RTX 3080", "temp": 62, "power": 148, "clock": 1710, "util": 92, 
        "procs": [{"name": "Steam", "val": "5,2 Go"}, {"name": "Navigateur", "val": "310 Mo"}]}
 TOP = [{"name": "Navigateur", "val": "12 %"}, {"name": "SMOKY Notes", "val": "3,1 %"}]
 CENTRE = {"wifi": {"present": True, "on": True, "ssid": "eduroam"}, "bt": {"present": True, "on": True, "device": "Clavier"},
-          "screen": {"present": True, "output": "eDP-1", "hz": 120, "rates": [60, 120]}, "brightness": {"present": True, "pct": 55}}
+          "screen": {"present": True, "output": "eDP-1", "hz": 120, "rates": [60, 120],
+                     "rotation": 1, "orientation": "paysage"}, "brightness": {"present": True, "pct": 55}}
 today = datetime.now().replace(second=0, microsecond=0)
 PLANNER = {"sessions": [
     {"title": "TD Allemand", "kind": "TD", "start": (today + timedelta(hours=1)).strftime("%Y-%m-%dT%H:%M"),
@@ -136,7 +137,8 @@ class Widgets(unittest.TestCase):
         r = v.rootObject()
         QTest.qWait(150)
         for label, cmd in (("80 %", "smokyctl charge 80"), ("Wi-Fi", "/usr/libexec/smoky/centre wifi off"),
-                           ("Écran", "/usr/libexec/smoky/centre hz 60")):
+                           ("Écran", "/usr/libexec/smoky/centre hz 60"),
+                           ("Rotation", "/usr/libexec/smoky/centre tourner")):
             t = find_text(r, label)
             self.assertIsNotNone(t, label)
             c = t.mapToScene(QPointF(t.width() / 2, t.height() / 2))

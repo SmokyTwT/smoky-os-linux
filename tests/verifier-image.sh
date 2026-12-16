@@ -363,7 +363,19 @@ if [[ -d /tests/veille ]]; then
 fi
 rm -rf "$tmp"
 
-# Applis tierces : Epic installé, Heroic retiré, Steam Flathub seulement sans Steam RPM
+# Centre de contrôle : bouton Rotation (quart de tour via kscreen-doctor)
+tmp=$(mktemp -d)
+if [[ -d /tests/centre ]]; then
+  if (cd "$tmp" && SMOKY_CENTRE_SCRIPT=/usr/libexec/smoky/centre PYTHONDONTWRITEBYTECODE=1 \
+        timeout 60 python3 -m unittest discover -s /tests/centre) >"$tmp/log" 2>&1; then
+    ok "bouton Rotation : $(grep -o 'Ran [0-9]* tests' "$tmp/log")"
+  else
+    ko "bouton Rotation : tests"; tail -20 "$tmp/log"
+  fi
+fi
+rm -rf "$tmp"
+
+# Applis tierces : Epic en AppImage, Heroic retiré, Steam Flathub seulement sans Steam RPM
 tmp=$(mktemp -d)
 if [[ -d /tests/applis ]]; then
   if (cd "$tmp" && SMOKY_APPLIS_SCRIPT=/usr/libexec/smoky/applis SMOKY_EPIC_SCRIPT=/usr/bin/smoky-epic PYTHONDONTWRITEBYTECODE=1 \
