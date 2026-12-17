@@ -1,0 +1,77 @@
+#!/usr/bin/python3
+"""Barre du haut telle que Plasma l'a enregistrée, pour le diagnostic (lecture seule).
+
+    /usr/libexec/smoky/barre-etat
+
+Affiche les widgets de la barre du haut dans l'ordre (AppletOrder, sinon l'ordre des numéros),
+les icônes forcées visibles ou cachées de la zone de notification, et les scripts de mise à jour
+SMOKY que Plasma a déjà exécutés pour ce compte. Ne modifie rien.
+"""
+import os
+import re
+import sys
+from pathlib import Path
+
+CONF = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config")
+TOP = "3"   # Plasma : 3 = en haut
+
+
+def groupes(path):
+    """Fichier KConfig → {("Containments", "1", "General"): {clé: valeur}}."""
+    out, cur = {}, None
+    try:
+        lines = path.read_text(errors="replace").splitlines()
+    except OSError:
+        return None
+    for ln in lines:
+        if ln.startswith("["):
+            cur = tuple(re.findall(r"\[([^\]]*)\]", ln))
+            out.setdefault(cur, {})
+        elif cur is not None and "=" in ln:
+            k, v = ln.split("=", 1)
+            out[cur][k.strip()] = v.strip()
+    return out
+
+
+def court(plugin):
+    return plugin.removeprefix("org.kde.plasma.").removeprefix("org.smoky.")
+
+
+def rapport(conf=CONF):
+    lignes = []
+    g = groupes(conf / "plasma-org.kde.plasma.desktop-appletsrc")
+    if g is None:
+        return ["(pas de configuration Plasma : la session n'a jamais démarré)"]
+    panneaux = [k[1] for k, v in g.items()
+                if len(k) == 2 and k[0] == "Containments" and v.get("plugin") == "org.kde.panel"
+                and v.get("location") == TOP]
+    if not panneaux:
+        return ["barre du haut : introuvable"]
+    for p in panneaux:
+        applets = {k[3]: v.get("plugin", "?") for k, v in g.items()
+                   if len(k) == 4 and k[:3] == ("Containments", p, "Applets")}
+        ordre = [i for i in g.get(("Containments", p, "General"), {}).get("AppletOrder", "").split(";") if i in applets]
+        ordre += sorted((i for i in applets if i not in ordre), key=lambda x: int(x) if x.isdigit() else 0)
+        lignes.append(f"barre du haut (n° {p}) : " + " · ".join(court(applets[i]) for i in ordre))
+        for manque in ("org.smoky.logo", "org.smoky.mode", "org.smoky.centre"):
+            if manque not in applets.values():
+                lignes.append(f"  manque : {court(manque)}")
+        for i in ordre:
+            if applets[i] != "org.kde.plasma.systemtray":
+                continue
+            cid = g.get(("Containments", p, "Applets", i, "Configuration"), {}).get("SystrayContainmentId", "")
+            zone = g.get(("Containments", cid, "General"), {})
+            if not cid or ("Containments", cid) not in g:
+                lignes.append("  zone de notification : conteneur introuvable")
+                continue
+            lignes.append(f"  zone de notification (n° {cid}) : visibles forcées = {zone.get('shownItems', '(aucune)')}")
+            lignes.append(f"    cachées = {zone.get('hiddenItems', '(aucune)')} · tout afficher = {zone.get('showAllItems', 'false')}")
+    faits = (groupes(conf / "plasmashellrc") or {}).get(("Updates",), {}).get("performed", "")
+    smoky = sorted(s for s in faits.split(",") if "smoky" in s)
+    lignes.append("scripts SMOKY déjà passés : " + (", ".join(Path(s).name for s in smoky) if smoky else "aucun"))
+    return lignes
+
+
+if __name__ == "__main__":
+    print("\n".join(rapport()))
+    sys.exit(0)
