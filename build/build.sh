@@ -42,6 +42,12 @@ curl -fL --retry 3 --connect-timeout 30 -o /usr/lib/omnircm/OmniRCM \
 [ "$(head -c 4 /usr/lib/omnircm/OmniRCM | od -An -c | tr -d ' ')" = "177ELF" ]   # pas une page d'erreur
 chmod 0755 /usr/lib/omnircm/OmniRCM
 ln -sf /usr/lib/omnircm/OmniRCM /usr/bin/omnircm
+# Prism (github.com/FortoGraphy/prism-download-manager, MIT) : gestionnaire de téléchargements (connexions
+# multiples, reprise, torrents, vidéos via yt-dlp). RPM officiel de l'auteur, version fixée : une nouvelle
+# version passe par une nouvelle image (rollback possible), pas par l'auto-mise à jour de l'appli.
+PRISM_VERSION=1.3.4
+dnf5 -y install "https://github.com/FortoGraphy/prism-download-manager/releases/download/v${PRISM_VERSION}/Prism-${PRISM_VERSION}-1.x86_64.rpm"
+command -v prism >/dev/null
 # udev-hid-bpf : charge les correctifs HID-BPF (clavier Inateck KB01105 au descripteur coupé)
 dnf5 -y install udev-hid-bpf
 command -v udev-hid-bpf >/dev/null
