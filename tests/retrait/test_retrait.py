@@ -48,11 +48,19 @@ class Retrait(unittest.TestCase):
         for nom, corps in faux.items():
             (b / nom).write_text("#!/bin/sh\n" + corps + "\n"); (b / nom).chmod(0o755)
         (m / "nvme0n1p1/EFI/fedora").mkdir(parents=True)
-        (m / "nvme0n1p4/loader/entries").mkdir(parents=True)
-        (m / "nvme0n1p4/loader/entries/ostree-1-bazzite.conf").write_text("title Bazzite\n")
-        (m / "nvme0n1p5/ostree/deploy/default/deploy/abc.0/usr/lib").mkdir(parents=True)
-        if systeme_bazzite:
-            (m / "nvme0n1p5/ostree/deploy/bazzite").mkdir(parents=True)
+        (m / "nvme0n1p1/EFI/fedora/shimx64.efi").write_bytes(b"MZ")
+        (m / "nvme0n1p4/loader.1/entries").mkdir(parents=True)
+        (m / "nvme0n1p4/loader.1/entries/ostree-1.conf").write_text("title Bazzite 44 (ostree:0)\n")
+        # disposition réelle : sous-volume « root », état « default », os-release à 7 niveaux de profondeur,
+        # et un dépôt ostree plein d'objets qui faisait abandonner l'ancien parcours
+        dep = m / "nvme0n1p5/root/ostree/deploy/default/deploy/abc123.0/usr/lib"
+        dep.mkdir(parents=True)
+        (dep / "os-release").write_text('NAME="Bazzite"\nPRETTY_NAME="Bazzite 44 (FROM Fedora Kinoite)"\n'
+                                        if systeme_bazzite else 'NAME="Fedora Linux"\nPRETTY_NAME="Fedora Linux 44"\n')
+        objets = m / "nvme0n1p5/root/ostree/repo/objects/00"
+        objets.mkdir(parents=True)
+        for i in range(25000):
+            (objets / f"{i:064x}.file").touch()
         self.d = d
         self.env = dict(os.environ, PATH=f"{b}:/usr/bin:/bin", SMOKY_SYSFS_ROOT=str(sysfs), SMOKY_RETRAIT_TEST="1",
                         SMOKY_RETRAIT_FAUX_MONTAGES=str(m), SMOKY_RETRAIT_INITRD_OK="1" if initrd_ok else "0")
@@ -103,7 +111,7 @@ class Retrait(unittest.TestCase):
         self.monter(systeme_bazzite=False)
         r = self.lancer("--pour-de-vrai", saisie="SUPPRIMER BAZZITE\n")
         self.assertEqual(r.returncode, 2)
-        self.assertIn("ne contient pas Bazzite", r.stdout)
+        self.assertIn("ne contient pas Bazzite — trouvé : Fedora Linux 44 (root/ostree/deploy/default/deploy/abc123.0/usr/lib/os-release)", r.stdout)
         self.assertNotIn("wipefs", self.journal())
 
     def test_refus_si_demarrage_en_cours_par_l_efi_de_bazzite(self):

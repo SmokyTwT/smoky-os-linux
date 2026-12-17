@@ -1,5 +1,11 @@
 [
   {
+    "version": "0.80",
+    "points": [
+      "smoky-retirer-bazzite reconnaît Bazzite là où il est vraiment rangé, et dit ce qu'il a trouvé quand il refuse."
+    ]
+  },
+  {
     "version": "0.79",
     "points": [
       "Nouvel outil smoky-retirer-bazzite : supprime Bazzite et ajoute sa place au stockage de SMOKY. Sans option, il montre seulement ce qu'il ferait."

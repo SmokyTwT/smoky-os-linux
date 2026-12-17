@@ -70,37 +70,57 @@ def parties():
     return disque, src[len("/dev/"):], sorted(liste, key=lambda x: x["debut"])
 
 
+# Fichiers qui disent quel système vit sur une partition, cherchés à des endroits précis (un parcours
+# complet butait sur les milliers d'objets d'ostree/repo avant d'atteindre os-release — rapport du 17 déc.).
+# Racines possibles : le volume lui-même ou ses sous-volumes btrfs (root, root00, @…).
+MOTIFS = ["usr/lib/os-release", "etc/os-release",
+          "ostree/deploy/*/deploy/*/usr/lib/os-release", "ostree/deploy/*/deploy/*/etc/os-release",
+          "loader/entries/*.conf", "loader.0/entries/*.conf", "loader.1/entries/*.conf",
+          "grub2/grub.cfg", "EFI/*/*.efi", "EFI/*/grub.cfg"]
+
+
+def trouver(base: Path) -> dict:
+    vus = {}
+    racines = [base] + [d for d in sorted(base.iterdir()) if d.is_dir()] if base.is_dir() else []
+    for r in racines:
+        for motif in MOTIFS:
+            for f in sorted(r.glob(motif))[:20]:
+                if f.is_file():
+                    rel = str(f.relative_to(base))
+                    try:
+                        vus[rel] = f.read_text(errors="replace")[:4000] if not rel.endswith(".efi") else ""
+                    except OSError:
+                        vus[rel] = ""
+    return vus
+
+
 def examiner(p):
-    """Contenu d'une partition en lecture seule : liste de noms de fichiers utiles pour la reconnaître."""
+    """Fichiers d'identification d'une partition, lue en lecture seule : {chemin: contenu}."""
     if FAUX_MONTAGES:
-        d = Path(FAUX_MONTAGES) / p["nom"]
-        return [str(x.relative_to(d)) for x in d.rglob("*")] if d.exists() else []
+        return trouver(Path(FAUX_MONTAGES) / p["nom"])
     with tempfile.TemporaryDirectory(prefix="smoky-bazzite-") as m:
         opts = "ro,subvolid=5" if p["fs"] == "btrfs" else "ro"
         r = subprocess.run(["mount", "-o", opts, f"/dev/{p['nom']}", m], capture_output=True, text=True)
         if r.returncode != 0:
             raise Refus(f"lecture de /dev/{p['nom']} impossible : {r.stderr.strip()}")
         try:
-            noms = []
-            for base, dirs, fichiers in os.walk(m):
-                prof = base[len(m):].count("/")
-                if prof >= 6:
-                    dirs[:] = []
-                noms += [os.path.relpath(os.path.join(base, f), m) for f in fichiers + dirs]
-                if len(noms) > 20000:
-                    break
-            for rel in [n for n in noms if n.endswith("os-release") or "/loader/entries/" in "/" + n]:
-                try:
-                    noms.append("CONTENU:" + Path(m, rel).read_text(errors="replace")[:4000])
-                except OSError:
-                    pass
-            return noms
+            return trouver(Path(m))
         finally:
             subprocess.run(["umount", m], capture_output=True)
 
 
-def contient_bazzite(noms):
-    return any("bazzite" in n.lower() for n in noms)
+def contient_bazzite(vus: dict) -> bool:
+    return any("bazzite" in (k + v).lower() for k, v in vus.items())
+
+
+def decrire(vus: dict) -> str:
+    """Ce qui a été trouvé, pour un refus compréhensible."""
+    noms = []
+    for k, v in vus.items():
+        if k.endswith("os-release"):
+            m = re.search(r'^PRETTY_NAME="?([^"\n]*)', v, re.M) or re.search(r'^NAME="?([^"\n]*)', v, re.M)
+            noms.append(f"{m[1] if m else '?'} ({k})")
+    return "; ".join(noms[:3]) or f"aucun os-release trouvé ({len(vus)} fichier(s) d'identification)"
 
 
 def entrees_efi(partuuid_efi):
@@ -144,11 +164,13 @@ def plan():
     if (len(efi), len(boot), len(systeme)) != (1, 1, 1):
         raise Refus(f"attendu : 1 EFI, 1 /boot, 1 btrfs de Bazzite non montés ; trouvé : {len(efi)}, {len(boot)}, {len(systeme)}")
     efi, boot, systeme = efi[0], boot[0], systeme[0]
-    if not contient_bazzite(examiner(systeme)):
-        raise Refus(f"/dev/{systeme['nom']} ne contient pas Bazzite (os-release) : rien n'est fait")
-    if not contient_bazzite(examiner(boot)):
-        raise Refus(f"/dev/{boot['nom']} ne ressemble pas au /boot de Bazzite : rien n'est fait")
-    if not any(n.upper().startswith("EFI") for n in examiner(efi)):
+    vus = examiner(systeme)
+    if not contient_bazzite(vus):
+        raise Refus(f"/dev/{systeme['nom']} ne contient pas Bazzite — trouvé : {decrire(vus)} : rien n'est fait")
+    vus_boot = examiner(boot)
+    if not contient_bazzite(vus_boot):
+        raise Refus(f"/dev/{boot['nom']} ne ressemble pas au /boot de Bazzite ({len(vus_boot)} entrée(s) de démarrage lues) : rien n'est fait")
+    if not any(k.upper().startswith("EFI/") for k in examiner(efi)):
         raise Refus(f"/dev/{efi['nom']} n'est pas une partition EFI : rien n'est fait")
     courante, entrees = entrees_efi(efi["partuuid"])
     if courante and any(n == courante for n, _ in entrees):
