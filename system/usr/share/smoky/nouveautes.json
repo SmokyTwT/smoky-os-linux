@@ -1,5 +1,12 @@
 [
   {
+    "version": "0.76",
+    "points": [
+      "Nouvel essai de chaleur : tape smoky-chaleur dans Konsole. Le processeur tourne 30 s à fond, et le résultat va dans le rapport pour comparer avant et après un réglage.",
+      "smokyd mesure la puissance du processeur, et le rapport explique pourquoi une limite ASUS est illisible."
+    ]
+  },
+  {
     "version": "0.75",
     "points": [
       "Le rapport de diagnostic mesure la chaleur sur 5 s : température, fréquence, limites de puissance, bridages et ventilateurs. C'est la base avant tout réglage."

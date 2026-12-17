@@ -109,6 +109,28 @@ pub struct Snapshot {
     pub dgpu_disabled: Option<bool>,
     pub cpu_temp_c: Option<f32>,
     pub cpu_mhz: Option<u32>,
+    /// Compteur d'énergie du processeur (RAPL, µJ) et sa plage avant retour à zéro. Lisible par root
+    /// seulement (Fedora) : smokyd, qui tourne en root, en tire une puissance moyenne publiée.
+    pub cpu_energy_uj: Option<u64>,
+    pub cpu_energy_range_uj: Option<u64>,
+    /// Puissance moyenne du processeur entre deux relevés (W), calculée par le démon.
+    pub cpu_watts: Option<f32>,
+}
+
+/// Puissance moyenne du processeur entre deux relevés RAPL. Moyenne sur au moins 0,5 s et arrondie à
+/// 0,1 W : assez pour mesurer la chaleur, trop grossier pour une attaque par canal auxiliaire (PLATYPUS).
+/// Gère le retour à zéro du compteur ; refuse les valeurs absurdes (> 300 W).
+pub fn rapl_watts(prev_uj: u64, prev_s: f64, cur_uj: u64, cur_s: f64, range_uj: Option<u64>) -> Option<f32> {
+    let dt = cur_s - prev_s;
+    if dt < 0.5 {
+        return None;
+    }
+    let delta = if cur_uj >= prev_uj { cur_uj - prev_uj } else { range_uj?.checked_sub(prev_uj)? + cur_uj };
+    let w = delta as f64 / 1e6 / dt;
+    if w > 300.0 {
+        return None;
+    }
+    Some(((w * 10.0).round() / 10.0) as f32)
 }
 
 /// Accès en lecture à /sys sous une racine donnée.
@@ -202,6 +224,9 @@ impl Sys {
             })
             .filter_map(|p| self.read_num(&p.join("cpufreq/scaling_cur_freq")))
             .collect();
+        let rapl = "sys/class/powercap/intel-rapl:0";
+        s.cpu_energy_uj = self.read_num(&self.path(&format!("{}/energy_uj", rapl))).map(|v| v as u64);
+        s.cpu_energy_range_uj = self.read_num(&self.path(&format!("{}/max_energy_range_uj", rapl))).map(|v| v as u64);
         if !freqs.is_empty() {
             let avg_khz = freqs.iter().sum::<f64>() / freqs.len() as f64;
             s.cpu_mhz = Some((avg_khz / 1000.0).round() as u32);
@@ -288,7 +313,7 @@ pub fn state_json(s: &Snapshot, mode: Mode, forced: bool, h: Hint, unix_time: u6
     format!(
         "{{\"version\":1,\"time\":{},\"mode\":{},\"forced\":{},\"on_ac\":{},\"battery\":{},\
 \"egpu_connected\":{},\"egpu_enabled\":{},\"dgpu_disabled\":{},\"cpu_temp_c\":{},\"cpu_mhz\":{},\
-\"hint\":{},\"hint_message\":{}}}\n",
+\"cpu_watts\":{},\"hint\":{},\"hint_message\":{}}}\n",
         unix_time,
         json_str(mode.name()),
         forced,
@@ -299,6 +324,7 @@ pub fn state_json(s: &Snapshot, mode: Mode, forced: bool, h: Hint, unix_time: u6
         opt(s.dgpu_disabled),
         opt(s.cpu_temp_c.map(|t| format!("{:.0}", t))),
         opt(s.cpu_mhz),
+        opt(s.cpu_watts.map(|w| format!("{:.1}", w))),
         json_str(h.code()),
         json_str(h.message())
     )
@@ -428,6 +454,32 @@ mod tests {
         fn drop(&mut self) {
             let _ = fs::remove_dir_all(&self.dir);
         }
+    }
+
+    #[test]
+    fn puissance_rapl() {
+        // 12 J en 2 s → 6 W
+        assert_eq!(rapl_watts(1_000_000, 10.0, 13_000_000, 12.0, None), Some(6.0));
+        // retour à zéro du compteur (plage 262 J)
+        assert_eq!(rapl_watts(261_000_000, 0.0, 9_000_000, 1.0, Some(262_000_000)), Some(10.0));
+        // retour à zéro sans plage connue, intervalle trop court, valeur absurde : rien
+        assert_eq!(rapl_watts(261_000_000, 0.0, 9_000_000, 1.0, None), None);
+        assert_eq!(rapl_watts(0, 0.0, 1_000_000, 0.2, None), None);
+        assert_eq!(rapl_watts(0, 0.0, 900_000_000, 1.0, None), None);
+    }
+
+    #[test]
+    fn energie_rapl_lue_et_puissance_publiee() {
+        let f = FakeSys::new("rapl");
+        f.z13_on_battery();
+        f.put("sys/class/powercap/intel-rapl:0/energy_uj", "123456789");
+        f.put("sys/class/powercap/intel-rapl:0/max_energy_range_uj", "262143328850");
+        let mut snap = f.sys().snapshot();
+        assert_eq!(snap.cpu_energy_uj, Some(123_456_789));
+        assert_eq!(snap.cpu_energy_range_uj, Some(262_143_328_850));
+        assert!(state_json(&snap, Mode::Silent, false, Hint::Rien, 0).contains("\"cpu_watts\":null"));
+        snap.cpu_watts = Some(17.3);
+        assert!(state_json(&snap, Mode::Silent, false, Hint::Rien, 0).contains("\"cpu_watts\":17.3"));
     }
 
     #[test]

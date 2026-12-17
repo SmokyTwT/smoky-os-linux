@@ -3,20 +3,30 @@
 
     thermique [durée_s]        relevé lisible (défaut 5 s, un échantillon toutes les 0,5 s)
     thermique --json [durée_s] même relevé en JSON (pour SMOKY Helper ou un test)
+    thermique --charge [s]     essai normalisé : tous les cœurs à fond pendant s secondes (défaut 30), puis
+                               relevé ; résultat gardé dans ~/.local/state/smoky/thermique/ pour comparer
+                               avant / après un réglage (même charge, même durée, même mode)
+    thermique --historique     les derniers essais normalisés (lus par le rapport de diagnostic)
 
 Lit seulement /sys : températures (coretemp), fréquences, gouverneur et préférence d'énergie (intel_pstate),
 profil de plateforme, limites de puissance (RAPL et asus-armoury PL1/PL2), ventilateurs (asus), compteurs
 de bridage thermique, puissance du processeur (RAPL, si lisible). Rien n'est modifié.
 Sert de point de départ avant tout réglage thermique (rapports : 97 °C à 1,2 GHz sur secteur, 98 °C en BEAST).
 """
+import errno
 import glob
 import json
+import multiprocessing
 import os
 import sys
 import time
+from datetime import datetime
 from pathlib import Path
 
 SYS = os.environ.get("SMOKY_SYSFS_ROOT", "")
+RUN = Path(os.environ.get("SMOKY_RUN_DIR", "/run/smoky"))
+HISTO = Path(os.environ.get("SMOKY_THERMIQUE_DIR",
+                            Path(os.environ.get("XDG_STATE_HOME", Path.home() / ".local/state")) / "smoky/thermique"))
 
 
 def lire(p, conv=str):
@@ -24,6 +34,30 @@ def lire(p, conv=str):
         v = Path(SYS + p).read_text().strip()
         return conv(v) if conv is not str else v
     except (OSError, ValueError):
+        return None
+
+
+def lire_attribut(p):
+    """Valeur d'un attribut, ou la raison de l'échec (« accès refusé », « non pris en charge »…)."""
+    try:
+        return int(Path(SYS + p).read_text().strip())
+    except FileNotFoundError:
+        return None
+    except PermissionError:
+        return "accès refusé"
+    except OSError as e:
+        return {errno.ENODEV: "non pris en charge", errno.EINVAL: "refusé par le micrologiciel",
+                errno.ENODATA: "pas encore réglé", errno.EOPNOTSUPP: "non pris en charge"}.get(e.errno, os.strerror(e.errno))
+    except ValueError:
+        return "valeur illisible"
+
+
+def smokyd_watts():
+    """Puissance du processeur publiée par smokyd (root, lit RAPL) ; None si absente."""
+    try:
+        w = json.loads((RUN / "state.json").read_text()).get("cpu_watts")
+        return float(w) if w is not None else None
+    except (OSError, ValueError, TypeError):
         return None
 
 
@@ -52,10 +86,10 @@ def echantillon(core):
     energie = lire("/sys/class/powercap/intel-rapl:0/energy_uj", int)
     return {"t": time.monotonic(), "paquet": paquet / 1000 if paquet is not None else None,
             "max": max(temps) if temps else None, "freqs": freqs, "bride_p": bride_p, "bride_c": bride_c,
-            "energie": energie}
+            "energie": energie, "smokyd_w": smokyd_watts()}
 
 
-def mesure(duree: float) -> dict:
+def mesure(duree: float, depuis: float = 0.0) -> dict:
     core = hwmon("coretemp")
     asus = hwmon("asus")
     pas = 0.5
@@ -64,6 +98,10 @@ def mesure(duree: float) -> dict:
     while time.monotonic() < fin:
         time.sleep(min(pas, max(0.0, fin - time.monotonic())))
         ech.append(echantillon(core))
+    # « depuis » : on ne garde que la fin de la mesure (régime établi, après la montée en température)
+    garde = [e for e in ech if e["t"] - ech[0]["t"] >= depuis] or ech[-1:]
+    tous = ech
+    ech = garde if len(garde) >= 2 else tous[-2:] if len(tous) >= 2 else tous
     d, f = ech[0], ech[-1]
     freqs = [x for e in ech for x in e["freqs"]]
     temps = [e["max"] for e in ech if e["max"] is not None]
@@ -71,6 +109,11 @@ def mesure(duree: float) -> dict:
     watts = None
     if d["energie"] is not None and f["energie"] is not None and f["t"] > d["t"] and f["energie"] >= d["energie"]:
         watts = round((f["energie"] - d["energie"]) / 1e6 / (f["t"] - d["t"]), 1)
+    source_w = "rapl" if watts is not None else None
+    if watts is None:
+        sw = [e["smokyd_w"] for e in ech if e["smokyd_w"] is not None]
+        if sw:
+            watts, source_w = round(sum(sw) / len(sw), 1), "smokyd"
     ventilos = {}
     if asus:
         for fi in sorted(glob.glob(f"{SYS}{asus}/fan*_input")):
@@ -93,20 +136,87 @@ def mesure(duree: float) -> dict:
         "profil_plateforme": lire("/sys/firmware/acpi/platform_profile"),
         "limites_w": {"rapl_long": uw(lire(f"{rapl}/constraint_0_power_limit_uw", int)),
                       "rapl_court": uw(lire(f"{rapl}/constraint_1_power_limit_uw", int)),
-                      "asus_pl1": lire(f"{arm}/ppt_pl1_spl/current_value", int),
-                      "asus_pl2": lire(f"{arm}/ppt_pl2_sppt/current_value", int)},
+                      "asus_pl1": lire_attribut(f"{arm}/ppt_pl1_spl/current_value"),
+                      "asus_pl2": lire_attribut(f"{arm}/ppt_pl2_sppt/current_value"),
+                      "asus_pl1_plage": [lire_attribut(f"{arm}/ppt_pl1_spl/{k}") for k in ("min_value", "default_value", "max_value")],
+                      "asus_pl2_plage": [lire_attribut(f"{arm}/ppt_pl2_sppt/{k}") for k in ("min_value", "default_value", "max_value")]},
         "puissance_w": watts,
+        "source_puissance": source_w,
+        "mode": mode_smoky(),
         "bridages": {"paquet": (f["bride_p"] - d["bride_p"]) if None not in (f["bride_p"], d["bride_p"]) else None,
                      "coeurs": f["bride_c"] - d["bride_c"]},
         "ventilateurs_tr_min": ventilos,
     }
 
 
+def mode_smoky():
+    try:
+        return json.loads((RUN / "state.json").read_text()).get("mode")
+    except (OSError, ValueError):
+        return None
+
+
+def charge(secondes: float) -> dict:
+    """Essai normalisé : un processus par cœur logique tourne à fond ; relevé du régime établi (dernier tiers)."""
+    n = os.cpu_count() or 1
+    stop = multiprocessing.Event()
+    procs = [multiprocessing.Process(target=_brule, args=(stop,), daemon=True) for _ in range(n)]
+    for p in procs:
+        p.start()
+    try:
+        m = mesure(secondes, depuis=secondes * 2 / 3)
+    finally:
+        stop.set()
+        for p in procs:
+            p.join(2)
+            if p.is_alive():
+                p.terminate()
+    m.update({"essai": "charge", "coeurs_charges": n, "charge_s": secondes,
+              "date": datetime.now().astimezone().isoformat(timespec="seconds")})
+    return m
+
+
+def _brule(stop):
+    x = 0
+    while not stop.is_set():
+        for _ in range(20000):
+            x = (x * 1103515245 + 12345) & 0x7FFFFFFF
+
+
+def garder(m: dict) -> Path:
+    HISTO.mkdir(parents=True, exist_ok=True)
+    p = HISTO / f"{m['date'][:19].replace(':', '-')}-{(m.get('mode') or 'inconnu').lower()}.json"
+    p.write_text(json.dumps(m, ensure_ascii=False, indent=1))
+    for vieux in sorted(HISTO.glob("*.json"))[:-20]:           # on garde les 20 derniers
+        vieux.unlink()
+    return p
+
+
+def historique(n=5) -> str:
+    lignes = []
+    for p in sorted(HISTO.glob("*.json"))[-n:]:
+        try:
+            m = json.loads(p.read_text())
+        except (OSError, ValueError):
+            continue
+        t, fq = m["temperature"], m["frequence_mhz"]
+        lignes.append(f"{m.get('date', '?')[:16].replace('T', ' ')} · {m.get('mode') or '?'} · "
+                      f"{t.get('max')} °C au plus chaud · {fq.get('moy')} MHz · "
+                      f"{m.get('puissance_w') if m.get('puissance_w') is not None else '?'} W · "
+                      f"bridages {m['bridages'].get('paquet')}/{m['bridages'].get('coeurs')}")
+    return "\n".join(lignes) or "aucun essai normalisé (lance « smoky-chaleur »)"
+
+
 def texte(m: dict) -> str:
     v = lambda x, u="": "?" if x is None else f"{x}{u}"
+    w = lambda x: "?" if x is None else (f"{x} W" if isinstance(x, int) else f"({x})")
+    plage = lambda l: " / ".join("?" if x is None else (str(x) if isinstance(x, int) else "—") for x in l) + " W"
     t, fq, li = m["temperature"], m["frequence_mhz"], m["limites_w"]
+    entete = (f"essai normalisé : {m['coeurs_charges']} cœurs à fond pendant {m['charge_s']:g} s, "
+              f"relevé sur les {m['duree_s']} dernières secondes · mode {m.get('mode') or '?'}"
+              if m.get("essai") == "charge" else f"mesure sur {m['duree_s']} s (lecture seule) · mode {m.get('mode') or '?'}")
     lignes = [
-        f"mesure sur {m['duree_s']} s (lecture seule)",
+        entete,
         f"température : paquet {v(t['paquet_moy'], ' °C')} en moyenne, cœur le plus chaud {v(t['max'], ' °C')}"
         f" (critique {v(t['critique'], ' °C')})",
         f"fréquence : {v(fq['moy'], ' MHz')} en moyenne, {v(fq['max'], ' MHz')} au plus haut (plafond {v(fq['plafond'], ' MHz')})",
@@ -114,8 +224,10 @@ def texte(m: dict) -> str:
         f"turbo {'coupé' if m['turbo_coupe'] else ('actif' if m['turbo_coupe'] is False else '?')} · "
         f"performance max {v(m['perf_max_pct'], ' %')} · profil {v(m['profil_plateforme'])}",
         f"limites : RAPL {v(li['rapl_long'], ' W')} longue / {v(li['rapl_court'], ' W')} courte · "
-        f"ASUS PL1 {v(li['asus_pl1'], ' W')} / PL2 {v(li['asus_pl2'], ' W')}",
-        f"puissance du processeur : {v(m['puissance_w'], ' W') if m['puissance_w'] is not None else 'illisible sans droits administrateur'}",
+        f"ASUS PL1 {w(li['asus_pl1'])} / PL2 {w(li['asus_pl2'])}",
+        f"plages ASUS (min / usine / max) : PL1 {plage(li['asus_pl1_plage'])} · PL2 {plage(li['asus_pl2_plage'])}",
+        f"puissance du processeur : " + (f"{m['puissance_w']} W ({'compteur RAPL' if m['source_puissance'] == 'rapl' else 'relevée par smokyd'})"
+                                         if m['puissance_w'] is not None else "illisible (smokyd ne la publie pas encore)"),
         f"bridages thermiques pendant la mesure : paquet {v(m['bridages']['paquet'])}, cœurs {v(m['bridages']['coeurs'])}",
         "ventilateurs : " + (", ".join(f"{k} {v(x, ' tr/min')}" for k, x in m["ventilateurs_tr_min"].items()) or "?"),
     ]
@@ -126,14 +238,24 @@ def texte(m: dict) -> str:
 
 def main(argv):
     js = "--json" in argv
-    rest = [a for a in argv if a != "--json"]
+    if "--historique" in argv:
+        print(historique())
+        return 0
+    essai = "--charge" in argv
+    rest = [a for a in argv if a not in ("--json", "--charge")]
     try:
-        duree = float(rest[0]) if rest else float(os.environ.get("SMOKY_THERMIQUE_DUREE", "5"))
+        duree = float(rest[0]) if rest else (30.0 if essai else float(os.environ.get("SMOKY_THERMIQUE_DUREE", "5")))
     except ValueError:
         print(__doc__)
         return 64
-    m = mesure(max(0.0, duree))
+    if essai:
+        m = charge(min(max(3.0, duree), 300.0))
+        chemin = garder(m)
+    else:
+        m = mesure(max(0.0, duree))
     print(json.dumps(m, ensure_ascii=False) if js else texte(m))
+    if essai and not js:
+        print(f"gardé pour comparer : {chemin.name} (il apparaîtra dans le prochain rapport de diagnostic)")
     return 0
 
 

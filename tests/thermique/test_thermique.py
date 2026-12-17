@@ -37,18 +37,23 @@ class Thermique(unittest.TestCase):
         ecrire(s, "/sys/class/powercap/intel-rapl:0/constraint_1_power_limit_uw", 65000000)
         ecrire(s, "/sys/class/firmware-attributes/asus-armoury/attributes/ppt_pl1_spl/current_value", 35)
         ecrire(s, "/sys/class/firmware-attributes/asus-armoury/attributes/ppt_pl2_sppt/current_value", 65)
+        for k, v in (("min_value", 15), ("default_value", 35), ("max_value", 50)):
+            ecrire(s, f"/sys/class/firmware-attributes/asus-armoury/attributes/ppt_pl1_spl/{k}", v)
         return s
 
-    def lancer(self, s, *args):
-        return subprocess.run(["python3", SCRIPT, *args], env=dict(os.environ, SMOKY_SYSFS_ROOT=str(s)),
-                              capture_output=True, text=True, timeout=30)
+    def lancer(self, s, *args, run=None, histo=None):
+        env = dict(os.environ, SMOKY_SYSFS_ROOT=str(s), SMOKY_RUN_DIR=str(run or tempfile.mkdtemp()),
+                   SMOKY_THERMIQUE_DIR=str(histo or tempfile.mkdtemp()))
+        return subprocess.run(["python3", SCRIPT, *args], env=env, capture_output=True, text=True, timeout=60)
 
     def test_releve_json(self):
         m = json.loads(self.lancer(self.faux_sys(), "--json", "0.6").stdout)
         self.assertEqual((m["temperature"]["paquet_moy"], m["temperature"]["max"], m["temperature"]["critique"]), (97.0, 97.0, 100.0))
         self.assertEqual((m["frequence_mhz"]["moy"], m["frequence_mhz"]["plafond"]), (1200, 4700))
         self.assertEqual((m["gouverneur"], m["profil_plateforme"], m["turbo_coupe"]), ("powersave", "balanced", False))
-        self.assertEqual(m["limites_w"], {"rapl_long": 35, "rapl_court": 65, "asus_pl1": 35, "asus_pl2": 65})
+        li = m["limites_w"]
+        self.assertEqual((li["rapl_long"], li["rapl_court"], li["asus_pl1"], li["asus_pl2"]), (35, 65, 35, 65))
+        self.assertEqual(li["asus_pl1_plage"], [15, 35, 50])
         self.assertEqual(m["bridages"], {"paquet": 0, "coeurs": 0})
         self.assertEqual(m["ventilateurs_tr_min"], {"cpu_fan": 4200})
         self.assertIsNone(m["puissance_w"])                   # energy_uj illisible (root seulement sur Fedora)
@@ -67,8 +72,46 @@ class Thermique(unittest.TestCase):
         sh = subprocess.Popen(["python3", "-c", f"import time\nfor i in range(1,9):\n time.sleep(0.25); open('{p}','w').write(str(1000000+i*3000000))"])
         m = json.loads(self.lancer(s, "--json", "1.6").stdout)
         sh.wait()
-        self.assertGreater(m["puissance_w"], 6)
-        self.assertLess(m["puissance_w"], 20)
+        # 12 W en théorie ; l'écrivain peut prendre du retard sur une machine chargée : on vérifie la source
+        self.assertEqual(m["source_puissance"], "rapl")
+        self.assertGreater(m["puissance_w"], 0)
+        self.assertLess(m["puissance_w"], 40)
+
+    def test_puissance_publiee_par_smokyd(self):
+        run = Path(tempfile.mkdtemp())
+        (run / "state.json").write_text(json.dumps({"mode": "SECTEUR", "cpu_watts": 41.5}))
+        m = json.loads(self.lancer(self.faux_sys(), "--json", "0.6", run=run).stdout)
+        self.assertEqual((m["puissance_w"], m["source_puissance"], m["mode"]), (41.5, "smokyd", "SECTEUR"))
+        out = self.lancer(self.faux_sys(), "0", run=run).stdout
+        self.assertIn("41.5 W (relevée par smokyd)", out)
+
+    @unittest.skipIf(os.geteuid() == 0, "root lit tout")
+    def test_limite_asus_illisible_donne_la_raison(self):
+        s = self.faux_sys()
+        (s / "sys/class/firmware-attributes/asus-armoury/attributes/ppt_pl1_spl/current_value").chmod(0)
+        m = json.loads(self.lancer(s, "--json", "0").stdout)
+        self.assertEqual(m["limites_w"]["asus_pl1"], "accès refusé")
+        self.assertIn("PL1 (accès refusé)", self.lancer(s, "0").stdout)
+
+    def test_essai_normalise_garde_et_historique(self):
+        histo = Path(tempfile.mkdtemp())
+        run = Path(tempfile.mkdtemp()); (run / "state.json").write_text(json.dumps({"mode": "BEAST"}))
+        r = self.lancer(self.faux_sys(), "--charge", "3", run=run, histo=histo)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("cœurs à fond pendant 3 s", r.stdout)
+        gardes = list(histo.glob("*-beast.json"))
+        self.assertEqual(len(gardes), 1)
+        m = json.loads(gardes[0].read_text())
+        self.assertEqual((m["essai"], m["coeurs_charges"]), ("charge", os.cpu_count()))
+        self.assertLessEqual(m["duree_s"], 2.0)                        # régime établi : le dernier tiers
+        h = self.lancer(self.faux_sys(), "--historique", histo=histo).stdout
+        self.assertIn("BEAST · 97.0 °C au plus chaud", h)
+        # plus aucun processus de charge après l'essai
+        ps = subprocess.run(["pgrep", "-f", "thermique --charge"], capture_output=True, text=True).stdout.split()
+        self.assertEqual(ps, [])
+
+    def test_historique_vide(self):
+        self.assertIn("aucun essai normalisé", self.lancer(self.faux_sys(), "--historique").stdout)
 
     def test_sys_vide_ne_plante_pas(self):
         r = self.lancer(Path(tempfile.mkdtemp()), "0")

@@ -362,9 +362,19 @@ fn main() {
     let mut last_fans: Option<FanPreset> = None;
     let mut last_hint = Hint::Rien;
     let mut charge_warned = false;
+    let t_depart = Instant::now();
+    let mut rapl_prec: Option<(u64, f64)> = None;
 
     loop {
-        let snap = sys.snapshot();
+        let mut snap = sys.snapshot();
+        // Puissance du processeur entre ce relevé et le précédent (RAPL, lisible par root seulement)
+        let t = t_depart.elapsed().as_secs_f64();
+        if let Some(uj) = snap.cpu_energy_uj {
+            if let Some((p_uj, p_t)) = rapl_prec {
+                snap.cpu_watts = smokyd::rapl_watts(p_uj, p_t, uj, t, snap.cpu_energy_range_uj);
+            }
+            rapl_prec = Some((uj, t));
+        }
         let settings = shared.lock().unwrap().settings.clone();
         let mode = settings.profile.unwrap_or_else(|| decide(&snap));
         let forced = settings.profile.is_some();

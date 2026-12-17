@@ -1,0 +1,8 @@
+#!/bin/bash
+# SMOKY OS — essai de chaleur normalisé : tous les cœurs à fond pendant 30 s (ou la durée donnée), puis relevé
+# de la température, de la fréquence, de la puissance et des bridages. Le résultat est gardé et apparaît
+# dans le rapport de diagnostic : on compare ainsi avant / après un réglage, dans le même mode.
+#   smoky-chaleur        essai de 30 s
+#   smoky-chaleur 60     essai de 60 s
+echo "Essai de chaleur : le processeur va tourner à fond pendant ${1:-30} s (les ventilateurs vont souffler)."
+exec /usr/libexec/smoky/thermique --charge "${1:-30}"

@@ -64,5 +64,11 @@
   "titre": "Fortnite avec le lanceur Epic officiel",
   "comment": "Ouvre Epic Games (téléchargé la 1re fois), installe Fortnite : le lanceur ajoute l'anti-triche tout seul. Le rapport liste les 8 vérifications.",
   "depuis": "0.72"
+ },
+ {
+  "id": "chaleur",
+  "titre": "Essai de chaleur (30 s à fond)",
+  "comment": "Branché, en mode SECTEUR : ouvre Konsole et tape smoky-chaleur. Puis refais-le en BEAST. Les résultats vont dans le rapport.",
+  "depuis": "0.76"
  }
 ]
