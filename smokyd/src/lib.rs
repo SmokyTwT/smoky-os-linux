@@ -115,6 +115,22 @@ pub struct Snapshot {
     pub cpu_energy_range_uj: Option<u64>,
     /// Puissance moyenne du processeur entre deux relevés (W), calculée par le démon.
     pub cpu_watts: Option<f32>,
+    /// Limite longue (PL1) en vigueur, en W.
+    pub cpu_pl1_w: Option<u32>,
+}
+
+const RAPL_PL1: &str = "sys/class/powercap/intel-rapl:0/constraint_0_power_limit_uw";
+
+/// Limite longue (PL1) actuelle du processeur, en W.
+pub fn rapl_pl1(root: &Path) -> Option<u32> {
+    let uw: f64 = fs::read_to_string(root.join(RAPL_PL1)).ok()?.trim().parse().ok()?;
+    Some((uw / 1e6).round() as u32)
+}
+
+/// Règle la limite longue (PL1). Réservé à root ; autorisé sous « lockdown=integrity » (pilote du noyau,
+/// pas d'accès direct aux registres).
+pub fn set_rapl_pl1(root: &Path, watts: u32) -> std::io::Result<()> {
+    fs::write(root.join(RAPL_PL1), (watts as u64 * 1_000_000).to_string())
 }
 
 /// Puissance moyenne du processeur entre deux relevés RAPL. Moyenne sur au moins 0,5 s et arrondie à
@@ -227,6 +243,7 @@ impl Sys {
         let rapl = "sys/class/powercap/intel-rapl:0";
         s.cpu_energy_uj = self.read_num(&self.path(&format!("{}/energy_uj", rapl))).map(|v| v as u64);
         s.cpu_energy_range_uj = self.read_num(&self.path(&format!("{}/max_energy_range_uj", rapl))).map(|v| v as u64);
+        s.cpu_pl1_w = rapl_pl1(&self.root);
         if !freqs.is_empty() {
             let avg_khz = freqs.iter().sum::<f64>() / freqs.len() as f64;
             s.cpu_mhz = Some((avg_khz / 1000.0).round() as u32);
@@ -313,7 +330,7 @@ pub fn state_json(s: &Snapshot, mode: Mode, forced: bool, h: Hint, unix_time: u6
     format!(
         "{{\"version\":1,\"time\":{},\"mode\":{},\"forced\":{},\"on_ac\":{},\"battery\":{},\
 \"egpu_connected\":{},\"egpu_enabled\":{},\"dgpu_disabled\":{},\"cpu_temp_c\":{},\"cpu_mhz\":{},\
-\"cpu_watts\":{},\"hint\":{},\"hint_message\":{}}}\n",
+\"cpu_watts\":{},\"cpu_pl1_w\":{},\"hint\":{},\"hint_message\":{}}}\n",
         unix_time,
         json_str(mode.name()),
         forced,
@@ -325,6 +342,7 @@ pub fn state_json(s: &Snapshot, mode: Mode, forced: bool, h: Hint, unix_time: u6
         opt(s.cpu_temp_c.map(|t| format!("{:.0}", t))),
         opt(s.cpu_mhz),
         opt(s.cpu_watts.map(|w| format!("{:.1}", w))),
+        opt(s.cpu_pl1_w),
         json_str(h.code()),
         json_str(h.message())
     )
@@ -363,11 +381,28 @@ pub struct Config {
     pub poll_secs: u64,
     /// Appliquer les profils d'énergie automatiquement (sinon smokyd observe seulement).
     pub apply_profiles: bool,
+    /// Limite de puissance longue du processeur (RAPL PL1, en W) par mode ; None = celle du micrologiciel.
+    pub pl1_silent: Option<u32>,
+    pub pl1_secteur: Option<u32>,
+    pub pl1_beast: Option<u32>,
 }
+
+/// PL1 par défaut en SECTEUR. Mesure du 17 déc. (smoky-chaleur, 30 s à fond, SECTEUR) avec la limite du
+/// micrologiciel (60 W) : 49,4 W, 96 °C, 2 497 MHz et 2 028 bridages thermiques en 10 s → le processeur
+/// tape sa température maximale et se bride. 35 W : premier palier à mesurer avec le même essai.
+pub const PL1_SECTEUR_DEFAUT: u32 = 35;
 
 impl Default for Config {
     fn default() -> Self {
-        Config { poll_secs: 3, apply_profiles: true }
+        Config { poll_secs: 3, apply_profiles: true, pl1_silent: None, pl1_secteur: Some(PL1_SECTEUR_DEFAUT), pl1_beast: None }
+    }
+}
+
+/// « 35 » → Some(35) (borné de 10 à 90 W) ; « 0 », « usine », « auto » → None (limite du micrologiciel).
+fn parse_pl1(v: &str) -> Option<Option<u32>> {
+    match v {
+        "0" | "usine" | "auto" | "micrologiciel" => Some(None),
+        _ => v.parse::<u32>().ok().map(|w| Some(w.clamp(10, 90))),
     }
 }
 
@@ -387,11 +422,23 @@ impl Config {
                         }
                     }
                     ("apply_profiles", v) => c.apply_profiles = !matches!(v, "0" | "false" | "non" | "no"),
+                    ("pl1_silent", v) => c.pl1_silent = parse_pl1(v).unwrap_or(c.pl1_silent),
+                    ("pl1_secteur", v) => c.pl1_secteur = parse_pl1(v).unwrap_or(c.pl1_secteur),
+                    ("pl1_beast", v) => c.pl1_beast = parse_pl1(v).unwrap_or(c.pl1_beast),
                     _ => {}
                 }
             }
         }
         c
+    }
+
+    /// PL1 voulue pour ce mode (None : ne rien imposer, garder celle du micrologiciel).
+    pub fn pl1(&self, m: Mode) -> Option<u32> {
+        match m {
+            Mode::Silent => self.pl1_silent,
+            Mode::Secteur => self.pl1_secteur,
+            Mode::Beast => self.pl1_beast,
+        }
     }
 
     pub fn load(path: &str) -> Config {
@@ -454,6 +501,30 @@ mod tests {
         fn drop(&mut self) {
             let _ = fs::remove_dir_all(&self.dir);
         }
+    }
+
+    #[test]
+    fn limite_pl1_par_mode() {
+        let d = Config::default();
+        assert_eq!((d.pl1(Mode::Silent), d.pl1(Mode::Secteur), d.pl1(Mode::Beast)), (None, Some(PL1_SECTEUR_DEFAUT), None));
+        let c = Config::parse("pl1_secteur=usine\npl1_beast=45\npl1_silent=5\n");
+        assert_eq!((c.pl1(Mode::Silent), c.pl1(Mode::Secteur), c.pl1(Mode::Beast)), (Some(10), None, Some(45)));
+        let c = Config::parse("pl1_secteur=n'importe\npl1_beast=200\n");
+        assert_eq!((c.pl1(Mode::Secteur), c.pl1(Mode::Beast)), (Some(PL1_SECTEUR_DEFAUT), Some(90)));
+    }
+
+    #[test]
+    fn pl1_lue_reglee_et_publiee() {
+        let f = FakeSys::new("pl1");
+        f.z13_on_battery();
+        f.put("sys/class/powercap/intel-rapl:0/constraint_0_power_limit_uw", "60000000");
+        let root = f.sys().root().to_path_buf();
+        assert_eq!(rapl_pl1(&root), Some(60));
+        set_rapl_pl1(&root, 35).unwrap();
+        assert_eq!(std::fs::read_to_string(root.join("sys/class/powercap/intel-rapl:0/constraint_0_power_limit_uw")).unwrap(), "35000000");
+        let snap = f.sys().snapshot();
+        assert_eq!(snap.cpu_pl1_w, Some(35));
+        assert!(state_json(&snap, Mode::Secteur, false, Hint::Rien, 0).contains("\"cpu_pl1_w\":35"));
     }
 
     #[test]
@@ -599,7 +670,7 @@ mod tests {
     #[test]
     fn config() {
         let c = Config::parse("# commentaire\npoll_secs = 10\napply_profiles=non\nautre=1\n");
-        assert_eq!(c, Config { poll_secs: 10, apply_profiles: false });
+        assert_eq!(c, Config { poll_secs: 10, apply_profiles: false, ..Config::default() });
         assert_eq!(Config::parse("poll_secs=0").poll_secs, 1);
         assert_eq!(Config::parse("poll_secs=abc"), Config::default());
     }

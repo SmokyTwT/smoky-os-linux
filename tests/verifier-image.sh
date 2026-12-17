@@ -64,6 +64,7 @@ check "police Smoky Liquide installée"       bash -c 'fc-list : family | grep -
 check "police système Smoky Liquide Texte"   bash -c 'fc-list : family | grep -qx "Smoky Liquide Texte" && test -x /usr/libexec/smoky/police'
 check "polices Smoky Fumée (titres et texte)" bash -c 'fc-list : family | grep -qx "Smoky Fumée" && fc-list : family | grep -qx "Smoky Fumée Texte" && grep -q "^font=Smoky Fumée Texte," /etc/xdg/kdeglobals'
 check "titres comme la maquette (ChromeText en Unbounded)" bash -c 'grep -q "ChromeText" /usr/lib/smoky-ui/qml/Smoky/qmldir && grep -q "Unbounded" /usr/lib/smoky-ui/qml/Smoky/ChromeText.qml && cmp -s /usr/lib/smoky-ui/qml/Smoky/ChromeText.qml /usr/share/sddm/themes/smoky/ChromeText.qml'
+check "limite PL1 par mode (smokyd.conf : 35 W en SECTEUR)" grep -q "^pl1_secteur=35" /etc/smoky/smokyd.conf
 check "essai de chaleur (smoky-chaleur)" bash -c 'test -x /usr/bin/smoky-chaleur && grep -q -- "--charge" /usr/bin/smoky-chaleur'
 check "polices de la maquette (Inter, Unbounded)" bash -c 'fc-list : family | grep -qx Inter && fc-list : family | grep -qx Unbounded && grep -q "maquette)" /usr/libexec/smoky/police'
 check "noms d'applis en titre (nomAppli)"      bash -c 'for f in /usr/lib/smoky-planner/smoky_planner/main.qml /usr/lib/smoky-budget/smoky_budget/main.qml /usr/lib/smoky-campus/smoky_campus/main.qml /usr/lib/smoky-fichiers/smoky_fichiers/main.qml /usr/libexec/smoky-helper/main.qml; do grep -q "objectName: \"nomAppli\"" "$f" || exit 1; done; grep -q "class ChromeLabel" /usr/lib/smoky-notes/smoky_notes/main.py'

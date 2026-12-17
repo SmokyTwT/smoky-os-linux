@@ -3,6 +3,7 @@
 Système d'exploitation personnel pour **ASUS ROG Flow Z13 (GZ301ZE)** et **XG Mobile RTX 3080 (GC31S)**.
 Image Fedora atomique (bootc) avec KDE Plasma / KWin, pilote NVIDIA et SMOKY Helper.
 
+> Version 0.77 : PL1 du processeur à 35 W en SECTEUR (mesure : 49 W, 96 °C, bridé), réglable par mode dans smokyd.conf, réaffirmée par smokyd.
 > Version 0.76 : essai de chaleur normalisé (smoky-chaleur), puissance du processeur publiée par smokyd (RAPL), raison des limites ASUS illisibles.
 > Version 0.75 : mesure thermique de base (/usr/libexec/smoky/thermique, lecture seule) dans le diagnostic.
 > Version 0.74 : retour arrière plus déclenché à tort après une mise à jour remplacée ; Rotation et Écran visent l'écran du Z13 quand un écran externe est branché.

@@ -68,7 +68,7 @@
  {
   "id": "chaleur",
   "titre": "Essai de chaleur (30 s à fond)",
-  "comment": "Branché, en mode SECTEUR : ouvre Konsole et tape smoky-chaleur. Puis refais-le en BEAST. Les résultats vont dans le rapport.",
-  "depuis": "0.76"
+  "comment": "Branché, en mode SECTEUR : ouvre Konsole et tape smoky-chaleur (refais-le après la 0.77 : limite à 35 W). Puis en BEAST. Les résultats vont dans le rapport.",
+  "depuis": "0.77"
  }
 ]

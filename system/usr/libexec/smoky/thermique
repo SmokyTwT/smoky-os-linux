@@ -202,7 +202,7 @@ def historique(n=5) -> str:
         t, fq = m["temperature"], m["frequence_mhz"]
         lignes.append(f"{m.get('date', '?')[:16].replace('T', ' ')} · {m.get('mode') or '?'} · "
                       f"{t.get('max')} °C au plus chaud · {fq.get('moy')} MHz · "
-                      f"{m.get('puissance_w') if m.get('puissance_w') is not None else '?'} W · "
+                      f"{m.get('puissance_w') if m.get('puissance_w') is not None else '?'} W (limite {m['limites_w'].get('rapl_long') or '?'} W) · "
                       f"bridages {m['bridages'].get('paquet')}/{m['bridages'].get('coeurs')}")
     return "\n".join(lignes) or "aucun essai normalisé (lance « smoky-chaleur »)"
 

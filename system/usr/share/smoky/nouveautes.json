@@ -1,5 +1,11 @@
 [
   {
+    "version": "0.77",
+    "points": [
+      "Branché (SECTEUR), le processeur est limité à 35 W au lieu de 60 W : il chauffait à 96 °C et se bridait. Refais smoky-chaleur pour comparer."
+    ]
+  },
+  {
     "version": "0.76",
     "points": [
       "Nouvel essai de chaleur : tape smoky-chaleur dans Konsole. Le processeur tourne 30 s à fond, et le résultat va dans le rapport pour comparer avant et après un réglage.",

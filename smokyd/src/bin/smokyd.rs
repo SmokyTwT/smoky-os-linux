@@ -336,7 +336,7 @@ fn main() {
     }
 
     let once = args.iter().any(|a| a == "--once");
-    let conf = Config::load(CONF_FILE);
+    let conf = Config::load(&std::env::var("SMOKY_CONF").unwrap_or_else(|_| CONF_FILE.to_string()));
     let dir = run_dir();
     if let Err(e) = fs::create_dir_all(&dir) {
         log(&format!("impossible de créer {} : {}", dir.display(), e));
@@ -363,6 +363,12 @@ fn main() {
     let mut last_hint = Hint::Rien;
     let mut charge_warned = false;
     let t_depart = Instant::now();
+    // PL1 trouvée juste avant que SMOKY ne la change, gardée dans /run (tmpfs : oubliée au redémarrage,
+    // comme le réglage lui-même). On la rend une seule fois en quittant un mode réglé ; les modes « usine »
+    // ne réaffirment rien (le micrologiciel peut avoir sa propre valeur sur batterie : on n'y touche pas).
+    let avant_path = dir.join("pl1_avant");
+    let mut pl1_avant: Option<u32> = fs::read_to_string(&avant_path).ok().and_then(|t| t.trim().parse().ok());
+    let mut pl1_echec_signale = false;
     let mut rapl_prec: Option<(u64, f64)> = None;
 
     loop {
@@ -427,6 +433,44 @@ fn main() {
                         }
                     }
                 }
+            }
+        }
+
+        // Limite longue du processeur selon le mode (réaffirmée : le micrologiciel la remet parfois)
+        if conf.apply_profiles && !once && snap.cpu_pl1_w.is_some() {
+            let (cible, rendre) = match (conf.pl1(mode), pl1_avant) {
+                (Some(w), _) => (Some(w), false),
+                (None, Some(w)) => (Some(w), true),
+                (None, None) => (None, false),
+            };
+            if let Some(cible) = cible.filter(|c| snap.cpu_pl1_w != Some(*c)) {
+                if !rendre && pl1_avant.is_none() {
+                    pl1_avant = snap.cpu_pl1_w;
+                    let _ = write_atomic(&avant_path, &format!("{}\n", snap.cpu_pl1_w.unwrap_or(0)));
+                }
+                match smokyd::set_rapl_pl1(&root, cible) {
+                    Ok(()) => {
+                        log(&format!(
+                            "limite processeur (PL1) : {} W en {}{} (trouvée à {} W)",
+                            cible,
+                            mode.name(),
+                            if rendre { ", valeur d'avant SMOKY rendue" } else { "" },
+                            snap.cpu_pl1_w.unwrap_or(0)
+                        ));
+                        snap.cpu_pl1_w = Some(cible);
+                        pl1_echec_signale = false;
+                    }
+                    Err(e) => {
+                        if !pl1_echec_signale {
+                            log(&format!("limite processeur (PL1) : impossible de régler {} W : {}", cible, e));
+                            pl1_echec_signale = true;
+                        }
+                    }
+                }
+            }
+            if rendre && snap.cpu_pl1_w == cible {
+                pl1_avant = None;
+                let _ = fs::remove_file(&avant_path);
             }
         }
 
