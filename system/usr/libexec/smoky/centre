@@ -4,6 +4,7 @@
     centre etat            JSON : Wi-Fi, Bluetooth, luminosité, fréquence d'écran
     centre wifi on|off     NetworkManager (nmcli)
     centre bt on|off       BlueZ (bluetoothctl ; rfkill débloqué si besoin)
+    centre son <0-100>     volume de la sortie son par défaut (PipeWire, wpctl ; 0 = coupé)
     centre lum <0-100>     luminosité de l'écran via logind (autorisé pour l'utilisateur de la session)
     centre hz <n>          fréquence d'écran (même code que SMOKY Helper : smoky-helper --taux)
     centre tourner [sens]  tourne l'écran d'un quart de tour (ou vers paysage|portrait|inverse|portrait-inverse) ;
@@ -13,6 +14,7 @@
 import glob
 import json
 import os
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -105,9 +107,18 @@ def rotation_suivante(actuelle):
     return ROTATIONS[(i + 1) % len(ROTATIONS)][1]
 
 
+def son():
+    """« Volume: 0.45 [MUTED] » → présent, % et coupé (wpctl, sortie par défaut)."""
+    rc, out = run(["wpctl", "get-volume", "@DEFAULT_AUDIO_SINK@"])
+    m = re.search(r"Volume:\s*([0-9.]+)", out or "") if rc == 0 else None
+    if not m:
+        return {"present": False, "pct": 0, "muted": False}
+    return {"present": True, "pct": round(float(m[1]) * 100), "muted": "MUTED" in out}
+
+
 def etat():
     name, cur, mx = backlight()
-    return {"wifi": wifi(), "bt": bluetooth(), "screen": screen(),
+    return {"wifi": wifi(), "bt": bluetooth(), "screen": screen(), "sound": son(),
             "brightness": {"present": bool(name), "pct": round(cur * 100 / mx) if mx else 0}}
 
 
@@ -122,6 +133,10 @@ def main(argv):
         if arg == "on":
             run(["rfkill", "unblock", "bluetooth"])
         rc, _ = run(["bluetoothctl", "power", arg])
+    elif cmd == "son" and arg.isdigit():
+        v = min(100, int(arg))
+        rc, _ = run(["wpctl", "set-volume", "-l", "1.0", "@DEFAULT_AUDIO_SINK@", f"{v / 100:.2f}"])
+        run(["wpctl", "set-mute", "@DEFAULT_AUDIO_SINK@", "1" if v == 0 else "0"])
     elif cmd == "lum" and arg.isdigit():
         name, _, mx = backlight()
         if not name:

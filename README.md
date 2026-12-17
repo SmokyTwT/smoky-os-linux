@@ -3,6 +3,7 @@
 Système d'exploitation personnel pour **ASUS ROG Flow Z13 (GZ301ZE)** et **XG Mobile RTX 3080 (GC31S)**.
 Image Fedora atomique (bootc) avec KDE Plasma / KWin, pilote NVIDIA et SMOKY Helper.
 
+> Version 0.81 : barre du haut identique à la maquette (script Plasma v2), son dans le centre de contrôle.
 > Version 0.80 : retrait de Bazzite : détection ciblée (os-release dans le déploiement ostree, sous-volumes), refus explicite.
 > Version 0.79 : smoky-retirer-bazzite (simulation par défaut, vérifications, confirmation tapée, btrfs device add) ; initrd vérifié pour un btrfs sur plusieurs partitions.
 > Version 0.78 : smoky-chaleur dure 3 × la fenêtre de PL1 ; fenêtre, activation et limite MMIO du micrologiciel dans le rapport.

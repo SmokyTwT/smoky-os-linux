@@ -21,8 +21,11 @@ def ecran(rotation, avec_externe=False):
 
 
 class Rotation(unittest.TestCase):
-    def lancer(self, rotation, *args, avec_externe=False):
+    def lancer(self, rotation, *args, avec_externe=False, volume="Volume: 0.45"):
         d = Path(tempfile.mkdtemp())
+        w = d / "wpctl"
+        w.write_text(f'#!/bin/sh\nif [ "$1" = get-volume ]; then echo "{volume}"; else echo "wpctl $*" >> {d}/log; fi\n')
+        w.chmod(0o755)
         (d / "ecran.json").write_text(json.dumps(ecran(rotation, avec_externe)))
         k = d / "kscreen-doctor"
         k.write_text(f'#!/bin/sh\nif [ "$1" = -j ]; then cat {d}/ecran.json; else echo "$@" >> {d}/log; fi\n')
@@ -43,6 +46,18 @@ class Rotation(unittest.TestCase):
         self.assertEqual(log, "output.eDP-1.rotation.left")
         r, _ = self.lancer(1, "etat", avec_externe=True)
         self.assertEqual(json.loads(r.stdout)["screen"]["output"], "eDP-1")
+
+    def test_son_dans_l_etat(self):
+        r, _ = self.lancer(1, "etat")
+        self.assertEqual(json.loads(r.stdout)["sound"], {"present": True, "pct": 45, "muted": False})
+        r, _ = self.lancer(1, "etat", volume="Volume: 0.30 [MUTED]")
+        self.assertEqual(json.loads(r.stdout)["sound"], {"present": True, "pct": 30, "muted": True})
+
+    def test_son_reglage_et_coupure(self):
+        r, log = self.lancer(1, "son", "70")
+        self.assertEqual(log.splitlines(), ["wpctl set-volume -l 1.0 @DEFAULT_AUDIO_SINK@ 0.70", "wpctl set-mute @DEFAULT_AUDIO_SINK@ 0"])
+        r, log = self.lancer(1, "son", "0")
+        self.assertIn("wpctl set-mute @DEFAULT_AUDIO_SINK@ 1", log)
 
     def test_sens_explicite(self):
         r, log = self.lancer(2, "tourner", "paysage")

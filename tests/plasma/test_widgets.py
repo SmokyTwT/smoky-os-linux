@@ -24,7 +24,8 @@ GPU = {"name": "RTX 3080", "temp": 62, "power": 148, "clock": 1710, "util": 92, 
 TOP = [{"name": "Navigateur", "val": "12 %"}, {"name": "SMOKY Notes", "val": "3,1 %"}]
 CENTRE = {"wifi": {"present": True, "on": True, "ssid": "eduroam"}, "bt": {"present": True, "on": True, "device": "Clavier"},
           "screen": {"present": True, "output": "eDP-1", "hz": 120, "rates": [60, 120],
-                     "rotation": 1, "orientation": "paysage"}, "brightness": {"present": True, "pct": 55}}
+                     "rotation": 1, "orientation": "paysage"}, "brightness": {"present": True, "pct": 55},
+          "sound": {"present": True, "pct": 40, "muted": False}}
 today = datetime.now().replace(second=0, microsecond=0)
 PLANNER = {"sessions": [
     {"title": "TD Allemand", "kind": "TD", "start": (today + timedelta(hours=1)).strftime("%Y-%m-%dT%H:%M"),
@@ -133,7 +134,7 @@ class Widgets(unittest.TestCase):
         self.assertEqual(r.property("battery"), "Secteur · 100 %")
 
     def test_centre_de_controle(self):
-        v = self.check("org.smoky.centre", "desktop", 340, 520, "centre")
+        v = self.check("org.smoky.centre", "desktop", 340, 600, "centre")
         r = v.rootObject()
         QTest.qWait(150)
         for label, cmd in (("80 %", "smokyctl charge 80"), ("Wi-Fi", "/usr/libexec/smoky/centre wifi off"),
@@ -146,6 +147,15 @@ class Widgets(unittest.TestCase):
             QTest.qWait(60)
             self.assertIn(cmd, v._log.calls)
         self.assertIsNotNone(find_text(r, "Retirer le XG Mobile en sécurité"))
+        # son (le Wi-Fi seul reste dans la barre, comme la maquette) : toucher au milieu → ~50 %
+        from PySide6.QtQuick import QQuickItem
+        piste = r.findChild(QQuickItem, "pisteSon")
+        self.assertIsNotNone(piste)
+        self.assertTrue(piste.isVisible())
+        c = piste.mapToScene(QPointF(piste.width() / 2, piste.height() / 2))
+        QTest.mouseClick(v, Qt.LeftButton, Qt.NoModifier, c.toPoint())
+        QTest.qWait(60)
+        self.assertTrue(any(x.startswith("/usr/libexec/smoky/centre son ") for x in v._log.calls), v._log.calls)
 
     def test_logo_smoky_ouvre_le_menu(self):
         v = self.check("org.smoky.logo", "panel", 120, 38, "logo")

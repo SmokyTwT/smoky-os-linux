@@ -15,6 +15,7 @@ PlasmoidItem {
     property var cc: ({})          // centre etat
     property string note: ""
     property real pendingLum: -1
+    property real pendingSon: -1
     readonly property bool beast: st.mode === "BEAST"
     readonly property var hp: st.helper ? st.helper : ({})
     readonly property color accent: beast ? Theme.ember : Theme.glacier
@@ -23,7 +24,7 @@ PlasmoidItem {
 
     preferredRepresentation: compactRepresentation
     toolTipMainText: "Centre de contrôle"
-    toolTipSubText: "Wi-Fi, Bluetooth, mode, écran, luminosité"
+    toolTipSubText: "Wi-Fi, Bluetooth, mode, écran, son, luminosité"
 
     P5Support.DataSource {
         engine: "executable"
@@ -156,6 +157,45 @@ PlasmoidItem {
                     readonly property var s: root.cc.screen || ({})
                     detail: !s.present ? "…" : (s.orientation || "paysage") + " · toucher pour tourner"
                     onTapped: if (s.present) root.run("/usr/libexec/smoky/centre tourner")
+                }
+            }
+
+            // son : glisser au doigt (le Wi-Fi seul reste dans la barre, comme la maquette)
+            Rectangle {
+                Layout.fillWidth: true
+                visible: (root.cc.sound || {}).present === true
+                implicitHeight: 64; radius: 14
+                color: Theme.alpha("#FFFFFF", 0.06)
+                ColumnLayout {
+                    anchors.fill: parent; anchors.margins: 12; spacing: 8
+                    Text {
+                        text: "Son" + (((root.cc.sound || {}).muted && root.pendingSon < 0) ? " · coupé" : "")
+                        color: "#A4A4AC"; font.family: Theme.text; font.pixelSize: 12
+                    }
+                    Rectangle {
+                        id: pisteSon
+                        objectName: "pisteSon"
+                        Layout.fillWidth: true; height: 22; radius: 11
+                        color: Theme.alpha("#FFFFFF", 0.08); clip: true
+                        readonly property real pct: root.pendingSon >= 0 ? root.pendingSon : ((root.cc.sound || {}).muted ? 0 : ((root.cc.sound || {}).pct || 0))
+                        Rectangle {
+                            width: Math.max(22, parent.width * pisteSon.pct / 100); height: parent.height; radius: 11
+                            gradient: Gradient { orientation: Gradient.Horizontal
+                                GradientStop { position: 0; color: "#6A6A72" } GradientStop { position: 1; color: "#F2F2F4" } }
+                        }
+                        MouseArea {
+                            anchors.fill: parent
+                            preventStealing: true
+                            function setAt(x) { root.pendingSon = Math.round(Math.max(0, Math.min(100, x / width * 100))) }
+                            onPressed: (m) => setAt(m.x)
+                            onPositionChanged: (m) => { setAt(m.x); sonApply.restart() }
+                            onReleased: { sonApply.stop(); root.run("/usr/libexec/smoky/centre son " + root.pendingSon); sonReset.restart() }
+                        }
+                        Timer { id: sonApply; interval: 120; onTriggered: actions.connectSource("/usr/libexec/smoky/centre son " + root.pendingSon) }
+                        Timer { id: sonReset; interval: 1500; onTriggered: root.pendingSon = -1 }
+                        Accessible.role: Accessible.Slider
+                        Accessible.name: "Son " + Math.round(pisteSon.pct) + " %"
+                    }
                 }
             }
 

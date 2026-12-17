@@ -1,5 +1,12 @@
 [
   {
+    "version": "0.81",
+    "points": [
+      "La barre du haut reprend exactement la maquette : logo, menu, pastille du mode, Wi-Fi seul et date discrète.",
+      "Le son se règle dans le centre de contrôle, à côté de la luminosité."
+    ]
+  },
+  {
     "version": "0.80",
     "points": [
       "smoky-retirer-bazzite reconnaît Bazzite là où il est vraiment rangé, et dit ce qu'il a trouvé quand il refuse."
