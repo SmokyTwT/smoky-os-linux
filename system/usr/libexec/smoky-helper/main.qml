@@ -252,7 +252,10 @@ ApplicationWindow {
                     }
                     RowLayout {
                         Layout.fillWidth: true; Layout.topMargin: 4
-                        Stat { label: "Consommation"; value: win.bat.watts !== null && win.bat.watts !== undefined ? win.fr(win.bat.watts, 1) + " W" : "—" }
+                        // sur secteur la batterie ne mesure rien (0 W) : ce que tire le processeur (RAPL, smokyd)
+                        Stat { label: win.st.on_ac ? "Puissance CPU" : "Consommation"
+                               value: win.st.on_ac ? (win.st.cpu_watts !== null && win.st.cpu_watts !== undefined ? win.fr(win.st.cpu_watts, 1) + " W" : "—")
+                                                   : (win.bat.watts > 0 ? win.fr(win.bat.watts, 1) + " W" : "—") }
                         Stat { label: "Processeur"; value: win.st.cpu_temp_c !== null && win.st.cpu_temp_c !== undefined ? win.st.cpu_temp_c + " °C" : "—" }
                         Stat { label: "Fréquence"; value: win.st.cpu_mhz ? win.fr(win.st.cpu_mhz / 1000, 1) + " GHz" : "—" }
                     }

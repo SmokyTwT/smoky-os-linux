@@ -1,5 +1,12 @@
 [
   {
+    "version": "0.83",
+    "points": [
+      "Le widget Énergie tient dans son cadre : les boutons de mode ne débordent plus et sont plus grands au doigt.",
+      "Sur secteur, le widget et SMOKY Helper affichent la puissance du processeur au lieu de « 0,0 W »."
+    ]
+  },
+  {
     "version": "0.82",
     "points": [
       "Nouveau fond par défaut : chrome liquide sombre. En BEAST, sa version plus vive s'affiche toute seule.",

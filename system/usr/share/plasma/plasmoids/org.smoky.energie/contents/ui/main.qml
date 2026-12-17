@@ -15,6 +15,7 @@ PlasmoidItem {
     property var st: ({})
     property var stats: ({})
     property string pendingProfile: ""
+    property real contentHeight: 0    // hauteur dont le contenu a besoin (marges comprises), pour les tests
     readonly property bool online: st.mode !== undefined
     readonly property string mode: st.mode ? st.mode : "—"
     readonly property bool beast: mode === "BEAST"
@@ -46,7 +47,10 @@ PlasmoidItem {
            { label: "VRAM", value: g && has(g.mem_used) ? fr(g.mem_used / 1024, 1) + " / " + Math.round(g.mem_total / 1024) + " Go" : "—" },
            { label: "CPU", value: st.cpu_mhz ? fr(st.cpu_mhz / 1000, 1) + " GHz" : "—" },
            { label: "Ventilateurs", value: fans() }]
-        : [{ label: "Consommation", value: has(bat.watts) ? fr(bat.watts, 1) + " W" : "—" },
+        : [st.on_ac
+              // sur secteur la batterie ne mesure rien (0 W) : on montre ce que tire le processeur (RAPL, smokyd)
+              ? { label: "Puissance CPU", value: has(st.cpu_watts) ? fr(st.cpu_watts, 1) + " W" : "—" }
+              : { label: "Consommation", value: has(bat.watts) && bat.watts > 0 ? fr(bat.watts, 1) + " W" : "—" },
            { label: "CPU", value: has(st.cpu_temp_c) ? st.cpu_temp_c + " °C" : "—" },
            { label: "Fréquence", value: st.cpu_mhz ? fr(st.cpu_mhz / 1000, 1) + " GHz" : "—" },
            { label: "dGPU", value: dgpu() }]
@@ -87,15 +91,21 @@ PlasmoidItem {
     Timer { id: settle; interval: 4000; onTriggered: root.pendingProfile = "" }
 
     fullRepresentation: Item {
+        id: panneau
+        readonly property int marge: 18
+        // Plasma ne réduit jamais le panneau sous ce dont le contenu a besoin (avant : 380 fixe, la rangée de modes débordait)
         Layout.minimumWidth: 280
-        Layout.minimumHeight: 380
+        Layout.minimumHeight: col.implicitHeight + 2 * marge
         Layout.preferredWidth: 300
-        Layout.preferredHeight: 440
+        Layout.preferredHeight: col.implicitHeight + 2 * marge
+        clip: true
+        Binding { target: root; property: "contentHeight"; value: col.implicitHeight + 2 * panneau.marge }
 
         ColumnLayout {
+            id: col
             anchors.fill: parent
-            anchors.margins: 20
-            spacing: 14
+            anchors.margins: panneau.marge
+            spacing: 10
 
             RowLayout {
                 Layout.fillWidth: true
@@ -113,7 +123,7 @@ PlasmoidItem {
 
             RowLayout {
                 spacing: 10
-                ChromeText { text: root.bigValue; pixelSize: 46; warm: root.beast }
+                ChromeText { text: root.bigValue; pixelSize: 42; warm: root.beast }
                 Text {
                     Layout.alignment: Qt.AlignVCenter
                     Layout.fillWidth: true
@@ -133,13 +143,13 @@ PlasmoidItem {
 
             GridLayout {
                 Layout.fillWidth: true
-                columns: 2; columnSpacing: 10; rowSpacing: 10
+                columns: 2; columnSpacing: 8; rowSpacing: 8
                 Repeater {
                     model: root.tiles
                     delegate: Rectangle {
                         required property var modelData
                         Layout.fillWidth: true; Layout.preferredWidth: 10
-                        implicitHeight: 56; radius: 12
+                        implicitHeight: 50; radius: 12
                         color: Theme.alpha("#FFFFFF", 0.05)
                         clip: true
                         Column {
@@ -151,23 +161,27 @@ PlasmoidItem {
                 }
             }
 
-            Text {
-                text: root.beast ? "CHARGE GPU" : "LES PLUS GOURMANDES"
-                color: "#8E8E96"; font.family: Theme.text; font.pixelSize: 11; font.letterSpacing: 0.7
-            }
-            Repeater {
-                model: root.list
-                delegate: RowLayout {
-                    required property var modelData
-                    Layout.fillWidth: true
-                    Text { Layout.fillWidth: true; text: modelData.name; color: Theme.ink; font.family: Theme.text; font.pixelSize: 13; elide: Text.ElideRight }
-                    Text { text: modelData.val; color: "#A4A4AC"; font.family: Theme.text; font.pixelSize: 13 }
+            ColumnLayout {      // liste serrée : l'espacement du panneau entre chaque ligne la faisait déborder
+                Layout.fillWidth: true
+                spacing: 5
+                Text {
+                    text: root.beast ? "CHARGE GPU" : "LES PLUS GOURMANDES"
+                    color: "#8E8E96"; font.family: Theme.text; font.pixelSize: 11; font.letterSpacing: 0.7
                 }
-            }
-            Text {
-                visible: root.list.length === 0
-                text: root.beast ? "Aucune appli sur la RTX 3080" : "Mesure en cours…"
-                color: Theme.faint; font.family: Theme.text; font.pixelSize: 13
+                Repeater {
+                    model: root.list
+                    delegate: RowLayout {
+                        required property var modelData
+                        Layout.fillWidth: true
+                        Text { Layout.fillWidth: true; text: modelData.name; color: Theme.ink; font.family: Theme.text; font.pixelSize: 13; elide: Text.ElideRight }
+                        Text { text: modelData.val; color: "#A4A4AC"; font.family: Theme.text; font.pixelSize: 13 }
+                    }
+                }
+                Text {
+                    visible: root.list.length === 0
+                    text: root.beast ? "Aucune appli sur la RTX 3080" : "Mesure en cours…"
+                    color: Theme.faint; font.family: Theme.text; font.pixelSize: 13
+                }
             }
 
             Item { Layout.fillHeight: true }
@@ -184,12 +198,12 @@ PlasmoidItem {
                         readonly property bool on: root.profile === modelData.k
                         readonly property color tint: modelData.k === "beast" ? Theme.ember : Theme.glacier
                         Layout.fillWidth: true; Layout.preferredWidth: 10
-                        implicitHeight: 34; radius: 11
-                        color: on ? Theme.alpha(tint, 0.18) : (tap.pressed ? Theme.strokeStrong : Theme.alpha("#FFFFFF", 0.06))
-                        border.color: on ? tint : Theme.alpha("#FFFFFF", 0.10)
+                        implicitHeight: 44; radius: 12      // cible tactile de 44 px (règle du projet)
+                        color: on ? Theme.alpha(tint, 0.18) : (tap.pressed ? Theme.strokeStrong : Theme.alpha("#FFFFFF", 0.07))
+                        border.color: on ? tint : Theme.alpha("#FFFFFF", 0.14)
                         border.width: on ? 1.5 : 1
                         Behavior on color { ColorAnimation { duration: Theme.fast } }
-                        Text { anchors.centerIn: parent; text: modelData.t; color: Theme.ink; font.family: Theme.text; font.pixelSize: 12; font.weight: on ? Font.Bold : Font.Normal }
+                        Text { anchors.centerIn: parent; text: modelData.t; color: Theme.ink; font.family: Theme.text; font.pixelSize: 13; font.weight: on ? Font.DemiBold : Font.Normal }
                         MouseArea { id: tap; anchors.fill: parent; onClicked: root.setProfile(modelData.k) }
                         Accessible.role: Accessible.RadioButton
                         Accessible.name: "Mode " + modelData.t

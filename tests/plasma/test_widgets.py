@@ -21,7 +21,7 @@ STATE = {"mode": "BEAST", "on_ac": True, "battery": {"percent": 100, "watts": No
          "helper": {"profile": "auto", "gpu_current": "xg", "charge_limit": 60, "fans": "perf"}}
 GPU = {"name": "RTX 3080", "temp": 62, "power": 148, "clock": 1710, "util": 92, "mem_used": 6246, "mem_total": 16384,
        "procs": [{"name": "Steam", "val": "5,2 Go"}, {"name": "Navigateur", "val": "310 Mo"}]}
-TOP = [{"name": "Navigateur", "val": "12 %"}, {"name": "SMOKY Notes", "val": "3,1 %"}]
+TOP = [{"name": "Affichage (KWin)", "val": "1,4 %"}, {"name": "SMOKY Helper", "val": "0,6 %"}, {"name": "Navigateur", "val": "0,4 %"}]
 CENTRE = {"wifi": {"present": True, "on": True, "ssid": "eduroam"}, "bt": {"present": True, "on": True, "device": "Clavier"},
           "screen": {"present": True, "output": "eDP-1", "hz": 120, "rates": [60, 120],
                      "rotation": 1, "orientation": "paysage"}, "brightness": {"present": True, "pct": 55},
@@ -125,6 +125,40 @@ class Widgets(unittest.TestCase):
         QTest.qWait(60)
         self.assertIn("smokyctl profil silent", v._log.calls)
         self.assertEqual(v.rootObject().property("profile"), "silent")
+
+    def test_energie_tient_dans_le_widget(self):
+        """Capture du 17 déc. : la rangée de modes débordait sous le panneau (secteur, 3 applis gourmandes)."""
+        global STATE
+        old = STATE
+        STATE = dict(old, mode="SECTEUR", cpu_watts=4.7, battery={"percent": 59, "watts": 0.0, "minutes_left": None},
+                     helper=dict(old["helper"], gpu_current="eco"))
+        try:
+            for w, h in ((300, 420), (368, 430)):
+                v, errors = load("org.smoky.energie", "desktop", w, h)
+                r = v.rootObject()
+                self.assertLessEqual(r.property("contentHeight"), h, f"{w}×{h}")
+                for nom in ("Auto", "Silent", "Équilibré", "Beast"):
+                    t = find_text(r, nom)
+                    bouton = t.parentItem()
+                    bas = bouton.mapToScene(QPointF(0, bouton.height())).y()
+                    self.assertLessEqual(bas, h - 12, f"{nom} déborde ({w}×{h})")
+                    self.assertGreaterEqual(bouton.height(), 44, "cible tactile")
+                self.assertIsNotNone(find_text(r, "Puissance CPU"))
+                self.assertIsNotNone(find_text(r, "4,7 W"))
+                self.assertIsNone(find_text(r, "0,0 W"))
+        finally:
+            STATE = old
+
+    def test_energie_batterie_affiche_la_conso(self):
+        global STATE
+        old = STATE
+        STATE = dict(old, mode="SILENT", on_ac=False, cpu_watts=3.1, battery={"percent": 78, "watts": 7.8, "minutes_left": 400})
+        try:
+            v, errors = load("org.smoky.energie", "desktop", 300, 430)
+            self.assertIsNotNone(find_text(v.rootObject(), "7,8 W"))
+            self.assertIsNotNone(find_text(v.rootObject(), "Consommation"))
+        finally:
+            STATE = old
 
     def test_barre_pastille_mesure_batterie(self):
         v, errors = load("org.smoky.mode", "panel", 520, 38)

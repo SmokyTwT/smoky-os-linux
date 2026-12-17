@@ -95,6 +95,9 @@ rapport() {
   ligne "thème Plasma (v0.53 : braise en BEAST)" "$(kr --file plasmarc --group Theme --key name || echo '?')"
   ligne "thème d'icônes (v0.73 : icônes de la maquette)" "$(kr --file kdeglobals --group Icons --key Theme || echo '?')"
   fv=$(kr --file kscreenlockerrc --group Greeter --group Wallpaper --group org.kde.image --group General --key Image | sed 's#.*/wallpapers/##')
+  fb=$(awk '/^\[/{w=($0 ~ /\[Wallpaper\]\[org\.kde\.image\]\[General\]$/)} w && /^Image=/{sub(/^Image=/,""); sub(/.*\/wallpapers\//,""); print}' \
+        "${XDG_CONFIG_HOME:-$HOME/.config}/plasma-org.kde.plasma.desktop-appletsrc" 2>/dev/null | sort -u | paste -sd' ')
+  ligne "fond du bureau (v0.82 : chrome liquide)" "${fb:-?}$( [ -e "${XDG_CONFIG_HOME:-$HOME/.config}/smoky/fond-liquide-v1" ] && echo ' · passage au liquide fait' )"
   ligne "fond de verrouillage (v0.63)" "${fv:-? (réglage du système : Smoky)}"
   ligne "animations (v0.60)" "$(/usr/libexec/smoky/animations etat 2>/dev/null || echo '?') · facteur KDE : $(kr --file kdeglobals --group KDE --key AnimationDurationFactor)"
   ligne "Nouveautés lues jusqu'à (v0.50)" "$(cat "${XDG_CONFIG_HOME:-$HOME/.config}/smoky/nouveautes-vues" 2>/dev/null || echo 'jamais')"
