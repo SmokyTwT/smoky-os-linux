@@ -3,6 +3,7 @@
 Système d'exploitation personnel pour **ASUS ROG Flow Z13 (GZ301ZE)** et **XG Mobile RTX 3080 (GC31S)**.
 Image Fedora atomique (bootc) avec KDE Plasma / KWin, pilote NVIDIA et SMOKY Helper.
 
+> Version 0.79 : smoky-retirer-bazzite (simulation par défaut, vérifications, confirmation tapée, btrfs device add) ; initrd vérifié pour un btrfs sur plusieurs partitions.
 > Version 0.78 : smoky-chaleur dure 3 × la fenêtre de PL1 ; fenêtre, activation et limite MMIO du micrologiciel dans le rapport.
 > Version 0.77 : PL1 du processeur à 35 W en SECTEUR (mesure : 49 W, 96 °C, bridé), réglable par mode dans smokyd.conf, réaffirmée par smokyd ; Prism (téléchargements) installé.
 > Version 0.76 : essai de chaleur normalisé (smoky-chaleur), puissance du processeur publiée par smokyd (RAPL), raison des limites ASUS illisibles.

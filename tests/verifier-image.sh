@@ -366,6 +366,19 @@ if [[ -d /tests/veille ]]; then
 fi
 rm -rf "$tmp"
 
+# Retrait de Bazzite : outil, sgdisk, tests sur faux disque
+check "retrait de Bazzite (outil + sgdisk + partx)" bash -c 'test -x /usr/bin/smoky-retirer-bazzite && test -x /usr/libexec/smoky/retirer-bazzite && command -v sgdisk >/dev/null && command -v partx >/dev/null && command -v efibootmgr >/dev/null'
+tmp=$(mktemp -d)
+if [[ -d /tests/retrait ]]; then
+  if (cd "$tmp" && SMOKY_RETRAIT_SCRIPT=/usr/libexec/smoky/retirer-bazzite PYTHONDONTWRITEBYTECODE=1 \
+        timeout 60 python3 -m unittest discover -s /tests/retrait) >"$tmp/log" 2>&1; then
+    ok "retrait de Bazzite : $(grep -o 'Ran [0-9]* tests' "$tmp/log")"
+  else
+    ko "retrait de Bazzite : tests"; tail -20 "$tmp/log"
+  fi
+fi
+rm -rf "$tmp"
+
 # Mesure thermique en lecture seule (base avant tout réglage)
 tmp=$(mktemp -d)
 if [[ -d /tests/thermique ]]; then

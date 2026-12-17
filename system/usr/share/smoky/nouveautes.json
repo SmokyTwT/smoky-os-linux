@@ -1,5 +1,11 @@
 [
   {
+    "version": "0.79",
+    "points": [
+      "Nouvel outil smoky-retirer-bazzite : supprime Bazzite et ajoute sa place au stockage de SMOKY. Sans option, il montre seulement ce qu'il ferait."
+    ]
+  },
+  {
     "version": "0.78",
     "points": [
       "smoky-chaleur dure assez longtemps pour que la limite de puissance agisse (jusqu'à 3 min), et le rapport affiche le délai de cette limite."

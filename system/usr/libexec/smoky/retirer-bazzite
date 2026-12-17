@@ -1,0 +1,223 @@
+#!/usr/bin/python3
+"""SMOKY OS — retirer Bazzite et donner sa place au stockage de SMOKY (un seul grand espace).
+
+    sudo smoky-retirer-bazzite                 SIMULATION : vérifie tout et affiche le plan, ne change rien
+    sudo smoky-retirer-bazzite --pour-de-vrai  fait le plan, après la phrase de confirmation tapée à la main
+
+Ce que fait le plan (seulement si TOUTES les vérifications passent) :
+  1. retire du micrologiciel les entrées de démarrage qui pointent vers la partition EFI de Bazzite ;
+  2. efface les signatures puis supprime les 3 partitions de Bazzite (EFI, /boot, système btrfs) ;
+  3. crée une seule partition dans la place libérée par /boot + système de Bazzite (elles se suivent) ;
+  4. l'ajoute au système de fichiers btrfs de SMOKY (« btrfs device add » sur /var, sans démonter ni redémarrer) :
+     /var, /home, les jeux… voient tout de suite ~800 Go de plus. Rien n'est déplacé.
+
+Vérifications (refus au moindre doute) : lancé en root ; disque de SMOKY trouvé ; exactement une partition
+EFI, une /boot et une btrfs de Bazzite, aucune montée ni utilisée par SMOKY ; le système btrfs contient bien
+Bazzite (lecture seule) ; le démarrage en cours ne passe pas par l'EFI de Bazzite ; l'image de démarrage de
+SMOKY sait réunir un btrfs sur plusieurs partitions ; /boot et système de Bazzite se suivent sur le disque.
+Irréversible pour Bazzite : sauvegarder avant. SMOKY, lui, n'est pas touché.
+"""
+import json
+import os
+import re
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+SYS = os.environ.get("SMOKY_SYSFS_ROOT", "")
+TEST = os.environ.get("SMOKY_RETRAIT_TEST") == "1"            # tests : pas de contrôle root, montages simulés
+FAUX_MONTAGES = os.environ.get("SMOKY_RETRAIT_FAUX_MONTAGES")
+PHRASE = "SUPPRIMER BAZZITE"
+# /var : même btrfs que /sysroot, mais monté en écriture (/sysroot est en lecture seule sur une image ostree,
+# et « btrfs device add » a besoin d'un point de montage en écriture)
+RACINE_SMOKY = os.environ.get("SMOKY_RETRAIT_RACINE", "/var")
+
+
+class Refus(Exception):
+    pass
+
+
+def run(cmd, check=True):
+    r = subprocess.run(cmd, capture_output=True, text=True)
+    if check and r.returncode != 0:
+        raise Refus(f"« {' '.join(cmd)} » a échoué : {(r.stderr or r.stdout).strip()}")
+    return r.stdout
+
+
+def parties():
+    """Partitions du disque de SMOKY : nom, type, étiquette, taille, montage, PARTUUID, début et taille (secteurs)."""
+    src = run(["findmnt", "-n", "-o", "SOURCE", RACINE_SMOKY]).strip()
+    src = re.sub(r"\[.*\]$", "", src)                         # /dev/nvme0n1p6[/root00] → /dev/nvme0n1p6
+    if not src.startswith("/dev/"):
+        raise Refus(f"partition de SMOKY introuvable (findmnt {RACINE_SMOKY} : « {src} »)")
+    disque = run(["lsblk", "-n", "-d", "-o", "PKNAME", src]).strip()
+    if not disque:
+        raise Refus(f"disque de {src} introuvable")
+    arbre = json.loads(run(["lsblk", "-J", "-b", "-o", "NAME,FSTYPE,LABEL,SIZE,MOUNTPOINTS,PARTUUID", f"/dev/{disque}"]))
+    liste = []
+    for p in arbre["blockdevices"][0].get("children", []):
+        nom = p["name"]
+        try:
+            debut = int(Path(f"{SYS}/sys/class/block/{nom}/start").read_text())
+            secteurs = int(Path(f"{SYS}/sys/class/block/{nom}/size").read_text())
+            numero = int(Path(f"{SYS}/sys/class/block/{nom}/partition").read_text())
+        except (OSError, ValueError):
+            raise Refus(f"position de {nom} sur le disque illisible")
+        liste.append({"nom": nom, "numero": numero, "fs": p.get("fstype"), "label": p.get("label"),
+                      "octets": int(p.get("size") or 0), "montages": [m for m in (p.get("mountpoints") or []) if m],
+                      "partuuid": (p.get("partuuid") or "").lower(), "debut": debut, "secteurs": secteurs})
+    return disque, src[len("/dev/"):], sorted(liste, key=lambda x: x["debut"])
+
+
+def examiner(p):
+    """Contenu d'une partition en lecture seule : liste de noms de fichiers utiles pour la reconnaître."""
+    if FAUX_MONTAGES:
+        d = Path(FAUX_MONTAGES) / p["nom"]
+        return [str(x.relative_to(d)) for x in d.rglob("*")] if d.exists() else []
+    with tempfile.TemporaryDirectory(prefix="smoky-bazzite-") as m:
+        opts = "ro,subvolid=5" if p["fs"] == "btrfs" else "ro"
+        r = subprocess.run(["mount", "-o", opts, f"/dev/{p['nom']}", m], capture_output=True, text=True)
+        if r.returncode != 0:
+            raise Refus(f"lecture de /dev/{p['nom']} impossible : {r.stderr.strip()}")
+        try:
+            noms = []
+            for base, dirs, fichiers in os.walk(m):
+                prof = base[len(m):].count("/")
+                if prof >= 6:
+                    dirs[:] = []
+                noms += [os.path.relpath(os.path.join(base, f), m) for f in fichiers + dirs]
+                if len(noms) > 20000:
+                    break
+            for rel in [n for n in noms if n.endswith("os-release") or "/loader/entries/" in "/" + n]:
+                try:
+                    noms.append("CONTENU:" + Path(m, rel).read_text(errors="replace")[:4000])
+                except OSError:
+                    pass
+            return noms
+        finally:
+            subprocess.run(["umount", m], capture_output=True)
+
+
+def contient_bazzite(noms):
+    return any("bazzite" in n.lower() for n in noms)
+
+
+def entrees_efi(partuuid_efi):
+    """Entrées de démarrage du micrologiciel qui pointent vers la partition EFI donnée, et l'entrée en cours."""
+    sortie = run(["efibootmgr", "-v"])
+    courante = (re.search(r"^BootCurrent:\s*([0-9A-Fa-f]{4})", sortie, re.M) or [None, None])[1]
+    a_retirer = []
+    for ligne in sortie.splitlines():
+        m = re.match(r"^Boot([0-9A-Fa-f]{4})\*?\s", ligne)
+        if m and partuuid_efi and partuuid_efi in ligne.lower():
+            a_retirer.append((m[1], ligne.strip()[:120]))
+    return courante, a_retirer
+
+
+def initrd_multi_disques():
+    """L'image de démarrage en cours sait réunir un btrfs étalé sur plusieurs partitions (règle udev 64-btrfs)."""
+    noyau = os.uname().release if not TEST else "test"
+    for img in (f"/usr/lib/modules/{noyau}/initramfs.img",):
+        if TEST:
+            return os.environ.get("SMOKY_RETRAIT_INITRD_OK") == "1"
+        contenu = run(["lsinitrd", img], check=False)
+        return "64-btrfs.rules" in contenu and re.search(r"(usr/s?bin/)btrfs$", contenu, re.M) is not None
+    return False
+
+
+def plan():
+    if not TEST and os.geteuid() != 0:
+        raise Refus("à lancer avec sudo : sudo smoky-retirer-bazzite")
+    disque, part_smoky, ps = parties()
+    smoky = [p for p in ps if p["nom"] == part_smoky]
+    if not smoky or smoky[0]["fs"] != "btrfs":
+        raise Refus("le système de SMOKY n'est pas un btrfs : fusion impossible")
+    libres = [p for p in ps if not p["montages"] and p["nom"] != part_smoky]
+    efi = [p for p in libres if p["fs"] == "vfat"]
+    boot = [p for p in libres if p["fs"] in ("ext4", "xfs")]
+    systeme = [p for p in libres if p["fs"] == "btrfs"]
+    autres = [p for p in libres if p not in efi + boot + systeme]
+    if autres:
+        raise Refus("partitions inconnues non montées : " + ", ".join(f"{p['nom']} ({p['fs']})" for p in autres)
+                    + " — rien n'est fait, dis-moi ce qu'elles contiennent")
+    if (len(efi), len(boot), len(systeme)) != (1, 1, 1):
+        raise Refus(f"attendu : 1 EFI, 1 /boot, 1 btrfs de Bazzite non montés ; trouvé : {len(efi)}, {len(boot)}, {len(systeme)}")
+    efi, boot, systeme = efi[0], boot[0], systeme[0]
+    if not contient_bazzite(examiner(systeme)):
+        raise Refus(f"/dev/{systeme['nom']} ne contient pas Bazzite (os-release) : rien n'est fait")
+    if not contient_bazzite(examiner(boot)):
+        raise Refus(f"/dev/{boot['nom']} ne ressemble pas au /boot de Bazzite : rien n'est fait")
+    if not any(n.upper().startswith("EFI") for n in examiner(efi)):
+        raise Refus(f"/dev/{efi['nom']} n'est pas une partition EFI : rien n'est fait")
+    courante, entrees = entrees_efi(efi["partuuid"])
+    if courante and any(n == courante for n, _ in entrees):
+        raise Refus("le démarrage en cours passe par la partition EFI de Bazzite : rien n'est fait")
+    if not initrd_multi_disques():
+        raise Refus("l'image de démarrage de SMOKY ne sait pas réunir un btrfs sur plusieurs partitions : mets SMOKY à jour d'abord")
+    # /boot puis système de Bazzite doivent se suivre, sans autre partition entre les deux
+    i, j = ps.index(boot), ps.index(systeme)
+    if j != i + 1:
+        raise Refus("/boot et système de Bazzite ne se suivent pas sur le disque : fusion impossible sans déplacer de données")
+    debut, fin = boot["debut"], systeme["debut"] + systeme["secteurs"] - 1
+    nouvelle = f"{disque}p{boot['numero']}" if disque[-1].isdigit() else f"{disque}{boot['numero']}"
+    cmds = [["efibootmgr", "-b", n, "-B"] for n, _ in entrees]
+    cmds += [["wipefs", "-a", f"/dev/{p['nom']}"] for p in (efi, boot, systeme)]
+    cmds += [["sgdisk", f"--delete={efi['numero']}", f"--delete={boot['numero']}", f"--delete={systeme['numero']}", f"/dev/{disque}"],
+             ["sgdisk", f"--new={boot['numero']}:{debut}:{fin}", f"--typecode={boot['numero']}:8300",
+              f"--change-name={boot['numero']}:smoky-donnees", f"/dev/{disque}"],
+             ["partx", "-u", f"/dev/{disque}"],          # relit la table sans toucher aux partitions de SMOKY
+             ["udevadm", "settle"],
+             ["wipefs", "-a", f"/dev/{nouvelle}"],
+             ["btrfs", "device", "add", "-f", f"/dev/{nouvelle}", RACINE_SMOKY],
+             ["btrfs", "filesystem", "show", RACINE_SMOKY]]
+    go = lambda o: f"{o / 1e9:.0f} Go" if o >= 1e9 else f"{o / 1e6:.0f} Mo"
+    resume = [
+        f"disque : /dev/{disque} · SMOKY : /dev/{part_smoky} ({go(smoky[0]['octets'])}, btrfs) — pas touché",
+        f"Bazzite EFI     : /dev/{efi['nom']} ({go(efi['octets'])}) → supprimée",
+        f"Bazzite /boot   : /dev/{boot['nom']} ({go(boot['octets'])}) → supprimée",
+        f"Bazzite système : /dev/{systeme['nom']} ({go(systeme['octets'])}, contient Bazzite) → supprimée",
+        f"entrées de démarrage de Bazzite retirées : {', '.join(n for n, _ in entrees) or 'aucune trouvée'}",
+        f"nouvelle partition /dev/{nouvelle} ({go((fin - debut + 1) * 512)}) ajoutée à SMOKY → "
+        f"environ {go(smoky[0]['octets'] + (fin - debut + 1) * 512)} au total",
+    ]
+    return resume, cmds
+
+
+def main(argv):
+    vrai = "--pour-de-vrai" in argv
+    try:
+        resume, cmds = plan()
+    except Refus as e:
+        print(f"REFUS : {e}")
+        return 2
+    print("Vérifications : toutes passées.\n")
+    print("\n".join(resume))
+    print("\nCommandes prévues, dans l'ordre :")
+    print("\n".join("  " + " ".join(c) for c in cmds))
+    if not vrai:
+        print("\nSIMULATION : rien n'a été changé. Pour le faire : sudo smoky-retirer-bazzite --pour-de-vrai")
+        return 0
+    print(f"\nC'est IRRÉVERSIBLE pour Bazzite. Tape exactement « {PHRASE} » pour continuer, autre chose pour annuler :")
+    try:
+        reponse = input("> ").strip()
+    except EOFError:
+        reponse = ""
+    if reponse != PHRASE:
+        print("Annulé : rien n'a été changé.")
+        return 1
+    for c in cmds:
+        print("→ " + " ".join(c))
+        try:
+            out = run(c)
+        except Refus as e:
+            print(f"ARRÊT : {e}\nRien d'autre n'a été fait après cette étape. Envoie-moi ce message et un rapport de diagnostic.")
+            return 3
+        if out.strip():
+            print(out.rstrip())
+    print("\nTerminé : SMOKY dispose maintenant de tout l'espace. Redémarre une fois, puis envoie-moi un rapport.")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

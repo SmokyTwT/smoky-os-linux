@@ -24,7 +24,7 @@ python3 -c "import PySide6.QtQuick" # la fenêtre ne s'ouvrirait pas sans ça
 #     l'image se construit quand même et Steam vient de Flathub au premier démarrage (smoky-applis).
 #   - Epic Games Launcher : AppImage officielle d'Epic, téléchargée au 1er lancement (smoky-epic) ; le Flatpak est retiré. Claude Code : installateur
 #     officiel d'Anthropic, pour le compte, au premier lancement (smoky-claude).
-dnf5 -y install --skip-unavailable rclone libsecret samba-client fuse fuse-libs   # fuse : AppImage officielle d'Epic
+dnf5 -y install --skip-unavailable rclone libsecret samba-client fuse fuse-libs gdisk   # fuse : AppImage officielle d'Epic ; gdisk : retrait de Bazzite
 if dnf5 -y install "https://mirrors.rpmfusion.org/free/fedora/rpmfusion-free-release-${FEDORA}.noarch.rpm" \
                    "https://mirrors.rpmfusion.org/nonfree/fedora/rpmfusion-nonfree-release-${FEDORA}.noarch.rpm" \
    && dnf5 -y install steam steam-devices; then
@@ -71,7 +71,7 @@ if command -v grub2-mkfont >/dev/null && [[ -f "$police" ]]; then
 else
   echo "AVERTISSEMENT : polices du menu de démarrage non générées (menu texte)"
 fi
-chmod 0755 /usr/libexec/smoky/grub-sync /usr/libexec/smoky/animations /usr/libexec/smoky/appliquer-theme /usr/libexec/smoky/police /usr/libexec/smoky/maj /usr/libexec/smoky/sante /usr/libexec/smoky/purger-qmlcache /usr/libexec/smoky/stats /usr/libexec/smoky/centre /usr/libexec/smoky/thermique /usr/libexec/smoky/applis /usr/libexec/smoky/diag
+chmod 0755 /usr/libexec/smoky/grub-sync /usr/libexec/smoky/animations /usr/libexec/smoky/appliquer-theme /usr/libexec/smoky/police /usr/libexec/smoky/maj /usr/libexec/smoky/sante /usr/libexec/smoky/purger-qmlcache /usr/libexec/smoky/stats /usr/libexec/smoky/centre /usr/libexec/smoky/thermique /usr/libexec/smoky/retirer-bazzite /usr/libexec/smoky/applis /usr/libexec/smoky/diag
 
 # 2. Droits : la fenêtre et le lanceur sont exécutables
 chmod 0755 /usr/bin/smoky-visionneuse /usr/bin/smoky-fichiers /usr/bin/smoky-budget /usr/bin/smoky-campus /usr/bin/smoky-planner /usr/bin/smoky-notes /usr/bin/smoky-nas /usr/bin/smoky-moniteur /usr/bin/smoky-claude /usr/bin/smoky-helper /usr/libexec/smoky-helper/smoky_helper.py /usr/libexec/smoky-helper/smoky_notify.py
@@ -99,7 +99,7 @@ systemctl enable smoky-applis.timer      # lance smoky-applis.service 2 min apr�
 #    ID=fedora est gardé exprès : les outils de Fedora en dépendent.
 sed -i \
   -e 's/^NAME=.*/NAME="SMOKY OS"/' \
-  -e "s/^PRETTY_NAME=.*/PRETTY_NAME=\"SMOKY OS 0.78 (Fedora ${FEDORA})\"/" \
+  -e "s/^PRETTY_NAME=.*/PRETTY_NAME=\"SMOKY OS 0.79 (Fedora ${FEDORA})\"/" \
   -e '/^VARIANT=/d' -e '/^VARIANT_ID=/d' \
   /usr/lib/os-release
 {
@@ -147,13 +147,16 @@ noyaux=0
 for vmlinuz in /usr/lib/modules/*/vmlinuz; do
   [[ -f "$vmlinuz" ]] || continue
   kver=$(basename "$(dirname "$vmlinuz")")
-  DRACUT_NO_XATTR=1 dracut --no-hostonly --kver "$kver" --reproducible --zstd --add "ostree plymouth" \
+  DRACUT_NO_XATTR=1 dracut --no-hostonly --kver "$kver" --reproducible --zstd --add "ostree plymouth btrfs" \
     -f "/usr/lib/modules/$kver/initramfs.img"
   # Liste complète d'abord (un « grep -q » en direct coupe lsinitrd, et pipefail le compte en échec)
   contenu=$(lsinitrd "/usr/lib/modules/$kver/initramfs.img")
   grep "plymouth/themes/smoky" <<<"$contenu" || true
   grep -q "plymouth/themes/smoky/smoky.script" <<<"$contenu" \
     || { echo "ERREUR : thème SMOKY absent de l'image de démarrage ($kver)"; exit 1; }
+  # disque SMOKY sur plusieurs partitions (après retrait de Bazzite) : l'initrd doit les réunir avant de monter
+  grep -q "64-btrfs.rules" <<<"$contenu" && grep -qE "(usr/s?bin/)btrfs$" <<<"$contenu" \
+    || { echo "ERREUR : prise en charge btrfs multi-partitions absente de l'image de démarrage ($kver)"; exit 1; }
   grep -E '/nvidia[a-z_-]*\.ko' <<<"$contenu" && echo "ATTENTION : pilote NVIDIA encore dans l'initrd ($kver)" || true
   grep -E '/amdgpu\.ko' <<<"$contenu" && echo "ATTENTION : amdgpu encore dans l'initrd ($kver)" || true
   chmod 0600 "/usr/lib/modules/$kver/initramfs.img"
