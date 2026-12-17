@@ -41,7 +41,7 @@ check "QtNetwork (fenêtre unique)"           python3 -c "import PySide6.QtNetwo
 check "script de notifications valide"       python3 -m py_compile /usr/libexec/smoky-helper/smoky_notify.py
 check "pilote NVIDIA présent"                bash -c 'ls /usr/lib/modules/*/extra/nvidia*/nvidia*.ko* /usr/lib/modules/*/kernel/drivers/video/nvidia*.ko* 2>/dev/null | grep -q . || modinfo -k "$(ls /usr/lib/modules | sort -V | tail -1)" nvidia'
 check "thème Plymouth SMOKY par défaut"      bash -c 'grep -q "Theme=smoky" /etc/plymouth/plymouthd.conf || plymouth-set-default-theme | grep -qx smoky'
-check "fond d'écran SMOKY"                   test -s /usr/share/wallpapers/Smoky/contents/images/2560x1600.jpg
+check "fond d'écran SMOKY"                   test -s /usr/share/wallpapers/SmokyLiquide/contents/images/2560x1600.jpg
 check "script de fond Plasma"                test -s /usr/share/plasma/shells/org.kde.plasma.desktop/contents/updates/smoky-fond.js
 check "thème Plasma verre fumé"           test -s /usr/share/plasma/desktoptheme/smoky/widgets/panel-background.svg
 check "thème global SMOKY par défaut"        grep -q "LookAndFeelPackage=org.smoky.desktop" /etc/xdg/kdeglobals
@@ -69,6 +69,7 @@ check "essai de chaleur (smoky-chaleur)" bash -c 'test -x /usr/bin/smoky-chaleur
 check "polices de la maquette (Inter, Unbounded)" bash -c 'fc-list : family | grep -qx Inter && fc-list : family | grep -qx Unbounded && grep -q "maquette)" /usr/libexec/smoky/police'
 check "noms d'applis en titre (nomAppli)"      bash -c 'for f in /usr/lib/smoky-planner/smoky_planner/main.qml /usr/lib/smoky-budget/smoky_budget/main.qml /usr/lib/smoky-campus/smoky_campus/main.qml /usr/lib/smoky-fichiers/smoky_fichiers/main.qml /usr/libexec/smoky-helper/main.qml; do grep -q "objectName: \"nomAppli\"" "$f" || exit 1; done; grep -q "class ChromeLabel" /usr/lib/smoky-notes/smoky_notes/main.py'
 check "fonds fumée (Smoky, Braise) et chrome" bash -c 'for d in Smoky SmokyBraise SmokyChrome; do test -s /usr/share/wallpapers/$d/metadata.json || exit 1; done'
+check "fond par défaut : chrome liquide (SILENT et BEAST)" bash -c 'for d in SmokyLiquide SmokyLiquideBeast; do for t in 1920x1200 2560x1600; do test -s /usr/share/wallpapers/$d/contents/images/$t.jpg || exit 1; done; test -s /usr/share/wallpapers/$d/contents/screenshot.jpg || exit 1; done; grep -q "wallpapers/SmokyLiquide/" /etc/xdg/kscreenlockerrc && grep -q "SmokyLiquide/contents" /usr/share/sddm/themes/smoky/theme.conf && grep -q "wallpapers/SmokyLiquide/" /usr/share/plasma/shells/org.kde.plasma.desktop/contents/updates/smoky-fond.js'
 check "logo de l'écran de connexion"                  test -s /usr/share/sddm/themes/smoky/logo.png
 check "système de design SMOKY (QML)"        bash -c 'test -s /usr/lib/smoky-ui/qml/Smoky/qmldir && test -s /usr/lib/smoky-ui/qml/Smoky/Theme.qml'
 check "module Smoky visible par Plasma"      bash -c 'test -f "$(qtpaths6 --query QT_INSTALL_QML 2>/dev/null || echo /usr/lib64/qt6/qml)/Smoky/qmldir"'
@@ -228,7 +229,7 @@ rm -rf "$tmp"
 tmp=$(mktemp -d)
 if [[ -d /tests/sddm ]]; then
   if (cd "$tmp" && HOME="$tmp" QT_QPA_PLATFORM=offscreen PYTHONDONTWRITEBYTECODE=1 \
-        SMOKY_SDDM_THEME=/usr/share/sddm/themes/smoky SMOKY_SDDM_CONF=/etc/sddm.conf.d/zz-smoky.conf SMOKY_WALLPAPER=/usr/share/wallpapers/Smoky/contents/images/2560x1600.jpg \
+        SMOKY_SDDM_THEME=/usr/share/sddm/themes/smoky SMOKY_SDDM_CONF=/etc/sddm.conf.d/zz-smoky.conf SMOKY_WALLPAPER=/usr/share/wallpapers/SmokyLiquide/contents/images/2560x1600.jpg \
         SMOKY_SDDM_CAPTURE="${CAPTURE_DIR:+$CAPTURE_DIR/connexion.png}" \
         timeout 90 python3 -m unittest discover -s /tests/sddm) >"$tmp/log" 2>&1; then
     ok "écran de connexion : $(grep -o 'Ran [0-9]* tests' "$tmp/log")"

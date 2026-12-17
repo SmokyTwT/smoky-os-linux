@@ -150,13 +150,37 @@ def current_walls():
     return out
 
 
+# Paires de fonds SMOKY (hors BEAST, BEAST). La première est celle par défaut depuis la v0.82 (chrome liquide sombre).
+LIQUIDE = ("SmokyLiquide", "SmokyLiquideBeast")
+FUMEE = ("Smoky", "SmokyBraise")
+MARQUE_LIQUIDE = "fond-liquide-v1"           # bureau
+MARQUE_LIQUIDE_VERROU = "fond-liquide-verrou-v1"  # écran de verrouillage
+
+
+def _marque(nom=MARQUE_LIQUIDE):
+    return Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "smoky" / nom
+
+
+def _poser_marque(nom=MARQUE_LIQUIDE):
+    try:
+        _marque(nom).parent.mkdir(parents=True, exist_ok=True)
+        _marque(nom).write_text("ok\n")
+    except OSError:
+        pass
+
+
+def fond_voulu(noms, mode, marque=MARQUE_LIQUIDE):
+    """Fond SMOKY à mettre pour ce mode, ou None si un des fonds n'est pas un fond SMOKY à paire (choix personnel).
+    Une seule fois par compte, l'ancien fond par défaut (fumée) passe au chrome liquide ; ensuite la famille choisie est gardée."""
+    if not noms or any(n not in LIQUIDE + FUMEE for n in noms):
+        return None
+    famille = FUMEE if _marque(marque).exists() and all(n in FUMEE for n in noms) else LIQUIDE
+    return famille[1] if mode == "BEAST" else famille[0]
+
+
 def sync_wallpaper(mode):
-    """Bascule Smoky ↔ Smoky Braise selon le mode, sans jamais écraser un fond personnel."""
-    want = "SmokyBraise" if mode == "BEAST" else "Smoky"
-    ours = {"Smoky", "SmokyBraise"}
+    """Fond du bureau assorti au mode (chrome liquide, version BEAST en BEAST), sans jamais écraser un fond personnel."""
     walls = current_walls()
-    if not walls:
-        return False
 
     def name(v):
         v = v.removeprefix("file://").rstrip("/")
@@ -167,14 +191,20 @@ def sync_wallpaper(mode):
         return None
 
     names = [name(w) for w in walls]
-    if any(n not in ours for n in names) or all(n == want for n in names):
+    want = fond_voulu(names, mode)
+    if want is None:
+        return False
+    if all(n == want for n in names):
+        _poser_marque()
         return False
     try:
-        subprocess.run(["plasma-apply-wallpaperimage", str(WALLS / want)], timeout=20,
-                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        return True
+        r = subprocess.run(["plasma-apply-wallpaperimage", str(WALLS / want)], timeout=20,
+                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     except (OSError, subprocess.SubprocessError):
         return False
+    if r.returncode == 0:
+        _poser_marque()
+    return r.returncode == 0
 
 
 KSCREENLOCKERRC = Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config")) / "kscreenlockerrc"
@@ -196,12 +226,15 @@ def lock_wall():
 
 
 def sync_lockscreen(mode):
-    """Écran de verrouillage assorti au bureau : Smoky Braise en BEAST, Smoky sinon.
+    """Écran de verrouillage assorti au bureau (même paire de fonds que sync_wallpaper).
     Ne touche pas un fond de verrouillage choisi par l'utilisateur. Renvoie le fond appliqué ou None."""
-    want = "SmokyBraise" if mode == "BEAST" else "Smoky"
     cur = lock_wall()
-    nom = Path(cur.removeprefix("file://").rstrip("/")).name if cur else "Smoky"
-    if nom not in ("Smoky", "SmokyBraise") or nom == want:
+    nom = Path(cur.removeprefix("file://").rstrip("/")).name if cur else LIQUIDE[0]
+    want = fond_voulu([nom], mode, MARQUE_LIQUIDE_VERROU)
+    if want is None:
+        return None
+    if nom == want:
+        _poser_marque(MARQUE_LIQUIDE_VERROU)
         return None
     try:
         subprocess.run([KWRITE, "--file", "kscreenlockerrc", "--group", "Greeter", "--group", "Wallpaper",
@@ -209,6 +242,7 @@ def sync_lockscreen(mode):
                         f"file://{WALLS / want}/"], timeout=10, capture_output=True)
     except (OSError, subprocess.SubprocessError):
         return None
+    _poser_marque(MARQUE_LIQUIDE_VERROU)
     return want
 
 

@@ -5,7 +5,7 @@ import os, unittest
 from pathlib import Path
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 THEME = Path(os.environ.get("SMOKY_SDDM_THEME", Path(__file__).resolve().parents[2] / "system/usr/share/sddm/themes/smoky"))
-WALL = os.environ.get("SMOKY_WALLPAPER", str(Path(__file__).resolve().parents[2] / "system/usr/share/wallpapers/Smoky/contents/images/2560x1600.jpg"))
+WALL = os.environ.get("SMOKY_WALLPAPER", str(Path(__file__).resolve().parents[2] / "system/usr/share/wallpapers/SmokyLiquide/contents/images/2560x1600.jpg"))
 from PySide6.QtCore import QObject, Property, Signal, Slot, Qt, QUrl, QByteArray
 from PySide6.QtGui import QGuiApplication, QStandardItemModel, QStandardItem
 from PySide6.QtQml import QQmlPropertyMap

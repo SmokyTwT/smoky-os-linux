@@ -1,5 +1,12 @@
 [
   {
+    "version": "0.82",
+    "points": [
+      "Nouveau fond par défaut : chrome liquide sombre. En BEAST, sa version plus vive s'affiche toute seule.",
+      "L'écran de verrouillage et l'écran de connexion passent aussi au chrome liquide. Un fond choisi par toi reste en place."
+    ]
+  },
+  {
     "version": "0.81",
     "points": [
       "La barre du haut reprend exactement la maquette : logo, menu, pastille du mode, Wi-Fi seul et date discrète.",

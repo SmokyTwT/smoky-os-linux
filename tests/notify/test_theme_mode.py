@@ -60,22 +60,37 @@ class Verrouillage(Theme):
         f = self.tmp / "kw.log"
         return f.read_text().strip().split("\n") if f.exists() else []
 
-    def test_beast_braise_sur_l_ecran_de_verrouillage(self):
-        self.assertEqual(self.m.sync_lockscreen("BEAST"), "SmokyBraise")
-        self.assertTrue(self.ecrits()[0].endswith("--key Image file:///usr/share/wallpapers/SmokyBraise/"))
+    def verrou(self, nom):
+        (self.tmp / "kscreenlockerrc").write_text(f"[Greeter][Wallpaper][org.kde.image][General]\nImage=file:///usr/share/wallpapers/{nom}/\n")
 
-    def test_silent_rien_si_deja_smoky(self):
+    def test_defaut_systeme_beast_liquide(self):
+        self.assertEqual(self.m.sync_lockscreen("BEAST"), "SmokyLiquideBeast")
+        self.assertTrue(self.ecrits()[0].endswith("--key Image file:///usr/share/wallpapers/SmokyLiquideBeast/"))
+
+    def test_silent_rien_si_deja_liquide(self):
         self.assertIsNone(self.m.sync_lockscreen("SILENT"))
         self.assertEqual(self.ecrits(), [])
+
+    def test_ancienne_fumee_migree(self):
+        self.verrou("Smoky")
+        self.assertEqual(self.m.sync_lockscreen("SILENT"), "SmokyLiquide")
+
+    def test_migration_du_bureau_n_empeche_pas_celle_du_verrou(self):
+        (self.tmp / "smoky").mkdir(exist_ok=True)
+        (self.tmp / "smoky/fond-liquide-v1").write_text("ok\n")
+        self.verrou("SmokyBraise")
+        self.assertEqual(self.m.sync_lockscreen("SECTEUR"), "SmokyLiquide")
+
+    def test_fumee_rechoisie_respectee(self):
+        (self.tmp / "smoky").mkdir(exist_ok=True)
+        (self.tmp / "smoky/fond-liquide-verrou-v1").write_text("ok\n")
+        self.verrou("Smoky")
+        self.assertEqual(self.m.sync_lockscreen("BEAST"), "SmokyBraise")
 
     def test_fond_personnel_garde(self):
         (self.tmp / "kscreenlockerrc").write_text("[Greeter][Wallpaper][org.kde.image][General]\nImage=file:///home/x/chat.jpg\n")
         self.assertIsNone(self.m.sync_lockscreen("BEAST"))
         self.assertEqual(self.ecrits(), [])
-
-    def test_retour_au_chrome(self):
-        (self.tmp / "kscreenlockerrc").write_text("[Greeter][Wallpaper][org.kde.image][General]\nImage=file:///usr/share/wallpapers/SmokyBraise/\n")
-        self.assertEqual(self.m.sync_lockscreen("SECTEUR"), "Smoky")
 
 
 class Fichiers(unittest.TestCase):
