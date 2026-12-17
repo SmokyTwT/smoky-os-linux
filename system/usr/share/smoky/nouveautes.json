@@ -1,5 +1,11 @@
 [
   {
+    "version": "0.78",
+    "points": [
+      "smoky-chaleur dure assez longtemps pour que la limite de puissance agisse (jusqu'à 3 min), et le rapport affiche le délai de cette limite."
+    ]
+  },
+  {
     "version": "0.77",
     "points": [
       "Branché (SECTEUR), le processeur est limité à 35 W au lieu de 60 W : il chauffait à 96 °C et se bridait. Refais smoky-chaleur pour comparer.",

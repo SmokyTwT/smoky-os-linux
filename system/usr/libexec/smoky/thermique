@@ -140,6 +140,11 @@ def mesure(duree: float, depuis: float = 0.0) -> dict:
                       "asus_pl2": lire_attribut(f"{arm}/ppt_pl2_sppt/current_value"),
                       "asus_pl1_plage": [lire_attribut(f"{arm}/ppt_pl1_spl/{k}") for k in ("min_value", "default_value", "max_value")],
                       "asus_pl2_plage": [lire_attribut(f"{arm}/ppt_pl2_sppt/{k}") for k in ("min_value", "default_value", "max_value")]},
+        "rapl": {"fenetre_longue_s": fenetre(f"{rapl}/constraint_0_time_window_us"),
+                 "active": lire(f"{rapl}/enabled") == "1" if lire(f"{rapl}/enabled") is not None else None,
+                 # 2e interface RAPL (MMIO, réglée par le micrologiciel) : la plus basse des deux s'applique
+                 "mmio_longue_w": uw(lire("/sys/class/powercap/intel-rapl-mmio:0/constraint_0_power_limit_uw", int)),
+                 "mmio_fenetre_s": fenetre("/sys/class/powercap/intel-rapl-mmio:0/constraint_0_time_window_us")},
         "puissance_w": watts,
         "source_puissance": source_w,
         "mode": mode_smoky(),
@@ -147,6 +152,18 @@ def mesure(duree: float, depuis: float = 0.0) -> dict:
                      "coeurs": f["bride_c"] - d["bride_c"]},
         "ventilateurs_tr_min": ventilos,
     }
+
+
+def fenetre(p):
+    v = lire(p, int)
+    return round(v / 1e6, 1) if v is not None else None
+
+
+def duree_essai_defaut() -> float:
+    """30 s, ou 3 × la fenêtre de PL1 si elle est plus longue : avant, la moyenne n'a pas encore atteint
+    PL1 et la limite n'agit pas (rapport du 17 déc. 14 h 38 : 48 W mesurés avec PL1 à 35 W)."""
+    tau = fenetre("/sys/class/powercap/intel-rapl:0/constraint_0_time_window_us")
+    return float(min(180, max(30, round(3 * tau)))) if tau else 30.0
 
 
 def mode_smoky():
@@ -200,7 +217,7 @@ def historique(n=5) -> str:
         except (OSError, ValueError):
             continue
         t, fq = m["temperature"], m["frequence_mhz"]
-        lignes.append(f"{m.get('date', '?')[:16].replace('T', ' ')} · {m.get('mode') or '?'} · "
+        lignes.append(f"{m.get('date', '?')[:16].replace('T', ' ')} · {m.get('mode') or '?'} · {m.get('charge_s', 0):g} s · "
                       f"{t.get('max')} °C au plus chaud · {fq.get('moy')} MHz · "
                       f"{m.get('puissance_w') if m.get('puissance_w') is not None else '?'} W (limite {m['limites_w'].get('rapl_long') or '?'} W) · "
                       f"bridages {m['bridages'].get('paquet')}/{m['bridages'].get('coeurs')}")
@@ -233,6 +250,14 @@ def texte(m: dict) -> str:
     ]
     if t["max"] is not None and t["max"] >= 95 and fq["moy"] is not None and fq["plafond"] and fq["moy"] < 0.5 * fq["plafond"]:
         lignes.append("constat : très chaud à fréquence basse → le processeur se bride (chaleur, pas charge)")
+    r = m.get("rapl") or {}
+    lignes.insert(5, f"fenêtre de la limite longue : {v(r.get('fenetre_longue_s'), ' s')} · limite active : "
+                     f"{'oui' if r.get('active') else ('non' if r.get('active') is False else '?')} · "
+                     f"limite du micrologiciel (MMIO) : {v(r.get('mmio_longue_w'), ' W')} sur {v(r.get('mmio_fenetre_s'), ' s')}")
+    tau = r.get("fenetre_longue_s")
+    if m.get("essai") == "charge" and tau and m.get("charge_s", 0) < 2 * tau:
+        lignes.append(f"attention : essai plus court que 2 × la fenêtre de la limite longue ({tau:g} s) : "
+                      f"PL1 n'a pas encore agi, refais « smoky-chaleur {min(180, round(3 * tau))} »")
     return "\n".join(lignes)
 
 
@@ -244,7 +269,7 @@ def main(argv):
     essai = "--charge" in argv
     rest = [a for a in argv if a not in ("--json", "--charge")]
     try:
-        duree = float(rest[0]) if rest else (30.0 if essai else float(os.environ.get("SMOKY_THERMIQUE_DUREE", "5")))
+        duree = float(rest[0]) if rest else (duree_essai_defaut() if essai else float(os.environ.get("SMOKY_THERMIQUE_DUREE", "5")))
     except ValueError:
         print(__doc__)
         return 64

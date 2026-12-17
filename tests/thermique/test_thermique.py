@@ -37,6 +37,9 @@ class Thermique(unittest.TestCase):
         ecrire(s, "/sys/class/powercap/intel-rapl:0/constraint_1_power_limit_uw", 65000000)
         ecrire(s, "/sys/class/firmware-attributes/asus-armoury/attributes/ppt_pl1_spl/current_value", 35)
         ecrire(s, "/sys/class/firmware-attributes/asus-armoury/attributes/ppt_pl2_sppt/current_value", 65)
+        ecrire(s, "/sys/class/powercap/intel-rapl:0/constraint_0_time_window_us", 28000000)
+        ecrire(s, "/sys/class/powercap/intel-rapl:0/enabled", 1)
+        ecrire(s, "/sys/class/powercap/intel-rapl-mmio:0/constraint_0_power_limit_uw", 45000000)
         for k, v in (("min_value", 15), ("default_value", 35), ("max_value", 50)):
             ecrire(s, f"/sys/class/firmware-attributes/asus-armoury/attributes/ppt_pl1_spl/{k}", v)
         return s
@@ -105,10 +108,18 @@ class Thermique(unittest.TestCase):
         self.assertEqual((m["essai"], m["coeurs_charges"]), ("charge", os.cpu_count()))
         self.assertLessEqual(m["duree_s"], 2.0)                        # régime établi : le dernier tiers
         h = self.lancer(self.faux_sys(), "--historique", histo=histo).stdout
-        self.assertIn("BEAST · 97.0 °C au plus chaud", h)
+        self.assertIn("BEAST · 3 s · 97.0 °C au plus chaud", h)
         # plus aucun processus de charge après l'essai
         ps = subprocess.run(["pgrep", "-f", "thermique --charge"], capture_output=True, text=True).stdout.split()
         self.assertEqual(ps, [])
+
+    def test_fenetre_pl1_et_avertissement_essai_trop_court(self):
+        s = self.faux_sys()
+        m = json.loads(self.lancer(s, "--json", "0").stdout)
+        self.assertEqual(m["rapl"], {"fenetre_longue_s": 28.0, "active": True, "mmio_longue_w": 45, "mmio_fenetre_s": None})
+        r = self.lancer(s, "--charge", "3")
+        self.assertIn("fenêtre de la limite longue : 28.0 s", r.stdout)
+        self.assertIn("refais « smoky-chaleur 84 »", r.stdout)            # 3 s < 2 × 28 s
 
     def test_historique_vide(self):
         self.assertIn("aucun essai normalisé", self.lancer(self.faux_sys(), "--historique").stdout)
