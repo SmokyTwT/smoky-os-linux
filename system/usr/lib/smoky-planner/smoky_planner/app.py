@@ -64,6 +64,16 @@ class Backend(QObject):
         return self._view
 
     @Property(str, notify=changed)
+    def monthShort(self):
+        """Mois de la semaine affichée (celui du jeudi), pour le coin de la grille en fenêtre étroite."""
+        d = self._week + timedelta(days=3)
+        return MOIS[d.month - 1]
+
+    @Property(int, notify=changed)
+    def weekYear(self):
+        return (self._week + timedelta(days=3)).year
+
+    @Property(str, notify=changed)
     def weekLabel(self):
         a, b = self._week, self._week + timedelta(days=6)
         if a.month == b.month:
@@ -444,9 +454,25 @@ def main():
         from PySide6.QtQuick import QQuickWindow
         from shiboken6 import Shiboken
 
+        from PySide6.QtQuick import QQuickItem
+
+        largeur = os.environ.get("SMOKY_PLANNER_WIDTH")
+        if largeur:
+            engine.rootObjects()[0].setProperty("width", int(largeur))
+        if os.environ.get("SMOKY_PLANNER_PANEL"):
+            engine.rootObjects()[0].setProperty("panelOpen", True)
+
         def capture():
             try:
                 root = engine.rootObjects()[0]
+                # textes coupés par « … » et visibles : bouton trop étroit pour son texte (relevé pour les tests)
+                for it in root.findChildren(QQuickItem):
+                    if it.property("truncated") and it.isVisible() and it.property("text"):
+                        print("tronqué :", it.property("text"), file=sys.stderr)
+                for nom in ("boutonDevoirs", "panneauDroite", "coinMois"):     # état du volet, pour les tests
+                    o = root.findChild(QQuickItem, nom)
+                    if o is not None:
+                        print(f"objet : {nom} visible={o.isVisible()} largeur={round(o.width())}", file=sys.stderr)
                 Shiboken.wrapInstance(Shiboken.getCppPointer(root)[0], QQuickWindow).grabWindow().save(shot)
             finally:
                 app.quit()

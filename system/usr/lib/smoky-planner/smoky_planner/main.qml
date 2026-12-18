@@ -21,6 +21,11 @@ ApplicationWindow {
     readonly property color glacier: Theme.glacier
     readonly property int hourH: 64
     readonly property bool narrow: width < 980
+    // Fenêtre étroite (demi-écran du Z13, ~770 px) : la semaine prend toute la largeur et le panneau
+    // « Prochain cours / Devoirs » s'ouvre à sa place avec le bouton « Devoirs » (v0.89).
+    property bool panelOpen: false
+    readonly property bool showGrid: !narrow || !panelOpen
+    readonly property bool showPanel: !narrow || panelOpen
 
     // ---------------------------------------------------------------- petites briques
     component TimeStepper: RowLayout {
@@ -41,13 +46,19 @@ ApplicationWindow {
     // barre de titre de la charte : nom, semaine affichée, puis actions
     header: TitleBar {
         title: "Planner"
-        context: planner.view === "jour" && planner.days.length > 0
-                 ? planner.days[planner.dayIndex].label + " · " + planner.weekLabel : planner.weekLabel
+        // fenêtre étroite : plus de place pour la semaine ici, le mois s'affiche dans le coin de la grille
+        context: win.narrow ? "" : (planner.view === "jour" && planner.days.length > 0
+                 ? planner.days[planner.dayIndex].label + " · " + planner.weekLabel : planner.weekLabel)
         Chip { text: "‹"; Layout.preferredWidth: 44; onClicked: planner.prev(); Accessible.name: "Précédent" }
         Chip { text: "›"; Layout.preferredWidth: 44; onClicked: planner.next(); Accessible.name: "Suivant" }
         Chip { text: "Aujourd'hui"; onClicked: planner.today() }
-        Chip { text: "Semaine"; active: planner.view === "semaine"; onClicked: planner.setView("semaine") }
-        Chip { text: "Jour"; active: planner.view === "jour"; onClicked: planner.setView("jour") }
+        Chip { text: "Semaine"; active: win.showGrid && planner.view === "semaine"; onClicked: { win.panelOpen = false; planner.setView("semaine") } }
+        Chip { text: "Jour"; active: win.showGrid && planner.view === "jour"; onClicked: { win.panelOpen = false; planner.setView("jour") } }
+        Chip {
+            objectName: "boutonDevoirs"
+            text: "Devoirs"; visible: win.narrow; active: win.panelOpen
+            onClicked: win.panelOpen = !win.panelOpen
+        }
         Chip { text: "+ Cours"; accent: win.glacier; active: true; onClicked: editor.openNew(planner.todayIndex >= 0 ? planner.todayIndex : 0, 8 * 60) }
         Chip { text: "Importer"; onClicked: importer.open() }
     }
@@ -59,12 +70,24 @@ ApplicationWindow {
 
         // ---------------------------------------------------------------- grille horaire
         Glass {
+            visible: win.showGrid
             Layout.fillWidth: true
             Layout.fillHeight: true
             Layout.preferredWidth: 800
             clip: true
 
             readonly property var shownDays: planner.view === "jour" ? [planner.days[planner.dayIndex]] : planner.days
+
+            // Coin au-dessus des heures : mois et année de la semaine affichée (fenêtre étroite)
+            Column {
+                objectName: "coinMois"
+                visible: win.narrow
+                x: 0; width: 56; anchors.top: parent.top; anchors.topMargin: 10
+                Text { width: parent.width; horizontalAlignment: Text.AlignHCenter; text: planner.monthShort
+                       color: win.ink; font.pixelSize: 13; font.weight: Font.DemiBold }
+                Text { width: parent.width; horizontalAlignment: Text.AlignHCenter; text: planner.weekYear
+                       color: win.dim; font.pixelSize: 11; font.features: { "tnum": 1 } }
+            }
 
             // En-têtes des jours
             Row {
@@ -197,9 +220,11 @@ ApplicationWindow {
 
         // ---------------------------------------------------------------- colonne de droite
         ColumnLayout {
-            Layout.preferredWidth: win.narrow ? 260 : 320
-            Layout.maximumWidth: win.narrow ? 260 : 320
-            Layout.fillWidth: false
+            objectName: "panneauDroite"
+            visible: win.showPanel
+            Layout.preferredWidth: win.narrow ? -1 : 320
+            Layout.maximumWidth: win.narrow ? -1 : 320
+            Layout.fillWidth: win.narrow
             Layout.fillHeight: true
             spacing: 16
 

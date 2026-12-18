@@ -93,6 +93,50 @@ class Fenetre(unittest.TestCase):
             self.assertEqual(errors, [], r.stderr[-2000:])
             self.assertTrue(Path(shot).stat().st_size > 5000)
 
+    def _ouvrir(self, largeur, volet=False):
+        with tempfile.TemporaryDirectory() as d:
+            from smoky_planner import model as m
+            os.environ["SMOKY_PLANNER_NOW"] = "2026-12-15T10:00"
+            p = m.Planner(Path(d) / "planner.json")
+            p.add_session(title="CM : ALGORITHMIQUE", start="2026-12-16T11:00", end="2026-12-16T12:30", room="Amphi B")
+            p.add_session(title="Partiel Allemand", start="2026-12-18T09:00", end="2026-12-18T11:00", room="Amphi A")
+            p.add_homework("Exercices 3 à 7", "TD Maths", "2026-12-16")
+            p.save()
+            os.environ.pop("SMOKY_PLANNER_NOW")
+            env = dict(os.environ, QT_QPA_PLATFORM="offscreen", SMOKY_MULTI_INSTANCE="1", SMOKY_PLANNER_DIR=d, SMOKY_PLANNER_NO_SYNC="1",
+                       SMOKY_PLANNER_SCREENSHOT=str(Path(d) / "p.png"), PYTHONPATH=LIB, SMOKY_PLANNER_NOW="2026-12-15T10:00",
+                       HOME=d, SMOKY_PLANNER_WIDTH=str(largeur))
+            if volet:
+                env["SMOKY_PLANNER_PANEL"] = "1"
+            r = subprocess.run([sys.executable, "-m", "smoky_planner.app"], env=env, capture_output=True, text=True, timeout=90)
+            self.assertTrue((Path(d) / "p.png").exists(), r.stderr[-2000:])
+            objets = {}
+            for l in r.stderr.splitlines():
+                if l.startswith("objet : "):
+                    nom, vis, larg = l[8:].split()
+                    objets[nom] = (vis == "visible=True", int(larg.split("=")[1]))
+            return [l for l in r.stderr.splitlines() if l.startswith("tronqué :")], objets
+
+    def test_demi_ecran_du_z13(self):
+        # v0.88 sur le Z13 en demi-écran (~770 px) : semaine de 470 px, cours réduits à « CM : ANA… »
+        coupes, o = self._ouvrir(770)
+        self.assertEqual(coupes, [])
+        self.assertTrue(o["boutonDevoirs"][0])
+        self.assertFalse(o["panneauDroite"][0])          # la semaine prend toute la largeur
+        self.assertTrue(o["coinMois"][0])                # le mois reste lisible sans le titre
+        coupes, o = self._ouvrir(770, volet=True)
+        self.assertEqual(coupes, [])
+        self.assertTrue(o["panneauDroite"][0])
+        self.assertGreater(o["panneauDroite"][1], 600)   # le volet prend la largeur, sans déborder
+
+    def test_grande_fenetre_inchangee(self):
+        coupes, o = self._ouvrir(1180)
+        self.assertEqual(coupes, [])
+        self.assertFalse(o["boutonDevoirs"][0])
+        self.assertTrue(o["panneauDroite"][0])
+        self.assertEqual(o["panneauDroite"][1], 320)
+        self.assertFalse(o["coinMois"][0])
+
 
 if __name__ == "__main__":
     unittest.main()
