@@ -32,6 +32,21 @@ class Theme(unittest.TestCase):
                   "apps/scalable/firefox", "places/scalable/start-here-kde", "apps/scalable/smoky-helper"):
             self.assertTrue(QSvgRenderer(str(base / f"{n}.svg")).isValid(), n)
 
+    def test_dossiers_argent(self):
+        # v0.88 : Fichiers montrait les dossiers bleu vif de Breeze, hors charte ; v0.89 : dossiers argent SMOKY
+        import re
+        base = SHARE / "icons/Smoky/places/scalable"
+        charte = {"#8E95A2", "#5E6470", "#E6E8EC", "#B4B9C3", "#9FB8FF", "#2A2D35"}
+        for n in ("folder", "inode-directory", "folder-open", "user-home", "user-desktop", "folder-documents",
+                  "folder-download", "folder-pictures", "folder-music", "folder-videos", "folder-templates",
+                  "folder-publicshare", "folder-games"):
+            with self.subTest(icone=n):
+                svg = (base / f"{n}.svg").read_text()
+                self.assertTrue(QSvgRenderer(str(base / f"{n}.svg")).isValid())
+                couleurs = {c.upper() for c in re.findall(r"#[0-9A-Fa-f]{6}", svg)}
+                self.assertLessEqual(couleurs, charte, "couleur hors charte")
+                self.assertIn("#9FB8FF", couleurs)          # liseré glacier
+
     def test_theme_global(self):
         base = SHARE / "plasma/look-and-feel/org.smoky.desktop"
         meta = json.loads((base / "metadata.json").read_text())

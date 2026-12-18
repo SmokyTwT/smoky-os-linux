@@ -269,6 +269,42 @@ def dock_icon(path_d: str) -> str:
 """
 
 
+# Dossiers (v0.89) : argent de la charte au lieu du bleu de Breeze, liseré glacier en haut du rabat,
+# pictogramme au trait (grille 24, même tracé que le dock) pour les dossiers types.
+FOLDER_GLYPHS = {
+    None: ("folder", "folder-open", "inode-directory", "folder-root", "folder-temp", "folder-recent"),
+    "M5 11 12 5l7 6M7 10v9h10v-9": ("user-home", "folder-home"),
+    "M4 5h16v10H4zM9 19h6M12 15v4": ("user-desktop", "folder-desktop"),
+    "M7 3h7l4 4v14H7zM14 3v4h4M10 12h5M10 16h5": ("folder-documents", "folder-text"),
+    "M12 4v11M7 10l5 5 5-5M5 20h14": ("folder-download", "folder-downloads"),
+    "M4 5h16v14H4zM4 16l5-5 4 4 3-3 4 4M15 9.5h.01": ("folder-pictures", "folder-image", "folder-images"),
+    "M9 18V6l10-2v12M9 18a2 2 0 1 1-4 0 2 2 0 0 1 4 0zM19 16a2 2 0 1 1-4 0 2 2 0 0 1 4 0z": ("folder-music", "folder-sound"),
+    "M8 5l11 7-11 7z": ("folder-videos", "folder-video"),
+    "M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z": ("folder-templates",),
+    "M12 15V4M8 8l4-4 4 4M5 13v7h14v-7": ("folder-publicshare", "folder-public"),
+    "M7 9h10a4 4 0 0 1 0 8l-2-2H9l-2 2a4 4 0 0 1 0-8zM9 11v3M7.5 12.5h3": ("folder-games",),
+}
+
+
+def folder_icon(glyph: str | None) -> str:
+    """Dossier 128 : dos argent foncé avec onglet, rabat argent clair, liseré glacier, pictogramme sombre."""
+    g = ""
+    if glyph:
+        sc = 30 / 24                     # pictogramme de 30 px centré sur le rabat
+        g = (f'<g transform="translate({64 - 12 * sc:.2f} {78 - 12 * sc:.2f}) scale({sc:.4f})" fill="none" '
+             f'stroke="#2A2D35" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="{glyph}"/></g>')
+    return f"""<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128">
+<defs>
+<linearGradient id="dos" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#8E95A2"/><stop offset="1" stop-color="#5E6470"/></linearGradient>
+<linearGradient id="rabat" x1="0" y1="0" x2="0.35" y2="1"><stop offset="0" stop-color="#E6E8EC"/><stop offset="1" stop-color="#B4B9C3"/></linearGradient>
+</defs>
+<path d="M14 30a8 8 0 0 1 8-8h26l10 10h48a8 8 0 0 1 8 8v58a8 8 0 0 1-8 8H22a8 8 0 0 1-8-8z" fill="url(#dos)"/>
+<rect x="10" y="44" width="108" height="66" rx="10" fill="url(#rabat)"/>
+<path d="M20 45h88" stroke="#9FB8FF" stroke-width="2.5" stroke-linecap="round"/>
+{g}</svg>
+"""
+
+
 INDEX = """[Icon Theme]
 Name=Smoky
 Comment=Tuiles de verre fumé de SMOKY OS (le reste vient de Breeze sombre)
@@ -344,6 +380,10 @@ def main():
         (apps / f"{n}.svg").write_text(start)
         (ICONS / "places/scalable" / f"{n}.svg").write_text(start)
     (HICOLOR / "smoky-start.svg").write_text(start)
+    for glyph, names in FOLDER_GLYPHS.items():
+        svg = folder_icon(glyph)
+        for n in names:
+            (ICONS / "places/scalable" / f"{n}.svg").write_text(svg)
     print("thème et icônes générés")
 
 

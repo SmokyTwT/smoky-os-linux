@@ -1,5 +1,13 @@
 [
   {
+    "version": "0.89",
+    "points": [
+      "Planner en demi-écran : la semaine prend toute la largeur, le bouton « Devoirs » ouvre le prochain cours et tes devoirs.",
+      "Budget : les boutons « Dépense » et « Revenu » ne sont plus coupés quand la fenêtre est étroite.",
+      "Fichiers : ton dossier personnel s'appelle bien « Accueil », et les dossiers sont argent comme le reste de SMOKY."
+    ]
+  },
+  {
     "version": "0.88",
     "points": [
       "Toutes les applis SMOKY ont le même look que le bureau : barre de titre commune, navigation à gauche, chiffres bien alignés.",

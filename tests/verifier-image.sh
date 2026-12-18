@@ -357,6 +357,12 @@ if [[ -d /tests/veille ]]; then
 fi
 rm -rf "$tmp"
 
+# v0.89 : corrections vues sur les captures du Z13 (dossiers argent, Planner en demi-écran, Budget, Fichiers)
+check "dossiers argent SMOKY (liseré glacier, plus le bleu Breeze)" bash -c 'for n in folder inode-directory user-home folder-documents folder-download folder-pictures; do grep -q "#9FB8FF" /usr/share/icons/Smoky/places/scalable/$n.svg || exit 1; done'
+check "Planner : volet Devoirs en fenêtre étroite" grep -q 'objectName: "boutonDevoirs"' /usr/lib/smoky-planner/smoky_planner/main.qml
+check "Budget : bascule Dépense / Revenu sur sa ligne" grep -q 'KindSwitch { id: kind; Layout.fillWidth: true }' /usr/lib/smoky-budget/smoky_budget/main.qml
+check "Fichiers : Accueil en chemin réel (/home → /var/home)" grep -q 'return Path.home().resolve()' /usr/lib/smoky-fichiers/smoky_fichiers/app.py
+
 # Retrait de Bazzite : outil, sgdisk, tests sur faux disque
 check "retrait de Bazzite (outil + sgdisk + partx)" bash -c 'test -x /usr/bin/smoky-retirer-bazzite && test -x /usr/libexec/smoky/retirer-bazzite && command -v sgdisk >/dev/null && command -v partx >/dev/null && command -v efibootmgr >/dev/null'
 tmp=$(mktemp -d)

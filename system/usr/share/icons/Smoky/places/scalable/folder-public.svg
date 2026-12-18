@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128">
+<defs>
+<linearGradient id="dos" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#8E95A2"/><stop offset="1" stop-color="#5E6470"/></linearGradient>
+<linearGradient id="rabat" x1="0" y1="0" x2="0.35" y2="1"><stop offset="0" stop-color="#E6E8EC"/><stop offset="1" stop-color="#B4B9C3"/></linearGradient>
+</defs>
+<path d="M14 30a8 8 0 0 1 8-8h26l10 10h48a8 8 0 0 1 8 8v58a8 8 0 0 1-8 8H22a8 8 0 0 1-8-8z" fill="url(#dos)"/>
+<rect x="10" y="44" width="108" height="66" rx="10" fill="url(#rabat)"/>
+<path d="M20 45h88" stroke="#9FB8FF" stroke-width="2.5" stroke-linecap="round"/>
+<g transform="translate(49.00 63.00) scale(1.2500)" fill="none" stroke="#2A2D35" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 15V4M8 8l4-4 4 4M5 13v7h14v-7"/></g></svg>
