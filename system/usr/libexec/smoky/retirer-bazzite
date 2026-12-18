@@ -188,7 +188,13 @@ def plan():
     cmds += [["sgdisk", f"--delete={efi['numero']}", f"--delete={boot['numero']}", f"--delete={systeme['numero']}", f"/dev/{disque}"],
              ["sgdisk", f"--new={boot['numero']}:{debut}:{fin}", f"--typecode={boot['numero']}:8300",
               f"--change-name={boot['numero']}:smoky-donnees", f"/dev/{disque}"],
-             ["partx", "-u", f"/dev/{disque}"],          # relit la table sans toucher aux partitions de SMOKY
+             # Le disque est en service : le noyau ne relit pas la table d'un coup. « partx -u » ne fait que
+             # mettre à jour les partitions connues (Z13, 18 déc. : la nouvelle partition n'apparaissait pas) ;
+             # on retire donc une à une les trois anciennes, puis on ajoute la nouvelle. SMOKY n'est pas touché.
+             ["partx", "-d", "--nr", str(efi["numero"]), f"/dev/{disque}"],
+             ["partx", "-d", "--nr", str(boot["numero"]), f"/dev/{disque}"],
+             ["partx", "-d", "--nr", str(systeme["numero"]), f"/dev/{disque}"],
+             ["partx", "-a", "--nr", str(boot["numero"]), f"/dev/{disque}"],
              ["udevadm", "settle"],
              ["wipefs", "-a", f"/dev/{nouvelle}"],
              ["btrfs", "device", "add", "-f", f"/dev/{nouvelle}", RACINE_SMOKY],

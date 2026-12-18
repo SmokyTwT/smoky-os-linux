@@ -93,7 +93,9 @@ class Retrait(unittest.TestCase):
             "wipefs -a /dev/nvme0n1p1", "wipefs -a /dev/nvme0n1p4", "wipefs -a /dev/nvme0n1p5",
             "sgdisk --delete=1 --delete=4 --delete=5 /dev/nvme0n1",
             f"sgdisk --new=4:7342080:{11536384 + 1564453125 - 1} --typecode=4:8300 --change-name=4:smoky-donnees /dev/nvme0n1",
-            "partx -u /dev/nvme0n1", "udevadm settle", "wipefs -a /dev/nvme0n1p4",
+            # le noyau oublie les trois anciennes et apprend la nouvelle (partx -u ne l'ajoutait pas : Z13, 18 déc.)
+            "partx -d --nr 1 /dev/nvme0n1", "partx -d --nr 4 /dev/nvme0n1", "partx -d --nr 5 /dev/nvme0n1",
+            "partx -a --nr 4 /dev/nvme0n1", "udevadm settle", "wipefs -a /dev/nvme0n1p4",
             "btrfs device add -f /dev/nvme0n1p4 /var", "btrfs filesystem show /var"])
         for interdit in ("nvme0n1p2", "nvme0n1p3", "nvme0n1p6"):               # SMOKY jamais touché
             self.assertNotIn(interdit, "\n".join(log))
