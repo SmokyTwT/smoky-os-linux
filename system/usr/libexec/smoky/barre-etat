@@ -14,6 +14,7 @@ from pathlib import Path
 
 CONF = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config")
 TOP = "3"   # Plasma : 3 = en haut
+BORDS = {"3": "haut", "4": "bas", "5": "gauche", "6": "droite"}
 
 
 def groupes(path):
@@ -42,11 +43,14 @@ def rapport(conf=CONF):
     g = groupes(conf / "plasma-org.kde.plasma.desktop-appletsrc")
     if g is None:
         return ["(pas de configuration Plasma : la session n'a jamais démarré)"]
-    panneaux = [k[1] for k, v in g.items()
-                if len(k) == 2 and k[0] == "Containments" and v.get("plugin") == "org.kde.panel"
-                and v.get("location") == TOP]
+    tous = [(k[1], v) for k, v in g.items()
+            if len(k) == 2 and k[0] == "Containments" and v.get("plugin") == "org.kde.panel"]
+    for p, v in tous:       # toutes les barres : sur deux écrans, celle qu'on voit n'est pas forcément la modifiée
+        lignes.append(f"barre n° {p} : bord {BORDS.get(v.get('location', ''), v.get('location', '?'))}"
+                      f" · écran {v.get('lastScreen', '?')}")
+    panneaux = [p for p, v in tous if v.get("location") == TOP]
     if not panneaux:
-        return ["barre du haut : introuvable"]
+        return lignes + ["barre du haut : introuvable"]
     for p in panneaux:
         applets = {k[3]: v.get("plugin", "?") for k, v in g.items()
                    if len(k) == 4 and k[:3] == ("Containments", p, "Applets")}
@@ -59,10 +63,16 @@ def rapport(conf=CONF):
         for i in ordre:
             if applets[i] != "org.kde.plasma.systemtray":
                 continue
-            cid = g.get(("Containments", p, "Applets", i, "Configuration"), {}).get("SystrayContainmentId", "")
+            cid = ""
+            for k, v in g.items():      # la clé peut être dans [Configuration] ou un de ses sous-groupes
+                if k[:5] == ("Containments", p, "Applets", i, "Configuration") and v.get("SystrayContainmentId"):
+                    cid = v["SystrayContainmentId"]
             zone = g.get(("Containments", cid, "General"), {})
             if not cid or ("Containments", cid) not in g:
-                lignes.append("  zone de notification : conteneur introuvable")
+                brut = {"/".join(k[4:]) or "(applet)": v for k, v in g.items() if k[:4] == ("Containments", p, "Applets", i)}
+                lignes.append(f"  zone de notification : conteneur introuvable (n° {cid or '?'}) · réglages : {brut}"[:600])
+                trays = [k[1] for k, v in g.items() if len(k) == 2 and v.get("plugin") == "org.kde.plasma.private.systemtray"]
+                lignes.append("  conteneurs de zone existants : " + (", ".join(trays) or "aucun"))
                 continue
             lignes.append(f"  zone de notification (n° {cid}) : visibles forcées = {zone.get('shownItems', '(aucune)')}")
             lignes.append(f"    cachées = {zone.get('hiddenItems', '(aucune)')} · tout afficher = {zone.get('showAllItems', 'false')}")

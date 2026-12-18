@@ -51,7 +51,8 @@ class BarreEtat(unittest.TestCase):
         (self.d / "plasma-org.kde.plasma.desktop-appletsrc").write_text(APPLETSRC)
         (self.d / "plasmashellrc").write_text("[Updates]\nperformed=/usr/share/plasma/shells/org.kde.plasma.desktop/contents/updates/smoky-fond.js,/x/autre.js\n")
         r = self.m.rapport(self.d)
-        self.assertEqual(r[0], "barre du haut (n° 2) : digitalclock · systemtray · centre")
+        self.assertEqual(r[0], "barre n° 2 : bord haut · écran ?")
+        self.assertEqual(r[1], "barre du haut (n° 2) : digitalclock · systemtray · centre")
         self.assertIn("  manque : logo", r)
         self.assertIn("  manque : mode", r)
         self.assertNotIn("  manque : centre", r)
@@ -64,7 +65,16 @@ class BarreEtat(unittest.TestCase):
 
     def test_sans_barre_du_haut(self):
         (self.d / "plasma-org.kde.plasma.desktop-appletsrc").write_text("[Containments][1]\nplugin=org.kde.panel\nlocation=4\n")
-        self.assertEqual(self.m.rapport(self.d), ["barre du haut : introuvable"])
+        self.assertEqual(self.m.rapport(self.d), ["barre n° 1 : bord bas · écran ?", "barre du haut : introuvable"])
+
+    def test_deux_barres_et_zone_perdue(self):
+        (self.d / "plasma-org.kde.plasma.desktop-appletsrc").write_text(
+            APPLETSRC.replace("SystrayContainmentId=9", "SystrayContainmentId=40")
+            + "\n[Containments][30]\nlastScreen=1\nlocation=3\nplugin=org.kde.panel\n")
+        r = self.m.rapport(self.d)
+        self.assertIn("barre n° 30 : bord haut · écran 1", r)
+        self.assertTrue(any("conteneur introuvable (n° 40)" in x for x in r))
+        self.assertIn("  conteneurs de zone existants : 9", r)
 
 
 if __name__ == "__main__":

@@ -251,6 +251,8 @@ print(f'{int((time.time()-max(r))//86400)} j' if r else 'aucune réussie')" "${X
   rubrique "Apparence et applis"
   echo "-- barre du haut --"
   cmd 10 /usr/libexec/smoky/barre-etat
+  echo "-- erreurs de Plasma pour les widgets SMOKY (ce démarrage) --"
+  journalctl --user -b --no-pager -o cat 2>/dev/null | grep -E "org\.smoky\.|SMOKY barre|SMOKY " | grep -viE "^qml: *$" | tail -15
   echo "police système : $(/usr/libexec/smoky/police etat 2>/dev/null || echo ?)"
   echo "Steam : $(command -v steam >/dev/null && rpm -q steam 2>/dev/null || echo 'pas en RPM')"
   echo "Claude Code : $([ -x "$HOME/.local/bin/claude" ] && "$HOME/.local/bin/claude" --version 2>/dev/null | head -1 || echo 'pas encore installé')"
