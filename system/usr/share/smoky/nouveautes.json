@@ -1,5 +1,12 @@
 [
   {
+    "version": "0.87",
+    "points": [
+      "Ventilateurs Auto : discrets sur batterie, en route dès 50 °C quand tu es branché, forts en BEAST pour les jeux.",
+      "Helper → Ventilateurs → Usine remet la courbe d'ASUS si tu préfères."
+    ]
+  },
+  {
     "version": "0.86",
     "points": [
       "Grand ménage : anciens fonds (Fumée, Braise, Chrome) et look chrome et fumée retirés. Le logo « smoky » passe en Unbounded argent partout.",

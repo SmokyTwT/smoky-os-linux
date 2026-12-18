@@ -369,11 +369,17 @@ ApplicationWindow {
                     Segmented {
                         current: win.hp.fans || "auto"
                         options: [
-                            { key: "auto", label: "Auto", sub: "courbe d'usine" },
+                            { key: "auto", label: "Auto", sub: "suit le mode", enabled: win.hp.fan_curves === true },
                             { key: "silencieux", label: "Silencieux", sub: "cours, lecture", enabled: win.hp.fan_curves === true },
-                            { key: "perf", label: "Perf", sub: "jeux, rendu", enabled: win.hp.fan_curves === true }
+                            { key: "perf", label: "Perf", sub: "jeux, rendu", enabled: win.hp.fan_curves === true },
+                            { key: "usine", label: "Usine", sub: "courbe ASUS" }
                         ]
                         onPicked: (k) => helper.send("ventilos " + k)
+                    }
+                    Text {
+                        Layout.fillWidth: true; wrapMode: Text.WordWrap
+                        text: "Auto : discrets sur batterie (arrêtés sous 55 °C), en route dès 50 °C branché, forts en BEAST pour les jeux. Usine revient à la courbe d'ASUS."
+                        color: win.dim; font.pixelSize: 12
                     }
                 }
 

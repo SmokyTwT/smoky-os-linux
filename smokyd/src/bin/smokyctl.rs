@@ -6,7 +6,7 @@
 //!   smokyctl beast                    = gpu xg (XG Mobile au prochain démarrage)
 //!   smokyctl retirer                  = gpu standard (avant de débrancher le XG Mobile)
 //!   smokyctl charge <20-100>          limite de charge de la batterie
-//!   smokyctl ventilos <auto|silencieux|perf>
+//!   smokyctl ventilos <auto|usine|silencieux|perf>
 
 use smokyd::RUN_DIR;
 use std::fs;
@@ -127,7 +127,7 @@ fn main() {
         }
         Some("ventilos") => print_reply(&send(&format!("ventilos {}", a1))),
         Some("-h") | Some("--help") | Some("aide") => println!(
-            "smokyctl — SMOKY Helper en ligne de commande\n\n  smokyctl                               état\n  smokyctl profil <auto|silent|secteur|beast>\n  smokyctl gpu <eco|standard|ultimate|xg>  (au prochain redémarrage)\n  smokyctl beast | retirer               XG Mobile : activer / préparer le débranchement\n  smokyctl charge <20-100>               limite de charge\n  smokyctl ventilos <auto|silencieux|perf>\n  smokyctl maj                           chercher et préparer une mise à jour (sans redémarrer)\n  smokyctl sante garder|reessayer        après un retour arrière automatique"
+            "smokyctl — SMOKY Helper en ligne de commande\n\n  smokyctl                               état\n  smokyctl profil <auto|silent|secteur|beast>\n  smokyctl gpu <eco|standard|ultimate|xg>  (au prochain redémarrage)\n  smokyctl beast | retirer               XG Mobile : activer / préparer le débranchement\n  smokyctl charge <20-100>               limite de charge\n  smokyctl ventilos <auto|usine|silencieux|perf>\n  smokyctl maj                           chercher et préparer une mise à jour (sans redémarrer)\n  smokyctl sante garder|reessayer        après un retour arrière automatique"
         ),
         Some(other) => {
             eprintln!("Commande inconnue : {}. Voir : smokyctl --help", other);

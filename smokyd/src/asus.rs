@@ -10,6 +10,7 @@
 //! Le choix est enregistré, puis appliqué au démarrage suivant, avant l'affichage graphique,
 //! après avoir détaché la carte NVIDIA du pilote (comme le faisait supergfxd).
 
+use crate::Mode;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -283,34 +284,61 @@ pub fn set_charge_limit(root: &Path, percent: u8) -> io::Result<()> {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum FanPreset {
-    /// Courbe d'usine du profil d'énergie actif.
+    /// Courbes SMOKY qui suivent le mode (défaut depuis la v0.87) : voir `courbe_mode`.
     Auto,
-    /// Très calme jusqu'à 60 °C (cours, lecture).
+    /// Courbe d'usine ASUS du profil d'énergie actif (retour arrière, comportement d'avant la v0.87).
+    Usine,
+    /// Très calme quel que soit le mode (cours, lecture).
     Silencieux,
-    /// Refroidit tôt et fort (jeux, rendu).
+    /// Refroidit tôt et fort quel que soit le mode (jeux, rendu).
     Perf,
+}
+
+/// Courbes SMOKY, 8 points (température du processeur °C, vitesse %), pour les deux ventilateurs.
+/// Mesures sur le Z13 (diag des 17-18 déc.) : en SECTEUR, la courbe d'usine laissait les ventilateurs
+/// à 0 tr/min à 90 °C pendant que le processeur se bridait ; en BEAST ils tournaient à 6 400 tr/min.
+/// Règles communes : croissantes, 100 % au plus tard à 92 °C (le processeur se bride à 100 °C).
+///
+/// SILENT (batterie : cours, lecture, prise de notes) : arrêtés tant que le processeur reste tiède,
+/// souffle discret ensuite, plein régime seulement si ça chauffe vraiment.
+pub const COURBE_SILENT: [(u8, u8); 8] = [(40, 0), (55, 0), (62, 15), (70, 28), (77, 45), (83, 65), (88, 85), (92, 100)];
+/// SECTEUR (branché : cours, navigateur, appels) : démarrent doucement dès 50 °C pour ne jamais laisser
+/// monter à 90 °C ventilateurs arrêtés ; restent bas tant que la charge est légère.
+pub const COURBE_SECTEUR: [(u8, u8); 8] = [(40, 0), (50, 12), (58, 22), (65, 32), (72, 45), (78, 62), (84, 80), (90, 100)];
+/// BEAST (jeu, XG Mobile) : tournent toujours un peu, montent tôt et fort pour garder les fréquences.
+pub const COURBE_BEAST: [(u8, u8); 8] = [(35, 20), (45, 30), (55, 42), (62, 55), (68, 68), (74, 82), (80, 95), (86, 100)];
+
+pub fn courbe_mode(mode: Mode) -> [(u8, u8); 8] {
+    match mode {
+        Mode::Silent => COURBE_SILENT,
+        Mode::Secteur => COURBE_SECTEUR,
+        Mode::Beast => COURBE_BEAST,
+    }
 }
 
 impl FanPreset {
     pub fn name(self) -> &'static str {
         match self {
             FanPreset::Auto => "auto",
+            FanPreset::Usine => "usine",
             FanPreset::Silencieux => "silencieux",
             FanPreset::Perf => "perf",
         }
     }
     pub fn parse(s: &str) -> Option<FanPreset> {
         match s.trim().to_ascii_lowercase().as_str() {
-            "auto" => Some(FanPreset::Auto),
+            "auto" | "smoky" => Some(FanPreset::Auto),
+            "usine" | "factory" | "asus" => Some(FanPreset::Usine),
             "silencieux" | "silent" | "quiet" => Some(FanPreset::Silencieux),
             "perf" | "performance" | "turbo" => Some(FanPreset::Perf),
             _ => None,
         }
     }
-    /// 8 points (température °C, vitesse %). Courbes croissantes, 100 % au-delà de 90 °C.
-    pub fn curve(self) -> Option<[(u8, u8); 8]> {
+    /// Courbe à appliquer dans ce mode ; None = courbe d'usine.
+    pub fn curve(self, mode: Mode) -> Option<[(u8, u8); 8]> {
         match self {
-            FanPreset::Auto => None,
+            FanPreset::Auto => Some(courbe_mode(mode)),
+            FanPreset::Usine => None,
             FanPreset::Silencieux => Some([(30, 0), (45, 0), (55, 10), (62, 20), (70, 35), (78, 55), (85, 75), (90, 100)]),
             FanPreset::Perf => Some([(30, 15), (40, 25), (50, 35), (60, 50), (68, 65), (75, 80), (82, 95), (90, 100)]),
         }
@@ -326,9 +354,10 @@ pub fn fan_hwmon(root: &Path) -> Option<PathBuf> {
     v.into_iter().find(|h| read_trim(&h.join("name")).as_deref() == Some("asus_custom_fan_curve"))
 }
 
-/// Applique un préréglage de ventilateurs aux deux ventilateurs (CPU = pwm1, GPU = pwm2).
+/// Applique un préréglage de ventilateurs aux deux ventilateurs (CPU = pwm1, GPU = pwm2) pour ce mode.
 /// À refaire après chaque changement de profil d'énergie : le noyau remet alors la courbe d'usine.
-pub fn apply_fans(root: &Path, preset: FanPreset) -> io::Result<Vec<String>> {
+/// Retour arrière : préréglage « usine » (Helper → Ventilateurs → Usine, ou smokyctl ventilos usine).
+pub fn apply_fans(root: &Path, preset: FanPreset, mode: Mode) -> io::Result<Vec<String>> {
     let h = fan_hwmon(root)
         .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "courbes de ventilateurs non gérées par ce noyau"))?;
     let mut log = Vec::new();
@@ -337,7 +366,7 @@ pub fn apply_fans(root: &Path, preset: FanPreset) -> io::Result<Vec<String>> {
         if !enable.exists() {
             continue;
         }
-        match preset.curve() {
+        match preset.curve(mode) {
             None => {
                 fs::write(&enable, "2")?; // 2 = courbe d'usine
                 log.push(format!("ventilateur {} : courbe d'usine", fan));
@@ -350,7 +379,7 @@ pub fn apply_fans(root: &Path, preset: FanPreset) -> io::Result<Vec<String>> {
                     fs::write(h.join(format!("pwm{}_auto_point{}_pwm", fan, n)), pwm)?;
                 }
                 fs::write(&enable, "1")?; // 1 = courbe personnalisée active
-                log.push(format!("ventilateur {} : courbe {}", fan, preset.name()));
+                log.push(format!("ventilateur {} : courbe {} ({})", fan, preset.name(), mode.name()));
             }
         }
     }
@@ -505,22 +534,50 @@ mod tests {
         f.put("sys/class/hwmon/hwmon6/name", "asus_custom_fan_curve");
         f.put("sys/class/hwmon/hwmon6/pwm1_enable", "2");
         f.put("sys/class/hwmon/hwmon6/pwm2_enable", "2");
-        apply_fans(&f.0, FanPreset::Silencieux).unwrap();
+        apply_fans(&f.0, FanPreset::Silencieux, Mode::Secteur).unwrap();
         assert_eq!(f.get("sys/class/hwmon/hwmon6/pwm1_enable"), "1");
         assert_eq!(f.get("sys/class/hwmon/hwmon6/pwm2_auto_point8_pwm"), "255");
         assert_eq!(f.get("sys/class/hwmon/hwmon6/pwm1_auto_point3_temp"), "55");
-        apply_fans(&f.0, FanPreset::Auto).unwrap();
+        apply_fans(&f.0, FanPreset::Usine, Mode::Secteur).unwrap();
         assert_eq!(f.get("sys/class/hwmon/hwmon6/pwm2_enable"), "2");
     }
 
     #[test]
-    fn courbes_croissantes() {
-        for p in [FanPreset::Silencieux, FanPreset::Perf] {
-            let c = p.curve().unwrap();
-            for w in c.windows(2) {
-                assert!(w[0].0 < w[1].0 && w[0].1 <= w[1].1, "{:?}", p);
+    fn auto_suit_le_mode() {
+        let f = Fake::new("fans-mode");
+        f.put("sys/class/hwmon/hwmon6/name", "asus_custom_fan_curve");
+        f.put("sys/class/hwmon/hwmon6/pwm1_enable", "2");
+        f.put("sys/class/hwmon/hwmon6/pwm2_enable", "2");
+        // SECTEUR : ventilateurs en route dès 50 °C (12 % = 30/255), plus jamais 0 tr/min à 90 °C
+        apply_fans(&f.0, FanPreset::Auto, Mode::Secteur).unwrap();
+        assert_eq!(f.get("sys/class/hwmon/hwmon6/pwm1_enable"), "1");
+        assert_eq!(f.get("sys/class/hwmon/hwmon6/pwm1_auto_point2_temp"), "50");
+        assert_eq!(f.get("sys/class/hwmon/hwmon6/pwm1_auto_point2_pwm"), "30");
+        assert_eq!(f.get("sys/class/hwmon/hwmon6/pwm1_auto_point8_temp"), "90");
+        // SILENT : arrêtés jusqu'à 55 °C
+        apply_fans(&f.0, FanPreset::Auto, Mode::Silent).unwrap();
+        assert_eq!(f.get("sys/class/hwmon/hwmon6/pwm2_auto_point2_pwm"), "0");
+        assert_eq!(f.get("sys/class/hwmon/hwmon6/pwm2_auto_point2_temp"), "55");
+        // BEAST : 20 % même à froid, 100 % dès 86 °C
+        apply_fans(&f.0, FanPreset::Auto, Mode::Beast).unwrap();
+        assert_eq!(f.get("sys/class/hwmon/hwmon6/pwm1_auto_point1_pwm"), "51");
+        assert_eq!(f.get("sys/class/hwmon/hwmon6/pwm1_auto_point8_temp"), "86");
+    }
+
+    #[test]
+    fn courbes_croissantes_et_sures() {
+        for preset in [FanPreset::Auto, FanPreset::Silencieux, FanPreset::Perf] {
+            for mode in [Mode::Silent, Mode::Secteur, Mode::Beast] {
+                let c = preset.curve(mode).unwrap();
+                for w in c.windows(2) {
+                    assert!(w[0].0 < w[1].0 && w[0].1 <= w[1].1, "{:?} {:?}", preset, mode);
+                }
+                assert_eq!(c[7].1, 100, "{:?} {:?} : 100 % en haut", preset, mode);
+                assert!(c[7].0 <= 92, "{:?} {:?} : plein régime au plus tard à 92 °C", preset, mode);
+                assert!(c.iter().all(|&(t, p)| t < 80 || p >= 45), "{:?} {:?} : au moins 45 % dès 80 °C", preset, mode);
             }
-            assert_eq!(c[7].1, 100);
         }
+        assert_eq!(FanPreset::parse("usine"), Some(FanPreset::Usine));
+        assert!(FanPreset::Usine.curve(Mode::Beast).is_none());
     }
 }

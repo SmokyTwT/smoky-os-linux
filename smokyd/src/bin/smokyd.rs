@@ -55,10 +55,11 @@ fn apply_profile(mode: Mode) {
     }
 }
 
-fn apply_fans(root: &Path, preset: FanPreset) {
-    match asus::apply_fans(root, preset) {
+fn apply_fans(root: &Path, preset: FanPreset, mode: Mode) {
+    match asus::apply_fans(root, preset, mode) {
         Ok(lines) => lines.iter().for_each(|l| log(l)),
-        Err(e) if preset == FanPreset::Auto && e.kind() == std::io::ErrorKind::NotFound => {}
+        // noyau sans courbes de ventilateurs : la courbe d'usine reste, rien à signaler
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
         Err(e) => log(&format!("ventilateurs : {}", e)),
     }
 }
@@ -109,6 +110,8 @@ fn helper_env(root: &Path, s: &Settings) -> String {
 struct Shared {
     settings: Settings,
     state_json: String,
+    /// dernier mode appliqué (pour « ventilos auto » : la courbe dépend du mode)
+    mode: Mode,
 }
 
 /// Traite une commande reçue sur le socket. Réponse sur une ligne : « ok … » ou « err … ».
@@ -161,9 +164,9 @@ fn handle(cmd: &str, root: &Path, shared: &Mutex<Shared>, wake: &AtomicBool) -> 
         },
         "ventilos" => {
             let Some(p) = FanPreset::parse(arg) else {
-                return "err préréglage attendu : auto, silencieux ou perf".into();
+                return "err préréglage attendu : auto, usine, silencieux ou perf".into();
             };
-            if let Err(e) = asus::apply_fans(root, p) {
+            if let Err(e) = asus::apply_fans(root, p, g.mode) {
                 return format!("err {}", e);
             }
             g.settings.fans = p;
@@ -325,7 +328,7 @@ fn main() {
     }
 
     let settings = Settings::load(&settings_path());
-    let shared = Arc::new(Mutex::new(Shared { settings, state_json: String::new() }));
+    let shared = Arc::new(Mutex::new(Shared { settings, state_json: String::new(), mode: Mode::Secteur }));
     let wake = Arc::new(AtomicBool::new(false));
 
     if !once {
@@ -378,16 +381,18 @@ fn main() {
             if conf.apply_profiles && !once {
                 apply_profile(mode);
             }
+            shared.lock().unwrap().mode = mode;
             last_mode = Some(mode);
         }
         // Le noyau remet la courbe d'usine à chaque changement de profil : on réapplique la nôtre.
+        // « auto » = courbes SMOKY du mode (v0.87) ; « usine » laisse celle d'ASUS.
         if !once && (mode_changed || last_fans != Some(settings.fans)) {
-            let was_custom = last_fans.is_some_and(|f| f != FanPreset::Auto);
-            if settings.fans != FanPreset::Auto || was_custom {
+            let was_custom = last_fans.is_some_and(|f| f != FanPreset::Usine);
+            if settings.fans != FanPreset::Usine || was_custom {
                 if mode_changed {
                     sleep(Duration::from_millis(500));
                 }
-                apply_fans(&root, settings.fans);
+                apply_fans(&root, settings.fans, mode);
             }
             last_fans = Some(settings.fans);
         }
