@@ -1,4 +1,4 @@
-// SMOKY FICHIERS — gestionnaire de fichiers tactile (style « Chrome Smoke », module Smoky)
+// SMOKY FICHIERS — gestionnaire de fichiers tactile (charte « Chrome liquide sombre », module Smoky)
 // Toucher = ouvrir ; appui long (ou clic droit, Ctrl+clic) = sélectionner ; barre d'actions en bas.
 import QtQuick
 import QtQuick.Controls.Basic
@@ -70,82 +70,70 @@ ApplicationWindow {
     Shortcut { sequences: [StandardKey.Refresh]; onActivated: files.refresh() }
 
     // ---------------------------------------------------------------- barre du haut
-    header: Rectangle {
-        height: 64
-        color: Theme.bar
-        Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: Theme.stroke }
-        RowLayout {
-            anchors.fill: parent
-            anchors.leftMargin: 16; anchors.rightMargin: 16
-            spacing: 8
-            Image {
-                source: logoUrl; visible: logoUrl !== ""
-                Layout.preferredHeight: 48; Layout.preferredWidth: 84
-                fillMode: Image.PreserveAspectFit; smooth: true; mipmap: true
-            }
-            ChromeText { objectName: "nomAppli"; text: "fichiers"; pixelSize: 30; Layout.alignment: Qt.AlignVCenter; Accessible.name: "fichiers" }   // nom de l'appli en chrome liquide
-            Item { Layout.preferredWidth: 8 }
-            Chip { text: "‹"; Layout.preferredWidth: 44; enabled: files.canBack; onClicked: files.back(); Accessible.name: "Précédent" }
-            Chip { text: "›"; Layout.preferredWidth: 44; enabled: files.canForward; onClicked: files.forward(); Accessible.name: "Suivant" }
-            Chip { text: "↑"; Layout.preferredWidth: 44; onClicked: files.up(); Accessible.name: "Dossier parent" }
+    // barre de titre de la charte « Chrome liquide sombre »
+    header: TitleBar {
+        title: "Fichiers"
+        actionsFill: true
+        Chip { text: "‹"; Layout.preferredWidth: 44; enabled: files.canBack; onClicked: files.back(); Accessible.name: "Précédent" }
+        Chip { text: "›"; Layout.preferredWidth: 44; enabled: files.canForward; onClicked: files.forward(); Accessible.name: "Suivant" }
+        Chip { text: "↑"; Layout.preferredWidth: 44; onClicked: files.up(); Accessible.name: "Dossier parent" }
 
-            // fil d'Ariane : chaque morceau du chemin se touche
-            ListView {
-                id: crumbs
-                Layout.fillWidth: true
-                Layout.preferredHeight: 40
-                orientation: ListView.Horizontal
+        // fil d'Ariane : chaque morceau du chemin se touche
+        ListView {
+            id: crumbs
+            Layout.fillWidth: true
+            Layout.preferredHeight: 40
+            orientation: ListView.Horizontal
+            spacing: 4
+            clip: true
+            model: files.crumbs
+            onCountChanged: positionViewAtEnd()
+            delegate: Row {
+                required property var modelData
+                required property int index
                 spacing: 4
-                clip: true
-                model: files.crumbs
-                onCountChanged: positionViewAtEnd()
-                delegate: Row {
-                    required property var modelData
-                    required property int index
-                    spacing: 4
-                    Text { visible: index > 0; text: "/"; color: Theme.faint; font.pixelSize: 15; anchors.verticalCenter: parent.verticalCenter }
-                    Chip {
-                        text: modelData.name
-                        active: index === crumbs.count - 1
-                        implicitHeight: Theme.touch
-                        onClicked: files.go(modelData.path)
-                    }
+                Text { visible: index > 0; text: "/"; color: Theme.faint; font.pixelSize: 15; anchors.verticalCenter: parent.verticalCenter }
+                Chip {
+                    text: modelData.name
+                    active: index === crumbs.count - 1
+                    implicitHeight: Theme.touch
+                    onClicked: files.go(modelData.path)
                 }
             }
+        }
 
-            Field {
-                id: search
-                Layout.preferredWidth: win.narrow ? 160 : 240
-                placeholderText: "Rechercher ici…"
-                onAccepted: files.search(text)
-                onTextChanged: if (text === "") files.search("")
-            }
-            Chip { text: files.view === "grille" ? "Liste" : "Grille"; onClicked: files.setView(files.view === "grille" ? "liste" : "grille") }
-            Chip {
-                id: moreBtn
-                text: "⋯"
-                Layout.preferredWidth: 44
-                onClicked: moreMenu.open()
-                Accessible.name: "Plus d'options"
-                Menu {
-                    id: moreMenu
-                    y: moreBtn.height + 6
-                    x: moreBtn.width - width
-                    background: Rectangle { implicitWidth: 240; radius: Theme.radiusMd; color: Theme.raised; border.color: Theme.strokeStrong }
-                    delegate: MenuItem {
-                        id: mi
-                        implicitHeight: 40
-                        contentItem: Text { text: mi.text; color: Theme.ink; font.pixelSize: 14; leftPadding: 8; verticalAlignment: Text.AlignVCenter }
-                        background: Rectangle { radius: Theme.radiusSm; color: mi.highlighted ? Theme.hover : "transparent" }
-                    }
-                    Action { text: "Nouveau dossier…"; onTriggered: newDlg.open() }
-                    Action { text: files.showHidden ? "Masquer les fichiers cachés" : "Afficher les fichiers cachés"; onTriggered: files.setShowHidden(!files.showHidden) }
-                    Action { text: "Trier par nom" + (files.sort === "nom" ? "  ✓" : ""); onTriggered: files.setSort("nom") }
-                    Action { text: "Trier par date" + (files.sort === "date" ? "  ✓" : ""); onTriggered: files.setSort("date") }
-                    Action { text: "Trier par taille" + (files.sort === "taille" ? "  ✓" : ""); onTriggered: files.setSort("taille") }
-                    Action { text: "Ajouter ce dossier aux favoris"; onTriggered: files.pin(files.path) }
-                    Action { text: "Ouvrir un terminal ici"; onTriggered: files.terminalHere(files.path) }
+        Field {
+            id: search
+            Layout.preferredWidth: win.narrow ? 160 : 240
+            placeholderText: "Rechercher ici…"
+            onAccepted: files.search(text)
+            onTextChanged: if (text === "") files.search("")
+        }
+        Chip { text: files.view === "grille" ? "Liste" : "Grille"; onClicked: files.setView(files.view === "grille" ? "liste" : "grille") }
+        Chip {
+            id: moreBtn
+            text: "⋯"
+            Layout.preferredWidth: 44
+            onClicked: moreMenu.open()
+            Accessible.name: "Plus d'options"
+            Menu {
+                id: moreMenu
+                y: moreBtn.height + 6
+                x: moreBtn.width - width
+                background: Rectangle { implicitWidth: 240; radius: Theme.radiusMd; color: Theme.raised; border.color: Theme.strokeStrong }
+                delegate: MenuItem {
+                    id: mi
+                    implicitHeight: 40
+                    contentItem: Text { text: mi.text; color: Theme.ink; font.pixelSize: 14; leftPadding: 8; verticalAlignment: Text.AlignVCenter }
+                    background: Rectangle { radius: Theme.radiusSm; color: mi.highlighted ? Theme.hover : "transparent" }
                 }
+                Action { text: "Nouveau dossier…"; onTriggered: newDlg.open() }
+                Action { text: files.showHidden ? "Masquer les fichiers cachés" : "Afficher les fichiers cachés"; onTriggered: files.setShowHidden(!files.showHidden) }
+                Action { text: "Trier par nom" + (files.sort === "nom" ? "  ✓" : ""); onTriggered: files.setSort("nom") }
+                Action { text: "Trier par date" + (files.sort === "date" ? "  ✓" : ""); onTriggered: files.setSort("date") }
+                Action { text: "Trier par taille" + (files.sort === "taille" ? "  ✓" : ""); onTriggered: files.setSort("taille") }
+                Action { text: "Ajouter ce dossier aux favoris"; onTriggered: files.pin(files.path) }
+                Action { text: "Ouvrir un terminal ici"; onTriggered: files.terminalHere(files.path) }
             }
         }
     }
@@ -491,16 +479,19 @@ ApplicationWindow {
         readonly property bool here: path !== "" && files.path === path
         Layout.fillWidth: true
         implicitHeight: 44
-        radius: Theme.radiusMd
-        color: here ? Theme.alpha(Theme.glacier, 0.14) : (pma.containsMouse ? Theme.hover : "transparent")
+        radius: Theme.radiusSm
+        // entrée de navigation de la charte : fond clair + trait glacier à gauche quand on y est
+        color: here ? Qt.rgba(1, 1, 1, 0.08) : (pma.containsMouse ? Qt.rgba(1, 1, 1, 0.04) : "transparent")
+        Accessible.checked: here
+        Rectangle { visible: pr.here; width: 3; height: parent.height - 16; radius: 1.5; color: Theme.glacier; anchors.verticalCenter: parent.verticalCenter }
         RowLayout {
-            anchors.fill: parent; anchors.leftMargin: 10; anchors.rightMargin: 8
+            anchors.fill: parent; anchors.leftMargin: 12; anchors.rightMargin: 8
             spacing: 10
             Image { source: pr.icon; Layout.preferredWidth: 22; Layout.preferredHeight: 22; sourceSize: Qt.size(44, 44) }
             Column {
                 Layout.fillWidth: true
-                Text { width: parent.width; text: pr.label; color: pr.here ? Theme.ink : "#D8D8DE"; font.pixelSize: 14; elide: Text.ElideRight }
-                Text { visible: pr.detail !== ""; text: pr.detail; color: Theme.faint; font.pixelSize: 11 }
+                Text { width: parent.width; text: pr.label; color: pr.here ? Theme.ink : Theme.silver; font.pixelSize: 14; font.weight: pr.here ? Font.DemiBold : Font.Normal; elide: Text.ElideRight }
+                Text { visible: pr.detail !== ""; text: pr.detail; color: Theme.faint; font.pixelSize: 12 }
             }
             Text {
                 visible: pr.pinned && pma.containsMouse

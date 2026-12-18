@@ -1,4 +1,4 @@
-// SMOKY Helper — fenêtre de réglages (style « Chrome Smoke » : noir, verre fumé, accents par mode)
+// SMOKY Helper — fenêtre de réglages (charte « Chrome liquide sombre » : noir, verre, accent selon le mode)
 import QtQuick
 import QtQuick.Controls.Basic
 import QtQuick.Layouts
@@ -19,7 +19,7 @@ ApplicationWindow {
     readonly property var hp: st.helper || ({})
     readonly property var bat: st.battery || ({})
     readonly property string mode: st.mode || "—"
-    readonly property color accent: mode === "BEAST" ? "#FF6A45" : mode === "SILENT" ? "#C8D2E8" : "#E8E8EC"
+    readonly property color accent: mode === "BEAST" ? Theme.ember : mode === "SILENT" ? Theme.glacier : Theme.silver
     readonly property color ink: Theme.ink
     readonly property color dim: Theme.dim
     readonly property bool online: st.mode !== undefined
@@ -31,16 +31,15 @@ ApplicationWindow {
         Layout.fillWidth: true
         implicitHeight: inner.implicitHeight + 40 + (title ? 22 : 0)
         radius: Theme.radiusLg
-        color: "#0F0F12"
-        border.color: "#1E1E24"
-        Rectangle { // liseré lumineux en haut, à l'intérieur des coins arrondis
+        color: Theme.surface
+        border.color: Theme.stroke
+        Rectangle { // reflet en haut, à l'intérieur des coins arrondis (charte)
             anchors { left: parent.left; right: parent.right; top: parent.top; leftMargin: 18; rightMargin: 18; topMargin: 1 }
-            height: 1; color: "#2C2C34"
+            height: 1; color: Theme.highlight
         }
-        Text {
+        Caption {
             visible: parent.title !== ""
-            text: parent.title.toUpperCase()
-            color: win.dim; font.pixelSize: 11; font.family: Theme.display; font.letterSpacing: 2; font.weight: Font.DemiBold
+            text: parent.title
             x: 20; y: 18
         }
         ColumnLayout {
@@ -74,9 +73,9 @@ ApplicationWindow {
                 background: Rectangle {
                     radius: Theme.radiusMd
                     color: b.active ? Qt.rgba(win.accent.r, win.accent.g, win.accent.b, 0.16)
-                                    : (b.hovered ? "#1A1A20" : "#141418")
+                                    : (b.hovered ? Theme.hover : Theme.raised)
                     border.width: b.active ? 1.5 : 1
-                    border.color: b.active ? win.accent : "#24242B"
+                    border.color: b.active ? win.accent : Theme.strokeStrong
                     Behavior on color { ColorAnimation { duration: 180 } }
                 }
                 contentItem: Column {
@@ -85,14 +84,14 @@ ApplicationWindow {
                     Text {
                         anchors.horizontalCenter: parent.horizontalCenter
                         text: b.modelData.label
-                        color: b.enabled ? win.ink : "#55555C"
+                        color: b.enabled ? win.ink : Theme.faint
                         font.pixelSize: 14; font.weight: b.active ? Font.DemiBold : Font.Normal
                     }
                     Text {
                         visible: !!b.modelData.sub
                         anchors.horizontalCenter: parent.horizontalCenter
                         text: b.modelData.sub || ""
-                        color: b.enabled ? win.dim : "#45454C"; font.pixelSize: 11
+                        color: b.enabled ? win.dim : Theme.faint; font.pixelSize: 12
                     }
                 }
             }
@@ -104,13 +103,39 @@ ApplicationWindow {
         property string value
         Layout.fillWidth: true
         spacing: 2
-        Text { text: parent.label; color: win.dim; font.pixelSize: 11 }
-        Text { text: parent.value; color: win.ink; font.pixelSize: 17; font.weight: Font.DemiBold }
+        Text { text: parent.label; color: win.dim; font.pixelSize: 12; font.family: Theme.text }
+        Text { text: parent.value; color: win.ink; font.pixelSize: 17; font.weight: Font.DemiBold; font.family: Theme.text; font.features: { "tnum": 1 } }
     }
 
     function fr(x, d) { return Number(x).toFixed(d).replace(".", ",") }
     function hm(m) { return m === null || m === undefined ? "—" : Math.floor(m / 60) + " h " + ("0" + (m % 60)).slice(-2) }
     function has(list, k) { return (list || []).indexOf(k) >= 0 }
+
+    // barre de titre de la charte : nom de l'appli et pastille du mode (glacier SILENT, argent SECTEUR, braise BEAST)
+    header: TitleBar {
+        title: "Helper"
+        Rectangle {
+            implicitWidth: pill.implicitWidth + 28; implicitHeight: 28; radius: 14
+            color: Qt.rgba(win.accent.r, win.accent.g, win.accent.b, 0.12)
+            border.color: Qt.rgba(win.accent.r, win.accent.g, win.accent.b, 0.55)
+            Accessible.name: "Mode " + win.mode
+            Behavior on color { ColorAnimation { duration: Theme.slow; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.easing } }
+            Row {
+                id: pill
+                anchors.centerIn: parent
+                spacing: 8
+                Rectangle {
+                    width: 6; height: 6; radius: 3; color: win.accent
+                    anchors.verticalCenter: parent.verticalCenter
+                    SequentialAnimation on opacity {
+                        running: win.mode === "BEAST"; loops: Animation.Infinite
+                        NumberAnimation { to: 0.3; duration: 800 } NumberAnimation { to: 1; duration: 800 }
+                    }
+                }
+                Text { text: win.mode; color: win.ink; font.pixelSize: 11 + 1; font.family: Theme.display; font.letterSpacing: 1.6; font.weight: Font.Medium }
+            }
+        }
+    }
 
     ScrollView {
         anchors.fill: parent
@@ -123,44 +148,6 @@ ApplicationWindow {
             anchors.margins: 18
 
             Item { Layout.preferredHeight: 4 }
-
-            // En-tête : logo + mode
-            RowLayout {
-                Layout.fillWidth: true
-                Layout.leftMargin: 18; Layout.rightMargin: 18
-                Image {
-                    source: logoUrl
-                    visible: logoUrl !== ""
-                    Layout.preferredHeight: 52
-                    Layout.preferredWidth: 92
-                    fillMode: Image.PreserveAspectFit
-                    smooth: true
-                    mipmap: true
-                }
-                ChromeText { visible: logoUrl === ""; text: "smoky"; pixelSize: 34 }
-                ChromeText { objectName: "nomAppli"; text: "helper"; pixelSize: 30; Layout.alignment: Qt.AlignVCenter; Accessible.name: "helper" }   // nom de l'appli en chrome liquide
-                Item { Layout.fillWidth: true }
-                Rectangle {
-                    implicitWidth: pill.implicitWidth + 30; implicitHeight: 30; radius: 15
-                    color: Qt.rgba(win.accent.r, win.accent.g, win.accent.b, 0.12)
-                    border.color: Qt.rgba(win.accent.r, win.accent.g, win.accent.b, 0.55)
-                    Behavior on color { ColorAnimation { duration: 400 } }
-                    Row {
-                        id: pill
-                        anchors.centerIn: parent
-                        spacing: 8
-                        Rectangle {
-                            width: 7; height: 7; radius: 4; color: win.accent
-                            anchors.verticalCenter: parent.verticalCenter
-                            SequentialAnimation on opacity {
-                                running: win.mode === "BEAST"; loops: Animation.Infinite
-                                NumberAnimation { to: 0.3; duration: 800 } NumberAnimation { to: 1; duration: 800 }
-                            }
-                        }
-                        Text { text: win.mode; color: win.ink; font.pixelSize: 12; font.family: Theme.display; font.letterSpacing: 2; font.weight: Font.DemiBold }
-                    }
-                }
-            }
 
             ColumnLayout {
                 Layout.fillWidth: true
@@ -209,8 +196,8 @@ ApplicationWindow {
                         onClicked: helper.nouveautesLues()
                         background: Rectangle {
                             radius: Theme.radiusMd
-                            color: luBtn.hovered ? "#1A1A20" : "#141418"
-                            border.color: "#24242B"
+                            color: luBtn.hovered ? Theme.hover : Theme.raised
+                            border.color: Theme.strokeStrong
                         }
                         contentItem: Text {
                             text: "Compris"
@@ -242,11 +229,11 @@ ApplicationWindow {
                         Item { Layout.fillWidth: true }
                     }
                     Rectangle {
-                        Layout.fillWidth: true; height: 6; radius: 3; color: "#1C1C22"
+                        Layout.fillWidth: true; height: 6; radius: 3; color: Theme.track
                         Rectangle {
                             width: parent.width * Math.max(0, Math.min(1, (win.bat.percent || 0) / 100)); height: 6; radius: 3
                             gradient: Gradient { orientation: Gradient.Horizontal
-                                GradientStop { position: 0; color: "#7C7C84" } GradientStop { position: 1; color: win.accent } }
+                                GradientStop { position: 0; color: "#6A6A72" } GradientStop { position: 1; color: win.accent } }
                             Behavior on width { NumberAnimation { duration: 600 } }
                         }
                     }
@@ -301,7 +288,7 @@ ApplicationWindow {
                         Button {
                             text: "Redémarrer"
                             onClicked: helper.reboot()
-                            background: Rectangle { radius: Theme.radiusSm; color: "#1A1A20"; border.color: win.accent }
+                            background: Rectangle { radius: Theme.radiusSm; color: Theme.hover; border.color: win.accent }
                             contentItem: Text { text: "Redémarrer"; color: win.ink; font.pixelSize: 13; horizontalAlignment: Text.AlignHCenter }
                         }
                     }
@@ -309,7 +296,7 @@ ApplicationWindow {
                         visible: win.st.hint === "xg_detected"
                         Layout.fillWidth: true; wrapMode: Text.WordWrap
                         text: "XG Mobile branché : choisis « XG Mobile » puis redémarre pour passer en BEAST."
-                        color: "#FF8A6B"; font.pixelSize: 12
+                        color: Theme.emberSoft; font.pixelSize: 12
                     }
                     // Débrancher proprement : jamais ouvrir le verrou du câble quand la RTX 3080 est active
                     ConfirmButton {
@@ -475,7 +462,7 @@ ApplicationWindow {
                     Text {
                         Layout.fillWidth: true; wrapMode: Text.WordWrap
                         text: "Tes réponses vont dans le rapport de diagnostic. Touche une seconde fois pour effacer."
-                        color: Theme.faint; font.pixelSize: 11
+                        color: Theme.faint; font.pixelSize: 12
                     }
                 }
 
@@ -497,7 +484,7 @@ ApplicationWindow {
                             : sysCard.st === "error" ? "Échec de la vérification : " + (sysCard.up.message || "")
                             : (sysCard.st === "ignored" || sysCard.st === "waiting") ? (sysCard.up.message || "")
                             : "Vérification automatique toutes les 6 h quand le PC est branché."
-                        color: sysCard.st === "ready" ? "#C8D2E8" : (sysCard.st === "error" ? "#FF8A6B" : win.dim)
+                        color: sysCard.st === "ready" ? Theme.glacier : (sysCard.st === "error" ? Theme.emberSoft : win.dim)
                         font.pixelSize: 12
                     }
                     // Retour arrière automatique : la mise à jour n'a pas démarré deux fois de suite
@@ -508,7 +495,7 @@ ApplicationWindow {
                         Text {
                             Layout.fillWidth: true; wrapMode: Text.WordWrap
                             text: "La dernière mise à jour n'a pas réussi à démarrer : SMOKY OS est revenu tout seul à la version précédente. Tes fichiers ne sont pas touchés."
-                            color: "#FF8A6B"; font.pixelSize: 13
+                            color: Theme.emberSoft; font.pixelSize: 13
                         }
                         RowLayout {
                             Layout.fillWidth: true
@@ -521,7 +508,7 @@ ApplicationWindow {
                                     Layout.fillWidth: true
                                     Layout.preferredHeight: 44
                                     onClicked: helper.send("sante " + modelData.k)
-                                    background: Rectangle { radius: Theme.radiusMd; color: sb.hovered ? "#1A1A20" : "#141418"; border.color: "#24242B" }
+                                    background: Rectangle { radius: Theme.radiusMd; color: sb.hovered ? Theme.hover : Theme.raised; border.color: Theme.strokeStrong }
                                     contentItem: Text {
                                         text: sb.modelData.t; color: win.ink; font.pixelSize: 13; wrapMode: Text.WordWrap
                                         horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter
@@ -539,8 +526,8 @@ ApplicationWindow {
                         onClicked: ready ? helper.reboot() : helper.send("maj")
                         background: Rectangle {
                             radius: Theme.radiusMd
-                            color: majBtn.ready ? "#141A2A" : (majBtn.hovered ? "#1A1A20" : "#141418")
-                            border.color: majBtn.ready ? "#C8D2E8" : "#24242B"
+                            color: majBtn.ready ? Theme.alpha(Theme.glacier, 0.12) : (majBtn.hovered ? Theme.hover : Theme.raised)
+                            border.color: majBtn.ready ? Theme.glacier : Theme.strokeStrong
                             opacity: majBtn.enabled ? 1 : 0.5
                         }
                         contentItem: Text {
@@ -556,7 +543,7 @@ ApplicationWindow {
                         Layout.fillWidth: true
                         Layout.preferredHeight: 44
                         onClicked: helper.diagnostic()
-                        background: Rectangle { radius: Theme.radiusMd; color: diagBtn.hovered ? "#1A1A20" : "#141418"; border.color: "#24242B" }
+                        background: Rectangle { radius: Theme.radiusMd; color: diagBtn.hovered ? Theme.hover : Theme.raised; border.color: Theme.strokeStrong }
                         contentItem: Text {
                             text: "Créer un rapport de diagnostic"
                             color: win.ink; font.pixelSize: 14

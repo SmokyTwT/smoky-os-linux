@@ -1,4 +1,4 @@
-// SMOKY BUDGET — budget étudiant (style « Chrome Smoke », pensé pour le tactile)
+// SMOKY BUDGET — budget étudiant (charte « Chrome liquide sombre », pensé pour le tactile)
 import QtQuick
 import QtQuick.Controls.Basic
 import QtQuick.Layouts
@@ -51,37 +51,31 @@ ApplicationWindow {
         Chip { text: "Revenu"; active: ks.income; accent: win.mint; Layout.fillWidth: true; onClicked: ks.income = true }
     }
 
-    // ---------------------------------------------------------------- barre du haut
-    header: Rectangle {
-        height: 64
-        color: "#0E0E11"
-        Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: "#1E1E24" }
-        RowLayout {
-            anchors.fill: parent
-            anchors.leftMargin: 16; anchors.rightMargin: 16
-            spacing: 8
-            Image {
-                source: logoUrl; visible: logoUrl !== ""
-                Layout.preferredHeight: 48; Layout.preferredWidth: 84
-                fillMode: Image.PreserveAspectFit; smooth: true; mipmap: true
-            }
-            ChromeText { objectName: "nomAppli"; text: "budget"; pixelSize: 30; Layout.alignment: Qt.AlignVCenter; Accessible.name: "budget" }   // nom de l'appli en chrome liquide
-            Item { Layout.preferredWidth: 12 }
-            Chip { text: "‹"; Layout.preferredWidth: 44; onClicked: budget.prevMonth(); Accessible.name: "Mois précédent" }
-            Chip { text: "›"; Layout.preferredWidth: 44; onClicked: budget.nextMonth(); Accessible.name: "Mois suivant" }
-            Chip { text: "Ce mois"; visible: !budget.isCurrentMonth; onClicked: budget.thisMonth() }
-            Text {
-                text: budget.monthLabel
-                color: win.ink; font.pixelSize: 17; font.weight: Font.DemiBold
-                Layout.leftMargin: 8; elide: Text.ElideRight; Layout.fillWidth: true
-            }
-            Chip { text: "Mois"; active: win.page === "mois"; onClicked: win.page = "mois" }
-            Chip { text: "Fixes"; active: win.page === "fixes"; onClicked: win.page = "fixes" }
-            Chip { text: "Budgets"; active: win.page === "budgets"; onClicked: win.page = "budgets" }
-            Item { Layout.preferredWidth: 8 }
-            Chip { text: "Exporter"; onClicked: budget.exportCsv(); Accessible.name: "Exporter le mois en CSV" }
-        }
+    // ---------------------------------------------------------------- barre de titre (charte)
+    readonly property bool navVisible: width >= 900          // fenêtre étroite (tablette) : onglets en haut
+    header: TitleBar {
+        title: "Budget"
+        context: budget.monthLabel
+        Chip { text: "‹"; Layout.preferredWidth: 44; onClicked: budget.prevMonth(); Accessible.name: "Mois précédent" }
+        Chip { text: "›"; Layout.preferredWidth: 44; onClicked: budget.nextMonth(); Accessible.name: "Mois suivant" }
+        Chip { text: "Ce mois"; visible: !budget.isCurrentMonth; onClicked: budget.thisMonth() }
+        Chip { text: "Mois"; visible: !win.navVisible; active: win.page === "mois"; onClicked: win.page = "mois" }
+        Chip { text: "Fixes"; visible: !win.navVisible; active: win.page === "fixes"; onClicked: win.page = "fixes" }
+        Chip { text: "Budgets"; visible: !win.navVisible; active: win.page === "budgets"; onClicked: win.page = "budgets" }
     }
+
+    // ---------------------------------------------------------------- navigation latérale (charte)
+    SideNav {
+        id: nav
+        visible: win.navVisible
+        anchors { left: parent.left; top: parent.top; bottom: parent.bottom }
+        NavItem { text: "Mois"; active: win.page === "mois"; onClicked: win.page = "mois"; Layout.fillWidth: true }
+        NavItem { text: "Fixes"; active: win.page === "fixes"; onClicked: win.page = "fixes"; Layout.fillWidth: true }
+        NavItem { text: "Budgets"; active: win.page === "budgets"; onClicked: win.page = "budgets"; Layout.fillWidth: true }
+        Item { Layout.fillHeight: true }
+        NavItem { text: "Exporter en CSV"; onClicked: budget.exportCsv(); Layout.fillWidth: true; Accessible.name: "Exporter le mois en CSV" }
+    }
+    readonly property int marge: (navVisible ? Theme.navWidth : 0) + 16
 
     footer: Text {
         height: 30
@@ -95,6 +89,7 @@ ApplicationWindow {
     RowLayout {
         anchors.fill: parent
         anchors.margins: 16
+        anchors.leftMargin: win.marge
         spacing: 16
         visible: win.page === "mois"
 
@@ -124,21 +119,18 @@ ApplicationWindow {
                         visible: budget.summary.daysLeft > 0
                         text: budget.summary.remainingNegative ? "Budget dépassé : on lève le pied"
                               : "≈ " + budget.summary.perDay + " par jour · " + budget.summary.daysLeft + " jour" + (budget.summary.daysLeft > 1 ? "s" : "") + " restant" + (budget.summary.daysLeft > 1 ? "s" : "")
-                        color: budget.summary.remainingNegative ? "#FF8A6B" : win.dim; font.pixelSize: 13
+                        color: budget.summary.remainingNegative ? Theme.emberSoft : win.dim; font.pixelSize: 13
                     }
                     Text {
                         visible: budget.summary.hasUpcoming
                         text: "dont " + budget.summary.upcoming + " de dépenses fixes encore à venir"
                         color: win.dim; font.pixelSize: 12
                     }
-                    Rectangle {
+                    Meter {
                         visible: budget.summary.hasBudget
-                        Layout.fillWidth: true; height: 6; radius: 3; color: Qt.rgba(1, 1, 1, 0.08)
-                        Rectangle {
-                            width: parent.width * Math.min(1, budget.summary.usedRatio); height: 6; radius: 3
-                            color: budget.summary.usedRatio > 1 ? win.ember : win.glacier
-                            Behavior on width { NumberAnimation { duration: 400 } }
-                        }
+                        Layout.fillWidth: true
+                        value: budget.summary.usedRatio          // > 1 : dépassé, teinte braise
+                        Accessible.name: "Part du budget utilisée"
                     }
                     RowLayout {
                         Layout.fillWidth: true; Layout.topMargin: 6
@@ -149,15 +141,10 @@ ApplicationWindow {
                                 { label: "Dépenses", value: budget.summary.expense, color: win.ink },
                                 { label: "Solde", value: budget.summary.balance, color: budget.summary.balanceNegative ? win.ember : win.ink }
                             ]
-                            delegate: Rectangle {
+                            delegate: StatTile {
                                 required property var modelData
                                 Layout.fillWidth: true; Layout.preferredWidth: 10
-                                implicitHeight: 56; radius: Theme.radiusMd; color: Qt.rgba(1, 1, 1, 0.05)
-                                Column {
-                                    anchors.verticalCenter: parent.verticalCenter; x: 12; width: parent.width - 16; spacing: 2
-                                    Text { text: modelData.label; color: "#8E8E96"; font.pixelSize: 11 }
-                                    Text { width: parent.width; text: modelData.value; color: modelData.color; font.pixelSize: 14; font.weight: Font.DemiBold; elide: Text.ElideRight }
-                                }
+                                label: modelData.label; value: modelData.value; valueColor: modelData.color
                             }
                         }
                     }
@@ -291,11 +278,11 @@ ApplicationWindow {
                             height: modelData.day !== "" ? 76 : 50
                             Text {
                                 visible: modelData.day !== ""
-                                y: 8; text: modelData.day; color: "#8E8E96"; font.pixelSize: 12; font.capitalization: Font.AllUppercase; font.letterSpacing: 1
+                                y: 8; text: modelData.day; color: Theme.faint; font.pixelSize: 12; font.capitalization: Font.AllUppercase; font.letterSpacing: 1
                             }
                             Rectangle {
                                 anchors.bottom: parent.bottom; width: parent.width; height: 46; radius: Theme.radiusMd
-                                color: ops.armed === modelData.id ? "#2A1712" : (rowArea.containsMouse ? "#141418" : "transparent")
+                                color: ops.armed === modelData.id ? Theme.dangerFill : (rowArea.containsMouse ? Theme.raised : "transparent")
                                 RowLayout {
                                     anchors.fill: parent; anchors.leftMargin: 10; anchors.rightMargin: 10
                                     spacing: 12
@@ -303,11 +290,11 @@ ApplicationWindow {
                                     Column {
                                         Layout.fillWidth: true
                                         Text { width: parent.width; text: modelData.label + (modelData.fixed ? "  ·  fixe" : ""); color: win.ink; font.pixelSize: 14; elide: Text.ElideRight }
-                                        Text { width: parent.width; text: modelData.category; color: "#8E8E96"; font.pixelSize: 12; elide: Text.ElideRight }
+                                        Text { width: parent.width; text: modelData.category; color: Theme.faint; font.pixelSize: 12; elide: Text.ElideRight }
                                     }
                                     Text {
                                         text: ops.armed === modelData.id ? "Toucher encore pour supprimer" : modelData.amount
-                                        color: ops.armed === modelData.id ? "#FF8A6B" : (modelData.income ? win.mint : win.ink)
+                                        color: ops.armed === modelData.id ? Theme.emberSoft : (modelData.income ? win.mint : win.ink)
                                         font.pixelSize: ops.armed === modelData.id ? 13 : 15; font.weight: Font.DemiBold
                                     }
                                 }
@@ -332,6 +319,7 @@ ApplicationWindow {
     RowLayout {
         anchors.fill: parent
         anchors.margins: 16
+        anchors.leftMargin: win.marge
         spacing: 16
         visible: win.page === "fixes"
 
@@ -356,8 +344,8 @@ ApplicationWindow {
                     delegate: Rectangle {
                         required property var modelData
                         width: recs.width; height: 54; radius: Theme.radiusMd
-                        color: recs.armed === modelData.id ? "#2A1712" : "#141418"
-                        border.color: "#24242B"
+                        color: recs.armed === modelData.id ? Theme.dangerFill : Theme.raised
+                        border.color: Theme.strokeStrong
                         RowLayout {
                             anchors.fill: parent; anchors.leftMargin: 12; anchors.rightMargin: 12
                             spacing: 12
@@ -365,11 +353,11 @@ ApplicationWindow {
                             Column {
                                 Layout.fillWidth: true
                                 Text { width: parent.width; text: modelData.label; color: win.ink; font.pixelSize: 14; elide: Text.ElideRight }
-                                Text { text: "le " + modelData.day + " · " + modelData.category; color: "#8E8E96"; font.pixelSize: 12 }
+                                Text { text: "le " + modelData.day + " · " + modelData.category; color: Theme.faint; font.pixelSize: 12 }
                             }
                             Text {
                                 text: recs.armed === modelData.id ? "Toucher encore pour arrêter" : modelData.amount
-                                color: recs.armed === modelData.id ? "#FF8A6B" : (modelData.income ? win.mint : win.ink)
+                                color: recs.armed === modelData.id ? Theme.emberSoft : (modelData.income ? win.mint : win.ink)
                                 font.pixelSize: 15; font.weight: Font.DemiBold
                             }
                         }
@@ -428,6 +416,7 @@ ApplicationWindow {
     Glass {
         anchors.fill: parent
         anchors.margins: 16
+        anchors.leftMargin: win.marge
         visible: win.page === "budgets"
         ColumnLayout {
             anchors.fill: parent; anchors.margins: 18

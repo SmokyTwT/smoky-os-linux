@@ -1,4 +1,4 @@
-// SMOKY CAMPUS — Moodle de l'université (style « Chrome Smoke », tactile)
+// SMOKY CAMPUS — Moodle de l'université (charte « Chrome liquide sombre », tactile)
 import QtQuick
 import QtQuick.Controls.Basic
 import QtQuick.Layouts
@@ -19,7 +19,28 @@ ApplicationWindow {
     readonly property color glacier: Theme.glacier
     readonly property color ember: Theme.ember
 
-    component Label2: Text { color: win.dim; font.pixelSize: 11; font.family: Theme.display; font.letterSpacing: 2; font.weight: Font.DemiBold }
+    component Label2: Caption {}          // titres de section de la charte (Unbounded 500, capitales espacées)
+
+    // ---------------------------------------------------------------- barre de titre (charte)
+    header: TitleBar {
+        visible: campus.page === "main"
+        title: "Campus"
+        context: campus.busy !== "" ? campus.busy : campus.fetched
+        Rectangle {
+            implicitWidth: stateRow.implicitWidth + 24; implicitHeight: 30; radius: 15
+            color: campus.online ? Theme.alpha(Theme.mint, 0.10) : Theme.alpha(Theme.ember, 0.12)
+            border.color: campus.online ? Theme.alpha(Theme.mint, 0.5) : Theme.ember
+            Accessible.name: campus.online ? "En ligne" : "Hors ligne"
+            Row {
+                id: stateRow; anchors.centerIn: parent; spacing: 7
+                Rectangle { width: 6; height: 6; radius: 3; anchors.verticalCenter: parent.verticalCenter; color: campus.online ? Theme.mint : win.ember }
+                Text { text: campus.online ? "En ligne" : "Hors ligne"; color: win.ink; font.pixelSize: 12; font.family: Theme.text }
+            }
+        }
+        Text { text: campus.user; color: win.dim; font.pixelSize: 13; font.family: Theme.text }
+        Chip { text: "Mettre à jour"; onClicked: campus.refresh() }
+        Chip { text: "Se déconnecter"; onClicked: campus.logout() }
+    }
 
     // ---------------------------------------------------------------- page de connexion
     Item {
@@ -34,10 +55,7 @@ ApplicationWindow {
                 id: loginCol
                 x: 28; y: 28; width: parent.width - 56
                 spacing: 12
-                RowLayout {
-                    Image { source: logoUrl; visible: logoUrl !== ""; Layout.preferredHeight: 52; Layout.preferredWidth: 92; fillMode: Image.PreserveAspectFit; mipmap: true }
-                    ChromeText { objectName: "nomAppli"; text: "campus"; pixelSize: 34; Layout.alignment: Qt.AlignVCenter; Accessible.name: "campus" }   // nom de l'appli en chrome liquide
-                }
+                ChromeText { objectName: "nomAppli"; text: "Campus"; pixelSize: 30; weight: Font.Medium; Accessible.name: "Campus" }
                 Text {
                     Layout.fillWidth: true; wrapMode: Text.WordWrap; color: win.dim; font.pixelSize: 13
                     text: "Connecte-toi à la Moodle de ton université. Ton mot de passe n'est jamais enregistré : seul le jeton donné par Moodle est gardé, dans le trousseau chiffré du système."
@@ -87,28 +105,6 @@ ApplicationWindow {
 
         RowLayout {
             Layout.fillWidth: true
-            spacing: 8
-            Image { source: logoUrl; visible: logoUrl !== ""; Layout.preferredHeight: 48; Layout.preferredWidth: 84; fillMode: Image.PreserveAspectFit; mipmap: true }
-            ChromeText { objectName: "nomAppli"; text: "campus"; pixelSize: 30; Layout.alignment: Qt.AlignVCenter; Accessible.name: "campus" }   // nom de l'appli en chrome liquide
-            Item { Layout.preferredWidth: 12 }
-            Rectangle {
-                implicitWidth: stateRow.implicitWidth + 24; implicitHeight: 30; radius: 15
-                color: campus.online ? Qt.rgba(0.62, 0.72, 1, 0.12) : Qt.rgba(1, 0.42, 0.27, 0.12)
-                border.color: campus.online ? win.glacier : win.ember
-                Row {
-                    id: stateRow; anchors.centerIn: parent; spacing: 7
-                    Rectangle { width: 7; height: 7; radius: 4; anchors.verticalCenter: parent.verticalCenter; color: campus.online ? win.glacier : win.ember }
-                    Text { text: campus.online ? "En ligne" : "Hors ligne"; color: win.ink; font.pixelSize: 12 }
-                }
-            }
-            Text { text: campus.busy !== "" ? campus.busy : campus.fetched; color: win.dim; font.pixelSize: 12; Layout.fillWidth: true; elide: Text.ElideRight }
-            Text { text: campus.user; color: win.ink; font.pixelSize: 13 }
-            Chip { text: "Mettre à jour"; onClicked: campus.refresh() }
-            Chip { text: "Se déconnecter"; onClicked: campus.logout() }
-        }
-
-        RowLayout {
-            Layout.fillWidth: true
             Layout.fillHeight: true
             spacing: 14
 
@@ -122,15 +118,16 @@ ApplicationWindow {
                         id: courseList
                         Layout.fillWidth: true; Layout.fillHeight: true; clip: true; spacing: 4
                         model: campus.courses
-                        delegate: Rectangle {
+                        delegate: Rectangle {        // comme une entrée de navigation de la charte
                             required property var modelData
-                            width: courseList.width; height: 60; radius: Theme.radiusMd
-                            color: modelData.current ? "#17171C" : (ma.containsMouse ? "#121216" : "transparent")
-                            border.color: modelData.current ? "#2C2C34" : "transparent"
+                            width: courseList.width; height: 58; radius: Theme.radiusSm
+                            color: modelData.current ? Qt.rgba(1, 1, 1, 0.08) : (ma.containsMouse ? Qt.rgba(1, 1, 1, 0.04) : "transparent")
+                            Accessible.role: Accessible.PageTab; Accessible.name: modelData.name; Accessible.checked: modelData.current
+                            Rectangle { visible: modelData.current; width: 3; height: parent.height - 18; radius: 1.5; color: Theme.glacier; anchors.verticalCenter: parent.verticalCenter }
                             Column {
                                 anchors.verticalCenter: parent.verticalCenter; x: 12; width: parent.width - 24; spacing: 2
-                                Text { width: parent.width; text: modelData.name; color: win.ink; font.pixelSize: 14; elide: Text.ElideRight }
-                                Text { width: parent.width; text: modelData.short; color: win.dim; font.pixelSize: 11; elide: Text.ElideRight }
+                                Text { width: parent.width; text: modelData.name; color: modelData.current ? win.ink : Theme.silver; font.pixelSize: 14; font.weight: modelData.current ? Font.DemiBold : Font.Normal; elide: Text.ElideRight }
+                                Text { width: parent.width; text: modelData.short; color: win.dim; font.pixelSize: 12; elide: Text.ElideRight }
                             }
                             MouseArea { id: ma; anchors.fill: parent; hoverEnabled: true; onClicked: campus.openCourse(modelData.id) }
                         }
@@ -168,7 +165,7 @@ ApplicationWindow {
                                         RowLayout {
                                             Layout.fillWidth: true
                                             Text { text: itemBox.modelData.name; color: win.ink; font.pixelSize: 14; Layout.fillWidth: true; elide: Text.ElideRight }
-                                            Text { text: itemBox.modelData.type; color: win.dim; font.pixelSize: 11 }
+                                            Text { text: itemBox.modelData.type; color: win.dim; font.pixelSize: 12 }
                                             Chip {
                                                 visible: itemBox.modelData.url !== "" && itemBox.modelData.files.length === 0
                                                 text: "Ouvrir"; implicitHeight: Theme.touch
@@ -181,8 +178,8 @@ ApplicationWindow {
                                                 required property var modelData
                                                 Layout.fillWidth: true
                                                 Text { text: "▸ " + modelData.name; color: win.dim; font.pixelSize: 13; Layout.fillWidth: true; elide: Text.ElideMiddle }
-                                                Text { text: modelData.size; color: Theme.faint; font.pixelSize: 11 }
-                                                Text { visible: modelData.local; text: "hors ligne ✓"; color: win.glacier; font.pixelSize: 11 }
+                                                Text { text: modelData.size; color: Theme.faint; font.pixelSize: 12 }
+                                                Text { visible: modelData.local; text: "hors ligne ✓"; color: win.glacier; font.pixelSize: 12 }
                                                 Chip {
                                                     text: modelData.local ? "Ouvrir" : "Télécharger"; implicitHeight: Theme.touch
                                                     active: !modelData.local
@@ -238,10 +235,10 @@ ApplicationWindow {
                                 id: asgCol
                                 x: 12; y: 10; width: parent.width - 24; spacing: 4
                                 Text { text: modelData.name; color: win.ink; font.pixelSize: 14; Layout.fillWidth: true; wrapMode: Text.WordWrap; maximumLineCount: 2; elide: Text.ElideRight }
-                                Text { text: modelData.course; color: win.dim; font.pixelSize: 11; Layout.fillWidth: true; elide: Text.ElideRight }
+                                Text { text: modelData.course; color: win.dim; font.pixelSize: 12; Layout.fillWidth: true; elide: Text.ElideRight }
                                 RowLayout {
                                     Layout.fillWidth: true
-                                    Text { text: modelData.due; color: modelData.late ? win.ember : (modelData.soon ? "#F0B46E" : win.dim); font.pixelSize: 12; Layout.fillWidth: true }
+                                    Text { text: modelData.due; color: modelData.late ? win.ember : (modelData.soon ? Theme.amber : win.dim); font.pixelSize: 12; Layout.fillWidth: true }
                                     Chip {
                                         implicitHeight: Theme.touch
                                         text: modelData.planned ? "Dans Planner ✓" : "→ Planner"
@@ -265,7 +262,7 @@ ApplicationWindow {
         anchors.horizontalCenter: parent.horizontalCenter
         anchors.bottom: parent.bottom; anchors.bottomMargin: 24
         width: Math.min(toastText.implicitWidth + 36, win.width - 40); height: 40; radius: 20
-        color: "#1A1A20"; border.color: "#2C2C34"
+        color: Theme.hover; border.color: Theme.strokeStrong
         opacity: 0
         Text { id: toastText; anchors.centerIn: parent; width: Math.min(implicitWidth, win.width - 76); elide: Text.ElideRight; text: campus.message; color: win.ink; font.pixelSize: 13 }
         Connections { target: campus; function onMessageChanged() { toast.opacity = 1; toastTimer.restart() } }

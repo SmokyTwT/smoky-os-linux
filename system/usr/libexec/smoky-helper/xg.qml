@@ -102,7 +102,7 @@ Window {
                     onClicked: win.etape === "pret" ? xg.redemarrer() : xg.beast()
                     background: Rectangle {
                         radius: Theme.radiusMd
-                        color: principal.hovered ? "#3A1E16" : Theme.dangerFill
+                        color: principal.hovered ? Theme.alpha(Theme.ember, 0.22) : Theme.dangerFill
                         border.color: Theme.ember; border.width: 1.5
                         opacity: principal.enabled ? 1 : 0.45
                     }

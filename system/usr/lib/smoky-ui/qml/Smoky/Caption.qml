@@ -1,10 +1,13 @@
-// Titre de section en petites capitales espacées (« AJOUTER », « PAR CATÉGORIE »).
+// Titre de section en capitales espacées (« AJOUTER », « PAR CATÉGORIE ») : Unbounded 500, 13 px, comme
+// « ÉNERGIE » du bureau. accent : teinte facultative (glacier en SILENT, braise en BEAST).
 import QtQuick
 
 Text {
-    color: "#C8C8CE"
+    property color accent: Theme.dim
+    color: accent
     font.family: Theme.display
-    font.pixelSize: Theme.sizeCaption
-    font.letterSpacing: 2
-    font.weight: Font.DemiBold
+    font.pixelSize: Theme.sizeSection
+    font.letterSpacing: 1.6
+    font.weight: Font.Medium
+    font.capitalization: Font.AllUppercase
 }

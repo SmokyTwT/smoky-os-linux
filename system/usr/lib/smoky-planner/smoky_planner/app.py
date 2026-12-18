@@ -97,7 +97,7 @@ class Backend(QObject):
         out = []
         for b, e, s in self._occ():
             out.append({
-                "id": s.id, "title": s.title, "kind": s.kind, "color": m.KIND_COLORS.get(s.kind, "#C8C8CE"),
+                "id": s.id, "title": s.title, "kind": s.kind, "color": m.KIND_COLORS.get(s.kind, m.KIND_COLORS["Autre"]),
                 "day": b.weekday(), "date": b.date().isoformat(),
                 "start": b.hour * 60 + b.minute, "end": max(e.hour * 60 + e.minute, b.hour * 60 + b.minute + 15),
                 "time": f"{b:%H:%M} – {e:%H:%M}", "room": s.room, "teacher": s.teacher,

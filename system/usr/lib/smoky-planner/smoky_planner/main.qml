@@ -1,4 +1,4 @@
-// SMOKY PLANNER — emploi du temps étudiant (style « Chrome Smoke », pensé pour le tactile)
+// SMOKY PLANNER — emploi du temps étudiant (charte « Chrome liquide sombre », pensé pour le tactile)
 import QtQuick
 import QtQuick.Controls.Basic
 import QtQuick.Layouts
@@ -38,36 +38,18 @@ ApplicationWindow {
     }
 
     // ---------------------------------------------------------------- barre du haut
-    header: Rectangle {
-        height: 64
-        color: "#0E0E11"
-        Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: "#1E1E24" }
-        RowLayout {
-            anchors.fill: parent
-            anchors.leftMargin: 16; anchors.rightMargin: 16
-            spacing: 8
-            Image {
-                source: logoUrl; visible: logoUrl !== ""
-                Layout.preferredHeight: 48; Layout.preferredWidth: 84
-                fillMode: Image.PreserveAspectFit; smooth: true; mipmap: true
-            }
-            ChromeText { objectName: "nomAppli"; text: "planner"; pixelSize: 30; Layout.alignment: Qt.AlignVCenter; Accessible.name: "planner" }   // nom de l'appli en chrome liquide
-            Item { Layout.preferredWidth: 12 }
-            Chip { text: "‹"; Layout.preferredWidth: 44; onClicked: planner.prev(); Accessible.name: "Précédent" }
-            Chip { text: "›"; Layout.preferredWidth: 44; onClicked: planner.next(); Accessible.name: "Suivant" }
-            Chip { text: "Aujourd'hui"; onClicked: planner.today() }
-            Text {
-                text: planner.view === "jour" && planner.days.length > 0
-                      ? planner.days[planner.dayIndex].label + " · " + planner.weekLabel : planner.weekLabel
-                color: win.ink; font.pixelSize: 17; font.weight: Font.DemiBold
-                Layout.leftMargin: 8; elide: Text.ElideRight; Layout.fillWidth: true
-            }
-            Chip { text: "Semaine"; active: planner.view === "semaine"; onClicked: planner.setView("semaine") }
-            Chip { text: "Jour"; active: planner.view === "jour"; onClicked: planner.setView("jour") }
-            Item { Layout.preferredWidth: 8 }
-            Chip { text: "+ Cours"; accent: win.glacier; active: true; onClicked: editor.openNew(planner.todayIndex >= 0 ? planner.todayIndex : 0, 8 * 60) }
-            Chip { text: "Importer"; onClicked: importer.open() }
-        }
+    // barre de titre de la charte : nom, semaine affichée, puis actions
+    header: TitleBar {
+        title: "Planner"
+        context: planner.view === "jour" && planner.days.length > 0
+                 ? planner.days[planner.dayIndex].label + " · " + planner.weekLabel : planner.weekLabel
+        Chip { text: "‹"; Layout.preferredWidth: 44; onClicked: planner.prev(); Accessible.name: "Précédent" }
+        Chip { text: "›"; Layout.preferredWidth: 44; onClicked: planner.next(); Accessible.name: "Suivant" }
+        Chip { text: "Aujourd'hui"; onClicked: planner.today() }
+        Chip { text: "Semaine"; active: planner.view === "semaine"; onClicked: planner.setView("semaine") }
+        Chip { text: "Jour"; active: planner.view === "jour"; onClicked: planner.setView("jour") }
+        Chip { text: "+ Cours"; accent: win.glacier; active: true; onClicked: editor.openNew(planner.todayIndex >= 0 ? planner.todayIndex : 0, 8 * 60) }
+        Chip { text: "Importer"; onClicked: importer.open() }
     }
 
     RowLayout {
@@ -136,7 +118,7 @@ ApplicationWindow {
                         width: grid.width; height: win.hourH
                         Text {
                             text: (modelData < 10 ? "0" : "") + modelData + ":00"
-                            color: Theme.faint; font.pixelSize: 11
+                            color: Theme.faint; font.pixelSize: 12
                             x: 10; y: -7
                             visible: index > 0
                         }
@@ -191,11 +173,11 @@ ApplicationWindow {
                             Text {
                                 width: parent.width; visible: ev.height > 44
                                 text: ev.modelData.time + (ev.modelData.room ? " · " + ev.modelData.room : "")
-                                color: win.dim; font.pixelSize: 11; elide: Text.ElideRight
+                                color: win.dim; font.pixelSize: 12; elide: Text.ElideRight
                             }
                             Text {
                                 width: parent.width; visible: ev.height > 84 && ev.modelData.teacher !== ""
-                                text: ev.modelData.teacher; color: win.dim; font.pixelSize: 11; elide: Text.ElideRight
+                                text: ev.modelData.teacher; color: win.dim; font.pixelSize: 12; elide: Text.ElideRight
                             }
                         }
                         TapHandler { onTapped: details.show(ev.modelData) }
@@ -207,8 +189,8 @@ ApplicationWindow {
                     visible: col >= 0 && planner.nowMinutes / 60 >= grid.firstHour
                     x: 56 + col * grid.colW
                     y: (planner.nowMinutes / 60 - grid.firstHour) * win.hourH
-                    width: grid.colW; height: 2; color: "#FF6A45"
-                    Rectangle { width: 10; height: 10; radius: 5; color: "#FF6A45"; x: -5; y: -4 }
+                    width: grid.colW; height: 2; color: Theme.ember
+                    Rectangle { width: 10; height: 10; radius: 5; color: Theme.ember; x: -5; y: -4 }
                 }
             }
         }
@@ -228,8 +210,8 @@ ApplicationWindow {
                 Layout.fillWidth: true
                 implicitHeight: examCol.implicitHeight + 28
                 radius: Theme.radiusLg
-                color: "#1F120E"
-                border.color: planner.nextExam.days <= 3 ? "#FF6A45" : "#5A2E22"
+                color: Theme.dangerFill
+                border.color: planner.nextExam.days <= 3 ? Theme.ember : Theme.alpha(Theme.ember, 0.35)
                 border.width: planner.nextExam.days <= 3 ? 1.5 : 1
                 RowLayout {
                     id: examCol
@@ -237,16 +219,16 @@ ApplicationWindow {
                     spacing: 14
                     Text {
                         text: planner.nextExam.count || ""
-                        color: "#FF8A6B"; font.family: Theme.display; font.weight: Font.DemiBold
+                        color: Theme.emberSoft; font.family: Theme.display; font.weight: Font.DemiBold
                         font.pixelSize: (planner.nextExam.days || 0) <= 1 ? 20 : 28
                         Layout.alignment: Qt.AlignVCenter
                     }
                     ColumnLayout {
                         Layout.fillWidth: true
                         spacing: 2
-                        Text { text: "PROCHAIN PARTIEL"; color: "#C98A76"; font.pixelSize: 10; font.family: Theme.display; font.letterSpacing: 2; font.weight: Font.DemiBold }
+                        Text { text: "PROCHAIN PARTIEL"; color: Theme.emberSoft; font.pixelSize: 12; font.family: Theme.display; font.letterSpacing: 2; font.weight: Font.DemiBold }
                         Text { Layout.fillWidth: true; wrapMode: Text.WordWrap; text: planner.nextExam.title || ""; color: win.ink; font.pixelSize: 15; font.weight: Font.DemiBold }
-                        Text { Layout.fillWidth: true; wrapMode: Text.WordWrap; color: "#E7B3A3"; font.pixelSize: 12
+                        Text { Layout.fillWidth: true; wrapMode: Text.WordWrap; color: Theme.emberSoft; font.pixelSize: 12
                                text: (planner.nextExam.when || "") + (planner.nextExam.room ? " · " + planner.nextExam.room : "") }
                     }
                 }
@@ -259,7 +241,7 @@ ApplicationWindow {
                     id: nextCol
                     x: 18; y: 18; width: parent.width - 36
                     spacing: 6
-                    Text { text: "PROCHAIN COURS"; color: win.dim; font.pixelSize: 11; font.family: Theme.display; font.letterSpacing: 2; font.weight: Font.DemiBold }
+                    Text { text: "PROCHAIN COURS"; color: win.dim; font.pixelSize: 12; font.family: Theme.display; font.letterSpacing: 2; font.weight: Font.DemiBold }
                     Text {
                         visible: planner.nextClass.valid === true
                         Layout.fillWidth: true; wrapMode: Text.WordWrap
@@ -286,7 +268,7 @@ ApplicationWindow {
                     anchors.fill: parent
                     anchors.margins: 18
                     spacing: 10
-                    Text { text: "DEVOIRS"; color: win.dim; font.pixelSize: 11; font.family: Theme.display; font.letterSpacing: 2; font.weight: Font.DemiBold }
+                    Text { text: "DEVOIRS"; color: win.dim; font.pixelSize: 12; font.family: Theme.display; font.letterSpacing: 2; font.weight: Font.DemiBold }
                     ListView {
                         id: hwList
                         Layout.fillWidth: true
@@ -304,8 +286,8 @@ ApplicationWindow {
                                 Rectangle {
                                     width: 26; height: 26; radius: 8
                                     color: modelData.done ? win.glacier : "transparent"
-                                    border.color: modelData.late ? "#FF6A45" : "#4A4A52"; border.width: 1.5
-                                    Text { anchors.centerIn: parent; text: "✓"; visible: modelData.done; color: "#050506"; font.pixelSize: 15; font.bold: true }
+                                    border.color: modelData.late ? Theme.ember : Theme.strokeStrong; border.width: 1.5
+                                    Text { anchors.centerIn: parent; text: "✓"; visible: modelData.done; color: Theme.bg; font.pixelSize: 15; font.bold: true }
                                     TapHandler { onTapped: planner.toggleHomework(modelData.id) }
                                 }
                                 Column {
@@ -318,7 +300,7 @@ ApplicationWindow {
                                     Text {
                                         width: parent.width; elide: Text.ElideRight
                                         text: [modelData.course, modelData.due].filter(x => x).join(" · ")
-                                        color: modelData.late ? "#FF6A45" : win.dim; font.pixelSize: 11
+                                        color: modelData.late ? Theme.ember : win.dim; font.pixelSize: 12
                                     }
                                 }
                                 ToolButton {
@@ -360,7 +342,7 @@ ApplicationWindow {
         anchors.horizontalCenter: parent.horizontalCenter
         anchors.bottom: parent.bottom; anchors.bottomMargin: 24
         width: toastText.implicitWidth + 36; height: 40; radius: 20
-        color: "#1A1A20"; border.color: "#2C2C34"
+        color: Theme.hover; border.color: Theme.strokeStrong
         opacity: 0
         Text { id: toastText; anchors.centerIn: parent; text: planner.message; color: win.ink; font.pixelSize: 13 }
         Connections { target: planner; function onMessageChanged() { toast.opacity = 1; toastTimer.restart() } }
@@ -377,7 +359,7 @@ ApplicationWindow {
         width: Math.min(460, win.width - 40)
         modal: true
         padding: 22
-        background: Glass { border.color: "#2C2C34" }
+        background: Glass { border.color: Theme.strokeStrong }
         Overlay.modal: Rectangle { color: "#AA000000" }
         contentItem: ColumnLayout {
             spacing: 10
@@ -398,12 +380,12 @@ ApplicationWindow {
                 Chip { text: "Modifier"; active: true; onClicked: { details.close(); editor.openEdit(details.ev) } }
                 Chip {
                     text: details.ev.recurring ? "Supprimer ce jour" : "Supprimer"
-                    accent: "#FF6A45"
+                    accent: Theme.ember
                     onClicked: { planner.deleteSession(details.ev.id, details.ev.date, true); details.close() }
                 }
                 Chip {
                     visible: details.ev.recurring === true
-                    text: "Toutes"; accent: "#FF6A45"
+                    text: "Toutes"; accent: Theme.ember
                     onClicked: { planner.deleteSession(details.ev.id, details.ev.date, false); details.close() }
                 }
                 Item { Layout.fillWidth: true }
@@ -413,7 +395,7 @@ ApplicationWindow {
                 visible: details.ev.imported === true
                 Layout.fillWidth: true; wrapMode: Text.WordWrap
                 text: "Cours importé : une modification sera remplacée à la prochaine mise à jour de l'emploi du temps."
-                color: Theme.faint; font.pixelSize: 11
+                color: Theme.faint; font.pixelSize: 12
             }
         }
     }
@@ -442,7 +424,7 @@ ApplicationWindow {
         width: Math.min(560, win.width - 40)
         modal: true
         padding: 22
-        background: Glass { border.color: "#2C2C34" }
+        background: Glass { border.color: Theme.strokeStrong }
         Overlay.modal: Rectangle { color: "#AA000000" }
         contentItem: ColumnLayout {
             spacing: 12
@@ -526,7 +508,7 @@ ApplicationWindow {
         width: Math.min(620, win.width - 40)
         modal: true
         padding: 22
-        background: Glass { border.color: "#2C2C34" }
+        background: Glass { border.color: Theme.strokeStrong }
         Overlay.modal: Rectangle { color: "#AA000000" }
         contentItem: ColumnLayout {
             spacing: 12

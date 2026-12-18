@@ -1,22 +1,26 @@
 // SMOKY — jetons de design partagés par toutes les applis SMOKY (une seule source de vérité).
-// Changer une valeur ici change Helper, Notes (couleurs), Planner, Campus et Budget.
+// Changer une valeur ici change Helper, Notes (couleurs), Planner, Campus, Budget, Fichiers, NAS, Visionneuse, Moniteur.
 pragma Singleton
 import QtQuick
 
 QtObject {
-    // ---- couleurs de la maquette : noir fumé, verre ; trois accents porteurs de sens
-    readonly property color bg: "#050506"          // fond des fenêtres
-    readonly property color bar: "#0E0E11"         // barres (en-tête, pied)
-    readonly property color surface: "#0F0F12"     // panneaux de verre
-    readonly property color raised: "#141418"      // champs, puces, lignes
-    readonly property color hover: "#1A1A20"
-    readonly property color stroke: "#1E1E24"      // contour des panneaux
-    readonly property color strokeStrong: "#24242B"
-    readonly property color track: "#1C1C22"       // fond des barres de progression
-    readonly property color ink: "#F2F2F4"         // texte principal
-    readonly property color dim: "#9A9AA2"         // texte secondaire (contraste ≥ 4,5:1 sur surface)
-    readonly property color faint: "#82828A"       // indications, textes d'exemple (≥ 4,5:1 même sur hover)
-    readonly property color glacier: "#9FB8FF"     // bleu SILENT de la maquette : sélection, information
+    // ---- charte « Chrome liquide sombre » (v0.88) : noir profond, verre dépoli, argent ; trois accents
+    //      porteurs de sens. Contraste du texte ≥ 4,5:1 sur tous les fonds (vérifié par tests/ui).
+    readonly property color bg: "#070709"          // fond des fenêtres
+    readonly property color bar: "#0E0F12"         // barre de titre
+    readonly property color surface: "#111216"     // panneaux
+    readonly property color raised: "#1A1C22"      // tuiles, champs, puces
+    readonly property color hover: "#22252D"
+    readonly property color stroke: "#24262D"      // contour des panneaux (≈ blanc 12 % sur surface)
+    readonly property color strokeStrong: "#33363E"
+    readonly property color track: "#1F2127"       // fond des barres de progression
+    readonly property color highlight: Qt.rgba(1, 1, 1, 0.16)   // reflet en haut du verre
+    readonly property color glass: Qt.rgba(20 / 255, 22 / 255, 28 / 255, 0.62)   // verre dépoli (barre, dock, menus)
+    readonly property color ink: "#F2F2F4"         // texte principal (15:1 sur raised)
+    readonly property color silver: "#D1D5DB"      // argent : progression, icônes, valeurs secondaires
+    readonly property color dim: "#A4A8B2"         // texte secondaire (7:1 sur raised)
+    readonly property color faint: "#8E95A2"       // indications, textes d'exemple (≥ 5:1 même au survol)
+    readonly property color glacier: "#9FB8FF"     // SILENT, sélection, information
     readonly property color ember: "#FF6A45"       // BEAST, action destructive, alerte
     readonly property color emberSoft: "#FF8A6B"   // texte d'alerte lisible
     readonly property color mint: "#6FD3A0"        // revenus, succès
@@ -32,27 +36,34 @@ QtObject {
     readonly property bool classique: systemFamily === "Nunito"
     readonly property string display: classique ? "Nunito" : "Unbounded"
     readonly property string text: classique ? "Nunito" : "Inter"
-    readonly property int sizeCaption: 12
+    readonly property int sizeCaption: 12          // légendes, unités
     readonly property int sizeSmall: 12
-    readonly property int sizeBody: 14
-    readonly property int sizeTitle: 17
-    readonly property int sizeDisplay: 44
+    readonly property int sizeBody: 14             // texte courant (Inter 400)
+    readonly property int sizeTitle: 17            // titres de carte, valeurs (Inter 600)
+    readonly property int sizeSection: 13          // titres de section en capitales (Unbounded 500, espacées)
+    readonly property int sizeDisplay: 44          // grands chiffres (Unbounded 300)
+    readonly property int sizeAppName: 15          // nom de l'appli dans la barre de titre (Unbounded 500)
 
-    // ---- formes et espacements (grille de 4 px)
-    readonly property int radiusSm: 12
-    readonly property int radiusMd: 14
-    readonly property int radiusLg: 22
-    readonly property int radiusXl: 30
+    // ---- formes et espacements (grille de 4 px) — rayons de la charte : 12 / 16 / 22 / 26
+    readonly property int radiusSm: 12             // puces, tuiles
+    readonly property int radiusMd: 16             // boutons, champs, cartes internes
+    readonly property int radiusLg: 22             // panneaux, fenêtres
+    readonly property int radiusXl: 26             // dock, grands panneaux flottants
     readonly property int space1: 4
     readonly property int space2: 8
     readonly property int space3: 12
     readonly property int space4: 16
+    readonly property int space5: 20
     readonly property int space6: 24
     readonly property int touch: 44                // hauteur minimale d'une cible tactile
+    readonly property int titleBar: 44             // barre de titre des applis
+    readonly property int navWidth: 168            // navigation latérale
 
-    // ---- mouvement
-    readonly property int fast: 150
-    readonly property int base: 250
+    // ---- mouvement : courbe de la charte cubic-bezier(0.22, 1, 0.36, 1)
+    readonly property int fast: 150                // survol, appui
+    readonly property int base: 250                // changement de page, apparition
+    readonly property int slow: 900                // transition SILENT ↔ BEAST
+    readonly property var easing: [0.22, 1, 0.36, 1, 1, 1]   // pour Easing.BezierSpline
     readonly property int confirmDelay: 4000       // délai avant qu'une action « à confirmer » se désarme
 
     function alpha(c, a) { return Qt.rgba(c.r, c.g, c.b, a) }

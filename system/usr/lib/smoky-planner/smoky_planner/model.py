@@ -17,7 +17,9 @@ from datetime import date, datetime, time, timedelta
 from pathlib import Path
 
 KINDS = ("CM", "TD", "TP", "Examen", "Autre")
-KIND_COLORS = {"CM": "#C8D2E8", "TD": "#6FD3A0", "TP": "#F0B46E", "Examen": "#FF6A45", "Autre": "#C8C8CE"}
+# Charte « Chrome liquide sombre » : types de cours en nuances d'argent (sobre, monochrome), seul l'examen
+# garde la braise (alerte). Le libellé du type est toujours écrit : la couleur n'est jamais seule à porter le sens.
+KIND_COLORS = {"CM": "#D1D5DB", "TD": "#A4A8B2", "TP": "#8E95A2", "Examen": "#FF6A45", "Autre": "#6A6E78"}
 FORMAT = 1
 
 

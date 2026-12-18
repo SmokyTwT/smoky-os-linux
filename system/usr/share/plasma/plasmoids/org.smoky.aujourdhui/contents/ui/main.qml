@@ -13,7 +13,7 @@ PlasmoidItem {
     property var now: new Date()
     property var hidden: ({})          // devoirs cochés à l'instant (retour immédiat)
     property string lastDone: ""       // pour « Annuler »
-    readonly property var colors: ({ "CM": "#C8D2E8", "TD": "#6FD3A0", "TP": "#F0B46E", "Examen": "#FF6A45", "Autre": "#C8C8CE" })
+    readonly property var colors: ({ "CM": "#D1D5DB", "TD": "#A4A8B2", "TP": "#8E95A2", "Examen": "#FF6A45", "Autre": "#6A6E78" })   // comme SMOKY PLANNER (charte)
 
     function pad(n) { return (n < 10 ? "0" : "") + n }
     function iso(d) { return d.getFullYear() + "-" + pad(d.getMonth() + 1) + "-" + pad(d.getDate()) }

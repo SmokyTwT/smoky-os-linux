@@ -151,7 +151,7 @@ ApplicationWindow {
             spacing: 8
             Column {
                 Layout.fillWidth: true
-                Text { width: parent.width; text: viewer.name; color: Theme.ink; font.family: Theme.display; font.pixelSize: 17; elide: Text.ElideMiddle }
+                Text { width: parent.width; text: viewer.name; color: Theme.ink; font.family: Theme.text; font.weight: Font.DemiBold; font.pixelSize: Theme.sizeTitle; elide: Text.ElideMiddle }
                 Text {
                     width: parent.width
                     text: (win.isPdf ? "Page " + pages.current + " / " + viewer.pageCount + " · " : (viewer.total > 1 ? (viewer.index + 1) + " / " + viewer.total + " · " : "")) + viewer.info

@@ -3,6 +3,8 @@
 Système d'exploitation personnel pour **ASUS ROG Flow Z13 (GZ301ZE)** et **XG Mobile RTX 3080 (GC31S)**.
 Image Fedora atomique (bootc) avec KDE Plasma / KWin, pilote NVIDIA et SMOKY Helper.
 
+> Version 0.88 : toutes les applis refaites selon la charte « Chrome liquide sombre » : barre de titre commune de 44 px (nom en Unbounded), navigation latérale avec trait glacier, tuiles et chiffres tabulaires, barres de progression argent, palette et rayons de la charte, plus aucune couleur écrite en dur (test).
+
 > Version 0.87 : courbes de ventilateurs SMOKY qui suivent le mode (Helper → Ventilateurs → Auto). Sur batterie, ils restent arrêtés sous 55 °C ; branché, ils démarrent doucement dès 50 °C, au lieu de rester à 0 tr/min à 90 °C comme avec la courbe d'usine ; en BEAST, ils sont forts dès le départ pour les jeux. « Usine » remet la courbe d'ASUS.
 
 > Version 0.86 : grand ménage. Retirés : les anciens fonds (Fumée, Braise, Chrome), tout le look chrome et fumée (polices, logo, générateurs ; le logo « smoky » passe en Unbounded argent partout, du démarrage à la connexion) et tout ce qui concernait Windows (entrée du menu de démarrage, bouton « Redémarrer sous Windows »). Les applis restent toutes.

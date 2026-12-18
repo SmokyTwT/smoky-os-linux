@@ -21,7 +21,7 @@ from PySide6.QtWidgets import QWidget
 
 from . import model as m
 
-DARK_PAPER = QColor("#141418")
+DARK_PAPER = QColor("#1A1C22")   # papier sombre = « raised » de la charte
 LIGHT_PAPER = QColor("#ffffff")
 INK_LIGHT, INK_DARK = "#f2f2f4", "#16161a"
 
@@ -101,7 +101,7 @@ def draw_paper(p: QPainter, page: m.Page, rect: QRectF, scale: float, dark_theme
         p.drawImage(rect, pdf_image)
         return
     kind = page.background
-    line = QColor("#d9dbe3") if light else QColor("#26262e")
+    line = QColor("#d9dbe3") if light else QColor("#2A2D35")
     p.setPen(QPen(line, max(1.0, 0.8 * scale)))
     if kind == "lignes":
         step = 32 * scale
@@ -212,7 +212,7 @@ class PageWidget(QWidget):
         if self._live and len(self._live) >= 1:
             draw_stroke(p, self._current_stroke(), self.zoom, self.light)
         if self._lasso and len(self._lasso) > 1:
-            pen = QPen(QColor("#c8d2e8"), 1.5, Qt.DashLine)
+            pen = QPen(QColor("#9FB8FF"), 1.5, Qt.DashLine)
             p.setPen(pen)
             p.setBrush(QColor(200, 210, 232, 25))
             p.drawPolygon(QPolygonF([QPointF(x * self.zoom, y * self.zoom) for x, y in self._lasso]))
@@ -221,7 +221,7 @@ class PageWidget(QWidget):
             if r is not None:
                 dx, dy = self._drag
                 r = r.translated(dx * self.zoom, dy * self.zoom)
-                p.setPen(QPen(QColor("#c8d2e8"), 1.5, Qt.DashLine))
+                p.setPen(QPen(QColor("#9FB8FF"), 1.5, Qt.DashLine))
                 p.setBrush(QColor(200, 210, 232, 18))
                 p.drawRoundedRect(r, 8, 8)
         p.end()

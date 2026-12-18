@@ -1,5 +1,12 @@
 [
   {
+    "version": "0.88",
+    "points": [
+      "Toutes les applis SMOKY ont le même look que le bureau : barre de titre commune, navigation à gauche, chiffres bien alignés.",
+      "Couleurs, arrondis et typo identiques partout (Inter et Unbounded) ; les types de cours du Planner passent en nuances d'argent."
+    ]
+  },
+  {
     "version": "0.87",
     "points": [
       "Ventilateurs Auto : discrets sur batterie, en route dès 50 °C quand tu es branché, forts en BEAST pour les jeux.",

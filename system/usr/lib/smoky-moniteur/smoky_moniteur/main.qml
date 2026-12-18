@@ -85,32 +85,19 @@ ApplicationWindow {
     }
 
     // ---------------------------------------------------------------- barre du haut
-    header: Rectangle {
-        height: 64
-        color: Theme.bar
-        Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: Theme.stroke }
-        RowLayout {
-            anchors.fill: parent
-            anchors.leftMargin: 16; anchors.rightMargin: 16
-            spacing: 10
-            Image {
-                source: logoUrl; visible: logoUrl !== ""
-                Layout.preferredHeight: 48; Layout.preferredWidth: 84
-                fillMode: Image.PreserveAspectFit; smooth: true; mipmap: true
-            }
-            ChromeText { objectName: "nomAppli"; text: "moniteur"; pixelSize: 34; Layout.alignment: Qt.AlignVCenter; Accessible.name: "moniteur" }
-            Item { Layout.fillWidth: true }
-            Rectangle {
-                visible: d.mode !== undefined && d.mode !== ""
-                radius: 14; height: 28; width: modeTxt.implicitWidth + 24
-                color: Theme.alpha(win.accent, 0.12); border.color: Theme.alpha(win.accent, 0.5)
-                Text { id: modeTxt; anchors.centerIn: parent; text: d.mode || ""; color: win.accent; font.family: Theme.display; font.pixelSize: 13; font.letterSpacing: 2; font.weight: Font.DemiBold }
-            }
-            Text {
-                objectName: "alimentation"
-                text: d.secteur ? "⚡ secteur" : "batterie"
-                color: Theme.dim; font.family: Theme.text; font.pixelSize: Theme.sizeBody
-            }
+    // barre de titre de la charte « Chrome liquide sombre »
+    header: TitleBar {
+        title: "Moniteur"
+        Rectangle {
+            visible: d.mode !== undefined && d.mode !== ""
+            radius: 14; height: 28; width: modeTxt.implicitWidth + 24
+            color: Theme.alpha(win.accent, 0.12); border.color: Theme.alpha(win.accent, 0.5)
+            Text { id: modeTxt; anchors.centerIn: parent; text: d.mode || ""; color: win.accent; font.family: Theme.display; font.pixelSize: 13; font.letterSpacing: 2; font.weight: Font.DemiBold }
+        }
+        Text {
+            objectName: "alimentation"
+            text: d.secteur ? "⚡ secteur" : "batterie"
+            color: Theme.dim; font.family: Theme.text; font.pixelSize: Theme.sizeBody
         }
     }
 

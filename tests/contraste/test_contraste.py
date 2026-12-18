@@ -8,7 +8,7 @@ from pathlib import Path
 
 ROOT = Path(os.environ.get("SMOKY_RACINE_SYSTEME", Path(__file__).resolve().parents[2] / "system"))
 THEME = ROOT / "usr/lib/smoky-ui/qml/Smoky/Theme.qml"
-TEXTES = ("ink", "dim", "faint", "glacier", "emberSoft", "ember", "mint", "amber")
+TEXTES = ("ink", "silver", "dim", "faint", "glacier", "emberSoft", "ember", "mint", "amber")
 FONDS = ("bg", "bar", "surface", "raised", "hover")
 
 
@@ -55,6 +55,34 @@ class Applis(unittest.TestCase):
                     if lum(col) > 0.02 and contraste(col, fond) < 4.5:
                         mauvais.append(f"{Path(f).relative_to(ROOT)}:{i} {col} ({contraste(col, fond):.2f})")
         self.assertEqual(mauvais, [])
+
+
+# Ancienne palette « Chrome Smoke » (avant la charte Chrome liquide sombre, v0.88) : plus jamais en dur.
+ANCIENNE = ("#050506", "#0E0E11", "#0F0F12", "#141418", "#1A1A20", "#1E1E24", "#24242B", "#1C1C22",
+            "#9A9AA2", "#82828A", "#C8C8CE")
+
+
+class Charte(unittest.TestCase):
+    def test_plus_d_ancienne_palette_en_dur(self):
+        fichiers = (glob.glob(str(ROOT / "usr/lib/smoky-*/smoky_*/*.qml"))
+                    + glob.glob(str(ROOT / "usr/lib/smoky-*/smoky_*/*.py"))
+                    + glob.glob(str(ROOT / "usr/libexec/smoky-helper/*.qml")))
+        mauvais = []
+        for f in fichiers:
+            for i, ligne in enumerate(Path(f).read_text().splitlines(), 1):
+                for col in ANCIENNE:
+                    if col.lower() in ligne.lower():
+                        mauvais.append(f"{Path(f).relative_to(ROOT)}:{i} {col}")
+        self.assertEqual(mauvais, [], "utiliser les jetons de Theme.qml")
+
+    def test_jetons_de_la_charte(self):
+        c = couleurs()
+        self.assertEqual((c["bg"], c["surface"], c["raised"], c["silver"], c["glacier"], c["ember"]),
+                         ("#070709", "#111216", "#1A1C22", "#D1D5DB", "#9FB8FF", "#FF6A45"))
+        t = THEME.read_text()
+        for r in ("radiusSm: 12", "radiusMd: 16", "radiusLg: 22", "radiusXl: 26", "touch: 44", "titleBar: 44"):
+            self.assertIn(r, t)
+        self.assertIn("0.22, 1, 0.36, 1", t)
 
 
 if __name__ == "__main__":

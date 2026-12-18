@@ -55,11 +55,11 @@ def icon(name, color="#E6E6EA"):
 
 
 class ChromeLabel(QWidget):
-    """Nom de l'appli dans la police des titres de la maquette (Unbounded, blanc, sans chrome).
-    Même rendu que le composant QML ChromeText des autres applis SMOKY."""
+    """Nom de l'appli dans la police des titres de la charte (Unbounded 500, blanc), comme la barre de titre
+    (TitleBar) des autres applis SMOKY."""
     STOPS = ((0.0, "#FFFFFF"), (0.34, "#D3D5DB"), (0.50, "#767982"), (0.58, "#F5F6F9"), (0.80, "#B4B7BF"), (1.0, "#62656D"))
 
-    def __init__(self, text, px=34, parent=None):
+    def __init__(self, text, px=15, parent=None):
         super().__init__(parent)
         from PySide6.QtGui import QFont, QFontMetricsF
         self.setObjectName("nomAppli")
@@ -114,9 +114,10 @@ class ElidedLabel(QLabel):
 
 def theme_tokens() -> dict:
     """Jetons de couleur du système de design SMOKY, lus dans Theme.qml (une seule source de vérité)."""
-    tokens = {"bg": "#050506", "bar": "#0E0E11", "surface": "#0F0F12", "raised": "#141418", "hover": "#1A1A20",
-              "stroke": "#1E1E24", "strokeStrong": "#24242B", "track": "#1C1C22", "ink": "#F2F2F4",
-              "dim": "#9A9AA2", "faint": "#82828A", "glacier": "#C8D2E8"}
+    # charte « Chrome liquide sombre » (valeurs de secours si Theme.qml est introuvable)
+    tokens = {"bg": "#070709", "bar": "#0E0F12", "surface": "#111216", "raised": "#1A1C22", "hover": "#22252D",
+              "stroke": "#24262D", "strokeStrong": "#33363E", "track": "#1F2127", "ink": "#F2F2F4",
+              "silver": "#D1D5DB", "dim": "#A4A8B2", "faint": "#8E95A2", "glacier": "#9FB8FF"}
     here = Path(__file__).resolve()
     for d in (os.environ.get("SMOKY_QML_DIR"), "/usr/lib/smoky-ui/qml", str(here.parents[2] / "smoky-ui/qml")):
         f = Path(d or "", "Smoky/Theme.qml")
@@ -137,18 +138,18 @@ def build_style(t: dict) -> str:
 QMainWindow, QWidget#fond {{ background: {t['bg']}; }}
 QWidget {{ color: {t['ink']}; font-size: 13px; }}
 QFrame#barre {{ background: {t['bar']}; border-bottom: 1px solid {t['stroke']}; }}
-QFrame#cote {{ background: {t['surface']}; border-right: 1px solid {t['stroke']}; }}
-QToolButton {{ background: transparent; border: 1px solid transparent; border-radius: 10px; padding: 6px; }}
+QFrame#cote {{ background: rgba(20,22,28,0.62); border-right: 1px solid {t['stroke']}; }}
+QToolButton {{ background: transparent; border: 1px solid transparent; border-radius: 12px; padding: 6px; }}
 QToolButton:hover {{ background: {t['hover']}; }}
 QToolButton:checked {{ background: {sel}; border: 1px solid {sel_line}; }}
 QToolButton#couleur {{ border-radius: 14px; }}
 QToolButton#couleur:checked {{ border: 2px solid {t['ink']}; }}
-QLabel#titre {{ font-family: "{titres}"; font-size: 16px; font-weight: 600; }}
-QLabel#sous {{ color: {t['dim']}; font-family: "{titres}"; font-size: 11px; font-weight: 600; letter-spacing: 2px; }}
+QLabel#titre {{ font-size: 15px; font-weight: 600; }}
+QLabel#sous {{ color: {t['dim']}; font-family: "{titres}"; font-size: 13px; font-weight: 500; letter-spacing: 1.6px; }}
 QListWidget {{ background: transparent; border: none; outline: none; }}
-QListWidget::item {{ padding: 10px 12px; border-radius: 10px; margin: 2px 6px; }}
-QListWidget::item:selected {{ background: {t['raised']}; color: #FFFFFF; border: 1px solid {t['strokeStrong']}; }}
-QListWidget::item:hover {{ background: {t['hover']}; }}
+QListWidget::item {{ padding: 12px 12px; border-radius: 12px; margin: 2px 4px; color: {t['silver']}; border-left: 3px solid transparent; }}
+QListWidget::item:selected {{ background: rgba(255,255,255,0.08); color: {t['ink']}; border-left: 3px solid {t['glacier']}; }}
+QListWidget::item:hover {{ background: rgba(255,255,255,0.04); }}
 QScrollArea {{ background: {t['bg']}; border: none; }}
 QScrollBar:vertical {{ background: transparent; width: 10px; margin: 4px; }}
 QScrollBar::handle:vertical {{ background: {t['strokeStrong']}; border-radius: 3px; min-height: 40px; }}
@@ -156,7 +157,7 @@ QScrollBar:horizontal {{ background: transparent; height: 10px; margin: 4px; }}
 QScrollBar::handle:horizontal {{ background: {t['strokeStrong']}; border-radius: 3px; min-width: 40px; }}
 QScrollBar::add-line, QScrollBar::sub-line {{ height: 0; width: 0; }}
 QScrollBar::add-page, QScrollBar::sub-page {{ background: transparent; }}
-QMenu {{ background: {t['raised']}; border: 1px solid {t['strokeStrong']}; border-radius: 12px; padding: 6px; }}
+QMenu {{ background: {t['raised']}; border: 1px solid {t['strokeStrong']}; border-radius: 16px; padding: 6px; }}
 QMenu::item {{ padding: 8px 18px; border-radius: 8px; }}
 QMenu::item:selected {{ background: {t['hover']}; }}
 """
@@ -255,7 +256,7 @@ class NotesWindow(QMainWindow):
         self.side.setFixedWidth(250)
         sl = QVBoxLayout(self.side)
         sl.setContentsMargins(10, 16, 10, 12)
-        nom = ChromeLabel("notes")
+        nom = ChromeLabel("Notes")
         nom.setContentsMargins(0, 0, 0, 0)
         sl.addWidget(nom)
         sl.addSpacing(6)
@@ -328,7 +329,7 @@ class NotesWindow(QMainWindow):
 
     def _toolbar(self):
         bar = QFrame(objectName="barre")
-        bar.setFixedHeight(64)
+        bar.setFixedHeight(52)            # barre de titre de la charte (44 px + marges)
         lay = QHBoxLayout(bar)
         lay.setContentsMargins(10, 8, 14, 8)
         lay.setSpacing(4)

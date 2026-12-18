@@ -22,32 +22,19 @@ ApplicationWindow {
     Component.onCompleted: if (nas.connecte) nas.rafraichir()     // partages à jour dès l'ouverture
 
     // ---------------------------------------------------------------- barre du haut
-    header: Rectangle {
-        height: 64
-        color: Theme.bar
-        Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: Theme.stroke }
-        RowLayout {
-            anchors.fill: parent
-            anchors.leftMargin: 16; anchors.rightMargin: 16
-            spacing: 10
-            Image {
-                source: logoUrl; visible: logoUrl !== ""
-                Layout.preferredHeight: 48; Layout.preferredWidth: 84
-                fillMode: Image.PreserveAspectFit; smooth: true; mipmap: true
-            }
-            ChromeText { objectName: "nomAppli"; text: "nas"; pixelSize: 34; Layout.alignment: Qt.AlignVCenter; Accessible.name: "nas" }   // nom de l'appli en chrome liquide
-            Item { Layout.fillWidth: true }
-            Text {
-                text: nas.message; color: Theme.dim; font.family: Theme.text; font.pixelSize: Theme.sizeBody
-                elide: Text.ElideRight; Layout.maximumWidth: 420
-            }
-            BusyIndicator { running: nas.occupe; visible: nas.occupe; Layout.preferredHeight: 32; Layout.preferredWidth: 32 }
-            Chip {
-                objectName: "boutonSync"
-                text: "Synchroniser maintenant"; active: true
-                enabled: nas.connecte && nas.paires.length > 0 && !nas.occupe
-                onClicked: nas.synchroniser()
-            }
+    // barre de titre de la charte « Chrome liquide sombre »
+    header: TitleBar {
+        title: "NAS"
+        Text {
+            text: nas.message; color: Theme.dim; font.family: Theme.text; font.pixelSize: Theme.sizeBody
+            elide: Text.ElideRight; Layout.maximumWidth: 420
+        }
+        BusyIndicator { running: nas.occupe; visible: nas.occupe; Layout.preferredHeight: 32; Layout.preferredWidth: 32 }
+        Chip {
+            objectName: "boutonSync"
+            text: "Synchroniser maintenant"; active: true
+            enabled: nas.connecte && nas.paires.length > 0 && !nas.occupe
+            onClicked: nas.synchroniser()
         }
     }
 

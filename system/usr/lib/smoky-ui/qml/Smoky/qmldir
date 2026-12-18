@@ -6,3 +6,8 @@ Chip 1.0 Chip.qml
 Field 1.0 Field.qml
 ConfirmButton 1.0 ConfirmButton.qml
 ChromeText 1.0 ChromeText.qml
+TitleBar 1.0 TitleBar.qml
+NavItem 1.0 NavItem.qml
+SideNav 1.0 SideNav.qml
+StatTile 1.0 StatTile.qml
+Meter 1.0 Meter.qml

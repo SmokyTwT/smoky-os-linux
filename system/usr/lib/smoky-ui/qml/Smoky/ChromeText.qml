@@ -27,6 +27,7 @@ Item {
         font.family: root.family
         font.weight: root.weight
         font.pixelSize: Math.max(1, Math.round(root.pixelSize))
+        font.features: { "tnum": 1 }        // chiffres tabulaires : ne bougent pas quand la valeur change
         color: root.warm ? "#FF8A6B" : "#F2F2F4"
         width: root.width
         horizontalAlignment: root.horizontalAlignment

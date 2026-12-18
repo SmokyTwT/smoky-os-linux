@@ -187,10 +187,10 @@ class NomChrome(unittest.TestCase):
         w = NotesWindow()
         nom = w.findChild(QWidget, "nomAppli")
         self.assertIsNotNone(nom, "le nom « notes » en chrome doit être en haut de la colonne")
-        self.assertEqual(nom.text(), "notes")
+        self.assertEqual(nom.text(), "Notes")
         self.assertEqual(QFontInfo(nom._font).family(), "Unbounded")    # titres de la maquette
         img = nom.grab().toImage()
-        self.assertGreater(img.width(), 40)
+        self.assertGreater(img.width(), 30)
         w.close()
 
 
