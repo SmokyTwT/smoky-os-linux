@@ -115,6 +115,28 @@ class Disques(unittest.TestCase):
         self.assertNotIn("-o", core.mount_command(core.drives_from_lsblk(LSBLK)[1]))
 
 
+class Accueil(unittest.TestCase):
+    # Sur SMOKY, /home est un lien vers /var/home : HOME=/home/smoky mais le chemin réel est /var/home/smoky.
+    # v0.88 affichait alors « Système / var / home / smoky » au lieu de « Accueil ».
+    def test_accueil_reconnu_derriere_un_lien(self):
+        from PySide6.QtCore import QCoreApplication
+        from smoky_fichiers.app import Files
+        QCoreApplication.instance() or QCoreApplication([])
+        d = Path(tempfile.mkdtemp())
+        (d / "var/home/smoky/Documents").mkdir(parents=True)
+        (d / "home").symlink_to(d / "var/home")
+        ancien = os.environ.get("HOME")
+        os.environ["HOME"] = str(d / "home/smoky")
+        try:
+            f = Files()
+            self.assertEqual(f.title, "Accueil")
+            self.assertEqual([c["name"] for c in f.crumbs], ["Accueil"])
+            f.open(str(d / "home/smoky/Documents"))
+            self.assertEqual([c["name"] for c in f.crumbs], ["Accueil", "Documents"])
+        finally:
+            os.environ["HOME"] = ancien
+
+
 class Fenetre(Base):
     def test_capture(self):
         shot = os.environ.get("SMOKY_FICHIERS_CAPTURE") or str(self.d / "f.png")

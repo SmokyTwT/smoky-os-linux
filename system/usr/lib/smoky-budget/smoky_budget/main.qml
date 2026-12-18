@@ -208,10 +208,11 @@ ApplicationWindow {
                     anchors.fill: parent; anchors.margins: 18
                     spacing: 12
                     Caption { text: "AJOUTER" }
+                    // bascule seule sur sa ligne : à 960 px, montant + libellé à côté coupaient « Dépense » en « D… »
+                    KindSwitch { id: kind; Layout.fillWidth: true }
                     RowLayout {
                         Layout.fillWidth: true
                         spacing: 10
-                        KindSwitch { id: kind; Layout.preferredWidth: 240 }
                         Field {
                             id: amount
                             Layout.preferredWidth: 150

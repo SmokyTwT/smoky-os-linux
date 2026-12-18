@@ -266,16 +266,31 @@ def main():
         from PySide6.QtQuick import QQuickWindow
         from shiboken6 import Shiboken
 
+        from PySide6.QtQuick import QQuickItem
+
+        def tronques(root):
+            # textes coupés par « … » et visibles : une puce ou un bouton trop étroit pour son texte
+            for it in root.findChildren(QQuickItem):
+                if it.property("truncated") and it.isVisible() and it.property("text"):
+                    print("tronqué :", it.property("text"), file=sys.stderr)
+
+        largeur = os.environ.get("SMOKY_BUDGET_WIDTH")
+        if largeur:
+            engine.rootObjects()[0].setProperty("width", int(largeur))
+
+        def grab(root):
+            tronques(root)
+            Shiboken.wrapInstance(Shiboken.getCppPointer(root)[0], QQuickWindow).grabWindow().save(shot)
+
         def capture():
             try:
                 root = engine.rootObjects()[0]
                 page = os.environ.get("SMOKY_BUDGET_PAGE")
                 if page:
                     root.setProperty("page", page)
-                    QTimer.singleShot(300, lambda: (Shiboken.wrapInstance(Shiboken.getCppPointer(root)[0], QQuickWindow)
-                                                    .grabWindow().save(shot), app.quit()))
+                    QTimer.singleShot(300, lambda: (grab(root), app.quit()))
                     return
-                Shiboken.wrapInstance(Shiboken.getCppPointer(root)[0], QQuickWindow).grabWindow().save(shot)
+                grab(root)
             except Exception:
                 pass
             app.quit()

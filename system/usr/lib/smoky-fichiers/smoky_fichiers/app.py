@@ -52,6 +52,12 @@ class IconProvider(QQuickImageProvider):
         return pm
 
 
+def maison() -> Path:
+    """Dossier personnel, chemin réel : sur SMOKY, /home est un lien vers /var/home et la navigation
+    travaille en chemins réels ; sans cela « Accueil » devenait « Système / var / home / smoky »."""
+    return Path.home().resolve()
+
+
 class Files(QObject):
     changed = Signal()
     messageChanged = Signal()
@@ -172,7 +178,7 @@ class Files(QObject):
     def title(self):
         if self._query:
             return f"Recherche « {self._query} »"
-        home = str(Path.home())
+        home = str(maison())
         if self._path == home:
             return "Accueil"
         return Path(self._path).name or "/"
@@ -180,7 +186,7 @@ class Files(QObject):
     @Property("QVariantList", notify=changed)
     def crumbs(self):
         p = Path(self._path)
-        home = Path.home()
+        home = maison()
         parts = []
         if p == home or home in p.parents:
             parts.append({"name": "Accueil", "path": str(home)})
@@ -229,7 +235,7 @@ class Files(QObject):
 
     @Property("QVariantList", notify=placesChanged)
     def places(self):
-        home = Path.home()
+        home = maison()
         std = [("Accueil", str(home), "user-home"),
                ("Bureau", QStandardPaths.writableLocation(QStandardPaths.DesktopLocation), "user-desktop"),
                ("Documents", QStandardPaths.writableLocation(QStandardPaths.DocumentsLocation), "folder-documents"),
@@ -237,6 +243,7 @@ class Files(QObject):
                ("Images", QStandardPaths.writableLocation(QStandardPaths.PicturesLocation), "folder-pictures"),
                ("Musique", QStandardPaths.writableLocation(QStandardPaths.MusicLocation), "folder-music"),
                ("Vidéos", QStandardPaths.writableLocation(QStandardPaths.MoviesLocation), "folder-videos")]
+        std = [(n, os.path.realpath(p) if p else p, i) for n, p, i in std]   # mêmes chemins réels que la navigation
         out = [{"name": n, "path": p, "icon": "image://icone/" + i, "pin": False}
                for n, p, i in std if p and os.path.isdir(p) and (p != str(home) or n == "Accueil")]
         seen = {o["path"] for o in out}

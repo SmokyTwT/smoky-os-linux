@@ -144,6 +144,21 @@ class Fenetre(unittest.TestCase):
         data = json.loads((Path(d) / "budget.json").read_text())
         self.assertEqual(len([o for o in data["operations"] if o["recurring"]]), 2)
 
+    def test_rien_de_coupe_en_fenetre_etroite(self):
+        # Z13 à 125 % : Budget s'ouvrait vers 960 px et « Dépense » / « Revenu » devenaient « D… » / « R… » (v0.88)
+        for page in ("mois", "fixes", "budgets"):
+            for largeur in (960, 1180):
+                with self.subTest(page=page, largeur=largeur):
+                    d = tempfile.mkdtemp()
+                    env = {**os.environ, "SMOKY_MULTI_INSTANCE": "1", "SMOKY_BUDGET_DIR": d, "QT_QPA_PLATFORM": "offscreen",
+                           "SMOKY_BUDGET_SCREENSHOT": str(Path(d) / "b.png"), "SMOKY_BUDGET_PAGE": page,
+                           "SMOKY_BUDGET_WIDTH": str(largeur), "PYTHONPATH": LIB, "HOME": d}
+                    r = subprocess.run([sys.executable, "-m", "smoky_budget.app"], env=env, capture_output=True, text=True, timeout=90)
+                    self.assertEqual(r.returncode, 0, r.stderr)
+                    self.assertTrue((Path(d) / "b.png").exists(), r.stderr)
+                    coupes = [l for l in r.stderr.splitlines() if l.startswith("tronqué :")]
+                    self.assertEqual(coupes, [], f"textes coupés à {largeur} px sur la page {page}")
+
 
 if __name__ == "__main__":
     unittest.main()
