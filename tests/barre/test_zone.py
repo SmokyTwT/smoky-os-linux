@@ -6,9 +6,9 @@ import json, os, shutil, subprocess, tempfile, unittest
 from pathlib import Path
 
 ICI = Path(__file__).resolve().parent
-_S = ICI.parents[1] / "system/usr/share/plasma/shells/org.kde.plasma.desktop/contents/updates/smoky-zzzzz-zone-v3.js"
+_S = ICI.parents[1] / "system/usr/share/plasma/shells/org.kde.plasma.desktop/contents/updates/smoky-zzzzzz-zone-v4.js"
 SCRIPT = os.environ.get("SMOKY_ZONE_SCRIPT") or (str(_S) if _S.exists() else
-         "/usr/share/plasma/shells/org.kde.plasma.desktop/contents/updates/smoky-zzzzz-zone-v3.js")
+         "/usr/share/plasma/shells/org.kde.plasma.desktop/contents/updates/smoky-zzzzzz-zone-v4.js")
 
 
 def barre(dans_la_barre):
@@ -34,7 +34,7 @@ class ZoneV3(unittest.TestCase):
     def verifier(self, g):
         self.assertEqual(g["shownItems"], ["org.kde.plasma.networkmanagement"])
         for cache in ("org.kde.plasma.volume", "org.kde.plasma.bluetooth", "org.kde.plasma.brightness",
-                      "org.kde.plasma.battery", "org.kde.kdeconnect", "org.kde.plasma.vault", "org.kde.plasma.cameraindicator"):
+                      "org.kde.plasma.battery", "org.kde.kdeconnect", "kdeconnectd", "org.kde.plasma.vault", "org.kde.plasma.cameraindicator"):
             self.assertIn(cache, g["hiddenItems"])
         self.assertIs(g["showAllItems"], False)
 

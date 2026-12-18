@@ -1,5 +1,12 @@
 [
   {
+    "version": "0.85",
+    "points": [
+      "L'icône KDE Connect quitte la barre du haut : il ne reste que le Wi-Fi, comme sur la maquette.",
+      "Le diagnostic indique qui pilote les ventilateurs et alerte s'ils restent à 0 tr/min quand le processeur chauffe."
+    ]
+  },
+  {
     "version": "0.84",
     "points": [
       "Le logo « smoky » et la pastille de mode réapparaissent dans la barre du haut.",
