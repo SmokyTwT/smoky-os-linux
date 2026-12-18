@@ -119,6 +119,17 @@ def mesure(duree: float, depuis: float = 0.0) -> dict:
         for fi in sorted(glob.glob(f"{SYS}{asus}/fan*_input")):
             n = Path(fi).name.split("_")[0]
             ventilos[lire(f"{asus}/{n}_label") or n] = lire(fi[len(SYS):], int)
+    # qui pilote les ventilateurs : 0 tr/min à 90 °C peut être un vrai arrêt ou un compteur que le Z13 ne remplit pas
+    pilotage = {}
+    if asus:
+        for fi in sorted(glob.glob(f"{SYS}{asus}/pwm*_enable")):
+            pilotage["asus " + Path(fi).name.split("_")[0]] = {0: "pleine vitesse", 1: "manuel", 2: "auto"}.get(
+                lire(fi[len(SYS):], int), "?")
+    courbe = hwmon("asus_custom_fan_curve")
+    if courbe:
+        for fi in sorted(glob.glob(f"{SYS}{courbe}/pwm*_enable")):
+            pilotage["courbe " + Path(fi).name.split("_")[0]] = {1: "personnalisée", 2: "usine"}.get(
+                lire(fi[len(SYS):], int), "?")
     arm = "/sys/class/firmware-attributes/asus-armoury/attributes"
     rapl = "/sys/class/powercap/intel-rapl:0"
     uw = lambda v: round(v / 1e6) if v is not None else None
@@ -151,6 +162,7 @@ def mesure(duree: float, depuis: float = 0.0) -> dict:
         "bridages": {"paquet": (f["bride_p"] - d["bride_p"]) if None not in (f["bride_p"], d["bride_p"]) else None,
                      "coeurs": f["bride_c"] - d["bride_c"]},
         "ventilateurs_tr_min": ventilos,
+        "ventilateurs_pilotage": pilotage,
     }
 
 
@@ -246,8 +258,13 @@ def texte(m: dict) -> str:
         f"puissance du processeur : " + (f"{m['puissance_w']} W ({'compteur RAPL' if m['source_puissance'] == 'rapl' else 'relevée par smokyd'})"
                                          if m['puissance_w'] is not None else "illisible (smokyd ne la publie pas encore)"),
         f"bridages thermiques pendant la mesure : paquet {v(m['bridages']['paquet'])}, cœurs {v(m['bridages']['coeurs'])}",
-        "ventilateurs : " + (", ".join(f"{k} {v(x, ' tr/min')}" for k, x in m["ventilateurs_tr_min"].items()) or "?"),
+        "ventilateurs : " + (", ".join(f"{k} {v(x, ' tr/min')}" for k, x in m["ventilateurs_tr_min"].items()) or "?")
+        + (" · pilotage : " + ", ".join(f"{k} {x}" for k, x in m.get("ventilateurs_pilotage", {}).items())
+           if m.get("ventilateurs_pilotage") else ""),
     ]
+    vt = [x for x in m["ventilateurs_tr_min"].values() if x is not None]
+    if t["max"] is not None and t["max"] >= 85 and vt and max(vt) == 0:
+        lignes.append("à vérifier : 0 tr/min malgré la chaleur (ventilateurs arrêtés, ou compteur non rempli par ce modèle) : écoute-les")
     if t["max"] is not None and t["max"] >= 95 and fq["moy"] is not None and fq["plafond"] and fq["moy"] < 0.5 * fq["plafond"]:
         lignes.append("constat : très chaud à fréquence basse → le processeur se bride (chaleur, pas charge)")
     r = m.get("rapl") or {}

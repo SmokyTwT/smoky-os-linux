@@ -61,6 +61,20 @@ class Thermique(unittest.TestCase):
         self.assertEqual(m["ventilateurs_tr_min"], {"cpu_fan": 4200})
         self.assertIsNone(m["puissance_w"])                   # energy_uj illisible (root seulement sur Fedora)
 
+    def test_pilotage_et_ventilateurs_a_zero(self):
+        s = self.faux_sys()
+        ecrire(s, "/sys/class/hwmon/hwmon5/fan1_input", 0)
+        ecrire(s, "/sys/class/hwmon/hwmon5/pwm1_enable", 2)
+        ecrire(s, "/sys/class/hwmon/hwmon6/name", "asus_custom_fan_curve")
+        ecrire(s, "/sys/class/hwmon/hwmon6/pwm1_enable", 2)
+        ecrire(s, "/sys/class/hwmon/hwmon6/pwm2_enable", 1)
+        m = json.loads(self.lancer(s, "--json", "0").stdout)
+        self.assertEqual(m["ventilateurs_pilotage"], {"asus pwm1": "auto", "courbe pwm1": "usine", "courbe pwm2": "personnalisée"})
+        out = self.lancer(s, "0").stdout
+        self.assertIn("pilotage : asus pwm1 auto, courbe pwm1 usine", out)
+        self.assertIn("0 tr/min malgré la chaleur", out)
+        self.assertNotIn("0 tr/min malgré", self.lancer(self.faux_sys(), "0").stdout)   # 4200 tr/min : rien à dire
+
     def test_constat_bridage(self):
         out = self.lancer(self.faux_sys(), "0").stdout
         self.assertIn("très chaud à fréquence basse", out)
