@@ -68,6 +68,12 @@ def rapport(conf=CONF):
                 if k[:5] == ("Containments", p, "Applets", i, "Configuration") and v.get("SystrayContainmentId"):
                     cid = v["SystrayContainmentId"]
             zone = g.get(("Containments", cid, "General"), {})
+            if not cid and g.get(("Containments", p, "Applets", i), {}).get("formfactor") is not None:
+                # Plasma récent : la zone est rangée dans la barre, le widget est lui-même le conteneur
+                zone = g.get(("Containments", p, "Applets", i, "General"), {})
+                lignes.append(f"  zone de notification (dans la barre, n° {i}) : visibles forcées = {zone.get('shownItems', '(aucune)')}")
+                lignes.append(f"    cachées = {zone.get('hiddenItems', '(aucune)')} · tout afficher = {zone.get('showAllItems', 'false')}")
+                continue
             if not cid or ("Containments", cid) not in g:
                 brut = {"/".join(k[4:]) or "(applet)": v for k, v in g.items() if k[:4] == ("Containments", p, "Applets", i)}
                 lignes.append(f"  zone de notification : conteneur introuvable (n° {cid or '?'}) · réglages : {brut}"[:600])

@@ -126,6 +126,17 @@ class Widgets(unittest.TestCase):
         self.assertIn("smokyctl profil silent", v._log.calls)
         self.assertEqual(v.rootObject().property("profile"), "silent")
 
+    def test_toute_petite_vue_a_une_vue_complete(self):
+        """Z13, 18 déc. : Plasma récent n'affiche plus la petite vue d'un widget sans vue complète (logo, pastille)."""
+        base = PLASMOIDS
+        vus = 0
+        for qml in sorted(base.glob("org.smoky.*/contents/ui/main.qml")):
+            texte = qml.read_text()
+            if "compactRepresentation:" in texte:
+                vus += 1
+                self.assertIn("fullRepresentation:", texte, qml.parts[-4])
+        self.assertGreaterEqual(vus, 3)
+
     def test_energie_tient_dans_le_widget(self):
         """Capture du 17 déc. : la rangée de modes débordait sous le panneau (secteur, 3 applis gourmandes)."""
         global STATE

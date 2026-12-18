@@ -3,6 +3,8 @@
 Système d'exploitation personnel pour **ASUS ROG Flow Z13 (GZ301ZE)** et **XG Mobile RTX 3080 (GC31S)**.
 Image Fedora atomique (bootc) avec KDE Plasma / KWin, pilote NVIDIA et SMOKY Helper.
 
+> Version 0.84 : le logo « smoky » et la pastille de mode réapparaissent dans la barre du haut (Plasma récent n'affichait plus un widget sans vue complète), et la zone de notification se réduit au Wi-Fi avec la nouvelle façon dont Plasma la range.
+
 > Version 0.83 : le widget Énergie tient dans son cadre (la rangée de modes débordait), boutons de mode de 44 px, et sur secteur il affiche la puissance du processeur au lieu de « 0,0 W » (Helper aussi). Le diagnostic montre le fond du bureau.
 
 > Version 0.82 : nouveau fond par défaut « chrome liquide sombre », avec une version BEAST plus vive qui s'affiche toute seule en mode BEAST (bureau et écran de verrouillage). Un fond personnel n'est jamais remplacé.

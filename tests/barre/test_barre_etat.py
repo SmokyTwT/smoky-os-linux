@@ -60,6 +60,31 @@ class BarreEtat(unittest.TestCase):
         self.assertTrue(any("cachées = org.kde.plasma.battery,org.kde.plasma.volume" in x for x in r))
         self.assertEqual(r[-1], "scripts SMOKY déjà passés : smoky-fond.js")
 
+    def test_zone_dans_la_barre_comme_sur_le_z13(self):
+        (self.d / "plasma-org.kde.plasma.desktop-appletsrc").write_text("""[Containments][25]
+location=3
+plugin=org.kde.panel
+
+[Containments][25][Applets][29]
+plugin=org.smoky.mode
+
+[Containments][25][Applets][30]
+formfactor=0
+location=0
+plugin=org.kde.plasma.systemtray
+
+[Containments][25][Applets][30][Applets][31]
+plugin=org.kde.kdeconnect
+
+[Containments][25][Applets][30][General]
+hiddenItems=org.kde.kdeconnect
+shownItems=org.kde.plasma.networkmanagement
+""")
+        r = self.m.rapport(self.d)
+        self.assertIn("barre du haut (n° 25) : mode · systemtray", r)
+        self.assertIn("  zone de notification (dans la barre, n° 30) : visibles forcées = org.kde.plasma.networkmanagement", r)
+        self.assertFalse(any("introuvable" in x for x in r))
+
     def test_sans_session(self):
         self.assertIn("jamais démarré", self.m.rapport(self.d)[0])
 

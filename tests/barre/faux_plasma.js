@@ -18,14 +18,14 @@ function Panneau(p) {
     this.addWidget = function (type) {
         if ((etat.inconnus || []).indexOf(type) >= 0) return null;
         const w = new Widget(type);
-        if (type === "org.kde.plasma.systemtray") { const c = new Widget("tray-containment"); conteneurs[c.id] = c; w.conf.General = { SystrayContainmentId: c.id }; }
+        if (type === "org.kde.plasma.systemtray" && !etat.zoneDansLaBarre) { const c = new Widget("tray-containment"); conteneurs[c.id] = c; w.conf.General = { SystrayContainmentId: c.id }; }
         this._w.push(w); return w;
     };
     this.writeConfig = function (k, v) { (this.conf[this.groupe] = this.conf[this.groupe] || {})[k] = v; };
     Object.defineProperty(this, "currentConfigGroup", { set: function (g) { this.groupe = g.join("/"); } });
 }
 const ps = etat.panels.map(p => new Panneau(p));
-for (const p of ps) for (const w of p._w) if (w.type === "org.kde.plasma.systemtray") {
+for (const p of ps) for (const w of p._w) if (w.type === "org.kde.plasma.systemtray" && !etat.zoneDansLaBarre) {
     const c = new Widget("tray-containment"); conteneurs[c.id] = c; w.conf.General = Object.assign({ SystrayContainmentId: c.id }, w.conf.General || {});
 }
 global.panels = () => ps;
@@ -34,5 +34,7 @@ global.print = m => console.error(m);
 eval(fs.readFileSync(process.argv[3], "utf8"));
 const out = ps.map(p => ({ location: p.location, height: p.height, order: (p.conf.General || {}).AppletOrder,
     widgets: p.widgets().map(w => ({ id: w.id, type: w.type, conf: w.conf,
-        tray: w.type === "org.kde.plasma.systemtray" ? conteneurs[w.conf.General.SystrayContainmentId].conf : undefined })) }));
+        // Plasma récent (zoneDansLaBarre) : la zone est le widget lui-même, ses réglages sont les siens
+        tray: w.type !== "org.kde.plasma.systemtray" ? undefined
+            : ((w.conf.General || {}).SystrayContainmentId ? conteneurs[w.conf.General.SystrayContainmentId].conf : w.conf) })) }));
 console.log(JSON.stringify(out));

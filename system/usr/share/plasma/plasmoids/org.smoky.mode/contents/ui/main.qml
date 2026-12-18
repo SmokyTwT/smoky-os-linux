@@ -60,92 +60,100 @@ PlasmoidItem {
         onNewData: function (sourceName, data) { disconnectSource(sourceName) }
     }
 
-    compactRepresentation: Item {
-        id: compact
-        readonly property real w: row.implicitWidth + 12
-        Layout.minimumWidth: w
-        Layout.preferredWidth: w
-        Layout.maximumWidth: w
-        Layout.fillHeight: true
+    // Plasma 6 récent n'affiche plus la petite vue d'un widget sans vue complète (barre vide sur le Z13,
+    // 18 déc.) : la même vue sert aux deux.
+    compactRepresentation: vue
+    fullRepresentation: vue
 
-        Row {
-            id: row
-            anchors.centerIn: parent
-            spacing: 14
+    Component {
+        id: vue
+        Item {
+            id: compact
+            readonly property real w: row.implicitWidth + 12
+            Layout.minimumWidth: w
+            Layout.preferredWidth: w
+            Layout.maximumWidth: w
+            Layout.fillHeight: true
 
-            Rectangle {
-                id: pill
-                anchors.verticalCenter: parent.verticalCenter
-                height: 24
-                width: pillRow.implicitWidth + 24
-                radius: 12
-                color: Theme.alpha(root.accent, area.containsMouse ? 0.22 : (root.beast ? 0.14 : 0.08))
-                border.width: 1
-                border.color: Theme.alpha(root.accent, root.beast ? 0.55 : 0.35)
-                Behavior on color { ColorAnimation { duration: 300 } }
-                Row {
-                    id: pillRow
-                    anchors.centerIn: parent
-                    spacing: 8
-                    Item {
-                        width: 7; height: 7
-                        anchors.verticalCenter: parent.verticalCenter
-                        Rectangle {   // halo
-                            anchors.centerIn: parent; width: 15; height: 15; radius: 8
-                            color: Theme.alpha(root.accent, 0.35)
-                            opacity: dot.opacity * 0.8
-                        }
-                        Rectangle {
-                            id: dot
-                            anchors.fill: parent; radius: 4
-                            color: root.accent
-                            // 3 pulsations quand le mode ou l'alerte XG change, puis fixe : une animation
-                            // sans fin forçait KWin à redessiner la barre en permanence (22–31 % du processeur)
-                            SequentialAnimation on opacity {
-                                id: pulse
-                                running: false
-                                loops: 3
-                                NumberAnimation { to: 0.35; duration: 700; easing.type: Easing.InOutSine }
-                                NumberAnimation { to: 1; duration: 700; easing.type: Easing.InOutSine }
+            Row {
+                id: row
+                anchors.centerIn: parent
+                spacing: 14
+
+                Rectangle {
+                    id: pill
+                    anchors.verticalCenter: parent.verticalCenter
+                    height: 24
+                    width: pillRow.implicitWidth + 24
+                    radius: 12
+                    color: Theme.alpha(root.accent, area.containsMouse ? 0.22 : (root.beast ? 0.14 : 0.08))
+                    border.width: 1
+                    border.color: Theme.alpha(root.accent, root.beast ? 0.55 : 0.35)
+                    Behavior on color { ColorAnimation { duration: 300 } }
+                    Row {
+                        id: pillRow
+                        anchors.centerIn: parent
+                        spacing: 8
+                        Item {
+                            width: 7; height: 7
+                            anchors.verticalCenter: parent.verticalCenter
+                            Rectangle {   // halo
+                                anchors.centerIn: parent; width: 15; height: 15; radius: 8
+                                color: Theme.alpha(root.accent, 0.35)
+                                opacity: dot.opacity * 0.8
                             }
-                            property string signal: root.mode + (root.st.hint === "xg_detected" ? "+xg" : "")
-                            onSignalChanged: if (root.beast || root.st.hint === "xg_detected") pulse.restart()
+                            Rectangle {
+                                id: dot
+                                anchors.fill: parent; radius: 4
+                                color: root.accent
+                                // 3 pulsations quand le mode ou l'alerte XG change, puis fixe : une animation
+                                // sans fin forçait KWin à redessiner la barre en permanence (22–31 % du processeur)
+                                SequentialAnimation on opacity {
+                                    id: pulse
+                                    running: false
+                                    loops: 3
+                                    NumberAnimation { to: 0.35; duration: 700; easing.type: Easing.InOutSine }
+                                    NumberAnimation { to: 1; duration: 700; easing.type: Easing.InOutSine }
+                                }
+                                property string signal: root.mode + (root.st.hint === "xg_detected" ? "+xg" : "")
+                                onSignalChanged: if (root.beast || root.st.hint === "xg_detected") pulse.restart()
+                            }
                         }
-                    }
-                    Text {
-                        anchors.verticalCenter: parent.verticalCenter
-                        text: root.mode
-                        color: Theme.ink
-                        font.family: Theme.display
-                        font.pixelSize: 11
-                        font.letterSpacing: 1.3
-                        font.weight: Font.Medium
+                        Text {
+                            anchors.verticalCenter: parent.verticalCenter
+                            text: root.mode
+                            color: Theme.ink
+                            font.family: Theme.display
+                            font.pixelSize: 11
+                            font.letterSpacing: 1.3
+                            font.weight: Font.Medium
+                        }
                     }
                 }
+                Text {
+                    anchors.verticalCenter: parent.verticalCenter
+                    visible: text !== ""
+                    text: root.stat
+                    color: "#C8C8CE"
+                    font.family: Theme.text
+                    font.pixelSize: 13
+                }
+                Text {
+                    anchors.verticalCenter: parent.verticalCenter
+                    visible: text !== ""
+                    text: root.battery
+                    color: "#E6E6EA"
+                    font.family: Theme.text
+                    font.pixelSize: 13
+                }
             }
-            Text {
-                anchors.verticalCenter: parent.verticalCenter
-                visible: text !== ""
-                text: root.stat
-                color: "#C8C8CE"
-                font.family: Theme.text
-                font.pixelSize: 13
-            }
-            Text {
-                anchors.verticalCenter: parent.verticalCenter
-                visible: text !== ""
-                text: root.battery
-                color: "#E6E6EA"
-                font.family: Theme.text
-                font.pixelSize: 13
-            }
-        }
 
-        MouseArea {
-            id: area
-            anchors.fill: parent
-            hoverEnabled: true
-            onClicked: launcher.connectSource("smoky-helper")
+            MouseArea {
+                id: area
+                anchors.fill: parent
+                hoverEnabled: true
+                onClicked: launcher.connectSource("smoky-helper")
+            }
         }
     }
 }

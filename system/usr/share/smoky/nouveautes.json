@@ -1,5 +1,12 @@
 [
   {
+    "version": "0.84",
+    "points": [
+      "Le logo « smoky » et la pastille de mode réapparaissent dans la barre du haut.",
+      "La zone de notification ne montre plus que le Wi-Fi ; son, luminosité et Bluetooth sont dans le centre de contrôle."
+    ]
+  },
+  {
     "version": "0.83",
     "points": [
       "Le widget Énergie tient dans son cadre : les boutons de mode ne débordent plus et sont plus grands au doigt.",
