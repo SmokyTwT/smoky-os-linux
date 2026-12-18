@@ -31,10 +31,6 @@ class Fond(unittest.TestCase):
     def appels(self):
         return self.log.read_text().split() if self.log.exists() else []
 
-    def marque(self):
-        (self.tmp / "smoky").mkdir(exist_ok=True)
-        (self.tmp / "smoky/fond-liquide-v1").write_text("ok\n")
-
     def test_beast_passe_en_liquide_beast(self):
         self.config("file:///usr/share/wallpapers/SmokyLiquide/", "file:///usr/share/wallpapers/SmokyLiquide/")
         self.assertTrue(self.m.sync_wallpaper("BEAST"))
@@ -45,39 +41,25 @@ class Fond(unittest.TestCase):
         self.assertTrue(self.m.sync_wallpaper("SILENT"))
         self.assertEqual(self.appels(), ["/usr/share/wallpapers/SmokyLiquide"])
 
-    def test_ancien_fond_par_defaut_migre_une_fois(self):
-        self.config("file:///usr/share/wallpapers/Smoky/")
-        self.assertTrue(self.m.sync_wallpaper("SILENT"))
-        self.assertEqual(self.appels(), ["/usr/share/wallpapers/SmokyLiquide"])
-        self.assertTrue((self.tmp / "smoky/fond-liquide-v1").exists())
-
-    def test_ancien_braise_migre_en_liquide_beast(self):
-        self.config("file:///usr/share/wallpapers/SmokyBraise/")
-        self.assertTrue(self.m.sync_wallpaper("BEAST"))
-        self.assertEqual(self.appels(), ["/usr/share/wallpapers/SmokyLiquideBeast"])
-
-    def test_fumee_rechoisie_apres_migration_respectee(self):
-        self.marque()
-        self.config("file:///usr/share/wallpapers/Smoky/")
-        self.assertTrue(self.m.sync_wallpaper("BEAST"))
-        self.assertEqual(self.appels(), ["/usr/share/wallpapers/SmokyBraise"])
+    def test_anciens_fonds_retires_passent_au_liquide(self):
+        for ancien, mode, voulu in (("Smoky", "SILENT", "SmokyLiquide"), ("SmokyBraise", "BEAST", "SmokyLiquideBeast"),
+                                    ("SmokyChrome", "SECTEUR", "SmokyLiquide")):
+            self.config(f"file:///usr/share/wallpapers/{ancien}/")
+            self.assertTrue(self.m.sync_wallpaper(mode), ancien)
+            self.assertEqual(self.appels()[-1], f"/usr/share/wallpapers/{voulu}")
 
     def test_deja_bon_rien_a_faire(self):
         self.config("file:///usr/share/wallpapers/SmokyLiquide/")
         self.assertFalse(self.m.sync_wallpaper("SILENT"))
         self.assertEqual(self.appels(), [])
-        self.assertTrue((self.tmp / "smoky/fond-liquide-v1").exists())
 
-    def test_echec_ne_pose_pas_la_marque(self):
+    def test_echec_signale(self):
         (self.tmp / "bin/plasma-apply-wallpaperimage").write_text("#!/bin/sh\nexit 1\n")
         self.config("file:///usr/share/wallpapers/Smoky/")
         self.assertFalse(self.m.sync_wallpaper("SILENT"))
-        self.assertFalse((self.tmp / "smoky/fond-liquide-v1").exists())
 
     def test_fond_personnel_jamais_touche(self):
         self.config("file:///home/smoky/Images/vacances.jpg", "file:///usr/share/wallpapers/SmokyLiquide/")
-        self.assertFalse(self.m.sync_wallpaper("BEAST"))
-        self.config("file:///usr/share/wallpapers/SmokyChrome/")
         self.assertFalse(self.m.sync_wallpaper("BEAST"))
         self.assertEqual(self.appels(), [])
 

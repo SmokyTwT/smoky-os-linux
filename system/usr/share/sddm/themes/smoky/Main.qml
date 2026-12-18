@@ -1,5 +1,5 @@
 // SMOKY OS — écran de connexion (SDDM, Qt 6)
-// Fond chrome liquide « smoky », horloge en chrome (police Smoky Liquide), carte de verre fumé, clavier virtuel tactile.
+// Fond chrome liquide sombre, logo « smoky » en Unbounded, horloge et texte en Inter (maquette), carte de verre, clavier virtuel tactile.
 // Objets fournis par SDDM : sddm, userModel, sessionModel, keyboard, config.
 import QtQuick
 import QtQuick.Controls.Basic
@@ -12,8 +12,8 @@ Rectangle {
     height: 1200
     color: "#050506"
 
-    readonly property string uiFont: "Smoky Fumée Texte"
-    readonly property string displayFont: "Smoky Fumée Texte"
+    readonly property string uiFont: "Inter"
+    readonly property string displayFont: "Unbounded"
     readonly property color ink: "#F2F2F4"
     readonly property color dim: "#A4A4AC"
     readonly property color accent: config && config.accent ? config.accent : "#C8D2E8"

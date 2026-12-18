@@ -1,18 +1,18 @@
 #!/bin/bash
 # SMOKY OS : police du système, pour le compte courant.
 #
-#   police liquide     → « Smoky Liquide Texte » partout (menus, fenêtres, applis, barre, GTK, Firefox),
-#                        « Smoky Liquide » pour les titres de fenêtres
-#   police classique   → retour à Nunito (texte) et Fredoka (titres)
-#   police fumee       → « Smoky Fumée Texte » partout, « Smoky Fumée » pour les titres (assortie au fond fumée)
-#   police maquette    → Inter partout, Unbounded pour les titres : la typo de la maquette du bureau (défaut v0.73)
-#   police etat        → affiche « maquette », « fumee », « liquide » ou « classique »
+#   police maquette    → Inter partout, Unbounded pour les titres : la typo de la maquette (défaut)
+#   police classique   → Nunito partout, titres compris
+#   police etat        → affiche « maquette » ou « classique »
+#
+# v0.86 : les polices liquide et fumée ont été retirées de SMOKY OS ; un compte resté dessus repasse
+# à la maquette (« police liquide » ou « police fumee » donnent aussi la maquette, pour les vieux raccourcis).
 #
 # Ce qui change : kdeglobals (polices KDE/Qt, reprises par GTK via Plasma) et une règle
 # fontconfig du compte (~/.config/fontconfig/conf.d/60-smoky-police.conf) qui fait passer
-# « sans-serif » / « system-ui » sur la police liquide pour les applis non-KDE.
+# « sans-serif » / « system-ui » sur Inter pour les applis non-KDE.
 # Jamais touché : la police à chasse fixe (Terminal, code) — elle doit rester alignée.
-# Rien d'écrit en dehors du dossier personnel : on revient en arrière avec « police classique ».
+# Rien d'écrit en dehors du dossier personnel.
 set -u
 cfg="${XDG_CONFIG_HOME:-$HOME/.config}"
 choix="$cfg/smoky/police"
@@ -20,7 +20,14 @@ fc="$cfg/fontconfig/conf.d/60-smoky-police.conf"
 
 ok() { "$@" >/dev/null 2>&1 || echo "SMOKY police : échec de : $*" >&2; }
 
-etat() { if [ -s "$choix" ]; then cat "$choix"; else echo classique; fi; }
+etat() {
+    local c=""; [ -s "$choix" ] && c=$(cat "$choix")
+    case "$c" in
+        classique) echo classique ;;
+        "") echo classique ;;
+        *) echo maquette ;;       # maquette, ou une ancienne police retirée (liquide, fumée)
+    esac
+}
 
 kde_fonts() {   # $1 texte, $2 titres, $3 taille
     local t="$1" d="$2" n="$3"
@@ -61,18 +68,12 @@ EOF
 }
 
 case "${1:-etat}" in
-    maquette)
+    maquette|liquide|fumee|fumée)
         police_smoky maquette "Inter" "Unbounded"
-        ;;
-    fumee|fumée)
-        police_smoky fumee "Smoky Fumée Texte" "Smoky Fumée"
-        ;;
-    liquide)
-        police_smoky liquide "Smoky Liquide Texte" "Smoky Liquide"
         ;;
     classique)
         mkdir -p "$(dirname "$choix")"
-        kde_fonts "Nunito" "Fredoka" 10
+        kde_fonts "Nunito" "Nunito" 10
         rm -f "$fc"
         echo classique > "$choix"
         recharger
@@ -82,7 +83,7 @@ case "${1:-etat}" in
         etat
         ;;
     *)
-        echo "usage : police maquette | fumee | liquide | classique | etat" >&2
+        echo "usage : police maquette | classique | etat" >&2
         exit 2
         ;;
 esac

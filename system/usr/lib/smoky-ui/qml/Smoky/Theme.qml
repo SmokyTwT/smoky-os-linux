@@ -26,14 +26,12 @@ QtObject {
     // ---- typo de la maquette : Unbounded pour les titres et grands chiffres (composant ChromeText),
     //      Inter pour le texte
     readonly property string liquid: "Unbounded"             // titres : comme la maquette (v0.73)
-    // Suit la police système (Helper → Apparence → Police) : l'appli SMOKY ou Plasma a déjà réglé sa
-    // police par défaut. Maquette (défaut) → Inter + Unbounded ; classique → Nunito + Fredoka ;
-    // fumée / liquide → leur police partout.
+    // Suit la police système (Helper → Apparence → Police) : maquette (défaut) → Inter + Unbounded ;
+    // classique → Nunito partout.
     readonly property string systemFamily: Qt.application.font.family
-    readonly property bool liquidSystem: systemFamily === "Smoky Liquide Texte" || systemFamily === "Smoky Fumée Texte"
     readonly property bool classique: systemFamily === "Nunito"
-    readonly property string display: liquidSystem ? systemFamily : (classique ? "Fredoka" : "Unbounded")
-    readonly property string text: liquidSystem ? systemFamily : (classique ? "Nunito" : "Inter")
+    readonly property string display: classique ? "Nunito" : "Unbounded"
+    readonly property string text: classique ? "Nunito" : "Inter"
     readonly property int sizeCaption: 12
     readonly property int sizeSmall: 12
     readonly property int sizeBody: 14

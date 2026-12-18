@@ -36,7 +36,7 @@ CACHER = {
     "nvidia-settings.desktop": "réglages NVIDIA pour X11 : sans effet sous Wayland, SMOKY Helper gère le GPU",
     "org.kde.kwalletmanager.desktop": "gestion du portefeuille KDE (outil technique)",
     "firewall-config.desktop": "pare-feu (outil technique)",
-    "org.kde.partitionmanager.desktop": "partitions : risqué avec Windows sur le même disque (lançable par son nom)",
+    "org.kde.partitionmanager.desktop": "partitions : risqué sur le disque du système (lançable par son nom)",
     "htop.desktop": "outil de terminal",
     "nvtop.desktop": "outil de terminal",
     "org.kde.kinfocenter.desktop": "infos système : présentes dans Paramètres",

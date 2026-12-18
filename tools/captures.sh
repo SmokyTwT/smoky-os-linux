@@ -7,7 +7,7 @@ set -u
 RACINE=$(cd "$(dirname "$0")/.." && pwd)
 SORTIE=${1:-$RACINE/captures}
 mkdir -p "$SORTIE"
-export QT_QPA_PLATFORM=offscreen SMOKY_MULTI_INSTANCE=1 SMOKY_POLICE=fumee
+export QT_QPA_PLATFORM=offscreen SMOKY_MULTI_INSTANCE=1 SMOKY_POLICE=maquette
 export SMOKY_QML_DIR="$RACINE/system/usr/lib/smoky-ui/qml" SMOKY_FONTS_DIR="$RACINE/system/usr/share/fonts/smoky"
 LIB="$RACINE/system/usr/lib"
 echec=0

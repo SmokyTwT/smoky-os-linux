@@ -7,6 +7,10 @@ set -u
 # police système : celle de la maquette (Inter + Unbounded). v0.73 : passage à la maquette une seule fois par
 # compte, même si une autre police avait été choisie (demande du 16 déc. : « fais comme la maquette ») ;
 # ensuite c'est le choix fait dans Helper qui compte.
+# v0.86 : polices liquide et fumée retirées de l'image → un compte resté dessus repasse à la maquette
+case "$(cat "${XDG_CONFIG_HOME:-$HOME/.config}/smoky/police" 2>/dev/null)" in
+    liquide|fumee) /usr/libexec/smoky/police maquette >/dev/null 2>&1 ;;
+esac
 if [ ! -e "${XDG_CONFIG_HOME:-$HOME/.config}/smoky/maquette-v1" ]; then
     /usr/libexec/smoky/police maquette >/dev/null 2>&1
     mkdir -p "${XDG_CONFIG_HOME:-$HOME/.config}/smoky" && date -Is > "${XDG_CONFIG_HOME:-$HOME/.config}/smoky/maquette-v1"
@@ -39,7 +43,7 @@ else
     ok kwriteconfig6 --file kdeglobals --group Icons --key Theme Smoky
 fi
 ok kwriteconfig6 --file kdeglobals --group KDE --key LookAndFeelPackage org.smoky.desktop
-# typo : réglée plus haut par /usr/libexec/smoky/police (liquide ou classique)
+# typo : réglée plus haut par /usr/libexec/smoky/police (maquette ou classique)
 # fenêtres aux coins arrondis (effet KWin compilé par SMOKY OS)
 ok kwriteconfig6 --file kwinrc --group Plugins --key kwin4_effect_shapecornersEnabled true
 ok kwriteconfig6 --file kwinrc --group Round-Corners --key Size 14

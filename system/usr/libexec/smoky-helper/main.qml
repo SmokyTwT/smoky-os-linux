@@ -385,7 +385,6 @@ ApplicationWindow {
                         current: helper.police
                         options: [
                             { key: "maquette", label: "Maquette", sub: "Inter + Unbounded" },
-                            { key: "fumee", label: "Fumée", sub: "assortie au fond fumée" },
                             { key: "classique", label: "Classique", sub: "Nunito, plus sobre" }
                         ]
                         onPicked: (k) => helper.setPolice(k)
@@ -412,24 +411,6 @@ ApplicationWindow {
                     Text {
                         Layout.fillWidth: true; wrapMode: Text.WordWrap
                         text: "Fenêtres, bureau et applis. Utile si les mouvements te fatiguent les yeux ; économise aussi un peu de batterie."
-                        color: win.dim; font.pixelSize: 12
-                    }
-                }
-
-                Card {
-                    title: "Démarrage"
-                    visible: win.online && win.hp.windows === true
-                    ConfirmButton {
-                        id: winBtn
-                        Layout.fillWidth: true
-                        text: "Redémarrer sous Windows"
-                        confirmText: "Toucher encore pour redémarrer sous Windows"
-                        Accessible.name: "Redémarrer sous Windows"
-                        onConfirmed: helper.send("windows")
-                    }
-                    Text {
-                        Layout.fillWidth: true; wrapMode: Text.WordWrap
-                        text: "Une seule fois : au démarrage suivant, SMOKY OS revient par défaut."
                         color: win.dim; font.pixelSize: 12
                     }
                 }

@@ -23,7 +23,7 @@ check "disposition SMOKY (barre + dock)"     test -s /usr/share/plasma/shells/or
 check "couleurs SmokyDark"                   test -s /usr/share/color-schemes/SmokyDark.colors
 check "notifications activées"               test -L /etc/systemd/user/graphical-session.target.wants/smoky-notify.service
 check "notify-send (boutons d'action)"       bash -c 'notify-send --help | grep -q -- --action'
-check "efibootmgr (redémarrer sous Windows)" command -v efibootmgr
+check "efibootmgr (entrées de démarrage, retrait de Bazzite)" command -v efibootmgr
 check "service smoky-grub activé"            systemctl is-enabled smoky-grub.service
 check "polices du menu de démarrage"         test -s /usr/share/smoky/grub/themes/smoky/smoky-20.pf2
 check "menu de démarrage : syntaxe GRUB"     bash -c 'command -v grub2-script-check >/dev/null || exit 0; grub2-script-check /usr/share/smoky/grub/custom.cfg'
@@ -59,16 +59,14 @@ check "SDDM sous Wayland (sans Xorg)"         bash -c 'grep -q "DisplayServer=wa
 check "secours Plasma Login Manager"          bash -c 'test -f /usr/lib/systemd/system/plasmalogin.service || ! rpm -q plasma-login-manager'
 check "aucun autre thème SDDM imposé"         bash -c '! grep -rs "^Current=" /etc/sddm.conf | grep -v smoky'
 check "lsusb / lspci (diagnostic XG Mobile)"  bash -c 'command -v lsusb && command -v lspci'
-check "typo SMOKY (Nunito, Fredoka)"         bash -c 'fc-list | grep -q Nunito && fc-list | grep -q Fredoka'
-check "police Smoky Liquide installée"       bash -c 'fc-list : family | grep -qx "Smoky Liquide"'
-check "police système Smoky Liquide Texte"   bash -c 'fc-list : family | grep -qx "Smoky Liquide Texte" && test -x /usr/libexec/smoky/police'
-check "polices Smoky Fumée (titres et texte)" bash -c 'fc-list : family | grep -qx "Smoky Fumée" && fc-list : family | grep -qx "Smoky Fumée Texte" && grep -q "^font=Smoky Fumée Texte," /etc/xdg/kdeglobals'
+check "typo SMOKY : Inter + Unbounded (maquette), Nunito (classique)" bash -c 'for f in Inter Unbounded Nunito; do fc-list : family | grep -q "^$f" || exit 1; done && test -x /usr/libexec/smoky/police && grep -q "^font=Inter," /etc/xdg/kdeglobals && grep -q "^activeFont=Unbounded," /etc/xdg/kdeglobals'
+check "look chrome et fumée retiré (polices, fonds, logo)" bash -c '! fc-list : family | grep -qiE "Smoky (Fumée|Liquide)|Fredoka" && ! grep -rqs "Smoky Fumée\|Smoky Liquide Texte" /etc/xdg/kdeglobals /usr/share/sddm/themes/smoky/Main.qml /usr/lib/smoky-ui/qml/Smoky/Theme.qml && test -s /usr/share/plymouth/themes/smoky/logo.png && test -s /usr/share/smoky/barre/smoky.png'
 check "titres comme la maquette (ChromeText en Unbounded)" bash -c 'grep -q "ChromeText" /usr/lib/smoky-ui/qml/Smoky/qmldir && grep -q "Unbounded" /usr/lib/smoky-ui/qml/Smoky/ChromeText.qml && cmp -s /usr/lib/smoky-ui/qml/Smoky/ChromeText.qml /usr/share/sddm/themes/smoky/ChromeText.qml'
 check "limite PL1 par mode (smokyd.conf : 35 W en SECTEUR)" grep -q "^pl1_secteur=35" /etc/smoky/smokyd.conf
 check "essai de chaleur (smoky-chaleur)" bash -c 'test -x /usr/bin/smoky-chaleur && grep -q -- "--charge" /usr/bin/smoky-chaleur'
 check "polices de la maquette (Inter, Unbounded)" bash -c 'fc-list : family | grep -qx Inter && fc-list : family | grep -qx Unbounded && grep -q "maquette)" /usr/libexec/smoky/police'
 check "noms d'applis en titre (nomAppli)"      bash -c 'for f in /usr/lib/smoky-planner/smoky_planner/main.qml /usr/lib/smoky-budget/smoky_budget/main.qml /usr/lib/smoky-campus/smoky_campus/main.qml /usr/lib/smoky-fichiers/smoky_fichiers/main.qml /usr/libexec/smoky-helper/main.qml; do grep -q "objectName: \"nomAppli\"" "$f" || exit 1; done; grep -q "class ChromeLabel" /usr/lib/smoky-notes/smoky_notes/main.py'
-check "fonds fumée (Smoky, Braise) et chrome" bash -c 'for d in Smoky SmokyBraise SmokyChrome; do test -s /usr/share/wallpapers/$d/metadata.json || exit 1; done'
+check "anciens fonds retirés (fumée, braise, chrome)" bash -c 'for d in Smoky SmokyBraise SmokyChrome; do test ! -e /usr/share/wallpapers/$d || exit 1; done'
 check "barre du haut : zone rangée dans la barre (v4) et logo/pastille avec vue complète" bash -c 'test -s /usr/share/plasma/shells/org.kde.plasma.desktop/contents/updates/smoky-zzzzzz-zone-v4.js && for w in logo mode; do grep -q "fullRepresentation: vue" /usr/share/plasma/plasmoids/org.smoky.$w/contents/ui/main.qml || exit 1; done'
 check "diagnostic : état de la barre du haut" bash -c 'test -x /usr/libexec/smoky/barre-etat && HOME=$(mktemp -d) /usr/libexec/smoky/barre-etat | grep -q "jamais démarré" && grep -q barre-etat /usr/libexec/smoky/diag'
 check "fond par défaut : chrome liquide (SILENT et BEAST)" bash -c 'for d in SmokyLiquide SmokyLiquideBeast; do for t in 1920x1200 2560x1600; do test -s /usr/share/wallpapers/$d/contents/images/$t.jpg || exit 1; done; test -s /usr/share/wallpapers/$d/contents/screenshot.jpg || exit 1; done; grep -q "wallpapers/SmokyLiquide/" /etc/xdg/kscreenlockerrc && grep -q "SmokyLiquide/contents" /usr/share/sddm/themes/smoky/theme.conf && grep -q "wallpapers/SmokyLiquide/" /usr/share/plasma/shells/org.kde.plasma.desktop/contents/updates/smoky-fond.js'
@@ -96,7 +94,7 @@ check "SMOKY VISIONNEUSE installée"          bash -c 'test -x /usr/bin/smoky-vi
 check "rendu PDF (QtPdf ou poppler)"         bash -c 'python3 -c "from PySide6 import QtPdf" 2>/dev/null || command -v pdftoppm'
 check "SMOKY FICHIERS installé"               bash -c 'test -x /usr/bin/smoky-fichiers && test -s /usr/share/applications/smoky-fichiers.desktop'
 check "dossiers ouverts par SMOKY FICHIERS"  grep -q "inode/directory=smoky-fichiers.desktop" /etc/xdg/mimeapps.list
-check "udisks (ouvrir clé USB / Windows)"    bash -c 'command -v udisksctl && command -v lsblk'
+check "udisks (ouvrir clé USB / disque externe)"    bash -c 'command -v udisksctl && command -v lsblk'
 check "SMOKY BUDGET installé"                 bash -c 'test -x /usr/bin/smoky-budget && test -s /usr/share/applications/smoky-budget.desktop && test -s /usr/share/icons/hicolor/scalable/apps/smoky-budget.svg'
 check "pas de réglages NVIDIA X11 au démarrage" bash -c '! test -e /etc/xdg/autostart/nvidia-settings-load.desktop'
 check "initrd sans pilote NVIDIA (démarrage plus court)" bash -c 'for i in /usr/lib/modules/*/initramfs.img; do lsinitrd "$i" 2>/dev/null | grep -qE "/nvidia[a-z_-]*\.ko" && exit 1; done; exit 0'
@@ -175,15 +173,13 @@ if SMOKY_GRUB_DIR="$tmp/grub2" /usr/libexec/smoky/grub-sync >/dev/null \
 else
   ko "installation du menu de démarrage"
 fi
-# Sans Windows : pas de recherche de bootmgfw.efi (message d'erreur en haut de l'écran sur le Z13)
-mkdir -p "$tmp/sans" "$tmp/avec"
-if SMOKY_WINDOWS=non SMOKY_GRUB_DIR="$tmp/sans" /usr/libexec/smoky/grub-sync >/dev/null \
-   && ! grep -q bootmgfw "$tmp/sans/custom.cfg" && grep -q smoky_essais "$tmp/sans/custom.cfg" \
-   && SMOKY_WINDOWS=oui SMOKY_GRUB_DIR="$tmp/avec" /usr/libexec/smoky/grub-sync >/dev/null \
-   && grep -q bootmgfw "$tmp/avec/custom.cfg"; then
-  ok "menu de démarrage sans recherche de Windows quand il est absent"
+# Plus de Windows (v0.86) : le menu ne cherche jamais bootmgfw.efi (message d'erreur en haut de l'écran sinon)
+mkdir -p "$tmp/menu"
+if SMOKY_GRUB_DIR="$tmp/menu" /usr/libexec/smoky/grub-sync >/dev/null \
+   && ! grep -q bootmgfw "$tmp/menu/custom.cfg" && grep -q smoky_essais "$tmp/menu/custom.cfg"; then
+  ok "menu de démarrage sans Windows"
 else
-  ko "menu de démarrage sans recherche de Windows quand il est absent"
+  ko "menu de démarrage sans Windows"
 fi
 rm -rf "$tmp"
 
@@ -286,7 +282,7 @@ if [[ -d /tests/visionneuse ]]; then
 fi
 rm -rf "$tmp"
 
-# SMOKY FICHIERS : opérations, corbeille, disques (Windows en lecture seule), fenêtre
+# SMOKY FICHIERS : opérations, corbeille, disques (NTFS en lecture seule), fenêtre
 tmp=$(mktemp -d)
 if [[ -d /tests/fichiers ]]; then
   if (cd "$tmp" && HOME="$tmp" QT_QPA_PLATFORM=offscreen SMOKY_FICHIERS_LIB=/usr/lib/smoky-fichiers PYTHONDONTWRITEBYTECODE=1 \
@@ -335,16 +331,6 @@ if [[ -d /tests/maj ]]; then
   fi
 fi
 rm -rf "$tmp"
-
-# Chrome dans la police (COLRv1) : le moteur Qt de l'image le dessine-t-il ? (sinon : silhouettes unies, lisibles)
-if [[ -f /tests/police/couleur.py ]]; then
-  rendu=$(cd /tmp && timeout 60 python3 /tests/police/couleur.py "Smoky Fumée" 2>/dev/null | tail -1)
-  case "$rendu" in
-    couleur) ok "police fumée dessinée en couleur par Qt (COLRv1, volutes comprises)" ;;
-    mono)    echo "  info  Qt de l'image dessine la police sans le chrome (formes unies) : ChromeText reste chromé" ;;
-    *)       ko "police Smoky Fumée introuvable pour Qt" ;;
-  esac
-fi
 
 # Rapport de diagnostic : toutes les rubriques, rien de privé, jamais bloqué
 tmp=$(mktemp -d)
@@ -431,7 +417,7 @@ if [[ -d /tests/police ]]; then
 fi
 rm -rf "$tmp"
 
-# Fond d'écran qui suit le mode (Smoky ↔ Smoky Braise), jamais un fond personnel
+# Fond d'écran qui suit le mode (chrome liquide ↔ sa version BEAST), jamais un fond personnel
 tmp=$(mktemp -d)
 if [[ -d /tests/notify ]]; then
   if (cd "$tmp" && HOME="$tmp" SMOKY_NOTIFY=/usr/libexec/smoky-helper/smoky_notify.py PYTHONDONTWRITEBYTECODE=1 \

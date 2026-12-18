@@ -1,4 +1,4 @@
-"""SMOKY FICHIERS : opérations (jamais d'écrasement, corbeille freedesktop), disques (Windows en lecture seule), fenêtre.
+"""SMOKY FICHIERS : opérations (jamais d'écrasement, corbeille freedesktop), disques (NTFS en lecture seule), fenêtre.
     QT_QPA_PLATFORM=offscreen python3 -m unittest discover -s tests/fichiers
 """
 import json, os, subprocess, sys, tempfile, unittest
@@ -108,7 +108,7 @@ class Disques(unittest.TestCase):
         self.assertEqual(win["mountpoint"], "")
         self.assertEqual(d[1]["mountpoint"], "/run/media/smoky/CLE")
 
-    def test_windows_toujours_en_lecture_seule(self):
+    def test_ntfs_toujours_en_lecture_seule(self):
         win = core.drives_from_lsblk(LSBLK)[0]
         cmd = core.mount_command(win)
         self.assertEqual(cmd[-2:], ["-o", "ro"])

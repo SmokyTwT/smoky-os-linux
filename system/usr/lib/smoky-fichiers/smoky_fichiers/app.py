@@ -278,12 +278,12 @@ class Files(QObject):
 
     @Property("QVariantList", notify=placesChanged)
     def drives(self):
-        """Partitions non système (Windows, clés USB…), montées ou non."""
+        """Partitions non système (clés USB, disques externes…), montées ou non."""
         return self._drives
 
     @Slot("QVariantMap")
     def openDrive(self, drive):
-        """Ouvre une partition ; la monte d'abord si besoin (Windows : lecture seule)."""
+        """Ouvre une partition ; la monte d'abord si besoin (NTFS : lecture seule)."""
         import subprocess
         if drive.get("mountpoint"):
             self._set_path(drive["mountpoint"])
@@ -543,10 +543,10 @@ def main():
         return 0
     for _f in sorted(Path(os.environ.get("SMOKY_FONTS_DIR", "/usr/share/fonts/smoky")).glob("*.ttf")):
         QFontDatabase.addApplicationFont(str(_f))
-    # police système choisie dans Helper (« police fumée / liquide / classique », ~/.config/smoky/police)
+    # police système choisie dans Helper (« maquette » ou « classique », ~/.config/smoky/police)
     _choix = os.environ.get("SMOKY_POLICE") or ((lambda f: f.read_text().strip() if f.is_file() else "")(
         Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "smoky/police"))
-    font = QFont({"liquide": "Smoky Liquide Texte", "fumee": "Smoky Fumée Texte", "maquette": "Inter", "": "Inter"}.get(_choix, "Nunito"))
+    font = QFont({"classique": "Nunito"}.get(_choix, "Inter"))
     font.setPointSizeF(max(10.0, app.font().pointSizeF()))
     app.setFont(font)
     app.setApplicationName("SMOKY FICHIERS")

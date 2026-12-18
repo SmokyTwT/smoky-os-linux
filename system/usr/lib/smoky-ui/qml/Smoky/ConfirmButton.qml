@@ -1,4 +1,4 @@
-// Action à confirmer (supprimer, redémarrer sous Windows, débrancher…) : un premier toucher arme,
+// Action à confirmer (supprimer, débrancher…) : un premier toucher arme,
 // un second dans les 4 s exécute. Pas de boîte de dialogue : adapté au tactile, impossible par erreur.
 import QtQuick
 import QtQuick.Controls.Basic

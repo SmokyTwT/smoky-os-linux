@@ -83,13 +83,6 @@ rapport() {
   ligne "fin de dracut-pre-udev (v0.55, sans amdgpu)" "${t_preudev:-?} s après le noyau (avant : 6,1 s)"
   ligne "écran de démarrage lancé" "${t_plym:-?} s"
   ligne "écran de connexion lancé" "${t_sddm:-?} s"
-  if [ -r /boot/grub2/custom.cfg ]; then
-    grep -q bootmgfw /boot/grub2/custom.cfg && v="ENCORE là (message d'erreur possible)" || v="retirée (pas de Windows)"
-  else   # /boot/grub2 n'est lisible que par root : on lit ce qu'a écrit le service smoky-grub (root)
-    v=$(timeout 10 journalctl -b --no-pager -o cat -u smoky-grub 2>/dev/null | grep -m1 -oE '(avec|sans) recherche de Windows')
-    v=${v:-"? (service smoky-grub sans message ce démarrage)"}
-  fi
-  ligne "recherche de Windows dans le menu (v0.54)" "$v"
   ligne "Bluetooth à l'ouverture (v0.55)" "$(kr --file bluedevilglobalrc --group Global --key launchState || echo '?') · radio : $(bluetoothctl show 2>/dev/null | grep -m1 Powered | awk '{print $2}')"
   ligne "curseur (v0.59)" "$(kr --file kcminputrc --group Mouse --key cursorTheme || echo '?')"
   ligne "thème Plasma (v0.53 : braise en BEAST)" "$(kr --file plasmarc --group Theme --key name || echo '?')"
@@ -97,7 +90,7 @@ rapport() {
   fv=$(kr --file kscreenlockerrc --group Greeter --group Wallpaper --group org.kde.image --group General --key Image | sed 's#.*/wallpapers/##')
   fb=$(awk '/^\[/{w=($0 ~ /\[Wallpaper\]\[org\.kde\.image\]\[General\]$/)} w && /^Image=/{sub(/^Image=/,""); sub(/.*\/wallpapers\//,""); print}' \
         "${XDG_CONFIG_HOME:-$HOME/.config}/plasma-org.kde.plasma.desktop-appletsrc" 2>/dev/null | sort -u | paste -sd' ')
-  ligne "fond du bureau (v0.82 : chrome liquide)" "${fb:-?}$( [ -e "${XDG_CONFIG_HOME:-$HOME/.config}/smoky/fond-liquide-v1" ] && echo ' · passage au liquide fait' )"
+  ligne "fond du bureau (v0.82 : chrome liquide)" "${fb:-?}"
   ligne "fond de verrouillage (v0.63)" "${fv:-? (réglage du système : Smoky)}"
   ligne "animations (v0.60)" "$(/usr/libexec/smoky/animations etat 2>/dev/null || echo '?') · facteur KDE : $(kr --file kdeglobals --group KDE --key AnimationDurationFactor)"
   ligne "Nouveautés lues jusqu'à (v0.50)" "$(cat "${XDG_CONFIG_HOME:-$HOME/.config}/smoky/nouveautes-vues" 2>/dev/null || echo 'jamais')"

@@ -20,7 +20,7 @@ from smoky_notes import model as m
 from smoky_notes.main import NotesWindow, build_style, export_pdf, theme_tokens
 
 app = QApplication.instance() or QApplication([])
-# polices SMOKY comme sur le système (le nom de l'appli est en « Smoky Liquide »)
+# polices SMOKY comme sur le système (Inter + Unbounded)
 from PySide6.QtGui import QFontDatabase
 _fonts = Path(os.environ.get("SMOKY_FONTS_DIR", "/usr/share/fonts/smoky"))
 if not _fonts.is_dir():

@@ -11,7 +11,7 @@ reste la référence pour les choix de fond ; deux décisions ont changé depuis
 | Base système | Fedora atomique **bootc** (image `ghcr.io/ublue-os/kinoite-nvidia`, Fedora 44), mises à jour atomiques et retour arrière | `Containerfile`, `build/build.sh` |
 | Pilote graphique | NVIDIA (RTX 3050 Ti et RTX 3080 = même génération Ampere, un seul pilote) | fourni par la base |
 | Bureau | KDE Plasma 6 / KWin (Wayland) : tactile, rotation, stylet | — |
-| Identité SMOKY | logo chrome liquide (généré), typo Nunito + Fredoka, Plymouth, menu GRUB, écran de connexion SDDM, thème Plasma verre fumé, icônes, widgets | `system/usr/share/…`, `tools/gen-*.py` |
+| Identité SMOKY | logo « smoky » en Unbounded argent (tools/gen-logo.py), typo Inter + Unbounded, Plymouth, menu GRUB, écran de connexion SDDM, thème Plasma verre fumé, icônes, widgets | `system/usr/share/…`, `tools/gen-*.py` |
 | Connexion | **SDDM** + thème `smoky` (Fedora 44 livre Plasma Login Manager, figé sur Breeze : gardé en secours) | `system/usr/share/sddm/themes/smoky`, `system/etc/sddm.conf.d` |
 | Matériel ASUS | **smokyd** (Rust) : modes, GPU, XG Mobile, charge, ventilateurs, BootNext Windows | `smokyd/` |
 | Réglages | **SMOKY Helper** (PySide6 / QML), équivalent de G-Helper | `system/usr/libexec/smoky-helper/` |

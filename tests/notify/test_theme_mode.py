@@ -75,17 +75,9 @@ class Verrouillage(Theme):
         self.verrou("Smoky")
         self.assertEqual(self.m.sync_lockscreen("SILENT"), "SmokyLiquide")
 
-    def test_migration_du_bureau_n_empeche_pas_celle_du_verrou(self):
-        (self.tmp / "smoky").mkdir(exist_ok=True)
-        (self.tmp / "smoky/fond-liquide-v1").write_text("ok\n")
+    def test_ancienne_braise_beast(self):
         self.verrou("SmokyBraise")
-        self.assertEqual(self.m.sync_lockscreen("SECTEUR"), "SmokyLiquide")
-
-    def test_fumee_rechoisie_respectee(self):
-        (self.tmp / "smoky").mkdir(exist_ok=True)
-        (self.tmp / "smoky/fond-liquide-verrou-v1").write_text("ok\n")
-        self.verrou("Smoky")
-        self.assertEqual(self.m.sync_lockscreen("BEAST"), "SmokyBraise")
+        self.assertEqual(self.m.sync_lockscreen("BEAST"), "SmokyLiquideBeast")
 
     def test_fond_personnel_garde(self):
         (self.tmp / "kscreenlockerrc").write_text("[Greeter][Wallpaper][org.kde.image][General]\nImage=file:///home/x/chat.jpg\n")

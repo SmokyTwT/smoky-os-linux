@@ -1,5 +1,13 @@
 [
   {
+    "version": "0.86",
+    "points": [
+      "Grand ménage : anciens fonds (Fumée, Braise, Chrome) et look chrome et fumée retirés. Le logo « smoky » passe en Unbounded argent partout.",
+      "Tout ce qui concernait Windows est retiré : entrée du menu de démarrage et bouton « Redémarrer sous Windows ».",
+      "Si tu étais resté sur un ancien fond ou une ancienne police, SMOKY repasse tout seul au chrome liquide et à la maquette."
+    ]
+  },
+  {
     "version": "0.85",
     "points": [
       "L'icône KDE Connect quitte la barre du haut : il ne reste que le Wi-Fi, comme sur la maquette.",

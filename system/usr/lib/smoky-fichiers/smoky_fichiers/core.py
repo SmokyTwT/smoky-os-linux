@@ -271,7 +271,7 @@ def restore(trashed: str) -> str:
 
 # ---------------------------------------------------------------- disques non montés
 SYSTEM_MOUNTS = ("/", "/boot", "/boot/efi", "/sysroot", "/var", "/etc", "/usr")
-READ_ONLY_FS = {"ntfs", "ntfs3", "bitlocker"}      # Windows : lecture seule, toujours
+READ_ONLY_FS = {"ntfs", "ntfs3", "bitlocker"}      # disques NTFS (externes) : lecture seule, toujours
 
 
 def drives_from_lsblk(data: dict) -> list[dict]:
@@ -295,7 +295,7 @@ def drives_from_lsblk(data: dict) -> list[dict]:
                 continue
             if "recovery" in ptype or (n.get("label") or "").lower() in ("recovery", "winre"):
                 continue
-            label = n.get("label") or ("Windows" if fs.startswith("ntfs") else n.get("name"))
+            label = n.get("label") or ("Disque NTFS" if fs.startswith("ntfs") else n.get("name"))
             out.append({"dev": n.get("path") or "/dev/" + n["name"], "label": label, "fs": fs,
                         "size": human_size(int(n.get("size") or 0)), "mountpoint": mps[0] if mps else "",
                         "readonly": fs in READ_ONLY_FS})
@@ -304,7 +304,7 @@ def drives_from_lsblk(data: dict) -> list[dict]:
 
 
 def mount_command(drive: dict) -> list[str]:
-    """Montage via udisks (autorisation demandée par polkit si besoin). NTFS (Windows) en lecture seule."""
+    """Montage via udisks (autorisation demandée par polkit si besoin). NTFS en lecture seule."""
     cmd = ["udisksctl", "mount", "--no-user-interaction", "-b", drive["dev"]]
     if drive.get("readonly"):
         cmd += ["-o", "ro"]

@@ -1,5 +1,5 @@
 #!/usr/bin/bash
-# SMOKY OS — installe l'entrée Windows et le thème SMOKY dans /boot/grub2.
+# SMOKY OS — installe le menu (custom.cfg) et le thème SMOKY dans /boot/grub2.
 # Lancé à chaque démarrage par smoky-grub.service ; ne fait rien si tout est déjà à jour.
 # Les fichiers sont d'abord copiés à côté, puis mis en place d'un coup : une coupure de courant
 # au mauvais moment laisse l'ancienne version, jamais un fichier à moitié écrit.
@@ -13,29 +13,16 @@ if [[ ! -d "$DST" ]]; then
   exit 0
 fi
 
-# Windows présent ? = son chargeur est sur la partition EFI. (Pas l'entrée « Windows Boot Manager »
-# du micrologiciel : elle reste souvent après la suppression de Windows.) SMOKY_WINDOWS=oui|non : tests.
-windows() {
-  case "${SMOKY_WINDOWS:-}" in oui) return 0 ;; non) return 1 ;; esac
-  for f in /boot/efi/EFI/Microsoft/Boot/bootmgfw.efi /efi/EFI/Microsoft/Boot/bootmgfw.efi; do
-    [[ -f "$f" ]] && return 0
-  done
-  return 1
-}
 CFG=$(mktemp)
 trap 'rm -f "$CFG"' EXIT
-if windows; then
-  cp "$SRC/custom.cfg" "$CFG"
-else
-  sed '/^# >>> windows$/,/^# <<< windows$/d' "$SRC/custom.cfg" > "$CFG"
-fi
+# v0.86 : plus de Windows sur le Z13 ; on retire tout de même un ancien bloc Windows s'il traînait
+sed '/^# >>> windows$/,/^# <<< windows$/d' "$SRC/custom.cfg" > "$CFG"
 
 a_jour() {
   cmp -s "$CFG" "$DST/custom.cfg" && diff -rq "$SRC/themes/smoky" "$DST/themes/smoky" >/dev/null 2>&1
 }
-recherche() { grep -q bootmgfw "$DST/custom.cfg" 2>/dev/null && echo "avec recherche de Windows" || echo "sans recherche de Windows"; }
 if a_jour; then
-  echo "menu de démarrage SMOKY déjà à jour ($(recherche))"
+  echo "menu de démarrage SMOKY déjà à jour"
   exit 0
 fi
 
@@ -59,5 +46,4 @@ rm -rf "$DST/themes/smoky.ancien"
 cp "$CFG" "$DST/custom.cfg.nouveau"
 mv "$DST/custom.cfg.nouveau" "$DST/custom.cfg"
 sync
-if windows; then echo "menu de démarrage SMOKY installé (entrée Windows + thème, $(recherche))"
-else echo "menu de démarrage SMOKY installé (thème ; pas de Windows sur ce PC, $(recherche))"; fi
+echo "menu de démarrage SMOKY installé (menu et thème)"

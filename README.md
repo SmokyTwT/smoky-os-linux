@@ -3,6 +3,8 @@
 Système d'exploitation personnel pour **ASUS ROG Flow Z13 (GZ301ZE)** et **XG Mobile RTX 3080 (GC31S)**.
 Image Fedora atomique (bootc) avec KDE Plasma / KWin, pilote NVIDIA et SMOKY Helper.
 
+> Version 0.86 : grand ménage. Retirés : les anciens fonds (Fumée, Braise, Chrome), tout le look chrome et fumée (polices, logo, générateurs ; le logo « smoky » passe en Unbounded argent partout, du démarrage à la connexion) et tout ce qui concernait Windows (entrée du menu de démarrage, bouton « Redémarrer sous Windows »). Les applis restent toutes.
+
 > Version 0.85 : l'icône KDE Connect quitte la barre du haut (Wi-Fi seul, comme la maquette), et le diagnostic dit qui pilote les ventilateurs, avec une alerte s'ils restent à 0 tr/min au-delà de 85 °C.
 
 > Version 0.84 : le logo « smoky » et la pastille de mode réapparaissent dans la barre du haut (Plasma récent n'affichait plus un widget sans vue complète), et la zone de notification se réduit au Wi-Fi avec la nouvelle façon dont Plasma la range.
@@ -135,15 +137,11 @@ Journal : `journalctl -u smokyd -u smoky-boot` · choix enregistrés : `/etc/smo
   (`/usr/libexec/smoky/appliquer-theme`, repère `~/.config/smoky/theme-v1`), les widgets et la pastille Mode SMOKY
   sont ajoutés une seule fois par `smoky-widgets.js`. Tout reste modifiable ensuite dans Paramètres.
 
-## Démarrage double (v0.4)
+## Menu de démarrage (v0.4)
 
-- **Menu de démarrage SMOKY** : fond noir avec le logo, SMOKY OS par défaut, **Windows 11** ajouté
-  automatiquement si son chargeur est trouvé, démarrage automatique au bout de 3 s.
+- **Menu de démarrage SMOKY** : fond noir avec le logo, SMOKY OS par défaut, démarrage automatique au bout de 3 s.
   Installé dans `/boot/grub2` par `smoky-grub` (fichiers copiés à côté puis mis en place d'un coup).
-- **Redémarrer sous Windows sans clavier** : SMOKY Helper → Démarrage → « Redémarrer sous Windows »
-  (toucher deux fois), ou `smokyctl windows`. Utilise la consigne UEFI BootNext : une seule fois,
-  le démarrage suivant revient sur SMOKY OS.
-- Pour revenir de Windows : redémarrer, SMOKY OS démarre tout seul.
+  Depuis la 0.86, plus de Windows sur le Z13 : le menu ne le cherche plus.
 
 ## SMOKY NOTES (v0.5)
 
@@ -217,7 +215,7 @@ Fedora 44. Publiée en morceaux dans la Release « iso » (assemblage : `assembl
 - **Aujourd'hui** : mise en page de la maquette (`08:00  CM · Matière / salle`, `23:59  Devoir · …` en braise).
 - **Dock** : tuiles de verre clair et icônes au trait blanc de la maquette, ordre Notes, Planner, Budget, Campus,
   Fichiers, Navigateur, Terminal, Paramètres (les épingles personnelles sont gardées après).
-Typo : Fredoka / Nunito (choisies après la maquette, avec le style chrome liquide) au lieu d'Unbounded / Inter.
+Typo : Inter / Unbounded, comme la maquette (depuis la 0.73).
 
 ## SMOKY VISIONNEUSE (v0.18)
 
@@ -245,7 +243,7 @@ en bas (Copier, Couper, Renommer, Favori, Corbeille), grille avec aperçu des im
 dans le dossier et ses sous-dossiers, favoris, raccourcis clavier habituels (Suppr, F2, Ctrl+C/X/V, Ctrl+H…).
 - **Corbeille freedesktop** écrite à la main (compatible Dolphin), avec **Restaurer** ; « Vider » demande un second toucher.
 - **Jamais d'écrasement** : coller sur un nom pris donne « nom (2).ext » ; copier un dossier dans lui-même est refusé.
-- **Disques** : clés USB et **partition Windows ouverte en lecture seule** (udisks, mot de passe demandé si besoin).
+- **Disques** : clés USB et disques externes ; un disque NTFS s'ouvre toujours en lecture seule (udisks, mot de passe demandé si besoin).
 - Copie en tâche de fond ; le dossier se met à jour tout seul. Ouvre les dossiers par défaut (`inode/directory`).
 
 ## Applis de base triées (v0.16)
@@ -272,27 +270,27 @@ D'après l'inventaire de l'image (`tests/inventaire-apps.sh`, publié à chaque 
 Toutes les applis SMOKY importent le même module QML `Smoky` (`/usr/lib/smoky-ui/qml/Smoky`) :
 - **Theme** : jetons uniques — couleurs (fond, verre, contours, encre, et trois accents porteurs de sens :
   glacier = information / SILENT, braise = alerte / BEAST / destructif, menthe = succès / revenus), typo
-  (Fredoka titres, Nunito texte), rayons, grille de 4 px, cible tactile de 44 px, durées d'animation ;
+  (Unbounded titres, Inter texte), rayons, grille de 4 px, cible tactile de 44 px, durées d'animation ;
 - **Glass, Caption, Chip, Field** : panneau de verre, titre de section, puce/bouton, champ de saisie ;
-- **ConfirmButton** : action à confirmer par un second toucher (supprimer, redémarrer sous Windows,
+- **ConfirmButton** : action à confirmer par un second toucher (supprimer,
   débrancher le XG Mobile), sans boîte de dialogue, désarmée au bout de 4 s.
 Changer une couleur dans `Theme.qml` la change partout.
 
-## Identité chrome liquide (v0.11)
+## Identité « Chrome liquide sombre » (v0.82 à 0.86)
 
-![Logo chrome liquide](docs/captures/logo-chrome-liquide.png)
-
-- **Logo « smoky » en chrome liquide** : lettres dessinées en traits, fusionnées comme du métal fondu, éclairées comme du chrome
-  (reflets, liseré lumineux, éclats). Généré par `tools/gen-wordmark.py`, sans police ni image extérieure.
-  Utilisé au démarrage (Plymouth), dans l'en-tête des applis SMOKY et sur l'écran de connexion.
-- **Fond d'écran « Smoky Liquide »** disponible dans Paramètres → Fond d'écran (le fond fumée reste celui par défaut).
-- **Typo** : Nunito (texte de tout le bureau et des applis, arrondie et lisible) et Fredoka (titres, gros chiffres, horloge,
-  barres de titre), polices libres (OFL) dans `/usr/share/fonts/smoky`.
+- **Fond d'écran** : chrome liquide sombre, généré par `tools/gen-chrome-liquide.py`. La version BEAST, plus vive,
+  s'affiche toute seule en mode BEAST (bureau et écran de verrouillage), seulement si tu as gardé un fond SMOKY.
+- **Logo « smoky »** : Unbounded Bold en dégradé argent (`tools/gen-logo.py`), au démarrage (Plymouth),
+  dans le menu GRUB, sur l'écran de connexion, dans la barre du haut et l'en-tête des applis SMOKY.
+- **Typo** : Inter (texte) et Unbounded (titres, gros chiffres), comme la maquette ; « classique » met Nunito partout
+  (Helper → Police du système). Le Terminal garde toujours sa police à chasse fixe.
+- v0.86 : l'ancien look chrome et fumée est retiré (polices Smoky Liquide et Smoky Fumée, Fredoka, fonds Fumée,
+  Braise et Chrome, générateurs). Un compte resté dessus repasse automatiquement à la maquette.
 
 ## Écran de connexion (v0.10)
 
-Thème SDDM `smoky` (remplace le Breeze bleu de Fedora) : fond de fumée argentée, grande horloge fine,
-carte de verre fumé flouté avec avatar dans un anneau chromé, mot de passe et bouton chromé,
+Thème SDDM `smoky` (remplace le Breeze bleu de Fedora) : fond chrome liquide sombre, logo « smoky », grande horloge fine,
+carte de verre flouté avec avatar, mot de passe et bouton,
 « Mot de passe incorrect » avec petite secousse, Veille / Redémarrer / Éteindre en bulles de verre.
 Toucher l'écran ouvre le clavier virtuel (le clavier détachable n'est pas nécessaire) et la carte remonte au-dessus.
 Si le thème ne se chargeait pas, SDDM affiche son écran de secours : la connexion reste possible.
@@ -328,54 +326,7 @@ Si le thème ne se chargeait pas, SDDM affiche son écran de secours : la connex
   `smoky-applis` le désinstalle (le programme seulement : les données du compte restent).
 - **Claude Code** : lanceur `smoky-claude` (terminal + `claude`) ; au premier lancement, installateur natif officiel
   d'Anthropic pour le compte (`~/.local/bin/claude`, mises à jour automatiques). Compte payant Claude nécessaire.
-- Icônes : pictogrammes SMOKY en chrome liquide (manette, trophée, NAS, `</>`), pas les logos des marques.
-
-## Icônes et barre en chrome (v0.25)
-
-- **Icônes des applis** (`tools/gen-icones-chrome.py`, lancé par `gen-theme.py`) : chaque pictogramme devient un
-  tube de métal fondu avec le même éclairage que le logo (liserés blancs, reflets, halo, étoile d'éclat),
-  sur une tuile de verre sombre au liseré chromé. Le menu des applis a un « s » liquide.
-- **Barre du haut** : liseré chrome (arête blanche en haut, acier autour) ; à gauche, « smoky » écrit dans la
-  police chromée (applet `org.smoky.logo`) ; un clic ouvre le menu des applications, qui est désormais la
-  première icône du dock. Menus, bulles et widgets ont le même liseré chrome.
-- Fond d'écran : « smoky » centré.
-
-## Police chromée (v0.23)
-
-- Les deux polices SMOKY sont des **polices couleur COLRv1** : chaque lettre porte son propre chrome
-  (dégradé métal, cœur de verre fumé, liseré blanc en haut à gauche, liseré doux en bas, reflet fin).
-  Depuis la 0.24 : chrome miroir (ciel blanc, horizon noir coupé d'une ligne de reflet), halo en anneaux
-  autour de chaque lettre et étoiles d'éclat à 4 branches sur certaines lettres.
-  Le chrome suit donc le texte partout, sans code dans les applis.
-- Lettres plus grasses, plus fondues, gouttes plus grosses (comme l'affiche « smoky favori »).
-- Lu par Chrome/Chromium, Firefox, Cairo/Pango (GTK) et les Qt récents. Un moteur sans couleur dessine les
-  mêmes lettres en uni : jamais de texte manquant. L'image vérifie au build si son Qt dessine le chrome.
-- Une police couleur ignore la couleur du texte : tout le texte devient argent (thème sombre, contraste gardé).
-
-## Police système liquide (v0.22)
-
-- Deuxième style tiré du même alphabet : **« Smoky Liquide Texte »**, réglé pour être lisible en petit
-  (trait fin, grand œil, lettres droites, approche large, majuscules plus hautes). ASCII complet, accents,
-  guillemets français, « … », flèches, ‹ › : rien ne retombe sur une autre police dans les menus.
-- Par défaut, toute l'interface l'utilise : menus, fenêtres (titres en « Smoky Liquide »), barre, widgets,
-  applis SMOKY, applis GTK et Firefox (règle fontconfig du compte), écran de connexion, menu GRUB.
-- **Helper → Police du système : Liquide / Classique** (script `/usr/libexec/smoky/police`), puis déconnexion.
-  Classique remet Nunito/Fredoka. Le Terminal et le code gardent toujours leur police à chasse fixe.
-
-## Chrome liquide partout (v0.20)
-
-- **Police « Smoky Liquide »** : un vrai fichier TTF (lettres a–z, chiffres, accents français, € et ponctuation),
-  dessiné par calcul dans `tools/liquid_alphabet.py` (traits épais, gouttes aux extrémités, métal fondu)
-  et vectorisé par `tools/gen-font.py`. Les majuscules sont des minuscules agrandies, comme sur l'affiche de référence.
-- **Texte chromé** : composant QML `ChromeText` (module `Smoky`) qui remplit la police d'un dégradé métal,
-  avec liseré clair et halo. Dessiné en Canvas, sans shader : marche dans Plasma, les applis et SDDM.
-  Utilisé pour les grands chiffres (Énergie/Performance, batterie de Helper, reste du Budget), l'horloge de connexion
-  et, depuis la 0.21, le nom de chaque appli à côté du logo (Notes, en Qt Widgets, a son équivalent `ChromeLabel`).
-  Le texte courant reste en Nunito : la police liquide n'est faite que pour les grandes tailles (≥ 22 px).
-- **Fonds d'écran** générés par `tools/gen-wordmark.py` (verre chromé : corps fumé, liseré blanc, caustique, éclats) :
-  « Smoky » (par défaut, 1920×1200 / 2560×1600 / 3840×2400), « Smoky Braise » (reflets braise) et l'ancien « Smoky Fumée ».
-  Le fond suit le mode : Smoky en SILENT, Smoky Braise en BEAST, **seulement** si tu as gardé un fond SMOKY.
-- Accent « chrome glacé » (#C8D2E8) à la place du bleu ; icônes du dock au trait chromé.
+- Icônes : pictogrammes SMOKY au trait, comme la maquette (manette, trophée, NAS, `</>`), pas les logos des marques.
 
 ## Mises à jour automatiques (v0.9)
 
@@ -400,7 +351,7 @@ En local : `podman build -t smoky-os .` · tests de smokyd : `cd smokyd && cargo
 
 1. Télécharger l'ISO (artefact du workflow `iso`) et l'écrire sur une clé avec Fedora Media Writer.
 2. Démarrer le Z13 sur la clé (Échap ou F2 au démarrage → menu de démarrage).
-3. Dans l'installateur : choisir le disque, créer le compte. **Installer sur tout le disque efface Windows.**
+3. Dans l'installateur : choisir le disque, créer le compte. **Installer sur tout le disque efface ce qu'il contient.**
 
 ## Mettre à jour, revenir en arrière
 

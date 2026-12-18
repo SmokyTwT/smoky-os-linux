@@ -12,7 +12,7 @@ T = ROOT / "system/usr/share/plymouth/themes/smoky"
 
 
 def point(diam, halo, rgb=(238, 240, 246)):
-    """Point de lumière (blanc-fumée, ou braise en BEAST), halo doux."""
+    """Point de lumière (blanc argent, ou braise en BEAST), halo doux."""
     n = diam + 2 * halo
     img = Image.new("L", (n * 4, n * 4), 0)
     ImageDraw.Draw(img).ellipse((halo * 4, halo * 4, (halo + diam) * 4, (halo + diam) * 4), fill=255)
@@ -23,7 +23,7 @@ def point(diam, halo, rgb=(238, 240, 246)):
 
 
 def texte(s, taille, rgb=(200, 202, 210), lueur=False):
-    f = ImageFont.truetype(str(ROOT / "system/usr/share/fonts/smoky/SmokyFumeeTexte-Regular.ttf"), taille)
+    f = ImageFont.truetype(str(ROOT / "system/usr/share/fonts/smoky/Inter-Medium.ttf"), taille)
     x0, y0, x1, y1 = f.getbbox(s)
     m = 24 if lueur else 4
     img = Image.new("RGBA", (x1 - x0 + 2 * m, y1 - y0 + 2 * m), (0, 0, 0, 0))

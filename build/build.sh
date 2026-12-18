@@ -61,7 +61,7 @@ systemctl disable nvidia-persistenced.service 2>/dev/null || true
 
 # 1b. Polices du menu de démarrage SMOKY (GRUB ne lit que son propre format .pf2).
 #     Sans elles, custom.cfg garde le menu texte habituel : jamais de menu cassé.
-police=/usr/share/fonts/smoky/SmokyFumeeTexte-Regular.ttf    # typo SMOKY (fumée ; GRUB lit le ruban, sans couleur)
+police=/usr/share/fonts/smoky/Inter-Medium.ttf    # typo SMOKY : Inter, comme la maquette
 [[ -f "$police" ]] || police=/usr/share/fonts/smoky/Nunito-SemiBold.ttf
 [[ -f "$police" ]] || police=$(fc-match -f '%{file}' 'Noto Sans:style=Regular' 2>/dev/null || true)
 if command -v grub2-mkfont >/dev/null && [[ -f "$police" ]]; then
@@ -77,7 +77,7 @@ chmod 0755 /usr/libexec/smoky/grub-sync /usr/libexec/smoky/animations /usr/libex
 chmod 0755 /usr/bin/smoky-visionneuse /usr/bin/smoky-fichiers /usr/bin/smoky-budget /usr/bin/smoky-campus /usr/bin/smoky-planner /usr/bin/smoky-notes /usr/bin/smoky-nas /usr/bin/smoky-moniteur /usr/bin/smoky-claude /usr/bin/smoky-helper /usr/libexec/smoky-helper/smoky_helper.py /usr/libexec/smoky-helper/smoky_notify.py
 gtk-update-icon-cache -f /usr/share/icons/hicolor 2>/dev/null || true
 gtk-update-icon-cache -f /usr/share/icons/Smoky 2>/dev/null || true
-fc-cache -f /usr/share/fonts/smoky   # typo SMOKY : Nunito + Fredoka (OFL)
+fc-cache -f /usr/share/fonts/smoky   # typo SMOKY : Inter + Unbounded (maquette), Nunito (classique), OFL
 # Module QML « Smoky » visible aussi par Plasma (widgets du bureau)
 qmldir=$(qtpaths6 --query QT_INSTALL_QML 2>/dev/null || echo /usr/lib64/qt6/qml)
 ln -sfn /usr/lib/smoky-ui/qml/Smoky "$qmldir/Smoky"
@@ -99,7 +99,7 @@ systemctl enable smoky-applis.timer      # lance smoky-applis.service 2 min apr�
 #    ID=fedora est gardé exprès : les outils de Fedora en dépendent.
 sed -i \
   -e 's/^NAME=.*/NAME="SMOKY OS"/' \
-  -e "s/^PRETTY_NAME=.*/PRETTY_NAME=\"SMOKY OS 0.85 (Fedora ${FEDORA})\"/" \
+  -e "s/^PRETTY_NAME=.*/PRETTY_NAME=\"SMOKY OS 0.86 (Fedora ${FEDORA})\"/" \
   -e '/^VARIANT=/d' -e '/^VARIANT_ID=/d' \
   /usr/lib/os-release
 {
@@ -178,7 +178,7 @@ python3 /tmp/apps.py
 update-desktop-database /usr/share/applications 2>/dev/null || true
 
 # 6 ter. Icônes de la barre (Wi-Fi, son, batterie…) : celles de Breeze sombre, blanches et unies comme sur
-# la maquette (v0.73 : plus de chrome ; tools/chrome-icones-tray.py n'est plus appelé).
+# la maquette.
 
 # 7. Ménage
 dnf5 clean all

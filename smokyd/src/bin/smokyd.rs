@@ -76,13 +76,13 @@ fn now() -> u64 {
 }
 
 /// Partie « SMOKY Helper » de l'état publié.
-fn helper_json(root: &Path, s: &Settings, windows: bool) -> String {
+fn helper_json(root: &Path, s: &Settings) -> String {
     let cur = asus::current_gpu(root);
     let supported: Vec<String> = asus::supported_gpu(root).iter().map(|g| format!("\"{}\"", g.name())).collect();
     let pending = matches!((s.gpu, cur), (Some(t), Some(c)) if t != c);
     format!(
         "{{\"profile\":\"{}\",\"gpu_current\":{},\"gpu_target\":{},\"gpu_pending_reboot\":{},\"gpu_supported\":[{}],\
-\"charge_limit\":{},\"fans\":\"{}\",\"fan_curves\":{},\"attributes\":\"{}\",\"windows\":{}}}",
+\"charge_limit\":{},\"fans\":\"{}\",\"fan_curves\":{},\"attributes\":\"{}\"}}",
         s.profile.map(|m| m.name().to_lowercase()).unwrap_or_else(|| "auto".into()),
         cur.map(|g| format!("\"{}\"", g.name())).unwrap_or_else(|| "null".into()),
         s.gpu.map(|g| format!("\"{}\"", g.name())).unwrap_or_else(|| "null".into()),
@@ -91,8 +91,7 @@ fn helper_json(root: &Path, s: &Settings, windows: bool) -> String {
         asus::charge_limit(root).map(|c| c.to_string()).unwrap_or_else(|| "null".into()),
         s.fans.name(),
         asus::fan_hwmon(root).is_some(),
-        if root.join("sys/class/firmware-attributes/asus-armoury").exists() { "asus-armoury" } else { "asus-nb-wmi" },
-        windows
+        if root.join("sys/class/firmware-attributes/asus-armoury").exists() { "asus-armoury" } else { "asus-nb-wmi" }
     )
 }
 
@@ -150,23 +149,6 @@ fn handle(cmd: &str, root: &Path, shared: &Mutex<Shared>, wake: &AtomicBool) -> 
                 format!("ok gpu {} au prochain redémarrage", target.name())
             }
         }
-        "windows" => {
-            drop(g);
-            return match smokyd::windows::set_boot_next_windows() {
-                Ok(num) => {
-                    log(&format!("prochain démarrage : Windows (Boot{}), redémarrage", num));
-                    // On répond d'abord, puis on redémarre une seconde plus tard.
-                    if std::env::var("SMOKY_NO_REBOOT").is_err() {
-                        std::thread::spawn(|| {
-                            sleep(Duration::from_secs(1));
-                            let _ = Command::new("systemctl").arg("reboot").status();
-                        });
-                    }
-                    "ok redémarrage sous Windows".into()
-                }
-                Err(e) => format!("err {}", e),
-            };
-        }
         "charge" => match arg.parse::<u8>() {
             Ok(c) => match asus::set_charge_limit(root, c) {
                 Ok(()) => {
@@ -221,7 +203,7 @@ fn handle(cmd: &str, root: &Path, shared: &Mutex<Shared>, wake: &AtomicBool) -> 
                 _ => "err impossible de lancer smoky-maj.service".into(),
             };
         }
-        _ => return "err commandes : etat, profil, gpu, charge, ventilos, windows, maj, sante".into(),
+        _ => return "err commandes : etat, profil, gpu, charge, ventilos, maj, sante".into(),
     };
 
     if let Err(e) = g.settings.save(&path) {
@@ -343,7 +325,6 @@ fn main() {
     }
 
     let settings = Settings::load(&settings_path());
-    let windows = !once && smokyd::windows::find_windows().is_some();
     let shared = Arc::new(Mutex::new(Shared { settings, state_json: String::new() }));
     let wake = Arc::new(AtomicBool::new(false));
 
@@ -475,7 +456,7 @@ fn main() {
         }
 
         let mut json = state_json(&snap, mode, forced, h, now());
-        let helper = helper_json(&root, &settings, windows);
+        let helper = helper_json(&root, &settings);
         if json.ends_with("}\n") {
             json.truncate(json.len() - 2);
             json.push_str(&format!(",\"helper\":{}}}\n", helper));
