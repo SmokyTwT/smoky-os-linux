@@ -474,5 +474,6 @@ if grep -q "qml.*Error\|TypeError\|ReferenceError" "$tmp/log"; then ko "QML sans
 rm -rf "$tmp"
 
 check "v0.93 : bilan Budget sur 2 colonnes, boutons de Helper sans débordement" bash -c 'grep -q tuileBilan /usr/lib/smoky-budget/smoky_budget/main.qml && grep -q "options.length \* 104" /usr/libexec/smoky-helper/main.qml && grep -q "déborde :" /usr/libexec/smoky-helper/smoky_helper.py'
+check "v0.94 : diag avec plantages suivis et journaux Epic masqués" bash -c 'grep -q "Plantages suivis" /usr/libexec/smoky/diag && grep -q "Epic Games et Fortnite" /usr/libexec/smoky/diag && grep -q "^masquer()" /usr/libexec/smoky/diag && bash -n /usr/libexec/smoky/diag'
 if [[ $echec -eq 0 ]]; then echo "RÉSULTAT : image valide"; else echo "RÉSULTAT : image REFUSÉE"; fi
 exit $echec

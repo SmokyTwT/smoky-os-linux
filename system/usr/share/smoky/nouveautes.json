@@ -1,5 +1,12 @@
 [
   {
+    "version": "0.94",
+    "points": [
+      "Le rapport de diagnostic montre la pile d'appel et le moment des plantages « signal 6 » (gmenudbusmenuproxy, kaccess…).",
+      "Nouvelle rubrique Epic et Fortnite : seulement les erreurs des journaux, mots de passe, jetons et courriels masqués."
+    ]
+  },
+  {
     "version": "0.93",
     "points": [
       "Budget : les montants Revenus, Dépenses et Solde ne sont plus coupés (« 1 49… ») ; le Solde prend toute la largeur.",

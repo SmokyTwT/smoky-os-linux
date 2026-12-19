@@ -22,6 +22,18 @@ cmd() {    # cmd <délai s> <commande…> : sortie de la commande, ou une ligne 
     timeout "$t" "$@" 2>&1 || echo "(code $? : $1)"
 }
 lire() { if [ -r "$1" ]; then cat "$1" 2>/dev/null; else echo "(absent : $1)"; fi; }
+# masquer : jetons, mots de passe, cookies, courriels, identifiants de compte (journaux d'Epic, de Fortnite, d'EAC).
+# Appliqué aux rubriques qui recopient des journaux d'applis ; « nettoyer » s'applique en plus à tout le rapport.
+masquer() {
+  sed -E \
+    -e 's/((set-)?cookie)[[:space:]]*[:=].*/\1: <masqué>/Ig' \
+    -e 's/(bearer|basic)[[:space:]]+[^[:space:]"]+/\1 <masqué>/Ig' \
+    -e 's/(eg1~|eyJ)[A-Za-z0-9._~+\/=-]{8,}/<jeton>/g' \
+    -e 's#(https?://[^[:space:]?"]*)\?[^[:space:]"]*#\1?<masqué>#Ig' \
+    -e 's/(auth_password|auth_login|exchange_?code|auth(orization)?_?code|access_?token|refresh_?token|id_?token|[a-z_]*token|password|passwd|pwd|secret|authorization|session_?id|api_?key|epicusername|epicuserid|display_?name|user_?name|account_?id)([[:space:]]*[:=][[:space:]]*)("[^"]*"|[^[:space:]&;,"]+)/\1\3<masqué>/Ig' \
+    -e 's/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/<courriel>/g' \
+    -e 's/\b[0-9a-fA-F]{32}\b/<id>/g'
+}
 
 rapport() {
   echo "SMOKY OS · rapport de diagnostic · $(date '+%Y-%m-%d %H:%M')"
@@ -70,8 +82,43 @@ rapport() {
   lsm=$(cat /sys/kernel/security/lsm 2>/dev/null)
   echo "$(ok_ko "$(grep -qw bpf <<<"${lsm//,/ }" && echo 1)") 8. module de sécurité BPF actif (${lsm:-?})"
   if [ -x "$HOME/Applications/EpicGamesLauncher-x86_64.AppImage" ]; then echo "lanceur Epic : AppImage officielle installée"
-  elif flatpak info com.epicgames.launcher >/dev/null 2>&1; then echo "lanceur Epic : encore le Flatpak (retiré à la prochaine mise à jour)"
+  elif timeout 5 flatpak info com.epicgames.launcher >/dev/null 2>&1; then echo "lanceur Epic : encore le Flatpak (retiré à la prochaine mise à jour)"
   else echo "lanceur Epic : pas encore téléchargé (au premier lancement d'Epic Games)"; fi
+
+  rubrique "Epic Games et Fortnite : journaux (erreurs seulement, jetons masqués)"
+  # Lecture seule et bornée : 12 fichiers les plus récents (7 j), 20 lignes d'erreur par fichier, 240 caractères.
+  # L'emplacement exact des journaux de l'AppImage officielle n'est pas documenté : on les cherche au lieu de
+  # les supposer (dossiers Epic, Easy Anti-Cheat, Fortnite, préfixes Wine/Proton).
+  app="$HOME/Applications/EpicGamesLauncher-x86_64.AppImage"
+  [ -f "$app" ] && echo "AppImage : $(stat -c '%s octets, modifiée le %y' "$app" 2>/dev/null | cut -c1-48)"
+  echo "WEBKIT_DISABLE_DMABUF_RENDERER dans smoky-epic : $(grep -qs 'WEBKIT_DISABLE_DMABUF_RENDERER=1' /usr/bin/smoky-epic && echo oui || echo non)"
+  racines=()
+  for r in "$HOME/.config/Epic" "$HOME/.config/EasyAntiCheat" "$HOME/.local/share/Epic" "$HOME/.local/share/EpicGamesLauncher" \
+           "$HOME/.cache/Epic" "$HOME/Games" "$HOME/.wine" "$HOME/.local/share/Steam/steamapps/compatdata"; do
+    [ -d "$r" ] && racines+=("$r")
+  done
+  echo "-- dossiers liés (Epic, Fortnite, anti-triche, Wine/Proton) --"
+  timeout 10 find "$HOME/.config" "$HOME/.local/share" "$HOME/.cache" "$HOME/Games" -maxdepth 3 -type d \
+    \( -iname '*epic*' -o -iname '*fortnite*' -o -iname '*anticheat*' -o -iname 'pfx' -o -iname '*wine*' -o -iname '*proton*' \) \
+    2>/dev/null | head -20
+  echo "-- journaux modifiés ces 7 jours --"
+  if [ "${#racines[@]}" -gt 0 ]; then
+    journaux=$(timeout 20 find "${racines[@]}" -maxdepth 9 \( -name Content -o -name Paks -o -name dosdevices \) -prune -o \
+                 -type f \( -iname '*.log' -o -iname '*.log.txt' \) -size +0 -mtime -7 -printf '%T@\t%TF %TH:%TM\t%s\t%p\n' 2>/dev/null \
+               | sort -rn | head -12 | cut -f2-)
+  else journaux=""; fi
+  if [ -z "$journaux" ]; then echo "(aucun : Epic jamais lancé, ou journaux ailleurs — voir les dossiers ci-dessus)"; fi
+  printf '%s\n' "$journaux" | awk -F'\t' 'NF==3 {printf "%s  %9d o  %s\n", $1, $2, $3}'
+  motif='error|fatal|fail|crash|exception|unhandled|denied|refused|anti.?cheat|EasyAntiCheat|EOSAntiCheat|\bEAC\b|integrity|kick|SignatureError|IoStore|Pak is invalid|ESP-[A-Z]+|LS-[0-9]+|Wine|Proton|ntdll|segfault'
+  printf '%s\n' "$journaux" | head -6 | while IFS=$'\t' read -r _ _ f; do
+    [ -r "$f" ] || continue
+    echo "### $f"
+    tail -n 5000 "$f" 2>/dev/null | grep -aiE "$motif" | tail -n 20 | cut -c1-240 | masquer
+  done
+  echo "-- journal de la session (2 derniers jours) --"
+  timeout 15 journalctl --user --since=-2d --no-pager -o short-precise 2>/dev/null \
+    | grep -aiE 'epic|fortnite|anti.?cheat|EasyAntiCheat|WebKit' | tail -n 20 | cut -c1-240 \
+    | sed -E 's/^(\S+ \S+ \S+) \S+ /\1 /' | masquer
 
   rubrique "Vérifications des dernières versions"
   # Chaque ligne : ce qui a changé, et ce que le Z13 montre vraiment. « ? » = impossible à lire ici.
@@ -300,6 +347,89 @@ if not d:
   timeout 15 journalctl --since=-7d --no-pager -o short-iso -g 'PM: suspend (entry|exit)|smoky-lecteur-sd' 2>/dev/null \
     | grep -v '^-- ' | tail -12 | cut -c1-160
   [ "${PIPESTATUS[0]}" = 0 ] || echo "(aucune veille dans le journal)"
+
+  rubrique "Plantages suivis : pile d'appel et moment (3 derniers jours)"
+  # gmenudbusmenuproxy, kaccess, xembedsniproxy, xwaylandvideobridge, WebKitWebProcess : pour chacun, le nombre de
+  # plantages, le dernier (moment dans le démarrage, unité qui l'a lancé), la pile du fil fautif et les messages
+  # des 20 s d'avant. Lecture seule : coredumpctl info et journalctl lisent le journal ; aucun débogueur lancé.
+  echo "-- lancement à l'ouverture de session --"
+  for p in gmenudbusmenuproxy kaccess xembedsniproxy xwaylandvideobridge; do
+    f=$(grep -ls "^Exec=.*$p" /etc/xdg/autostart/*.desktop 2>/dev/null | head -1)
+    u="${XDG_CONFIG_HOME:-$HOME/.config}/autostart/${f##*/}"
+    printf '%-20s %s%s\n' "$p" "${f:-(pas de fichier autostart)}" \
+      "$([ -n "$f" ] && grep -qsi '^Hidden=true' "$u" && echo ' · désactivé pour ce compte')"
+  done
+  timeout 10 systemctl --user list-units --all --no-legend --plain 'app-*@autostart.service' 2>/dev/null \
+    | grep -iE 'gmenudbus|kaccess|xembedsni|xwaylandvideo' | awk '{print "unité :", $1, $3, $4}'
+  if command -v coredumpctl >/dev/null; then
+    timeout 90 python3 - <<'PY'
+import collections, json, re, subprocess, time
+
+SUIVIS = ["gmenudbusmenuproxy", "kaccess", "xembedsniproxy", "xwaylandvideobridge", "WebKitWebProcess"]
+CONTEXTE = re.compile(r"gmenudbus|kaccess|xembedsni|xwaylandvideo|WebKit|kwin|xwayland|xcb|qt\.qpa|display|abort|fatal|"
+                      r"assert|ksmserver|plasma_session|startplasma|logout|Stopping|Stopped", re.I)
+CLES = ("PID", "Signal", "Timestamp", "Command Line", "Executable", "Unit", "User Unit", "Storage", "Package")
+
+
+def lancer(args, t=15):
+    try:
+        return subprocess.run(args, capture_output=True, text=True, timeout=t).stdout
+    except (OSError, subprocess.SubprocessError):
+        return ""
+
+
+try:
+    liste = json.loads(lancer(["coredumpctl", "list", "--since=-3d", "--no-pager", "--json=short"]) or "[]")
+except ValueError:
+    liste = []
+boot_actuel = open("/proc/sys/kernel/random/boot_id").read().strip().replace("-", "")
+for p in SUIVIS:
+    e = [x for x in liste if (x.get("exe") or "").rsplit("/", 1)[-1] == p]
+    if not e:
+        print(f"-- {p} : aucun plantage")
+        continue
+    d = max(e, key=lambda x: x.get("time", 0))
+    sigs = collections.Counter(str(x.get("sig") or "?") for x in e)
+    quand = time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(d.get("time", 0) / 1e6))
+    print(f"-- {p} : {len(e)} plantage(s), signaux {dict(sigs)} ; dernier le {quand} ({d.get('exe')})")
+    pid = str(d.get("pid", ""))
+    # moment : secondes après le démarrage, et avant la fin du journal de ce démarrage (arrêt ou fermeture)
+    j = lancer(["journalctl", "--no-pager", "-o", "json", "-n", "1", "--since=-3d",
+                "MESSAGE_ID=fc2e22bc6ee647b6b90729ab34a250b1", "COREDUMP_PID=" + pid]).strip().splitlines()
+    t_crash = d.get("time", 0)
+    try:
+        m = json.loads(j[-1])
+        t_crash = int(m.get("COREDUMP_TIMESTAMP") or t_crash)
+        t_boot = int(m["__REALTIME_TIMESTAMP"]) - int(m["__MONOTONIC_TIMESTAMP"])
+        boot = m.get("_BOOT_ID", "")
+        msg = f"   moment : {(t_crash - t_boot) / 1e6:.1f} s après le démarrage"
+        if boot == boot_actuel:
+            msg += " (démarrage en cours)"
+        else:
+            fin = lancer(["journalctl", "--no-pager", "-o", "json", "-n", "1", "-b", boot]).strip().splitlines()
+            if fin:
+                msg += f", {(int(json.loads(fin[-1])['__REALTIME_TIMESTAMP']) - t_crash) / 1e6:.1f} s avant la fin de ce démarrage"
+        print(msg)
+    except (IndexError, KeyError, ValueError):
+        print("   moment : ? (entrée du journal illisible)")
+    info = lancer(["coredumpctl", "info", "--no-pager", "--since=-3d", "-1", pid]).splitlines()
+    for l in info:
+        if l.strip().split(":", 1)[0] in CLES:
+            print("  ", l.strip()[:200])
+    pile, n = [], 0
+    for l in info:
+        if "Stack trace of thread" in l:
+            n += 1
+        if n == 1:
+            pile.append(l.strip()[:200])
+    print("\n".join("   " + l for l in pile[:16]) if pile else "   (pas de pile : coredump trop gros ou non conservé)")
+    s = int(t_crash / 1e6)
+    ctx = [l for l in lancer(["journalctl", "--no-pager", "-o", "short-precise",
+                              f"--since=@{s - 20}", f"--until=@{s + 2}"]).splitlines() if CONTEXTE.search(l)]
+    for l in ctx[-15:]:
+        print("   |", re.sub(r"^(\S+ \S+ \S+) \S+ ", r"\1 ", l)[:220])
+PY
+  else echo "(coredumpctl absent)"; fi
 
   rubrique "Lecteur microSD"
   for d in /sys/bus/pci/devices/*; do
