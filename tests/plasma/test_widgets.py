@@ -253,8 +253,29 @@ class Sobriete(unittest.TestCase):
         import re
         for f in sorted(PLASMOIDS.glob("org.smoky.*/contents/ui/*.qml")):
             s = f.read_text()
-            for m in re.finditer(r'connectedSources:[^\n]*(stats|state\.json)[^\n]*\n\s*interval: (\d+)', s):
-                self.assertGreaterEqual(int(m.group(2)), 5000, f"{f.parent.parent.parent.name} : {m.group(0)[:60]}")
+            for m in re.finditer(r'connectedSources:[^\n]*(stats|state\.json)[^\n]*\n\s*interval: ([\w.]+)', s):
+                if m.group(2).isdigit():
+                    self.assertGreaterEqual(int(m.group(2)), 5000, f"{f.parent.parent.parent.name} : {m.group(0)[:60]}")
+                else:   # période calculée : vérifiée par un test de comportement (ci-dessous pour Énergie)
+                    self.assertEqual(m.group(2), "root.periodeMesures", f.parent.parent.parent.name)
+
+    def test_energie_mesures_espacees_sur_batterie(self):
+        """SILENT : le script de mesures (Python, tout /proc) tourne 3 fois moins souvent que sur secteur."""
+        global STATE
+        old = STATE
+        try:
+            for etat, attendu in ((dict(old, mode="SILENT", on_ac=False), 30000),
+                                  (dict(old, mode="SECTEUR", on_ac=True), 10000),
+                                  (old, 10000)):                                     # BEAST (secteur)
+                STATE = etat
+                v, errors = load("org.smoky.energie", "desktop", 300, 430)
+                QTest.qWait(100)
+                mesures = [c for c in v.rootObject().childItems() if c.objectName() == "mesures"]
+                self.assertEqual(len(mesures), 1)
+                self.assertEqual(mesures[0].property("interval"), attendu, etat["mode"])
+                self.assertGreaterEqual(mesures[0].property("interval"), 5000)
+        finally:
+            STATE = old
 
 
 if __name__ == "__main__":

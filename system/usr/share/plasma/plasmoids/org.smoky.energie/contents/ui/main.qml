@@ -70,10 +70,15 @@ PlasmoidItem {
         }
     }
     // mesures : le GPU n'est interrogé qu'en BEAST (l'interroger le réveille et vide la batterie)
+    // Sur batterie (SILENT) : toutes les 30 s au lieu de 10 (un Python qui parcourt tout /proc à chaque fois,
+    // et le widget du bureau tourne même caché sous les fenêtres). La part de processeur des applis reste
+    // juste : elle est calculée entre deux relevés, donc moyennée sur 30 s.
+    readonly property int periodeMesures: st.on_ac === false ? 30000 : 10000
     P5Support.DataSource {
+        objectName: "mesures"
         engine: "executable"
         connectedSources: [root.beast ? "/usr/libexec/smoky/stats --gpu" : "/usr/libexec/smoky/stats"]
-        interval: 10000                // script Python (et nvidia-smi en BEAST) : 13 % du processeur toutes les 3 s
+        interval: root.periodeMesures  // script Python (et nvidia-smi en BEAST) : 13 % du processeur toutes les 3 s
         onNewData: function (sourceName, data) {
             try { root.stats = JSON.parse(data["stdout"]) } catch (e) { }
         }

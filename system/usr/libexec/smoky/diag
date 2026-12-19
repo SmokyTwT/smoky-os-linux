@@ -237,6 +237,8 @@ print(f'{int((time.time()-max(r))//86400)} j' if r else 'aucune réussie')" "${X
   else
     echo "consommation mesurée : seulement sur batterie"
   fi
+  # réglages d'économie (EPP, ASPM, veille PCI/USB/audio) et qui réveille le processeur (lecture seule)
+  cmd 15 /usr/libexec/smoky/reveils 5
   echo "-- processus les plus actifs (mesurés sur 3 s) --"
   timeout 10 top -b -n 2 -d 3 -o %CPU -w 120 2>/dev/null | awk '/^top -/{n++} n==2' | sed -n '8,15p' | awk '{printf "%6s %%  %s\n", $9, $12}'
 

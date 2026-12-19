@@ -1,0 +1,175 @@
+#!/usr/bin/python3
+"""SMOKY OS — qui réveille le processeur, et les réglages d'économie d'énergie en place (lecture seule).
+
+    reveils            mesure sur 10 s
+    reveils 60         mesure sur 60 s (sur batterie, écran allumé, sans toucher au PC : la vraie référence)
+
+Sans droits administrateur et sans rien changer : lit /proc et /sys uniquement (jamais nvidia-smi, qui
+réveillerait la carte). « Réveils » = changements de contexte des fils de chaque processus (chaque fois
+qu'un programme se rendort puis se réveille), l'équivalent de la colonne « Events/s » de powertop.
+"""
+import os
+import signal
+import sys
+import time
+from pathlib import Path
+
+PROC = Path(os.environ.get("SMOKY_PROC", "/proc"))
+SYS = Path(os.environ.get("SMOKY_SYS", "/sys"))
+
+
+def lire(p: Path, defaut: str = "?") -> str:
+    try:
+        return p.read_text().strip()
+    except OSError:
+        return defaut
+
+
+def reglages() -> list[str]:
+    """Réglages d'économie d'énergie actuellement appliqués par le noyau."""
+    l = []
+    cpu = SYS / "devices/system/cpu"
+    freq = cpu / "cpu0/cpufreq"
+    l.append(f"processeur : pilote {lire(freq / 'scaling_driver')} ({lire(cpu / 'intel_pstate/status')})"
+             f" · gouverneur {lire(freq / 'scaling_governor')}"
+             f" · EPP {lire(freq / 'energy_performance_preference')}"
+             f" · turbo {'coupé' if lire(cpu / 'intel_pstate/no_turbo') == '1' else 'actif'}")
+    pol = lire(SYS / "module/pcie_aspm/parameters/policy")
+    actif = next((w.strip("[]") for w in pol.split() if w.startswith("[")), pol)
+    l.append(f"PCIe ASPM : {actif}")
+
+    pci = sorted((SYS / "bus/pci/devices").glob("*"))
+    auto = sum(1 for d in pci if lire(d / "power/control") == "auto")
+    dort = sum(1 for d in pci if lire(d / "power/runtime_status") == "suspended")
+    l.append(f"PCI : {auto}/{len(pci)} appareils en gestion automatique, {dort} endormis")
+    allumes = [d for d in pci if lire(d / "power/control") == "on" and lire(d / "power/runtime_status") == "active"]
+    for d in allumes[:8]:
+        l.append(f"  jamais mis en veille : {d.name} classe {lire(d / 'class')} vendeur {lire(d / 'vendor')}")
+    if len(allumes) > 8:
+        l.append(f"  … et {len(allumes) - 8} autres")
+
+    usb = [d for d in sorted((SYS / "bus/usb/devices").glob("*")) if (d / "power/control").exists()]
+    auto = sum(1 for d in usb if lire(d / "power/control") == "auto")
+    l.append(f"USB : mise en veille après {lire(SYS / 'module/usbcore/parameters/autosuspend')} s,"
+             f" {auto}/{len(usb)} appareils en gestion automatique")
+    l.append(f"audio (HDA) : veille après {lire(SYS / 'module/snd_hda_intel/parameters/power_save')} s"
+             f" · Intel graphique : PSR {lire(SYS / 'module/i915/parameters/enable_psr')}"
+             f", FBC {lire(SYS / 'module/i915/parameters/enable_fbc')}")
+    l.append(f"chien de garde NMI : {lire(PROC / 'sys/kernel/nmi_watchdog')}"
+             f" · écriture différée : {lire(PROC / 'sys/vm/dirty_writeback_centisecs')} cs")
+    l.append(f"KDE (PowerDevil) change aussi le profil d'énergie : {powerdevil()}")
+    return l
+
+
+def powerdevil() -> str:
+    """Profil d'énergie imposé par KDE selon l'alimentation : s'il en impose un, il peut contredire smokyd."""
+    conf = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "powermanagementprofilesrc"
+    groupe, vus = None, {}
+    for ligne in lire(conf, "").splitlines():
+        ligne = ligne.strip()
+        if ligne.startswith("["):
+            parties = [x.strip("[") for x in ligne.split("]") if x]     # « [Battery][Performance] »
+            groupe = parties[0] if parties[1:] == ["Performance"] else None
+        elif ligne.startswith("PowerProfile=") and groupe in ("AC", "Battery", "LowBattery"):
+            vus[groupe] = ligne.split("=", 1)[1] or "aucun"
+    if not vus:
+        return "non (réglages par défaut de KDE)"
+    noms = {"AC": "secteur", "Battery": "batterie", "LowBattery": "batterie faible"}
+    return ", ".join(f"{noms[g]} → {v}" for g, v in vus.items())
+
+
+def taches() -> dict:
+    """{pid: (nom, changements de contexte cumulés de tous ses fils)}"""
+    out = {}
+    for d in PROC.iterdir():
+        if not d.name.isdigit():
+            continue
+        total, nom = 0, None
+        try:
+            fils = list((d / "task").iterdir())
+        except OSError:
+            continue
+        for t in fils:
+            try:
+                for ligne in (t / "status").read_text().splitlines():
+                    if ligne.startswith("Name:") and nom is None:
+                        nom = ligne.split(":", 1)[1].strip()
+                    elif ligne.startswith(("voluntary_ctxt_switches:", "nonvoluntary_ctxt_switches:")):
+                        total += int(ligne.split(":", 1)[1])
+            except (OSError, ValueError):
+                continue
+        if nom is not None:
+            out[d.name] = (nom, total)
+    return out
+
+
+def interruptions() -> dict:
+    """{source: total} depuis /proc/interrupts (toutes les colonnes de processeurs additionnées)."""
+    out = {}
+    try:
+        lignes = (PROC / "interrupts").read_text().splitlines()
+    except OSError:
+        return out
+    ncpu = len(lignes[0].split()) if lignes else 0
+    for ligne in lignes[1:]:
+        champs = ligne.split()
+        if not champs:
+            continue
+        cle = champs[0].rstrip(":")
+        nombres = []
+        for c in champs[1:ncpu + 1]:
+            if not c.isdigit():
+                break
+            nombres.append(int(c))
+        reste = " ".join(champs[1 + len(nombres):])
+        nom = f"{cle} {reste.split()[-1] if reste.split() else ''}".strip() if cle.isdigit() else f"{cle} ({reste})"
+        out[nom[:60]] = sum(nombres)
+    return out
+
+
+def ctxt() -> int:
+    for ligne in lire(PROC / "stat", "").splitlines():
+        if ligne.startswith("ctxt "):
+            return int(ligne.split()[1])
+    return 0
+
+
+def mesure(duree: float) -> list[str]:
+    t0, c0, i0, p0 = time.monotonic(), ctxt(), interruptions(), taches()
+    time.sleep(duree)
+    dt = time.monotonic() - t0
+    c1, i1, p1 = ctxt(), interruptions(), taches()
+    l = [f"sur {dt:.0f} s : {(c1 - c0) / dt:.0f} changements de contexte/s,"
+         f" {sum(max(0, v - i0.get(k, v)) for k, v in i1.items()) / dt:.0f} interruptions/s"]
+    par_nom = {}
+    for pid, (nom, n) in p1.items():
+        if pid in p0 and n >= p0[pid][1]:
+            par_nom[nom] = par_nom.get(nom, 0) + n - p0[pid][1]
+    l.append("-- processus qui réveillent le plus le processeur (réveils/s) --")
+    for nom, n in sorted(par_nom.items(), key=lambda kv: -kv[1])[:12]:
+        if n:
+            l.append(f"{n / dt:8.1f}  {nom}")
+    l.append("-- interruptions les plus fréquentes (/s) --")
+    delta = {k: v - i0[k] for k, v in i1.items() if k in i0 and v > i0[k]}
+    for nom, n in sorted(delta.items(), key=lambda kv: -kv[1])[:8]:
+        l.append(f"{n / dt:8.1f}  {nom}")
+    return l
+
+
+def main() -> int:
+    try:
+        duree = float(sys.argv[1]) if len(sys.argv) > 1 else 10.0
+    except ValueError:
+        print("usage : reveils [secondes]", file=sys.stderr)
+        return 2
+    duree = min(max(duree, 1.0), 600.0)
+    print("-- réglages d'économie d'énergie --")
+    print("\n".join(reglages()))
+    sys.stdout.flush()
+    print("\n".join(mesure(duree)))
+    return 0
+
+
+if __name__ == "__main__":
+    signal.signal(signal.SIGPIPE, signal.SIG_DFL)   # « reveils | head » : sortie propre, sans trace Python
+    sys.exit(main())

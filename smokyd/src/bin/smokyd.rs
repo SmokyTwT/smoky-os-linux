@@ -19,7 +19,6 @@ use std::os::unix::fs::PermissionsExt;
 use std::os::unix::net::UnixListener;
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread::sleep;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
@@ -76,33 +75,55 @@ fn now() -> u64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0)
 }
 
+/// Matériel lu pour la partie « SMOKY Helper » de l'état : une seule lecture par relevé.
+/// Avant v0.95, l'état JSON et l'état .env relisaient chacun le mode graphique (jusqu'à 3 appels ACPI/WMI
+/// chacun) et la limite de charge, en plus de la vérification de la limite : tout est lu une fois ici.
+struct HelperHw {
+    gpu_current: Option<GpuMode>,
+    gpu_supported: Vec<GpuMode>,
+    charge_limit: Option<u8>,
+    fan_curves: bool,
+    armoury: bool,
+}
+
+impl HelperHw {
+    fn read(root: &Path, charge_limit: Option<u8>) -> HelperHw {
+        HelperHw {
+            gpu_current: asus::current_gpu(root),
+            gpu_supported: asus::supported_gpu(root),
+            charge_limit,
+            fan_curves: asus::fan_hwmon(root).is_some(),
+            armoury: root.join("sys/class/firmware-attributes/asus-armoury").exists(),
+        }
+    }
+}
+
 /// Partie « SMOKY Helper » de l'état publié.
-fn helper_json(root: &Path, s: &Settings) -> String {
-    let cur = asus::current_gpu(root);
-    let supported: Vec<String> = asus::supported_gpu(root).iter().map(|g| format!("\"{}\"", g.name())).collect();
-    let pending = matches!((s.gpu, cur), (Some(t), Some(c)) if t != c);
+fn helper_json(hw: &HelperHw, s: &Settings) -> String {
+    let supported: Vec<String> = hw.gpu_supported.iter().map(|g| format!("\"{}\"", g.name())).collect();
+    let pending = matches!((s.gpu, hw.gpu_current), (Some(t), Some(c)) if t != c);
     format!(
         "{{\"profile\":\"{}\",\"gpu_current\":{},\"gpu_target\":{},\"gpu_pending_reboot\":{},\"gpu_supported\":[{}],\
 \"charge_limit\":{},\"fans\":\"{}\",\"fan_curves\":{},\"attributes\":\"{}\"}}",
         s.profile.map(|m| m.name().to_lowercase()).unwrap_or_else(|| "auto".into()),
-        cur.map(|g| format!("\"{}\"", g.name())).unwrap_or_else(|| "null".into()),
+        hw.gpu_current.map(|g| format!("\"{}\"", g.name())).unwrap_or_else(|| "null".into()),
         s.gpu.map(|g| format!("\"{}\"", g.name())).unwrap_or_else(|| "null".into()),
         pending,
         supported.join(","),
-        asus::charge_limit(root).map(|c| c.to_string()).unwrap_or_else(|| "null".into()),
+        hw.charge_limit.map(|c| c.to_string()).unwrap_or_else(|| "null".into()),
         s.fans.name(),
-        asus::fan_hwmon(root).is_some(),
-        if root.join("sys/class/firmware-attributes/asus-armoury").exists() { "asus-armoury" } else { "asus-nb-wmi" }
+        hw.fan_curves,
+        if hw.armoury { "asus-armoury" } else { "asus-nb-wmi" }
     )
 }
 
-fn helper_env(root: &Path, s: &Settings) -> String {
+fn helper_env(hw: &HelperHw, s: &Settings) -> String {
     format!(
         "PROFILE={}\nGPU_CURRENT={}\nGPU_TARGET={}\nCHARGE_LIMIT={}\nFANS={}\n",
         s.profile.map(|m| m.name().to_lowercase()).unwrap_or_else(|| "auto".into()),
-        asus::current_gpu(root).map(|g| g.name()).unwrap_or(""),
+        hw.gpu_current.map(|g| g.name()).unwrap_or(""),
         s.gpu.map(|g| g.name()).unwrap_or(""),
-        asus::charge_limit(root).map(|c| c.to_string()).unwrap_or_default(),
+        hw.charge_limit.map(|c| c.to_string()).unwrap_or_default(),
         s.fans.name()
     )
 }
@@ -115,7 +136,7 @@ struct Shared {
 }
 
 /// Traite une commande reçue sur le socket. Réponse sur une ligne : « ok … » ou « err … ».
-fn handle(cmd: &str, root: &Path, shared: &Mutex<Shared>, wake: &AtomicBool) -> String {
+fn handle(cmd: &str, root: &Path, shared: &Mutex<Shared>, wake: &Reveil) -> String {
     let mut parts = cmd.split_whitespace();
     let verb = parts.next().unwrap_or("");
     let arg = parts.next().unwrap_or("");
@@ -132,7 +153,7 @@ fn handle(cmd: &str, root: &Path, shared: &Mutex<Shared>, wake: &AtomicBool) -> 
             } else {
                 return "err profil attendu : auto, silent, secteur ou beast".into();
             }
-            wake.store(true, Ordering::SeqCst);
+            wake.sonner();
             format!("ok profil {}", arg)
         }
         "gpu" => {
@@ -229,7 +250,7 @@ fn group_id(name: &str) -> Option<u32> {
     })
 }
 
-fn serve(sock: PathBuf, root: PathBuf, shared: Arc<Mutex<Shared>>, wake: Arc<AtomicBool>) {
+fn serve(sock: PathBuf, root: PathBuf, shared: Arc<Mutex<Shared>>, wake: Arc<Reveil>) {
     let _ = fs::remove_file(&sock);
     let listener = match UnixListener::bind(&sock) {
         Ok(l) => l,
@@ -330,7 +351,7 @@ fn main() {
 
     let settings = Settings::load(&settings_path());
     let shared = Arc::new(Mutex::new(Shared { settings, state_json: String::new(), mode: Mode::Secteur }));
-    let wake = Arc::new(AtomicBool::new(false));
+    let wake = Arc::new(Reveil::new());
 
     if !once {
         log(&format!(
@@ -405,12 +426,16 @@ fn main() {
         }
         // Limite de charge : le micrologiciel ASUS la remet parfois à 100 % (démarrage trop tôt pour le
         // pilote de batterie, veille, coupure). On la réaffirme dès qu'elle diffère du choix enregistré.
+        let mut charge_lue = smokyd::asus::charge_limit(&root);
         if !once {
             if let Some(c) = settings.charge {
-                if let Some(cur) = smokyd::asus::charge_limit(&root) {
+                if let Some(cur) = charge_lue {
                     if cur != c {
                         match smokyd::asus::set_charge_limit(&root, c) {
-                            Ok(()) => log(&format!("limite de charge remise à {} % (trouvée à {} %)", c, cur)),
+                            Ok(()) => {
+                                log(&format!("limite de charge remise à {} % (trouvée à {} %)", c, cur));
+                                charge_lue = Some(c);
+                            }
                             Err(e) => {
                                 if !charge_warned {
                                     log(&format!("limite de charge : impossible de remettre {} % : {}", c, e));
@@ -462,12 +487,13 @@ fn main() {
         }
 
         let mut json = state_json(&snap, mode, forced, h, now());
-        let helper = helper_json(&root, &settings);
+        let hw = HelperHw::read(&root, charge_lue);
+        let helper = helper_json(&hw, &settings);
         if json.ends_with("}\n") {
             json.truncate(json.len() - 2);
             json.push_str(&format!(",\"helper\":{}}}\n", helper));
         }
-        let env = state_env(&snap, mode, forced, h) + &helper_env(&root, &settings);
+        let env = state_env(&snap, mode, forced, h) + &helper_env(&hw, &settings);
         shared.lock().unwrap().state_json = json.clone();
         if let Err(e) = write_atomic(&dir.join("state.json"), &json).and_then(|_| write_atomic(&dir.join("state.env"), &env)) {
             log(&format!("écriture de l'état impossible : {}", e));
@@ -477,10 +503,8 @@ fn main() {
             print!("{}", json);
             break;
         }
-        // Attente fractionnée : une commande de SMOKY Helper est prise en compte tout de suite.
-        let t0 = Instant::now();
-        while t0.elapsed() < Duration::from_secs(conf.poll_secs) && !wake.swap(false, Ordering::SeqCst) {
-            sleep(Duration::from_millis(200));
-        }
+        // Attente jusqu'au prochain relevé, écourtée par une commande de SMOKY Helper (prise en compte tout
+        // de suite) ; aucun réveil du processeur entre les deux (avant v0.95 : un toutes les 200 ms).
+        wake.attendre(Duration::from_secs(conf.poll_secs));
     }
 }

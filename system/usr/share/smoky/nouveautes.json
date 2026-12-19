@@ -1,5 +1,13 @@
 [
   {
+    "version": "0.96",
+    "points": [
+      "Le service SMOKY ne réveille plus le processeur 5 fois par seconde pour rien : il dort jusqu'au prochain relevé ou à ta commande.",
+      "Sur batterie, le widget Énergie mesure les applis toutes les 30 s au lieu de 10 s.",
+      "Nouvel outil « reveils » dans le rapport de diagnostic : qui réveille le processeur et quels réglages d'énergie sont actifs."
+    ]
+  },
+  {
     "version": "0.95",
     "points": [
       "Sécurité : OmniRCM et Prism sont vérifiés par empreinte SHA-256 à la construction ; un fichier remplacé bloque l'image.",

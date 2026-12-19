@@ -446,6 +446,47 @@ impl Config {
     }
 }
 
+/// Réveil de la boucle principale par une commande de SMOKY Helper (profil changé, etc.).
+///
+/// Avant v0.95 la boucle vérifiait un drapeau toutes les 200 ms : 5 réveils du processeur par seconde,
+/// même sur batterie et sans rien à faire. Ici l'attente dort jusqu'à la fin de la période OU jusqu'à
+/// `sonner()` : la réaction à une commande reste immédiate, sans réveil inutile.
+/// Une sonnerie arrivée pendant le relevé n'est pas perdue : elle écourte l'attente suivante.
+#[derive(Default)]
+pub struct Reveil {
+    sonne: std::sync::Mutex<bool>,
+    cv: std::sync::Condvar,
+}
+
+impl Reveil {
+    pub fn new() -> Reveil {
+        Reveil::default()
+    }
+
+    /// Demande un nouveau relevé tout de suite (appelé par le fil du socket de commandes).
+    pub fn sonner(&self) {
+        let mut s = self.sonne.lock().unwrap_or_else(|e| e.into_inner());
+        *s = true;
+        self.cv.notify_all();
+    }
+
+    /// Dort au plus `duree`. Renvoie vrai si `sonner()` a écourté l'attente (la sonnerie est alors consommée).
+    pub fn attendre(&self, duree: std::time::Duration) -> bool {
+        let fin = std::time::Instant::now() + duree;
+        let mut s = self.sonne.lock().unwrap_or_else(|e| e.into_inner());
+        // boucle : un réveil « parasite » de la variable de condition ne raccourcit pas la période
+        while !*s {
+            let reste = fin.saturating_duration_since(std::time::Instant::now());
+            if reste.is_zero() {
+                return false;
+            }
+            s = self.cv.wait_timeout(s, reste).unwrap_or_else(|e| e.into_inner()).0;
+        }
+        *s = false;
+        true
+    }
+}
+
 /// Écrit un fichier de façon atomique (fichier temporaire puis renommage).
 pub fn write_atomic(path: &Path, content: &str) -> std::io::Result<()> {
     let tmp = path.with_extension("tmp");
@@ -680,5 +721,43 @@ mod tests {
         assert_eq!(Mode::parse(" Beast "), Some(Mode::Beast));
         assert_eq!(Mode::parse("auto"), None);
         assert_eq!(Mode::Silent.power_profile(), "power-saver");
+    }
+
+    #[test]
+    fn reveil_attend_toute_la_periode_sans_sonnerie() {
+        use std::time::{Duration, Instant};
+        let r = Reveil::new();
+        let t = Instant::now();
+        assert!(!r.attendre(Duration::from_millis(150)));
+        assert!(t.elapsed() >= Duration::from_millis(150));
+    }
+
+    #[test]
+    fn reveil_sonnerie_avant_l_attente_n_est_pas_perdue() {
+        use std::time::{Duration, Instant};
+        let r = Reveil::new();
+        r.sonner();
+        let t = Instant::now();
+        assert!(r.attendre(Duration::from_secs(5)));
+        assert!(t.elapsed() < Duration::from_secs(1));
+        // consommée : l'attente suivante dort de nouveau
+        assert!(!r.attendre(Duration::from_millis(50)));
+    }
+
+    #[test]
+    fn reveil_sonnerie_d_un_autre_fil_ecourte_l_attente() {
+        use std::sync::Arc;
+        use std::time::{Duration, Instant};
+        let r = Arc::new(Reveil::new());
+        let r2 = r.clone();
+        let fil = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(100));
+            r2.sonner();
+        });
+        let t = Instant::now();
+        assert!(r.attendre(Duration::from_secs(10)));
+        let d = t.elapsed();
+        assert!(d >= Duration::from_millis(90) && d < Duration::from_secs(3), "{:?}", d);
+        fil.join().unwrap();
     }
 }

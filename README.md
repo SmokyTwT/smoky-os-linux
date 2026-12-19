@@ -3,6 +3,8 @@
 Système d'exploitation personnel pour **ASUS ROG Flow Z13 (GZ301ZE)** et **XG Mobile RTX 3080 (GC31S)**.
 Image Fedora atomique (bootc) avec KDE Plasma / KWin, pilote NVIDIA et SMOKY Helper.
 
+> Version 0.96 : autonomie. smokyd attend sur une variable de condition (fin de période ou commande de Helper) au lieu de regarder un drapeau toutes les 200 ms (10 réveils en 2 s → ≤ 2, test d'intégration) et lit le matériel une seule fois par relevé ; widget Énergie : `stats` toutes les 30 s sur batterie ; nouvel outil `/usr/libexec/smoky/reveils` (lecture seule) dans le diag.
+
 > Version 0.95 : audit de sécurité. Binaires tiers (OmniRCM v1.1.1, Prism 1.3.4) figés par version et empreinte SHA-256 vérifiée avant installation (empreintes dans /usr/share/smoky/tiers.sha256) ; socket de smokyd : 256 octets et 2 s au plus par commande (un client au compte-gouttes le bloquait) ; Campus compare schéma, hôte, port et chemin avant d'envoyer le jeton.
 
 > Version 0.94 : le diag gagne deux rubriques en lecture seule pour mesurer avant de corriger : « Plantages suivis » (pile du fil fautif, moment dans le démarrage, unité de lancement et messages des 20 s d'avant pour les 5 programmes en signal 6) et « Epic Games et Fortnite » (erreurs des journaux Epic/EAC/Fortnite, bornées, jetons et mots de passe masqués).
