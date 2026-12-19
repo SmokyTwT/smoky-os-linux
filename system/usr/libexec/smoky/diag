@@ -139,8 +139,10 @@ print(f'{int((time.time()-max(r))//86400)} j' if r else 'aucune réussie')" "${X
   rubrique "Thermique (mesure de base sur 5 s, lecture seule)"
   # point de départ avant tout réglage thermique : température, fréquence, limites PL1/PL2, bridages
   cmd 15 /usr/libexec/smoky/thermique 5
-  echo "-- essais de chaleur normalisés (smoky-chaleur : 30 s à fond) --"
+  echo "-- essais de chaleur normalisés (smoky-chaleur : 30 s à 3 min à fond) --"
   cmd 5 /usr/libexec/smoky/thermique --historique
+  echo "-- dernier essai seconde par seconde (la chaleur et les ventilateurs, qui arrive en premier) --"
+  cmd 5 /usr/libexec/smoky/thermique --chronologie
 
   rubrique "Cartes graphiques"
   cmd 10 lspci -nnk | grep -A3 -E 'VGA|3D|Display' | grep -vE 'Subsystem'

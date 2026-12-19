@@ -357,6 +357,9 @@ if [[ -d /tests/veille ]]; then
 fi
 rm -rf "$tmp"
 
+# v0.90 : essai de chaleur seconde par seconde (chronologie lue par le diagnostic)
+check "thermique : chronologie de l'essai de chaleur" bash -c '/usr/libexec/smoky/thermique --chronologie >/dev/null && grep -q -- "--chronologie" /usr/libexec/smoky/diag'
+
 # v0.89 : corrections vues sur les captures du Z13 (dossiers argent, Planner en demi-écran, Budget, Fichiers)
 check "dossiers argent SMOKY (liseré glacier, plus le bleu Breeze)" bash -c 'for n in folder inode-directory user-home folder-documents folder-download folder-pictures; do grep -q "#9FB8FF" /usr/share/icons/Smoky/places/scalable/$n.svg || exit 1; done'
 check "Planner : volet Devoirs en fenêtre étroite" grep -q 'objectName: "boutonDevoirs"' /usr/lib/smoky-planner/smoky_planner/main.qml

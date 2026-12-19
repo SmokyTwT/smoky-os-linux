@@ -1,7 +1,7 @@
 """Mesure thermique en lecture seule (/usr/libexec/smoky/thermique) sur un faux /sys.
     python3 -m unittest discover -s tests/thermique
 """
-import json, os, subprocess, tempfile, unittest
+import json, os, re, subprocess, tempfile, unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -134,6 +134,49 @@ class Thermique(unittest.TestCase):
         r = self.lancer(s, "--charge", "3")
         self.assertIn("fenêtre de la limite longue : 28.0 s", r.stdout)
         self.assertIn("refais « smoky-chaleur 84 »", r.stdout)            # 3 s < 2 × 28 s
+
+    def test_chronologie_seconde_par_seconde(self):
+        # v0.90 : le pic à 96 °C arrive pendant les premières secondes ; on veut voir si les ventilateurs suivent
+        s = self.faux_sys(temp=60000)
+        ecrire(s, "/sys/class/hwmon/hwmon5/fan2_input", 1000)
+        ecrire(s, "/sys/class/hwmon/hwmon5/fan2_label", "gpu_fan")
+        hw = s / "sys/class/hwmon"
+        # la chaleur monte en 1 s, les ventilateurs suivent avec 2 s de retard, bridage à partir de 2 s
+        script = (f"import time\ntime.sleep(1.2)\nfor i in range(1,9):\n time.sleep(0.5)\n"
+                  f" t=min(96000,60000+i*20000); open('{hw}/hwmon3/temp1_input','w').write(str(t)); open('{hw}/hwmon3/temp2_input','w').write(str(t))\n"
+                  f" f=1000 if i<5 else 5200; open('{hw}/hwmon5/fan1_input','w').write(str(f)); open('{hw}/hwmon5/fan2_input','w').write(str(f-500))\n"
+                  f" open('{s}/sys/devices/system/cpu/cpu0/thermal_throttle/package_throttle_count','w').write(str(5 if i<4 else 9))\n")
+        histo = Path(tempfile.mkdtemp())
+        ecrivain = subprocess.Popen(["python3", "-c", script])
+        try:
+            r = self.lancer(s, "--charge", "7", histo=histo)
+        finally:
+            ecrivain.wait(10)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        m = json.loads(next(histo.glob("*.json")).read_text())
+        chrono = m["chronologie"]
+        self.assertEqual([l["s"] for l in chrono], list(range(len(chrono))))      # une ligne par seconde
+        self.assertGreaterEqual(len(chrono), 5)
+        self.assertEqual(chrono[0]["max"], 60.0)
+        self.assertEqual(set(chrono[-1]["ventilos"]), {"cpu_fan", "gpu_fan"})
+        self.assertEqual(chrono[-1]["ventilos"]["cpu_fan"], 5200)
+        self.assertEqual(chrono[-1]["bride_p"], 4)
+        # 90 °C atteint avec les ventilateurs encore lents, qui n'arrivent à plein régime qu'après
+        rea = re.search(r"réaction : 90 °C à (\d+) s \(cpu_fan 1000, gpu_fan 500 tr/min\).*pic 96.0 °C.*"
+                        r"premier bridage à (\d+) s.*ventilateurs à 90 % de leur maximum : cpu_fan à (\d+) s, gpu_fan à (\d+) s", r.stdout)
+        self.assertIsNotNone(rea, r.stdout)
+        chaud, bride, ventilo, _ = map(int, rea.groups())
+        self.assertGreaterEqual(chaud, 1)
+        self.assertGreater(ventilo, chaud)
+        # le rapport de diagnostic lit la chronologie du dernier essai
+        c = self.lancer(s, "--chronologie", histo=histo).stdout
+        self.assertIn("cpu_fan   gpu_fan  bridages", c)
+        self.assertRegex(c, r"\n  0 +60.0 +60.0 ")
+        self.assertIn(f"réaction : 90 °C à {chaud} s", c)
+        self.assertIn("    réaction : ", self.lancer(s, "--historique", histo=histo).stdout)
+
+    def test_chronologie_sans_essai(self):
+        self.assertIn("aucun essai normalisé", self.lancer(self.faux_sys(), "--chronologie").stdout)
 
     def test_historique_vide(self):
         self.assertIn("aucun essai normalisé", self.lancer(self.faux_sys(), "--historique").stdout)

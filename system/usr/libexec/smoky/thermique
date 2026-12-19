@@ -7,6 +7,8 @@
                                relevé ; résultat gardé dans ~/.local/state/smoky/thermique/ pour comparer
                                avant / après un réglage (même charge, même durée, même mode)
     thermique --historique     les derniers essais normalisés (lus par le rapport de diagnostic)
+    thermique --chronologie    le dernier essai seconde par seconde : température, fréquence, puissance,
+                               ventilateurs, bridages (v0.90 : voir si les ventilateurs suivent la chaleur)
 
 Lit seulement /sys : températures (coretemp), fréquences, gouverneur et préférence d'énergie (intel_pstate),
 profil de plateforme, limites de puissance (RAPL et asus-armoury PL1/PL2), ventilateurs (asus), compteurs
@@ -75,7 +77,16 @@ def cpus():
     return sorted(c[len(SYS):] for c in glob.glob(f"{SYS}/sys/devices/system/cpu/cpu[0-9]*"))
 
 
-def echantillon(core):
+def ventilateurs(asus):
+    out = {}
+    if asus:
+        for fi in sorted(glob.glob(f"{SYS}{asus}/fan*_input")):
+            n = Path(fi).name.split("_")[0]
+            out[lire(f"{asus}/{n}_label") or n] = lire(fi[len(SYS):], int)
+    return out
+
+
+def echantillon(core, asus=None):
     temps = [lire(f, int) for f in (p[len(SYS):] for p in glob.glob(f"{SYS}{core}/temp*_input"))] if core else []
     temps = [t / 1000 for t in temps if t is not None]
     paquet = lire(f"{core}/temp1_input", int) if core else None
@@ -86,18 +97,18 @@ def echantillon(core):
     energie = lire("/sys/class/powercap/intel-rapl:0/energy_uj", int)
     return {"t": time.monotonic(), "paquet": paquet / 1000 if paquet is not None else None,
             "max": max(temps) if temps else None, "freqs": freqs, "bride_p": bride_p, "bride_c": bride_c,
-            "energie": energie, "smokyd_w": smokyd_watts()}
+            "energie": energie, "smokyd_w": smokyd_watts(), "ventilos": ventilateurs(asus)}
 
 
 def mesure(duree: float, depuis: float = 0.0) -> dict:
     core = hwmon("coretemp")
     asus = hwmon("asus")
     pas = 0.5
-    ech = [echantillon(core)]
+    ech = [echantillon(core, asus)]
     fin = time.monotonic() + duree
     while time.monotonic() < fin:
         time.sleep(min(pas, max(0.0, fin - time.monotonic())))
-        ech.append(echantillon(core))
+        ech.append(echantillon(core, asus))
     # « depuis » : on ne garde que la fin de la mesure (régime établi, après la montée en température)
     garde = [e for e in ech if e["t"] - ech[0]["t"] >= depuis] or ech[-1:]
     tous = ech
@@ -114,11 +125,7 @@ def mesure(duree: float, depuis: float = 0.0) -> dict:
         sw = [e["smokyd_w"] for e in ech if e["smokyd_w"] is not None]
         if sw:
             watts, source_w = round(sum(sw) / len(sw), 1), "smokyd"
-    ventilos = {}
-    if asus:
-        for fi in sorted(glob.glob(f"{SYS}{asus}/fan*_input")):
-            n = Path(fi).name.split("_")[0]
-            ventilos[lire(f"{asus}/{n}_label") or n] = lire(fi[len(SYS):], int)
+    ventilos = f["ventilos"]
     # qui pilote les ventilateurs : 0 tr/min à 90 °C peut être un vrai arrêt ou un compteur que le Z13 ne remplit pas
     pilotage = {}
     if asus:
@@ -163,7 +170,92 @@ def mesure(duree: float, depuis: float = 0.0) -> dict:
                      "coeurs": f["bride_c"] - d["bride_c"]},
         "ventilateurs_tr_min": ventilos,
         "ventilateurs_pilotage": pilotage,
+        "chronologie": chronologie(tous),
     }
+
+
+def chronologie(ech: list) -> list:
+    """Une ligne par seconde depuis le début (dernier échantillon de chaque seconde) : température du paquet et
+    du cœur le plus chaud, fréquence moyenne, puissance sur la seconde (RAPL, sinon smokyd), ventilateurs,
+    bridages cumulés depuis le début. Sert à voir qui arrive en premier : la chaleur ou les ventilateurs."""
+    if not ech:
+        return []
+    t0, d = ech[0]["t"], ech[0]
+    par_s = {}
+    for e in ech:
+        par_s[int(e["t"] - t0 + 1e-6)] = e
+    lignes, prec = [], d
+    for sec in sorted(par_s):
+        e = par_s[sec]
+        w = None
+        if None not in (e["energie"], prec["energie"]) and e["t"] > prec["t"] and e["energie"] >= prec["energie"]:
+            w = round((e["energie"] - prec["energie"]) / 1e6 / (e["t"] - prec["t"]), 1)
+        elif e["smokyd_w"] is not None:
+            w = e["smokyd_w"]
+        lignes.append({
+            "s": sec, "paquet": e["paquet"], "max": e["max"],
+            "mhz": round(sum(e["freqs"]) / len(e["freqs"])) if e["freqs"] else None, "w": w,
+            "ventilos": e["ventilos"],
+            "bride_p": (e["bride_p"] - d["bride_p"]) if None not in (e["bride_p"], d["bride_p"]) else None,
+            "bride_c": e["bride_c"] - d["bride_c"]})
+        prec = e
+    return lignes
+
+
+def reaction(chrono: list) -> dict:
+    """Résumé de la chronologie : quand 90 et 95 °C sont atteints et à quelle vitesse tournent alors les
+    ventilateurs, le pic, le premier bridage, et quand chaque ventilateur atteint 90 % de son régime maximal."""
+    out = {"seuils_s": {}, "ventilos_aux_seuils": {}, "pic": None, "premier_bridage_s": None, "ventilos_90pct_s": {}}
+    for seuil in (90, 95):
+        for l in chrono:
+            if l["max"] is not None and l["max"] >= seuil:
+                out["seuils_s"][str(seuil)] = l["s"]
+                out["ventilos_aux_seuils"][str(seuil)] = l["ventilos"]
+                break
+    chauds = [l for l in chrono if l["max"] is not None]
+    if chauds:
+        p = max(chauds, key=lambda l: l["max"])
+        out["pic"] = {"temp": p["max"], "s": p["s"], "ventilos": p["ventilos"]}
+    for l in chrono:
+        if (l["bride_p"] or 0) > 0 or (l["bride_c"] or 0) > 0:
+            out["premier_bridage_s"] = l["s"]
+            break
+    noms = {k for l in chrono for k in l["ventilos"]}
+    for n in sorted(noms):
+        vals = [l["ventilos"].get(n) for l in chrono if l["ventilos"].get(n) is not None]
+        if vals and max(vals) > 0:
+            haut = 0.9 * max(vals)
+            out["ventilos_90pct_s"][n] = next(l["s"] for l in chrono if (l["ventilos"].get(n) or 0) >= haut)
+    return out
+
+
+def texte_reaction(r: dict) -> str:
+    tr = lambda v: ", ".join(f"{k} {x}" for k, x in v.items()) + " tr/min" if v else "? tr/min"
+    morceaux = []
+    for seuil in ("90", "95"):
+        s = r["seuils_s"].get(seuil)
+        morceaux.append(f"{seuil} °C à {s} s ({tr(r['ventilos_aux_seuils'][seuil])})" if s is not None else f"{seuil} °C jamais atteint")
+    if r["pic"]:
+        morceaux.append(f"pic {r['pic']['temp']} °C à {r['pic']['s']} s")
+    morceaux.append(f"premier bridage à {r['premier_bridage_s']} s" if r["premier_bridage_s"] is not None else "aucun bridage")
+    if r["ventilos_90pct_s"]:
+        morceaux.append("ventilateurs à 90 % de leur maximum : " + ", ".join(f"{k} à {s} s" for k, s in r["ventilos_90pct_s"].items()))
+    return "réaction : " + " · ".join(morceaux)
+
+
+def texte_chronologie(m: dict) -> str:
+    chrono = m.get("chronologie") or []
+    if not chrono:
+        return "pas de chronologie (essai fait avant la v0.90 : relance « smoky-chaleur »)"
+    noms = sorted({k for l in chrono for k in l["ventilos"]})
+    v = lambda x: "?" if x is None else str(x)
+    lignes = [f"essai du {m.get('date', '?')[:16].replace('T', ' ')} · {m.get('mode') or '?'} · {m.get('charge_s', 0):g} s",
+              "  s  paquet  cœur max    MHz      W  " + "  ".join(f"{n:>8}" for n in noms) + "  bridages"]
+    for l in chrono:
+        lignes.append(f"{l['s']:>3}  {v(l['paquet']):>6}  {v(l['max']):>8}  {v(l['mhz']):>5}  {v(l['w']):>5}  "
+                      + "  ".join(f"{v(l['ventilos'].get(n)):>8}" for n in noms) + f"  {v(l['bride_p'])}/{v(l['bride_c'])}")
+    lignes.append(texte_reaction(reaction(chrono)))
+    return "\n".join(lignes)
 
 
 def fenetre(p):
@@ -233,6 +325,8 @@ def historique(n=5) -> str:
                       f"{t.get('max')} °C au plus chaud · {fq.get('moy')} MHz · "
                       f"{m.get('puissance_w') if m.get('puissance_w') is not None else '?'} W (limite {m['limites_w'].get('rapl_long') or '?'} W) · "
                       f"bridages {m['bridages'].get('paquet')}/{m['bridages'].get('coeurs')}")
+        if m.get("chronologie"):
+            lignes.append("    " + texte_reaction(reaction(m["chronologie"])))
     return "\n".join(lignes) or "aucun essai normalisé (lance « smoky-chaleur »)"
 
 
@@ -271,6 +365,8 @@ def texte(m: dict) -> str:
     lignes.insert(5, f"fenêtre de la limite longue : {v(r.get('fenetre_longue_s'), ' s')} · limite active : "
                      f"{'oui' if r.get('active') else ('non' if r.get('active') is False else '?')} · "
                      f"limite du micrologiciel (MMIO) : {v(r.get('mmio_longue_w'), ' W')} sur {v(r.get('mmio_fenetre_s'), ' s')}")
+    if m.get("essai") == "charge" and m.get("chronologie"):
+        lignes.append(texte_reaction(reaction(m["chronologie"])))
     tau = r.get("fenetre_longue_s")
     if m.get("essai") == "charge" and tau and m.get("charge_s", 0) < 2 * tau:
         lignes.append(f"attention : essai plus court que 2 × la fenêtre de la limite longue ({tau:g} s) : "
@@ -282,6 +378,14 @@ def main(argv):
     js = "--json" in argv
     if "--historique" in argv:
         print(historique())
+        return 0
+    if "--chronologie" in argv:
+        essais = sorted(HISTO.glob("*.json"))
+        try:
+            print(texte_chronologie(json.loads(essais[-1].read_text())) if essais
+                  else "aucun essai normalisé (lance « smoky-chaleur »)")
+        except (OSError, ValueError):
+            print("dernier essai illisible")
         return 0
     essai = "--charge" in argv
     rest = [a for a in argv if a not in ("--json", "--charge")]
