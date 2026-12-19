@@ -144,6 +144,15 @@ Source de vérité : `system/usr/lib/smoky-ui/qml/Smoky/Theme.qml` (Notes la rel
   courbes SMOKY par mode (SILENT arrêtés < 55 °C, SECTEUR dès 50 °C, BEAST 20 %→100 % à 86 °C), « usine » = retour
   arrière. Mesuré ensuite : 5 300 / 5 700 tr/min à 84 °C en SECTEUR. Compteur fiable (6 400 tr/min en BEAST).
 - **PL1** : la fenêtre de la limite longue fait 56 s → un essai de chaleur doit durer ≥ 3× la fenêtre (`smoky-chaleur`).
+- **Priorité 1 mesurée (19 déc., v0.90, chronologie seconde par seconde)** :
+  - Télémétrie : `SECTEUR` + `Discharging` = micro-décharge de 0,015–0,047 W à la limite de 60 %, `AC0=1` en continu ;
+    smokyd décide sur le chargeur → **normal, rien à corriger**.
+  - **Ventilateur 2 (`gpu_fan`) : l'EC l'ignore quand la RTX 3050 Ti est coupée (Éco)** : 0 tr/min à 96 °C, et encore
+    0 avec sa courbe forcée à 100 %. En SILENT/SECTEUR, seul `cpu_fan` refroidit (6 600 tr/min max, atteint en 12–31 s).
+  - Régime établi SECTEUR : 35 W, 85–89 °C, 2,07 GHz, **0 bridage**, peu de bruit (Smoky).
+  - Pics 94–96 °C et bridages : seulement pendant la pointe PL2 (≈ 53 s, 64→50 W). PL2 à 50 W (essai temporaire) :
+    1er bridage à 27 s au lieu de 0 s, mais toujours 96 °C et pointe plus longue (67 s) → **pas de gain net, PL2
+    d'usine (115 W) gardé**. Le boost qui se bride à 96 °C est le fonctionnement normal d'Intel avec un seul ventilateur.
 - **Epic** : fenêtre noire réglée avec `WEBKIT_DISABLE_DMABUF_RENDERER=1` (dans `smoky-epic`). Les 8 vérifications
   d'Easy Anti-Cheat passent.
 - **Disque** : Bazzite retiré le 18 déc. ; sa place (p4, 803 Go) a été ajoutée au btrfs de SMOKY
