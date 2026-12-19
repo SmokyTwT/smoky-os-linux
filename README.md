@@ -3,6 +3,8 @@
 Système d'exploitation personnel pour **ASUS ROG Flow Z13 (GZ301ZE)** et **XG Mobile RTX 3080 (GC31S)**.
 Image Fedora atomique (bootc) avec KDE Plasma / KWin, pilote NVIDIA et SMOKY Helper.
 
+> Version 0.91 : smoky-notify trouve KWin (Fedora n'a que « qdbus-qt6 », il cherchait « qdbus6 ») : le flou et le contraste derrière les panneaux sont de nouveau coupés en SILENT sur batterie et rétablis sur secteur. Le faux message « KWin injoignable » disparaît.
+
 > Version 0.90 : l'essai de chaleur (smoky-chaleur) note chaque seconde la température, la fréquence, la puissance, les deux ventilateurs et les bridages, et résume qui arrive en premier : la chaleur ou les ventilateurs. Le rapport de diagnostic montre le dernier essai en entier. Mesure seulement, aucun réglage changé.
 
 > Version 0.89 : corrections vues sur le Z13. Planner en demi-écran : la semaine prend toute la largeur et un bouton « Devoirs » ouvre le panneau de droite. Budget : « Dépense » et « Revenu » ne sont plus coupés à 960 px. Fichiers : « Accueil » reconnu (et non « Système / var / home / smoky »). Dossiers argent SMOKY au lieu du bleu de Breeze.

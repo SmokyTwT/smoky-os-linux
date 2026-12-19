@@ -1,5 +1,12 @@
 [
   {
+    "version": "0.91",
+    "points": [
+      "Sur batterie en SILENT, le flou et le contraste derrière les panneaux se coupent vraiment pour ménager le GPU ; ils reviennent sur secteur.",
+      "Le faux message « KWin injoignable » du rapport de diagnostic disparaît."
+    ]
+  },
+  {
     "version": "0.90",
     "points": [
       "L'essai de chaleur (smoky-chaleur) note la température, la puissance et les ventilateurs chaque seconde.",

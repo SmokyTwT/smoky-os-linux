@@ -357,6 +357,9 @@ if [[ -d /tests/veille ]]; then
 fi
 rm -rf "$tmp"
 
+# v0.91 : smoky-notify parle à KWin avec le qdbus présent dans l'image (Fedora : qdbus-qt6)
+check "smoky-notify trouve qdbus pour KWin" bash -c 'grep -q qdbus-qt6 /usr/libexec/smoky-helper/smoky_notify.py && (command -v qdbus6 || command -v qdbus-qt6 || command -v qdbus) >/dev/null'
+
 # v0.90 : essai de chaleur seconde par seconde (chronologie lue par le diagnostic)
 check "thermique : chronologie de l'essai de chaleur" bash -c '/usr/libexec/smoky/thermique --chronologie >/dev/null && grep -q -- "--chronologie" /usr/libexec/smoky/diag'
 

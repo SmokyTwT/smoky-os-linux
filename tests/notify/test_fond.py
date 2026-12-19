@@ -141,6 +141,31 @@ class Effets(unittest.TestCase):
         self.assertEqual(self.appels(), [])
 
 
+    def test_qdbus_sous_son_nom_fedora(self):
+        # Z13 en v0.90 : seul /usr/bin/qdbus-qt6 existe ; smoky-notify cherchait « qdbus6 » et disait
+        # « KWin injoignable » à chaque démarrage alors que KWin répondait.
+        bin_ = self.tmp / "bin"; bin_.mkdir()
+        q = bin_ / "qdbus-qt6"
+        q.write_text("#!/bin/sh\necho \"$3 $4\" >> \"$FAKE_QDBUS_LOG\"\n")
+        q.chmod(0o755)
+        os.environ.pop("SMOKY_QDBUS_CMD")
+        ancien = os.environ["PATH"]
+        os.environ["PATH"] = str(bin_)
+        try:
+            self.assertEqual(self.m.sync_effets("SECTEUR", True), "complets")
+        finally:
+            os.environ["PATH"] = ancien
+        self.assertEqual(self.appels(), ["org.kde.kwin.Effects.loadEffect blur", "org.kde.kwin.Effects.loadEffect contrast"])
+
+    def test_sans_aucun_qdbus_le_dit(self):
+        os.environ.pop("SMOKY_QDBUS_CMD")
+        ancien = os.environ["PATH"]
+        os.environ["PATH"] = str(self.tmp / "vide")
+        try:
+            self.assertIsNone(self.m.sync_effets("SECTEUR", True))
+        finally:
+            os.environ["PATH"] = ancien
+
 
 class Indexation(unittest.TestCase):
     def setUp(self):

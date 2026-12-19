@@ -19,6 +19,7 @@ Les notifications passent par notify-send (boutons : option --action).
 
 import json
 import os
+import shutil
 import socket
 import subprocess
 import threading
@@ -322,7 +323,17 @@ def sync_refresh(mode, on_ac):
     return got
 
 
-QDBUS = os.environ.get("SMOKY_QDBUS_CMD", "qdbus6")
+QDBUS_NOMS = ("qdbus6", "qdbus-qt6", "qdbus")   # Fedora 44 n'a que « qdbus-qt6 » (mesuré sur le Z13, v0.90)
+
+
+def qdbus():
+    """Commande qdbus de Qt 6, sous l'un de ses noms selon la distribution ; None si aucune."""
+    force = os.environ.get("SMOKY_QDBUS_CMD")
+    if force:
+        return force
+    return next((c for c in (shutil.which(n) for n in QDBUS_NOMS) if c), None)
+
+
 EFFETS_LOURDS = ("blur", "contrast")   # flou et contraste derrière les panneaux : le plus coûteux pour le GPU intégré
 
 
@@ -343,10 +354,14 @@ def sync_effets(mode, on_ac):
     leger = mode == "SILENT" and not on_ac
     methode = "org.kde.kwin.Effects.unloadEffect" if leger else "org.kde.kwin.Effects.loadEffect"
     env = _session_env()
+    q = qdbus()
+    if q is None:
+        print("SMOKY notify : effets inchangés (qdbus introuvable : ni qdbus6, ni qdbus-qt6, ni qdbus)", flush=True)
+        return None
     ok = True
     for e in EFFETS_LOURDS:
         try:
-            r = subprocess.run([QDBUS, "org.kde.KWin", "/Effects", methode, e], capture_output=True, text=True,
+            r = subprocess.run([q, "org.kde.KWin", "/Effects", methode, e], capture_output=True, text=True,
                                timeout=10, env=env)
             ok = ok and r.returncode == 0
         except (OSError, subprocess.SubprocessError):
