@@ -522,7 +522,7 @@ def main():
             finally:
                 app.quit()
 
-        QTimer.singleShot(800, capture)
+        QTimer.singleShot(int(os.environ.get("SMOKY_HELPER_DELAY", "800")), capture)
     code = app.exec()
     del engine  # la fenêtre disparaît avant l'objet helper qu'elle utilise
     return code

@@ -31,7 +31,7 @@ class Fenetre(unittest.TestCase):
         (d / "state.json").write_text(json.dumps(etat))
         env = dict(os.environ, QT_QPA_PLATFORM="offscreen", HOME=str(d), XDG_CONFIG_HOME=str(d / "cfg"),
                    SMOKY_RUN_DIR=str(d), SMOKY_MULTI_INSTANCE="1", SMOKY_HELPER_SCREENSHOT=str(d / "h.png"),
-                   SMOKY_HELPER_WIDTH=str(largeur), SMOKY_HELPER_HEIGHT="2600", SMOKY_POLICE=police, **FONTS)
+                   SMOKY_HELPER_WIDTH=str(largeur), SMOKY_HELPER_HEIGHT="2600", SMOKY_HELPER_DELAY="1500", SMOKY_POLICE=police, **FONTS)
         r = subprocess.run([sys.executable, str(DIR / "smoky_helper.py")], env=env, capture_output=True, text=True, timeout=90)
         self.assertTrue((d / "h.png").is_file(), r.stderr[-1500:])
         return [l for l in r.stderr.splitlines() if l.startswith(DEFAUTS)]
