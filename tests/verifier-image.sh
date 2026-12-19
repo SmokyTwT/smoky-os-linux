@@ -86,8 +86,9 @@ else
   echo "  info  coins arrondis : effet non compilé pour ce KWin (fenêtres non arrondies)"
 fi
 check "barre façon maquette (centre, mesures)" bash -c 'test -x /usr/libexec/smoky/stats && test -x /usr/libexec/smoky/centre && test -s /usr/share/plasma/plasmoids/org.smoky.centre/contents/ui/main.qml && test -s /usr/share/smoky/barre/smoky.png'
-check "barre du haut identique à la maquette (script v2, son dans le centre)" bash -c 'test -s /usr/share/plasma/shells/org.kde.plasma.desktop/contents/updates/smoky-zzzz-barre-maquette-v2.js && grep -q "centre son" /usr/libexec/smoky/centre'
-check "barre du haut (logo smoky, menu au dock)" bash -c 'grep -q Unbounded /usr/share/plasma/plasmoids/org.smoky.logo/contents/ui/main.qml && test -s /usr/share/plasma/shells/org.kde.plasma.desktop/contents/updates/smoky-zzz-barre-chrome.js'
+check "barre du haut identique à la maquette (script unique, son dans le centre)" bash -c 'grep -q "AppletOrder" /usr/share/plasma/shells/org.kde.plasma.desktop/contents/updates/smoky-zzzzzz-zone-v4.js && grep -q "centre son" /usr/libexec/smoky/centre'
+check "barre du haut (logo smoky, menu au dock)" bash -c 'grep -q Unbounded /usr/share/plasma/plasmoids/org.smoky.logo/contents/ui/main.qml && grep -q "start-here" /usr/share/plasma/shells/org.kde.plasma.desktop/contents/updates/smoky-zzzzzz-zone-v4.js'
+check "barre : un seul script (plus d'empilement smoky-z*.js)" bash -c 'test "$(ls /usr/share/plasma/shells/org.kde.plasma.desktop/contents/updates/smoky-z*.js | wc -l)" = 1'
 check "icônes du dock comme la maquette (tuile, trait #EDEDF0)" bash -c 'for n in smoky-notes smoky-planner smoky-budget smoky-campus smoky-fichiers firefox utilities-terminal systemsettings start-here; do grep -q "#EDEDF0" /usr/share/icons/Smoky/apps/scalable/$n.svg || exit 1; done'
 check "mesures sans réveiller le GPU"          bash -c 'XDG_RUNTIME_DIR=$(mktemp -d) /usr/libexec/smoky/stats | python3 -c "import json,sys; d=json.load(sys.stdin); assert \"gpu\" not in d"'
 check "centre de contrôle : état lisible"      bash -c '/usr/libexec/smoky/centre etat | python3 -c "import json,sys; d=json.load(sys.stdin); assert set(d) >= {\"wifi\",\"bt\",\"screen\",\"brightness\"}"'

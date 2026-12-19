@@ -1,5 +1,12 @@
 [
   {
+    "version": "0.92",
+    "points": [
+      "La barre du haut et le dock d'un nouveau compte sont réglés par un seul script au lieu de quatre empilés ; résultat identique.",
+      "Ton compte n'est pas touché : la barre et le dock restent comme tu les as."
+    ]
+  },
+  {
     "version": "0.91",
     "points": [
       "Sur batterie en SILENT, le flou et le contraste derrière les panneaux se coupent vraiment pour ménager le GPU ; ils reviennent sur secteur.",

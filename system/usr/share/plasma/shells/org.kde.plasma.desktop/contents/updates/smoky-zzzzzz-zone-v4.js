@@ -1,37 +1,117 @@
-// SMOKY OS v0.85 (v4) : zone de notification de la barre du haut réduite au Wi-Fi, comme la maquette, une fois par utilisateur.
-// Z13, 18 déc. : Plasma range désormais la zone DANS la barre (le widget systemtray est lui-même le conteneur,
-// [Containments][25][Applets][30]) ; il n'y a plus de SystrayContainmentId, donc le script v2 n'avait rien écrit.
-// Ici : ancien emplacement s'il existe, sinon le widget lui-même (son groupe General = celui que lit la zone).
-// v4 (18 déc.) : KDE Connect s'affiche en icône d'application sous l'identifiant « kdeconnectd », pas sous
-// celui du widget : on cache les deux. Relancé une fois pour les comptes où la v3 est déjà passée.
-// Messages : journalctl --user -b | grep "SMOKY zone"
+// SMOKY OS v0.92 : barre du haut et dock dans leur état final, en UN seul script (une fois par utilisateur).
+// Remplace les 4 scripts empilés depuis la v0.19 (zz-maquette, zzz-barre-chrome, zzzz-barre-maquette-v2, et
+// l'ancien contenu de ce fichier, zone v4), qui se succédaient et se réécrivaient les uns les autres.
+// Le NOM de ce fichier est gardé exprès : Plasma retient les scripts déjà passés par leur chemin ; un compte où
+// la v4 est passée (le Z13) ne le relance donc pas, et sa barre n'est pas touchée. Seul un nouveau compte l'exécute,
+// après smoky-disposition.js (ordre alphabétique) ; le résultat est identique aux 4 anciens (test tests/barre).
+//   barre : smoky · menu de l'appli · (espace) · [widgets de l'utilisateur] · pastille · zone (Wi-Fi seul) · date · centre
+//           38 px ; ancien bouton carré du menu retiré ; date « jeu. 3 déc. 01:42 » en Inter 13 px, poids 500.
+//   zone  : Plasma récent la range DANS la barre (le widget systemtray est le conteneur) ; ancien Plasma :
+//           conteneur séparé (SystrayContainmentId). KDE Connect se montre aussi sous « kdeconnectd » : caché.
+//   dock  : menu des applications (« s ») en premier ; Notes, Planner, Budget, Campus, Fichiers, Navigateur,
+//           Terminal, Paramètres ; épingles de l'utilisateur gardées à la suite, Dolphin retiré.
+// Messages : journalctl --user -b | grep SMOKY
 (function () {
-    var VISIBLES = ["org.kde.plasma.networkmanagement"];
-    var CACHEES = ["org.kde.plasma.battery", "org.kde.plasma.volume", "org.kde.plasma.brightness",
+    var BARRE = ["org.smoky.logo", "org.kde.plasma.appmenu", "org.kde.plasma.panelspacer",
+                 "org.smoky.mode", "org.kde.plasma.systemtray", "org.kde.plasma.digitalclock", "org.smoky.centre"];
+    var DOCK = ["smoky-notes", "smoky-planner", "smoky-budget", "smoky-campus", "smoky-fichiers",
+                "org.mozilla.firefox", "org.kde.konsole", "systemsettings"];
+    var ZONE_VISIBLES = ["org.kde.plasma.networkmanagement"];
+    var ZONE_CACHEES = ["org.kde.plasma.battery", "org.kde.plasma.volume", "org.kde.plasma.brightness",
         "org.kde.plasma.bluetooth", "org.kde.plasma.clipboard", "org.kde.plasma.notifications",
         "org.kde.plasma.devicenotifier", "org.kde.plasma.mediacontroller", "org.kde.plasma.keyboardlayout",
         "org.kde.plasma.keyboardindicator", "org.kde.plasma.manage-inputmethod", "org.kde.kscreen",
         "org.kde.plasma.printmanager", "org.kde.plasma.weather", "org.kde.kdeconnect", "org.kde.plasma.cameraindicator",
         "org.kde.plasma.vault", "kdeconnectd", "KDE Connect Indicator"];
-    function ecrire(cible) {
-        cible.currentConfigGroup = ["General"];
-        cible.writeConfig("shownItems", VISIBLES);
-        cible.writeConfig("hiddenItems", CACHEES);
-        cible.writeConfig("showAllItems", false);
+
+    function find(p, type) {
+        var ws = p.widgets();
+        for (var i = 0; i < ws.length; i++) if (ws[i].type === type) return ws[i];
+        return null;
     }
-    var ps = panels(), n = 0;
+    function liste(w, cle) {
+        return String(w.readConfig(cle, "")).split(",").filter(function (x) { return x !== ""; });
+    }
+
+    var ps = panels(), top = null, dock = null;
     for (var i = 0; i < ps.length; i++) {
-        if (ps[i].location !== "top") continue;
-        var ws = ps[i].widgets();
-        for (var j = 0; j < ws.length; j++) {
-            if (ws[j].type !== "org.kde.plasma.systemtray") continue;
-            var ancien = null, id = ws[j].readConfig("SystrayContainmentId");
-            if (!id) { ws[j].currentConfigGroup = ["General"]; id = ws[j].readConfig("SystrayContainmentId"); }
-            if (id) ancien = desktopById(id);
-            ecrire(ancien || ws[j]);
-            print("SMOKY zone v4 : zone de notification réduite au Wi-Fi (" + (ancien ? "conteneur " + id : "dans la barre") + ")");
-            n++;
-        }
+        if (ps[i].location === "top") top = ps[i];
+        if (find(ps[i], "org.kde.plasma.icontasks")) dock = ps[i];
     }
-    if (!n) print("SMOKY zone v4 : pas de zone de notification dans la barre du haut");
+
+    // 1. dock : menu des applications en premier, applis SMOKY dans l'ordre de la maquette
+    if (dock) {
+        var taches = find(dock, "org.kde.plasma.icontasks");
+        taches.currentConfigGroup = ["General"];
+        var cur = liste(taches, "launchers");
+        var lanceurs = DOCK.map(function (n) { return "applications:" + n + ".desktop"; });
+        for (var j = 0; j < cur.length; j++) {
+            if (lanceurs.indexOf(cur[j]) < 0 && cur[j].indexOf("org.kde.dolphin") < 0) lanceurs.push(cur[j]);
+        }
+        taches.writeConfig("launchers", lanceurs);
+
+        var menu = find(dock, "org.kde.plasma.kickoff") || dock.addWidget("org.kde.plasma.kickoff");
+        if (menu) {
+            menu.currentConfigGroup = ["General"];
+            menu.writeConfig("icon", "start-here");
+            var ordreDock = [menu.id], wd = dock.widgets();
+            for (var m = 0; m < wd.length; m++) if (wd[m].id !== menu.id) ordreDock.push(wd[m].id);
+            dock.currentConfigGroup = ["General"];
+            dock.writeConfig("AppletOrder", ordreDock.join(";"));
+        }
+        print("SMOKY barre : dock réordonné, menu des applications en premier");
+    } else {
+        print("SMOKY barre : dock introuvable, laissé tel quel");
+    }
+
+    if (!top) { print("SMOKY barre : barre du haut introuvable"); return; }
+
+    // 2. barre du haut : widgets de la maquette, dans l'ordre, ceux de l'utilisateur gardés avant la pastille
+    try { top.height = 38; } catch (e) { }
+    var ancien = find(top, "org.kde.plasma.kickoff");
+    if (ancien) ancien.remove();
+    var w = {};
+    for (var k = 0; k < BARRE.length; k++) {
+        w[BARRE[k]] = find(top, BARRE[k]) || top.addWidget(BARRE[k]);
+        if (!w[BARRE[k]]) print("SMOKY barre : impossible d'ajouter " + BARRE[k]);
+    }
+    var ids = [], tous = top.widgets(), connus = {};
+    for (var a = 0; a < BARRE.length; a++) if (w[BARRE[a]]) connus[w[BARRE[a]].id] = true;
+    for (var b = 0; b < 3; b++) if (w[BARRE[b]]) ids.push(w[BARRE[b]].id);
+    for (var c = 0; c < tous.length; c++) if (!connus[tous[c].id]) ids.push(tous[c].id);
+    for (var d = 3; d < BARRE.length; d++) if (w[BARRE[d]]) ids.push(w[BARRE[d]].id);
+    top.currentConfigGroup = ["General"];
+    top.writeConfig("AppletOrder", ids.join(";"));
+
+    // 3. date comme la maquette
+    var horloge = w["org.kde.plasma.digitalclock"];
+    if (horloge) {
+        horloge.currentConfigGroup = ["Appearance"];
+        horloge.writeConfig("showDate", true);
+        horloge.writeConfig("dateFormat", "custom");
+        horloge.writeConfig("customDateFormat", "ddd d MMM");
+        horloge.writeConfig("dateDisplayFormat", 1);          // à côté de l'heure
+        horloge.writeConfig("showSeconds", 0);
+        horloge.writeConfig("use24hFormat", 2);
+        horloge.writeConfig("autoFontAndSize", false);       // sinon Plasma grossit et met en gras
+        horloge.writeConfig("fontFamily", "Inter");
+        horloge.writeConfig("fontWeight", 500);
+        horloge.writeConfig("boldText", false);
+        horloge.writeConfig("fontSize", 10);                  // 10 pt ≈ 13 px à l'échelle 1,25
+    }
+
+    // 4. zone de notification réduite au Wi-Fi (son, luminosité, Bluetooth sont dans le centre de contrôle)
+    var zone = w["org.kde.plasma.systemtray"];
+    if (zone) {
+        var conteneur = null, id = zone.readConfig("SystrayContainmentId");
+        if (!id) { zone.currentConfigGroup = ["General"]; id = zone.readConfig("SystrayContainmentId"); }
+        if (id) conteneur = desktopById(id);
+        var cible = conteneur || zone;
+        cible.currentConfigGroup = ["General"];
+        cible.writeConfig("shownItems", ZONE_VISIBLES);
+        cible.writeConfig("hiddenItems", ZONE_CACHEES);
+        cible.writeConfig("showAllItems", false);
+        print("SMOKY barre : zone de notification réduite au Wi-Fi (" + (conteneur ? "conteneur " + id : "dans la barre") + ")");
+    }
+    print("SMOKY barre : barre du haut comme la maquette (" + ids.length + " widgets)");
 })();

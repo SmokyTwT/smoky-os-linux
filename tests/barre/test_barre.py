@@ -7,9 +7,9 @@ from pathlib import Path
 
 ICI = Path(__file__).resolve().parent
 ROOT = ICI.parents[1]
-_S = ROOT / "system/usr/share/plasma/shells/org.kde.plasma.desktop/contents/updates/smoky-zzzz-barre-maquette-v2.js"
+_S = ROOT / "system/usr/share/plasma/shells/org.kde.plasma.desktop/contents/updates/smoky-zzzzzz-zone-v4.js"
 SCRIPT = os.environ.get("SMOKY_BARRE_SCRIPT") or (str(_S) if _S.exists() else
-         "/usr/share/plasma/shells/org.kde.plasma.desktop/contents/updates/smoky-zzzz-barre-maquette-v2.js")
+         "/usr/share/plasma/shells/org.kde.plasma.desktop/contents/updates/smoky-zzzzzz-zone-v4.js")
 
 
 @unittest.skipUnless(shutil.which("node"), "node absent")

@@ -1,5 +1,6 @@
 // Faux moteur de script Plasma (panels, widgets, config) pour tester les scripts « updates » de SMOKY.
-// Entrée : JSON de l'état (argv[2]) ; script (argv[3]) ; sortie : état final en JSON.
+// Entrée : JSON de l'état (argv[2]) ; un ou plusieurs scripts (argv[3]…), exécutés dans l'ordre ;
+// sortie : état final en JSON.
 const fs = require("fs");
 const etat = JSON.parse(fs.readFileSync(process.argv[2], "utf8"));
 let nextId = 100;
@@ -31,7 +32,7 @@ for (const p of ps) for (const w of p._w) if (w.type === "org.kde.plasma.systemt
 global.panels = () => ps;
 global.desktopById = id => conteneurs[id] || null;
 global.print = m => console.error(m);
-eval(fs.readFileSync(process.argv[3], "utf8"));
+for (const s of process.argv.slice(3)) eval(fs.readFileSync(s, "utf8"));
 const out = ps.map(p => ({ location: p.location, height: p.height, order: (p.conf.General || {}).AppletOrder,
     widgets: p.widgets().map(w => ({ id: w.id, type: w.type, conf: w.conf,
         // Plasma récent (zoneDansLaBarre) : la zone est le widget lui-même, ses réglages sont les siens

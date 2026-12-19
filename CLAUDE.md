@@ -182,6 +182,6 @@ Source de vérité : `system/usr/lib/smoky-ui/qml/Smoky/Theme.qml` (Notes la rel
    dans `system/usr/bin/smoky-epic` (avec un test).
 4. **Ventilateurs** : mesurer les nouvelles courbes à charge stable (`smoky-chaleur` en SECTEUR, 3× la fenêtre PL1)
    et ajuster si le processeur se bride encore ; demander à Smoky si le bruit est acceptable en cours.
-5. Garder les anciens scripts Plasma de la barre (Smoky a choisi de ne pas les supprimer).
+5. Barre : v0.92, les 4 scripts `smoky-z*.js` sont fusionnés en un seul, gardé sous le nom `smoky-zzzzzz-zone-v4.js` (déjà passé sur les comptes existants, donc pas relancé) ; les anciens sont figés dans `tests/barre/anciens/` pour le test d'équivalence. Pour réappliquer la barre un jour : nouveau nom de script.
 
 Commence par lire `README.md`, ce fichier, `git log --oneline -30`, puis demande à Smoky le dernier rapport diag.

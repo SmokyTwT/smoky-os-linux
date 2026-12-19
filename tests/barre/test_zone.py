@@ -1,4 +1,4 @@
-"""Script « zone v3 » (zone de notification réduite au Wi-Fi) sur le faux Plasma (node).
+"""Zone de notification du script unique de la barre (ex « zone v3/v4 ») (zone de notification réduite au Wi-Fi) sur le faux Plasma (node).
 Cas du Z13 le 18 déc. : la zone est rangée dans la barre, sans conteneur séparé.
     python3 -m unittest discover -s tests/barre
 """
@@ -53,9 +53,12 @@ class ZoneV3(unittest.TestCase):
         out, _ = self.lancer(barre(True))
         self.assertNotIn("General", out[1]["widgets"][0]["tray"])
 
-    def test_sans_zone(self):
-        out, log = self.lancer({"panels": [{"location": "top", "widgets": [{"type": "org.smoky.logo", "id": 1}]}]})
-        self.assertIn("pas de zone", log)
+    def test_sans_zone_elle_est_remise_et_reduite(self):
+        # v0.92 (script unique) : comme l'ancien script v2, la zone manquante est remise dans la barre, puis réduite
+        out, log = self.lancer({"zoneDansLaBarre": True,
+                                "panels": [{"location": "top", "widgets": [{"type": "org.smoky.logo", "id": 1}]}]})
+        self.verifier(self.zone(out))
+        self.assertIn("dans la barre", log)
 
 
 if __name__ == "__main__":
