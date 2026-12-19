@@ -348,9 +348,9 @@ ApplicationWindow {
                         spacing: 6
                         property int dueDays: 1
                         id: dueRow
-                        Chip { text: "−"; Layout.preferredWidth: 40; onClicked: dueRow.dueDays = Math.max(0, dueRow.dueDays - 1) }
+                        Chip { text: "−"; Layout.preferredWidth: Theme.touch; onClicked: dueRow.dueDays = Math.max(0, dueRow.dueDays - 1) }
                         Text { text: "pour " + planner.dueLabel(dueRow.dueDays); color: win.dim; font.pixelSize: 13; Layout.fillWidth: true; horizontalAlignment: Text.AlignHCenter }
-                        Chip { text: "+"; Layout.preferredWidth: 40; onClicked: dueRow.dueDays += 1 }
+                        Chip { text: "+"; Layout.preferredWidth: Theme.touch; onClicked: dueRow.dueDays += 1 }
                         Chip {
                             id: hwAdd; text: "Ajouter"; active: true
                             onClicked: { planner.addHomework(hwTitle.text, "", planner.dueIn(dueRow.dueDays)); hwTitle.text = "" }

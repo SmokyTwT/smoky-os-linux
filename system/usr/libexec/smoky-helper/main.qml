@@ -51,14 +51,17 @@ ApplicationWindow {
     }
 
     // Boutons segmentés (un seul choix actif)
-    component Segmented: RowLayout {
+    // Fenêtre étroite (400 px, demi-écran) : 4 choix passent sur 2 lignes de 2 plutôt que de couper
+    // « performances » ou « Silencieux » (audit v0.93) ; au-delà de 104 px par bouton, une seule ligne.
+    component Segmented: GridLayout {
         id: seg
         property var options: []        // [{key, label, sub, enabled}]
         property string current: ""
         property bool needsDaemon: true   // false : marche même si smokyd ne répond pas (police, écran)
         signal picked(string key)
         Layout.fillWidth: true
-        spacing: 8
+        columns: options.length > 2 && width < options.length * 104 ? 2 : Math.max(1, options.length)
+        columnSpacing: 8; rowSpacing: 8
         Repeater {
             model: seg.options
             delegate: Button {
@@ -66,7 +69,11 @@ ApplicationWindow {
                 required property var modelData
                 readonly property bool active: modelData.key === seg.current
                 Layout.fillWidth: true
-                Layout.preferredHeight: modelData.sub ? 58 : 44
+                Layout.preferredWidth: 1                 // largeurs égales, quel que soit le libellé
+                // le texte passe à la ligne au lieu de sortir du bouton (audit v0.93 : « branché en
+                // permanence » débordait à 400 px) ; le bouton grandit alors en hauteur
+                Layout.preferredHeight: Math.max(modelData.sub ? 58 : Theme.touch, implicitContentHeight + 16)
+                leftPadding: 8; rightPadding: 8
                 enabled: modelData.enabled !== false && (win.online || !seg.needsDaemon)
                 onClicked: seg.picked(modelData.key)
                 Accessible.name: modelData.label
@@ -78,20 +85,27 @@ ApplicationWindow {
                     border.color: b.active ? win.accent : Theme.strokeStrong
                     Behavior on color { ColorAnimation { duration: 180 } }
                 }
-                contentItem: Column {
-                    spacing: 2
-                    anchors.centerIn: parent
-                    Text {
-                        anchors.horizontalCenter: parent.horizontalCenter
-                        text: b.modelData.label
-                        color: b.enabled ? win.ink : Theme.faint
-                        font.pixelSize: 14; font.weight: b.active ? Font.DemiBold : Font.Normal
-                    }
-                    Text {
-                        visible: !!b.modelData.sub
-                        anchors.horizontalCenter: parent.horizontalCenter
-                        text: b.modelData.sub || ""
-                        color: b.enabled ? win.dim : Theme.faint; font.pixelSize: 12
+                contentItem: Item {
+                    implicitHeight: textes.implicitHeight
+                    Column {
+                        id: textes
+                        width: parent.width
+                        anchors.verticalCenter: parent.verticalCenter
+                        spacing: 2
+                        Text {
+                            width: parent.width; horizontalAlignment: Text.AlignHCenter
+                            wrapMode: Text.WordWrap; maximumLineCount: 2
+                            text: b.modelData.label
+                            color: b.enabled ? win.ink : Theme.faint
+                            font.pixelSize: 14; font.weight: b.active ? Font.DemiBold : Font.Normal
+                        }
+                        Text {
+                            visible: !!b.modelData.sub
+                            width: parent.width; horizontalAlignment: Text.AlignHCenter
+                            wrapMode: Text.WordWrap; maximumLineCount: 2
+                            text: b.modelData.sub || ""
+                            color: b.enabled ? win.dim : Theme.faint; font.pixelSize: 12
+                        }
                     }
                 }
             }
@@ -286,10 +300,17 @@ ApplicationWindow {
                             color: win.accent; font.pixelSize: 12
                         }
                         Button {
-                            text: "Redémarrer"
+                            id: rebootBtn
+                            Layout.preferredHeight: Theme.touch          // était 89 × 28 px : trop petit au doigt
+                            Layout.minimumWidth: Theme.touch
+                            leftPadding: 14; rightPadding: 14
                             onClicked: helper.reboot()
-                            background: Rectangle { radius: Theme.radiusSm; color: Theme.hover; border.color: win.accent }
-                            contentItem: Text { text: "Redémarrer"; color: win.ink; font.pixelSize: 13; horizontalAlignment: Text.AlignHCenter }
+                            Accessible.name: "Redémarrer"
+                            background: Rectangle { radius: Theme.radiusMd; color: rebootBtn.hovered ? Theme.hover : Theme.raised; border.color: win.accent }
+                            contentItem: Text {
+                                text: "Redémarrer"; color: win.ink; font.pixelSize: 14
+                                horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter
+                            }
                         }
                     }
                     Text {
@@ -342,7 +363,7 @@ ApplicationWindow {
                     Segmented {
                         current: String(win.hp.charge_limit || 100)
                         options: [
-                            { key: "60", label: "60 %", sub: "branché en permanence" },
+                            { key: "60", label: "60 %", sub: "toujours branché" },
                             { key: "80", label: "80 %", sub: "recommandé" },
                             { key: "100", label: "100 %", sub: "avant un départ" }
                         ]

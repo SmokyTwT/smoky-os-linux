@@ -473,5 +473,6 @@ fi
 if grep -q "qml.*Error\|TypeError\|ReferenceError" "$tmp/log"; then ko "QML sans erreur"; grep -m5 "Error" "$tmp/log"; else ok "QML sans erreur"; fi
 rm -rf "$tmp"
 
+check "v0.93 : bilan Budget sur 2 colonnes, boutons de Helper sans débordement" bash -c 'grep -q tuileBilan /usr/lib/smoky-budget/smoky_budget/main.qml && grep -q "options.length \* 104" /usr/libexec/smoky-helper/main.qml && grep -q "déborde :" /usr/libexec/smoky-helper/smoky_helper.py'
 if [[ $echec -eq 0 ]]; then echo "RÉSULTAT : image valide"; else echo "RÉSULTAT : image REFUSÉE"; fi
 exit $echec

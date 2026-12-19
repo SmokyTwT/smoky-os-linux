@@ -36,7 +36,6 @@ ApplicationWindow {
                 text: modelData.name
                 active: picker.current === modelData.name
                 accent: modelData.color
-                implicitHeight: 36
                 onClicked: picker.current = modelData.name
             }
         }
@@ -132,9 +131,11 @@ ApplicationWindow {
                         value: budget.summary.usedRatio          // > 1 : dépassé, teinte braise
                         Accessible.name: "Part du budget utilisée"
                     }
-                    RowLayout {
+                    // 2 tuiles par ligne, Solde en pleine largeur : à 3 de front, un montant à 4 chiffres
+                    // (« 1 940,75 € ») était coupé en « 1 94… » même à 1180 px (audit v0.93)
+                    GridLayout {
                         Layout.fillWidth: true; Layout.topMargin: 6
-                        spacing: 10
+                        columns: 2; columnSpacing: 10; rowSpacing: 10
                         Repeater {
                             model: [
                                 { label: "Revenus", value: budget.summary.income, color: win.mint },
@@ -143,6 +144,9 @@ ApplicationWindow {
                             ]
                             delegate: StatTile {
                                 required property var modelData
+                                required property int index
+                                objectName: "tuileBilan"
+                                Layout.columnSpan: index === 2 ? 2 : 1
                                 Layout.fillWidth: true; Layout.preferredWidth: 10
                                 label: modelData.label; value: modelData.value; valueColor: modelData.color
                             }
@@ -290,7 +294,7 @@ ApplicationWindow {
                                     Rectangle { width: 4; height: 28; radius: 2; color: modelData.color }
                                     Column {
                                         Layout.fillWidth: true
-                                        Text { width: parent.width; text: modelData.label + (modelData.fixed ? "  ·  fixe" : ""); color: win.ink; font.pixelSize: 14; elide: Text.ElideRight }
+                                        Text { objectName: "libelleLibre"; width: parent.width; text: modelData.label + (modelData.fixed ? "  ·  fixe" : ""); color: win.ink; font.pixelSize: 14; elide: Text.ElideRight }
                                         Text { width: parent.width; text: modelData.category; color: Theme.faint; font.pixelSize: 12; elide: Text.ElideRight }
                                     }
                                     Text {
@@ -353,7 +357,7 @@ ApplicationWindow {
                             Rectangle { width: 4; height: 30; radius: 2; color: modelData.color }
                             Column {
                                 Layout.fillWidth: true
-                                Text { width: parent.width; text: modelData.label; color: win.ink; font.pixelSize: 14; elide: Text.ElideRight }
+                                Text { objectName: "libelleLibre"; width: parent.width; text: modelData.label; color: win.ink; font.pixelSize: 14; elide: Text.ElideRight }
                                 Text { text: "le " + modelData.day + " · " + modelData.category; color: Theme.faint; font.pixelSize: 12 }
                             }
                             Text {
@@ -377,7 +381,7 @@ ApplicationWindow {
         }
 
         Glass {
-            Layout.preferredWidth: 420
+            Layout.preferredWidth: win.narrow ? 340 : 420          // 770 px : la liste des fixes garde ≈ 380 px (audit v0.93)
             Layout.fillHeight: true
             ColumnLayout {
                 anchors.fill: parent; anchors.margins: 18
@@ -389,9 +393,9 @@ ApplicationWindow {
                     Layout.fillWidth: true; spacing: 10
                     Field { id: ramount; Layout.fillWidth: true; placeholderText: "0,00 €"; inputMethodHints: Qt.ImhFormattedNumbersOnly }
                     Text { text: "le"; color: win.dim; font.pixelSize: 14 }
-                    Chip { text: "−"; Layout.preferredWidth: 40; onClicked: rday.value = Math.max(1, rday.value - 1) }
+                    Chip { text: "−"; Layout.preferredWidth: Theme.touch; onClicked: rday.value = Math.max(1, rday.value - 1) }
                     Text { id: rday; property int value: 5; text: value; color: win.ink; font.pixelSize: 18; font.weight: Font.DemiBold; horizontalAlignment: Text.AlignHCenter; Layout.preferredWidth: 30 }
-                    Chip { text: "+"; Layout.preferredWidth: 40; onClicked: rday.value = Math.min(28, rday.value + 1) }
+                    Chip { text: "+"; Layout.preferredWidth: Theme.touch; onClicked: rday.value = Math.min(28, rday.value + 1) }
                 }
                 CategoryPicker {
                     id: rcat

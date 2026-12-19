@@ -3,6 +3,8 @@
 Système d'exploitation personnel pour **ASUS ROG Flow Z13 (GZ301ZE)** et **XG Mobile RTX 3080 (GC31S)**.
 Image Fedora atomique (bootc) avec KDE Plasma / KWin, pilote NVIDIA et SMOKY Helper.
 
+> Version 0.93 : textes tronqués et cibles tactiles (audit d'ergonomie) : tuiles du bilan de Budget sur 2 colonnes (montants entiers), boutons segmentés de Helper qui passent à la ligne ou sur 2 rangées, « Redémarrer », puces et boutons − / + à 44 px. Nouveaux tests : Budget avec des montants réels, fenêtre Helper à 400/460/770 px (SILENT et BEAST, deux polices), cibles en largeur.
+
 > Version 0.92 : les 4 scripts Plasma empilés de la barre (`smoky-z*.js`) sont fusionnés en un seul, sous le nom du dernier (les comptes existants ne le relancent pas) ; un test vérifie que la barre et le dock obtenus sont identiques à ceux des 4 anciens enchaînés.
 
 > Version 0.91 : smoky-notify trouve KWin (Fedora n'a que « qdbus-qt6 », il cherchait « qdbus6 ») : le flou et le contraste derrière les panneaux sont de nouveau coupés en SILENT sur batterie et rétablis sur secteur. Le faux message « KWin injoignable » disparaît.

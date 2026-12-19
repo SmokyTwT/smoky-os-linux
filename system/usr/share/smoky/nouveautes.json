@@ -1,5 +1,13 @@
 [
   {
+    "version": "0.93",
+    "points": [
+      "Budget : les montants Revenus, Dépenses et Solde ne sont plus coupés (« 1 49… ») ; le Solde prend toute la largeur.",
+      "Helper : en fenêtre étroite, les choix passent sur deux lignes au lieu de déborder ; « Redémarrer » fait 44 px de haut.",
+      "Budget et Planner : puces de catégorie et boutons − / + à 44 px, plus faciles à toucher au doigt."
+    ]
+  },
+  {
     "version": "0.92",
     "points": [
       "La barre du haut et le dock d'un nouveau compte sont réglés par un seul script au lieu de quatre empilés ; résultat identique.",

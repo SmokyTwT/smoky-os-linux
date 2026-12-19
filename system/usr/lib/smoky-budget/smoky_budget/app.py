@@ -269,9 +269,19 @@ def main():
         from PySide6.QtQuick import QQuickItem
 
         def tronques(root):
-            # textes coupés par « … » et visibles : une puce ou un bouton trop étroit pour son texte
-            for it in root.findChildren(QQuickItem):
-                if it.property("truncated") and it.isVisible() and it.property("text"):
+            # textes coupés par « … » et visibles : une puce ou un bouton trop étroit pour son texte.
+            # On parcourt l'arbre VISUEL (childItems) : les éléments créés par un Repeater (tuiles, lignes)
+            # n'ont pas forcément la fenêtre pour parent QObject, findChildren ne les voyait pas (v0.93).
+            # Les libellés saisis par l'utilisateur (objectName « libelleLibre ») ont le droit de s'élider.
+            def tous(item):
+                for c in item.childItems():
+                    yield c
+                    yield from tous(c)
+            fenetre = Shiboken.wrapInstance(Shiboken.getCppPointer(root)[0], QQuickWindow)
+            for it in tous(fenetre.contentItem()):
+                if it.objectName() == "libelleLibre" or not it.isVisible():
+                    continue
+                if it.property("truncated") and it.property("text"):
                     print("tronqué :", it.property("text"), file=sys.stderr)
 
         largeur = os.environ.get("SMOKY_BUDGET_WIDTH")
