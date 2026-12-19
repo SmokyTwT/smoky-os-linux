@@ -36,17 +36,33 @@ command -v rclone >/dev/null   # SMOKY NAS n'a pas de sens sans rclone
 # OmniRCM (github.com/DefenderOfHyrule/OmniRCM, GPL-3.0) : injecteur de payloads pour Nintendo Switch en mode RCM.
 # Binaire Linux x64 autonome publié par l'auteur ; la règle udev et le groupe sont fournis par SMOKY (le bouton
 # « Setup udev » de l'appli n'est donc pas nécessaire : il passerait par sudo pour écrire dans /etc).
+# Sécurité (chaîne d'approvisionnement) : version ET empreinte SHA-256 figées, comme les coins arrondis. Un binaire
+# remplacé en amont (compte de l'auteur piraté, fichier republié) fait échouer la construction au lieu d'entrer
+# dans l'image signée. Empreinte relevée le 19 déc. 2026 sur la release v1.1.1. Nouvelle version : changer les
+# deux lignes ensemble (sha256sum du fichier téléchargé depuis la page de release de l'auteur).
+OMNIRCM_VERSION=1.1.1
+OMNIRCM_SHA256=66c6a0295db8525e8bee045e9a63467cddca297812cd1539de8b03acfe592d39
 mkdir -p /usr/lib/omnircm
 curl -fL --retry 3 --connect-timeout 30 -o /usr/lib/omnircm/OmniRCM \
-  https://github.com/DefenderOfHyrule/OmniRCM/releases/latest/download/OmniRCM-linux-x64
-[ "$(head -c 4 /usr/lib/omnircm/OmniRCM | od -An -c | tr -d ' ')" = "177ELF" ]   # pas une page d'erreur
+  "https://github.com/DefenderOfHyrule/OmniRCM/releases/download/v${OMNIRCM_VERSION}/OmniRCM-linux-x64"
+echo "${OMNIRCM_SHA256}  /usr/lib/omnircm/OmniRCM" | sha256sum -c -
 chmod 0755 /usr/lib/omnircm/OmniRCM
 ln -sf /usr/lib/omnircm/OmniRCM /usr/bin/omnircm
+# Empreintes gardées dans l'image : « sha256sum -c /usr/share/smoky/tiers.sha256 » les revérifie sur le PC.
+mkdir -p /usr/share/smoky
+echo "${OMNIRCM_SHA256}  /usr/lib/omnircm/OmniRCM" > /usr/share/smoky/tiers.sha256
 # Prism (github.com/FortoGraphy/prism-download-manager, MIT) : gestionnaire de téléchargements (connexions
 # multiples, reprise, torrents, vidéos via yt-dlp). RPM officiel de l'auteur, version fixée : une nouvelle
 # version passe par une nouvelle image (rollback possible), pas par l'auto-mise à jour de l'appli.
+# Sécurité : RPM installé hors dépôt (dnf ne contrôle aucune signature) et ses scripts d'installation tournent
+# en root pendant la construction → empreinte SHA-256 figée (relevée le 19 déc. 2026), vérifiée AVANT dnf.
 PRISM_VERSION=1.3.4
-dnf5 -y install "https://github.com/FortoGraphy/prism-download-manager/releases/download/v${PRISM_VERSION}/Prism-${PRISM_VERSION}-1.x86_64.rpm"
+PRISM_SHA256=238d47da3f0513f08914ebe55afdb8c51789953e68de6b380e9f14a4fcc41387
+curl -fL --retry 3 --connect-timeout 30 -o /tmp/prism.rpm \
+  "https://github.com/FortoGraphy/prism-download-manager/releases/download/v${PRISM_VERSION}/Prism-${PRISM_VERSION}-1.x86_64.rpm"
+echo "${PRISM_SHA256}  /tmp/prism.rpm" | sha256sum -c -
+dnf5 -y install /tmp/prism.rpm
+rm -f /tmp/prism.rpm
 command -v prism >/dev/null
 # udev-hid-bpf : charge les correctifs HID-BPF (clavier Inateck KB01105 au descripteur coupé)
 dnf5 -y install udev-hid-bpf
@@ -99,7 +115,7 @@ systemctl enable smoky-applis.timer      # lance smoky-applis.service 2 min apr�
 #    ID=fedora est gardé exprès : les outils de Fedora en dépendent.
 sed -i \
   -e 's/^NAME=.*/NAME="SMOKY OS"/' \
-  -e "s/^PRETTY_NAME=.*/PRETTY_NAME=\"SMOKY OS 0.94 (Fedora ${FEDORA})\"/" \
+  -e "s/^PRETTY_NAME=.*/PRETTY_NAME=\"SMOKY OS 0.95 (Fedora ${FEDORA})\"/" \
   -e '/^VARIANT=/d' -e '/^VARIANT_ID=/d' \
   /usr/lib/os-release
 {

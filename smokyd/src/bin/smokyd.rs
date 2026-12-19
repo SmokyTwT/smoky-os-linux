@@ -14,7 +14,7 @@ use smokyd::asus::{self, FanPreset, GpuMode};
 use smokyd::settings::{Settings, SETTINGS_FILE};
 use smokyd::*;
 use std::fs;
-use std::io::{BufRead, BufReader, Write};
+use std::io::Write;
 use std::os::unix::fs::PermissionsExt;
 use std::os::unix::net::UnixListener;
 use std::path::{Path, PathBuf};
@@ -250,10 +250,11 @@ fn serve(sock: PathBuf, root: PathBuf, shared: Arc<Mutex<Shared>>, wake: Arc<Ato
     }
     for conn in listener.incoming() {
         let Ok(mut stream) = conn else { continue };
-        let _ = stream.set_read_timeout(Some(Duration::from_secs(2)));
-        let mut line = String::new();
-        if BufReader::new(&stream).read_line(&mut line).is_ok() && !line.trim().is_empty() {
+        // Une commande de 256 octets au plus, reçue en 2 s au total (audit v0.95 : un client au
+        // compte-gouttes bloquait le socket et faisait grossir la mémoire du démon).
+        if let Some(line) = smokyd::socket::lire_requete(&stream, smokyd::socket::TAILLE_MAX, smokyd::socket::DELAI) {
             let reply = handle(&line, &root, &shared, &wake);
+            let _ = stream.set_write_timeout(Some(Duration::from_secs(2)));
             let _ = writeln!(stream, "{}", reply);
         }
     }

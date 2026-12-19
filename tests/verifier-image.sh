@@ -120,6 +120,7 @@ check "SMOKY NAS installé (rclone, trousseau)" bash -c 'test -x /usr/bin/smoky-
 check "Claude Code (lanceur, install. officielle)" bash -c 'test -x /usr/bin/smoky-claude && grep -q "claude.ai/install.sh" /usr/bin/smoky-claude && test -s /usr/share/applications/smoky-claude.desktop'
 check "Epic : AppImage officielle (smoky-epic), Flatpak retiré" bash -c 'test -x /usr/bin/smoky-epic && grep -q "EpicGamesLauncher-x86_64.AppImage" /usr/bin/smoky-epic && test -f /usr/share/applications/smoky-epic.desktop && grep -q "com.epicgames.launcher; do" /usr/libexec/smoky/applis && systemctl is-enabled smoky-applis.timer | grep -q enabled'
 check "OmniRCM installé (binaire Linux, règle udev, groupe, icône)" bash -c 'test -x /usr/lib/omnircm/OmniRCM && test -L /usr/bin/omnircm && grep -q "nintendo_switch" /etc/udev/rules.d/70-switch.rules && grep -q uaccess /etc/udev/rules.d/70-switch.rules && getent group nintendo_switch >/dev/null && test -f /usr/share/applications/smoky-omnircm.desktop && test -f /usr/share/icons/Smoky/apps/scalable/smoky-omnircm.svg'
+check "OmniRCM : empreinte SHA-256 figée vérifiée (tiers.sha256)" bash -c 'grep -q " /usr/lib/omnircm/OmniRCM$" /usr/share/smoky/tiers.sha256 && sha256sum -c /usr/share/smoky/tiers.sha256'
 check "Prism installé (RPM officiel, icône de la maquette)" bash -c 'command -v prism >/dev/null && test -f /usr/share/applications/Prism.desktop -o -n "$(grep -l "^Exec=prism" /usr/share/applications/*.desktop)" && grep -q "#EDEDF0" /usr/share/icons/Smoky/apps/scalable/prism.svg'
 check "FUSE pour les AppImage" bash -c 'rpm -q fuse-libs >/dev/null || rpm -q fuse3-libs >/dev/null'
 check "réglages du noyau pour Easy Anti-Cheat (Fortnite)" grep -q "lockdown=integrity" /usr/lib/bootc/kargs.d/20-smoky-anticheat.toml
@@ -475,5 +476,6 @@ rm -rf "$tmp"
 
 check "v0.93 : bilan Budget sur 2 colonnes, boutons de Helper sans débordement" bash -c 'grep -q tuileBilan /usr/lib/smoky-budget/smoky_budget/main.qml && grep -q "options.length \* 104" /usr/libexec/smoky-helper/main.qml && grep -q "déborde :" /usr/libexec/smoky-helper/smoky_helper.py'
 check "v0.94 : diag avec plantages suivis et journaux Epic masqués" bash -c 'grep -q "Plantages suivis" /usr/libexec/smoky/diag && grep -q "Epic Games et Fortnite" /usr/libexec/smoky/diag && grep -q "^masquer()" /usr/libexec/smoky/diag && bash -n /usr/libexec/smoky/diag'
+check "v0.95 : Campus vérifie l'hôte exact avant d'envoyer le jeton" grep -q "def meme_site" /usr/lib/smoky-campus/smoky_campus/moodle.py
 if [[ $echec -eq 0 ]]; then echo "RÉSULTAT : image valide"; else echo "RÉSULTAT : image REFUSÉE"; fi
 exit $echec

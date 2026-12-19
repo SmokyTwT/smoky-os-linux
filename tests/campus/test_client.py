@@ -72,6 +72,22 @@ class Client(unittest.TestCase):
         with self.assertRaises(md.MoodleError):
             m.download("https://ailleurs.example/x.pdf", dest)      # hors Moodle : refusé
 
+    def test_jeton_jamais_vers_un_site_qui_commence_pareil(self):
+        # Audit v0.95 : « url.startswith(site) » laissait passer https://moodle.univ.fr.evil.example/…
+        # et https://moodle.univ.fr@evil.example/… : le jeton serait parti chez un autre hôte.
+        m = md.Moodle("https://moodle.univ.fr", "JETON")
+        for piege in ("https://moodle.univ.fr.evil.example/pluginfile.php/1/x.pdf",
+                      "https://moodle.univ.fr@evil.example/pluginfile.php/1/x.pdf",
+                      "https://moodle.univ.fr:8443/pluginfile.php/1/x.pdf",
+                      "http://moodle.univ.fr/pluginfile.php/1/x.pdf"):
+            with self.subTest(url=piege), self.assertRaisesRegex(md.MoodleError, "hors de la Moodle"):
+                m.download(piege, Path(self.tmp.name) / "x.pdf")          # refusé AVANT toute connexion
+        m2 = md.Moodle("https://univ.fr/moodle", "JETON")
+        with self.assertRaisesRegex(md.MoodleError, "hors de la Moodle"):
+            m2.download("https://univ.fr/moodle-pirate/pluginfile.php/1/x.pdf", Path(self.tmp.name) / "x.pdf")
+        self.assertTrue(m2.meme_site("https://univ.fr/moodle/pluginfile.php/1/x.pdf"))
+        self.assertTrue(m.meme_site("https://MOODLE.univ.fr/webservice/pluginfile.php/1/x.pdf"))
+
     def test_jeton_refuse(self):
         m = md.Moodle(self.url, "mauvais")
         with self.assertRaises(md.AuthError):

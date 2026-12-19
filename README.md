@@ -3,6 +3,8 @@
 Système d'exploitation personnel pour **ASUS ROG Flow Z13 (GZ301ZE)** et **XG Mobile RTX 3080 (GC31S)**.
 Image Fedora atomique (bootc) avec KDE Plasma / KWin, pilote NVIDIA et SMOKY Helper.
 
+> Version 0.95 : audit de sécurité. Binaires tiers (OmniRCM v1.1.1, Prism 1.3.4) figés par version et empreinte SHA-256 vérifiée avant installation (empreintes dans /usr/share/smoky/tiers.sha256) ; socket de smokyd : 256 octets et 2 s au plus par commande (un client au compte-gouttes le bloquait) ; Campus compare schéma, hôte, port et chemin avant d'envoyer le jeton.
+
 > Version 0.94 : le diag gagne deux rubriques en lecture seule pour mesurer avant de corriger : « Plantages suivis » (pile du fil fautif, moment dans le démarrage, unité de lancement et messages des 20 s d'avant pour les 5 programmes en signal 6) et « Epic Games et Fortnite » (erreurs des journaux Epic/EAC/Fortnite, bornées, jetons et mots de passe masqués).
 
 > Version 0.93 : textes tronqués et cibles tactiles (audit d'ergonomie) : tuiles du bilan de Budget sur 2 colonnes (montants entiers), boutons segmentés de Helper qui passent à la ligne ou sur 2 rangées, « Redémarrer », puces et boutons − / + à 44 px. Nouveaux tests : Budget avec des montants réels, fenêtre Helper à 400/460/770 px (SILENT et BEAST, deux polices), cibles en largeur.

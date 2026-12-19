@@ -1,5 +1,13 @@
 [
   {
+    "version": "0.95",
+    "points": [
+      "Sécurité : OmniRCM et Prism sont vérifiés par empreinte SHA-256 à la construction ; un fichier remplacé bloque l'image.",
+      "Le service SMOKY (root) refuse les commandes trop longues ou trop lentes : Helper ne peut plus être bloqué.",
+      "Campus n'envoie le jeton Moodle qu'à ta Moodle exacte, jamais à un site au nom qui commence pareil."
+    ]
+  },
+  {
     "version": "0.94",
     "points": [
       "Le rapport de diagnostic montre la pile d'appel et le moment des plantages « signal 6 » (gmenudbusmenuproxy, kaccess…).",

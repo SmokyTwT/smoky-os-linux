@@ -160,12 +160,27 @@ class Moodle:
     def grades(self, courseid, userid):
         return self.call("gradereport_user_get_grade_items", courseid=courseid, userid=userid).get("usergrades", [])
 
+    def meme_site(self, url: str) -> bool:
+        """Vrai si l'adresse est sur la Moodle elle-même : même schéma, même hôte, même port, sous son chemin.
+        Audit v0.95 : un simple « commence par » laissait partir le jeton vers moodle.univ.fr.evil.example
+        ou moodle.univ.fr@evil.example."""
+        try:
+            u, s = urllib.parse.urlsplit(url), urllib.parse.urlsplit(self.site)
+            if u.username or u.password or u.scheme != s.scheme or (u.hostname or "") != (s.hostname or ""):
+                return False
+            if u.port != s.port:
+                return False
+        except ValueError:                      # port illisible, adresse mal formée
+            return False
+        base = s.path.rstrip("/")
+        return u.path == base or u.path.startswith(base + "/")
+
     def download(self, fileurl: str, dest: Path) -> Path:
         """Télécharge un fichier de cours (jeton ajouté à l'adresse), écrit à côté puis renommé."""
+        if not self.meme_site(fileurl):
+            raise MoodleError("fichier hors de la Moodle : refusé")
         sep = "&" if "?" in fileurl else "?"
         url = f"{fileurl}{sep}token={urllib.parse.quote(self.token or '')}"
-        if not url.startswith(self.site):
-            raise MoodleError("fichier hors de la Moodle : refusé")
         req = urllib.request.Request(url, headers={"User-Agent": UA})
         dest.parent.mkdir(parents=True, exist_ok=True)
         tmp = dest.with_name(dest.name + ".part")
