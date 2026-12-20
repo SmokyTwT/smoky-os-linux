@@ -1,5 +1,11 @@
 [
   {
+    "version": "1.05",
+    "points": [
+      "Ménage terminé : la base de données inutilisée d'Akonadi (≈ 135 Mo) est retirée ; le Bluetooth et la documentation nécessaires restent."
+    ]
+  },
+  {
     "version": "1.04",
     "points": [
       "RTX 3050 Ti : en BEAST, la carte peut monter à 40 W au lieu de 35 W (le maximum prévu par NVIDIA), pour plus d'images par seconde.",

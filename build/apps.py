@@ -40,7 +40,7 @@ MENAGE = [
     (("qemu-user-static-aarch64",), "émulation de processeurs ARM : inutile sur ce PC"),
     (("NetworkManager-wwan", "ModemManager"), "modem 4G/5G : le Z13 n'en a pas (service lancé pour rien)"),
     (("akonadi-server-mysql", "mariadb-server", "mariadb-server-utils", "mariadb-backup", "mariadb-gssapi-server",
-      "mariadb", "mariadb-errmsg", "mariadb-common"),
+      "mariadb", "mariadb-errmsg", "mariadb-common", "mariadb-cracklib-password-check"),
      "serveur MariaDB (≈ 135 Mo) d'Akonadi, la base du courrier KDE : aucune appli SMOKY ne s'en sert"),
 ]
 
