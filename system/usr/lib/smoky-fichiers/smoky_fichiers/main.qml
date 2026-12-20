@@ -500,7 +500,8 @@ ApplicationWindow {
         property var drive: null
         readonly property bool here: path !== "" && files.path === path
         Layout.fillWidth: true
-        implicitHeight: 44
+        // 44 px au moins ; plus haute si le détail d'un disque passe à la ligne
+        implicitHeight: Math.max(44, prCol.implicitHeight + 12)
         radius: Theme.radiusSm
         // entrée de navigation de la charte : fond clair + trait glacier à gauche quand on y est
         color: here ? Qt.rgba(1, 1, 1, 0.08) : (pma.containsMouse ? Qt.rgba(1, 1, 1, 0.04) : "transparent")
@@ -511,9 +512,13 @@ ApplicationWindow {
             spacing: 10
             Image { source: pr.icon; Layout.preferredWidth: 22; Layout.preferredHeight: 22; sourceSize: Qt.size(44, 44) }
             Column {
+                id: prCol
                 Layout.fillWidth: true
                 Text { objectName: pr.pinned || pr.drive ? "libelleLibre" : ""; width: parent.width; text: pr.label; color: pr.here ? Theme.ink : Theme.silver; font.pixelSize: 14; font.weight: pr.here ? Font.DemiBold : Font.Normal; elide: Text.ElideRight }
-                Text { visible: pr.detail !== ""; text: pr.detail; color: Theme.faint; font.pixelSize: 12 }
+                // taille · lecture seule · toucher pour ouvrir : à la ligne, jamais hors de la ligne du volet
+                // (v0.97 : « 931 Go · lecture seule · toucher pour ouvrir » sortait du volet)
+                Text { visible: pr.detail !== ""; width: parent.width; text: pr.detail; color: Theme.faint; font.pixelSize: 12
+                       wrapMode: Text.WordWrap; maximumLineCount: 3; elide: Text.ElideRight }
             }
             // Retirer un favori : toujours là (au doigt, pas de survol) et 44 px sous le doigt
             // (v0.97 : visible seulement au survol de la souris, zone de 28 px)
