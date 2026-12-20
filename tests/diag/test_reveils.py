@@ -5,7 +5,8 @@ import importlib.machinery, importlib.util, os, subprocess, sys, tempfile, types
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-SCRIPT = ROOT / "system/usr/libexec/smoky/reveils"
+# Dans l'image, verifier-image.sh donne SMOKY_DIAG_SCRIPT=/usr/libexec/smoky/diag : reveils est à côté.
+SCRIPT = Path(os.environ.get("SMOKY_DIAG_SCRIPT", str(ROOT / "system/usr/libexec/smoky/diag"))).with_name("reveils")
 
 
 def charger():
