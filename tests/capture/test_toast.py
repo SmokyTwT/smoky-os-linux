@@ -76,6 +76,30 @@ class Toast(unittest.TestCase):
         attendre(100)
         self.assertTrue(self.t.isVisible())
 
+    def test_message_efface_disparait_sans_pilule_vide(self):
+        self.t.setProperty("duree", 5000)
+        self.t.setProperty("text", "« photo.jpg » mis à la corbeille")
+        attendre(300)
+        self.assertTrue(self.t.isVisible())
+        self.t.setProperty("text", "")                 # la Visionneuse remettait son message à "" (v1.03)
+        attendre(400)
+        self.assertFalse(self.t.isVisible())
+
+
+class Applis(unittest.TestCase):
+    """v1.03 : toutes les applis QML passent par le Toast partagé ; plus de pilule maison sans largeur bornée
+    (Planner et Visionneuse laissaient un long message sortir de la fenêtre)."""
+    def test_un_seul_composant_de_message(self):
+        racine = ROOT / "system/usr/lib"
+        if not racine.is_dir():
+            self.skipTest("sources des applis absentes (image)")
+        for appli in ("budget", "fichiers", "planner", "campus", "visionneuse"):
+            with self.subTest(appli=appli):
+                qml = (racine / f"smoky-{appli}/smoky_{appli}/main.qml").read_text()
+                self.assertRegex(qml, r"\bToast\s*\{")
+                self.assertNotIn("toastText", qml)
+                self.assertNotIn("toastTimer", qml)
+
 
 if __name__ == "__main__":
     unittest.main()

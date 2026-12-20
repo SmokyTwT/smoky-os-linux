@@ -209,15 +209,10 @@ ApplicationWindow {
         TapHandler { onTapped: hideTimer.restart() }
     }
 
-    // message (erreurs, corbeille)
-    Rectangle {
-        visible: viewer.message !== ""
-        anchors.horizontalCenter: parent.horizontalCenter
-        anchors.bottom: parent.bottom; anchors.bottomMargin: 24
-        width: msg.implicitWidth + 32; height: 40; radius: 20
-        color: Theme.alpha(Theme.raised, 0.95); border.color: Theme.strokeStrong
-        Text { id: msg; anchors.centerIn: parent; text: viewer.message; color: Theme.ink; font.pixelSize: 13 }
-        Timer { running: parent.visible; interval: 3500; onTriggered: viewer.say("") }
+    // message (erreurs, corbeille) : composant partagé, v1.03 (borné à la fenêtre, 2 lignes au plus)
+    Toast {
+        id: toast; objectName: "toast"; text: viewer.message
+        Connections { target: viewer; function onMessageChanged() { toast.montrer() } }
     }
 
     // rien d'ouvert

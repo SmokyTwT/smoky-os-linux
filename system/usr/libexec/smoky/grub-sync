@@ -28,7 +28,8 @@ fi
 
 # /boot peut être monté en lecture seule : on l'ouvre le temps de la copie.
 remonte=0
-if [[ -z "${SMOKY_GRUB_DIR:-}" ]] && findmnt -no OPTIONS /boot 2>/dev/null | tr ',' '\n' | grep -qx ro; then
+# Sans tube : avec pipefail, « … | grep -q » peut échouer quand grep s'arrête avant la fin (course, v1.03).
+if [[ -z "${SMOKY_GRUB_DIR:-}" && ",$(findmnt -no OPTIONS /boot 2>/dev/null || true)," == *,ro,* ]]; then
   mount -o remount,rw /boot
   remonte=1
 fi

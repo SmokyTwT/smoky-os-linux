@@ -1,5 +1,11 @@
 [
   {
+    "version": "1.03",
+    "points": [
+      "Planner, Campus et Visionneuse : les messages utilisent la même pastille que Budget et Fichiers, et un long message ne sort plus de la fenêtre."
+    ]
+  },
+  {
     "version": "1.02",
     "points": [
       "Budget et Fichiers : plus de bande vide en bas de la fenêtre, la navigation descend jusqu'en bas.",

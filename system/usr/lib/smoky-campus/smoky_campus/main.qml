@@ -282,17 +282,9 @@ ApplicationWindow {
         }
     }
 
-    // ---------------------------------------------------------------- message
-    Rectangle {
-        id: toast
-        anchors.horizontalCenter: parent.horizontalCenter
-        anchors.bottom: parent.bottom; anchors.bottomMargin: 24
-        width: Math.min(toastText.implicitWidth + 36, win.width - 40); height: 40; radius: 20
-        color: Theme.hover; border.color: Theme.strokeStrong
-        opacity: 0
-        Text { id: toastText; anchors.centerIn: parent; width: Math.min(implicitWidth, win.width - 76); elide: Text.ElideRight; text: campus.message; color: win.ink; font.pixelSize: 13 }
-        Connections { target: campus; function onMessageChanged() { toast.opacity = 1; toastTimer.restart() } }
-        Timer { id: toastTimer; interval: 4000; onTriggered: toast.opacity = 0 }
-        Behavior on opacity { NumberAnimation { duration: 250 } }
+    // ---------------------------------------------------------------- message (composant partagé, v1.03)
+    Toast {
+        id: toast; objectName: "toast"; text: campus.message; duree: 4000
+        Connections { target: campus; function onMessageChanged() { toast.montrer() } }
     }
 }

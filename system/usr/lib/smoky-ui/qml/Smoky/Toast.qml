@@ -44,7 +44,7 @@ Rectangle {
         elide: Text.ElideRight
     }
 
-    onTextChanged: montrer()
+    onTextChanged: if (text === "") opacity = 0; else montrer()    // message effacé : fondu, jamais de pilule vide
     onGarderChanged: if (garder) { opacity = 1 } else { minuteur.restart() }
 
     Timer {
