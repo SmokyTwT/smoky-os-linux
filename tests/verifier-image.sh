@@ -484,5 +484,14 @@ check "v0.99 : noms de cahiers élidés dans Notes, listes contrôlées par le d
 if [[ -d /tests/capture ]]; then
   check "v0.97 : détecteur d'ergonomie (tests)" bash -c 'cd "$(mktemp -d)" && HOME="$PWD" QT_QPA_PLATFORM=offscreen PYTHONDONTWRITEBYTECODE=1 timeout 60 python3 -m unittest discover -s /tests/capture'
 fi
+# Hygiène ostree : systemd-remount-fs et bootloader-update sautés seulement quand ils ne peuvent rien faire
+check "v1.00 : hygiène ostree : drop-ins des unités connues présents, script exécutable" bash -c 'test -x /usr/libexec/smoky/unites-connues && bash -n /usr/libexec/smoky/unites-connues && grep -qx "ExecCondition=/usr/libexec/smoky/unites-connues remount-fs" /usr/lib/systemd/system/systemd-remount-fs.service.d/10-smoky.conf && grep -qx "ExecCondition=/usr/libexec/smoky/unites-connues chargeur" /usr/lib/systemd/system/bootloader-update.service.d/10-smoky.conf'
+check "v1.00 : hygiène ostree : systemd-analyze verify sans remarque sur les drop-ins" bash -c 'for u in systemd-remount-fs.service bootloader-update.service; do [ -e /usr/lib/systemd/system/$u ] || continue; ! systemd-analyze verify --man=no $u 2>&1 | grep -E "10-smoky|unites-connues" || exit 1; done'
+check "v1.00 : hygiène ostree : tests des conditions (fichiers installés)" env SMOKY_RACINE_SYSTEME=/ PYTHONDONTWRITEBYTECODE=1 timeout 120 python3 -m unittest discover -s /tests/ostree
+# Informations (ne bloquent pas) : l'unité de bootupd existe-t-elle dans la base, et qui signe le shim de l'image ?
+echo "  info  bootloader-update.service dans la base : $([ -e /usr/lib/systemd/system/bootloader-update.service ] && echo oui || echo 'non (drop-in sans effet)')"
+SMOKY_EFIVARS=/nulle-part /usr/libexec/smoky/unites-connues etat 2>/dev/null | grep "^shim de l'image" | sed 's/^/  info  /'
+# Avertissements systemd-tmpfiles « /usr/local/* : Read-only file system » vus sur le Z13 : /usr/local est-il un lien ?
+echo "  info  /usr/local : $(ls -ld /usr/local 2>&1 | awk '{print $1, $NF}') ; /var/usrlocal : $(ls -ld /var/usrlocal 2>&1 | awk '{print $1}')"
 if [[ $echec -eq 0 ]]; then echo "RÉSULTAT : image valide"; else echo "RÉSULTAT : image REFUSÉE"; fi
 exit $echec

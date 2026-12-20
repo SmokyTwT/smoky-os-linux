@@ -159,6 +159,16 @@ Source de vérité : `system/usr/lib/smoky-ui/qml/Smoky/Theme.qml` (Notes la rel
   (`btrfs device add`) → `/var` = 951 Go sur **deux partitions** (p6 + p4). Le démarrage à deux partitions a été
   **vérifié sur le Z13** (v0.87). Leçon : sur un disque en service, `partx -u` n'ajoute pas une nouvelle partition,
   il faut `partx -d --nr N` puis `partx -a --nr N` (corrigé dans `retirer-bazzite`).
+- **Signal 6 (mesuré le 19 déc., v0.91, `coredumpctl` sur 7 jours)** : `xembedsniproxy`, `gmenudbusmenuproxy`, `kaccess`,
+  `xwaylandvideobridge` = **une seule rafale le 14 déc. à 14:05:51–52** (clients X11 `libqxcb` qui s'arrêtent quand
+  Xwayland disparaît, relancés plusieurs fois par systemd), rien depuis ; `WebKitWebProcess` (Epic) = le 16 déc. seulement,
+  avant `WEBKIT_DISABLE_DMABUF_RENDERER`. **Rien à corriger** ; le diag (« Plantages suivis ») montre s'ils reviennent.
+- **Hygiène ostree (v1.00)** : `systemd-remount-fs` échoue car fstab contient `/ btrfs … ro` et la racine est composefs
+  (« overlay: No changes allowed in reconfigure ») ; `bootloader-update` = bootupd refuse le shim (db du micrologiciel :
+  « Microsoft Corporation UEFI CA 2011 » + « Third Party Marketplace Root », **pas de CA 2023**). Les deux sont sautés par
+  `ExecCondition=/usr/libexec/smoky/unites-connues …` seulement si toutes les preuves sont là. Ajouter le certificat 2023
+  au micrologiciel = décision de Smoky (mise à jour BIOS/fwupd), jamais faite sans son accord.
+- smokyd v0.91 : **7 réveils/s** mesurés (référence pour la v0.96, qui doit descendre nettement).
 - Erreurs **connues et sans effet** : `systemd-remount-fs` (composefs en lecture seule), `bootloader-update`
   (certificat Microsoft UEFI CA 2023 absent du micrologiciel), `systemd-tmpfiles /home /srv /root`, erreurs ACPI
   du BIOS ASUS.

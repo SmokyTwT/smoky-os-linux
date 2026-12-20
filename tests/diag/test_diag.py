@@ -31,6 +31,11 @@ class Diag(unittest.TestCase):
         self.assertNotIn(str(self.home), out); self.assertIn("~/secret", out)
         self.assertIn("steam-1.0.0.87-4", out)                    # un numéro de version n'est pas une IP
         self.assertIn("veille des cartes NVIDIA", out)
+        # hygiène ostree : état des unités connues, lu par le script voisin (unites-connues)
+        self.assertIn("== Unités connues, sans effet", out)
+        self.assertIn("-- bootloader-update.service (bootupd) --", out)
+        self.assertIn("condition SMOKY :", out)
+        self.assertNotIn("(absent :", out.split("== Unités connues", 1)[1].split("\n== ", 1)[0])
 
     def test_ecrit_dans_documents(self):
         r = subprocess.run(["bash", SCRIPT], env=self.env, capture_output=True, text=True, timeout=120)
@@ -68,6 +73,11 @@ esac""")
 esac
 exit 0""")
         self._outil(b, "flatpak", "exit 0")
+        self._outil(b, "systemctl", """case "$1" in
+  --failed) echo 'bootloader-update.service loaded failed failed Update bootloader on boot'
+            echo 'inconnu.service loaded failed failed Autre chose' ;;
+esac
+exit 0""")
         logs = self.home / ".config/Epic/EpicGamesLauncher/Saved/Logs"; logs.mkdir(parents=True)
         lignes = [f"LogHttp: Verbose: ligne banale {i}" for i in range(20000)] + [
             "LogInit: Error: Command Line: -AUTH_LOGIN=unused -AUTH_PASSWORD=MOTDEPASSE123 -epicusername=\"Smoky Pseudo\" "
@@ -100,6 +110,13 @@ exit 0""")
         self.assertNotIn("AUTRE_FIL", o)                            # …et seulement lui
         self.assertIn("| Dec 19 10:00:00.1 kwin_wayland[900]: Xwayland a quitté", o)   # contexte, sans nom du PC
         self.assertNotIn("sans[1]: rien", o)                        # contexte filtré
+
+    def test_unites_en_echec_annotees(self):
+        o = self.out
+        self.assertIn("bootloader-update.service loaded failed failed Update bootloader on boot   ← connu, sans effet", o)
+        self.assertIn("inconnu.service loaded failed failed Autre chose\n", o)        # inconnue : pas d'étiquette
+        self.assertIn("-- bootloader-update.service -- (connu, sans effet", o)
+        self.assertIn("-- inconnu.service --\n", o)
 
     def test_epic_erreurs_bornees_et_masquees(self):
         o = self.out

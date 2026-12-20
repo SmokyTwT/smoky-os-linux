@@ -55,6 +55,15 @@ class Logique(unittest.TestCase):
         (self.tmp / "smoky/nouveautes-vues").write_text("0.50\n")
         self.assertFalse(self.m.lire_nouveautes("SMOKY OS 0.50 (Fedora 44)")["visible"])
 
+    def test_passage_a_1_00(self):
+        # 1.00 vient après 0.99 (comparaison numérique, pas de texte : « 1.00 » < « 0.99 » en texte)
+        self.f.write_text(json.dumps([{"version": v, "points": [f"point {v}"]} for v in ("1.00", "0.99", "0.98", "0.10")]))
+        (self.tmp / "smoky").mkdir()
+        (self.tmp / "smoky/nouveautes-vues").write_text("0.98\n")
+        n = self.m.lire_nouveautes("SMOKY OS 1.00 (Fedora 44)")
+        self.assertEqual(self.versions(n), ["1.00", "0.99"])
+        self.assertFalse(self.m.lire_nouveautes("SMOKY OS 0.99 (Fedora 44)")["versions"][0]["version"] == "1.00")
+
     def test_numero_illisible(self):
         self.assertFalse(self.m.lire_nouveautes("SMOKY OS")["visible"])
 

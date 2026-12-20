@@ -1,5 +1,12 @@
 [
   {
+    "version": "1.00",
+    "points": [
+      "Démarrage plus propre : deux services qui ne pouvaient rien faire ne s'affichent plus en échec. Secure Boot et le retour arrière sont inchangés.",
+      "La mise à jour du chargeur attend que le BIOS reçoive le certificat Microsoft 2023 : ton démarrage actuel reste tel quel, le rapport de diagnostic l'explique."
+    ]
+  },
+  {
     "version": "0.99",
     "points": [
       "Notes : un nom de cahier trop long finit par « … » au lieu d'être coupé net ; le nom complet s'affiche en bulle."

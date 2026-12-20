@@ -22,6 +22,15 @@ cmd() {    # cmd <délai s> <commande…> : sortie de la commande, ou une ligne 
     timeout "$t" "$@" 2>&1 || echo "(code $? : $1)"
 }
 lire() { if [ -r "$1" ]; then cat "$1" 2>/dev/null; else echo "(absent : $1)"; fi; }
+# Unités systemd connues et sans effet (priorité 4) : la liste vit dans un seul script, à côté de diag
+UC="$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/unites-connues"
+annoter() {   # ajoute « ← connu, sans effet : … » aux lignes de « systemctl --failed » qui le sont
+  local u reste n
+  while read -r u reste; do
+    n=""; [ -x "$UC" ] && n=$(timeout 5 "$UC" connu "$u" 2>/dev/null)
+    echo "$u${reste:+ $reste}${n:+   ← $n}"
+  done
+}
 # masquer : jetons, mots de passe, cookies, courriels, identifiants de compte (journaux d'Epic, de Fortnite, d'EAC).
 # Appliqué aux rubriques qui recopient des journaux d'applis ; « nettoyer » s'applique en plus à tout le rapport.
 masquer() {
@@ -152,7 +161,7 @@ r=[v.get('reussi') or (v.get('quand') if v.get('ok') else None) for k,v in st.it
 r=[x for x in r if x]
 print(f'{int((time.time()-max(r))//86400)} j' if r else 'aucune réussie')" "${XDG_STATE_HOME:-$HOME/.local/state}/smoky/nas.json" 2>/dev/null)"
   echo "-- services en échec (système) --"
-  cmd 10 systemctl --failed --no-legend --plain
+  cmd 10 systemctl --failed --no-legend --plain | annoter
   echo "-- services en échec (session) --"
   cmd 10 systemctl --user --failed --no-legend --plain
 
@@ -303,13 +312,22 @@ print(f'{int((time.time()-max(r))//86400)} j' if r else 'aucune réussie')" "${X
   echo "-- Flatpak --"
   cmd 20 flatpak list --app --columns=application,version
 
+  rubrique "Unités connues, sans effet (hygiène ostree)"
+  # systemd-remount-fs et bootloader-update sont sautés par une condition SMOKY quand ils ne
+  # peuvent rien faire ; ici, la preuve (type de la racine, fstab, certificat 2023, signataires du shim).
+  if [ -x "$UC" ]; then timeout 20 "$UC" etat 2>&1; else echo "(absent : $UC)"; fi
+  echo "-- journal de ces unités (ce démarrage) --"
+  for u in systemd-remount-fs.service bootloader-update.service; do
+    timeout 10 journalctl -b -u "$u" --no-pager -o short-monotonic -n 4 2>/dev/null | grep -v '^-- ' | cut -c1-200 | sed "s/^/$u | /"
+  done
+  echo "-- systemd-tmpfiles : avertissements de ce démarrage (regroupés) --"
+  echo "(connus : « /home, /srv, /root » sont des liens vers /var sur une image ostree, normal)"
+  timeout 10 journalctl -b -t systemd-tmpfiles -p warning --no-pager -o cat 2>/dev/null | cut -c1-160 | sort | uniq -c | sort -rn | head -8
+
   rubrique "Services en échec : leur journal"
-  echo "(connus : systemd-remount-fs échoue toujours sur une racine composefs en lecture seule, sans effet ;"
-  echo " bootloader-update refuse de mettre à jour le chargeur tant que le micrologiciel n'a pas le certificat"
-  echo " Microsoft UEFI CA 2023 — le démarrage actuel n'est pas touché ;"
-  echo " systemd-tmpfiles « /home, /srv, /root already exists » : ce sont des liens sur une image ostree, normal)"
   for u in $(systemctl --failed --no-legend --plain 2>/dev/null | awk '{print $1}' | head -5) dracut-pre-udev.service; do
-    echo "-- $u --"
+    n=""; [ -x "$UC" ] && n=$(timeout 5 "$UC" connu "$u" 2>/dev/null)
+    echo "-- $u --${n:+ ($n)}"
     cmd 10 journalctl -b -u "$u" --no-pager -o short-monotonic -n 8 | grep -v '^-- ' | cut -c1-220
   done
   echo "-- pilotes dans l'initrd --"
