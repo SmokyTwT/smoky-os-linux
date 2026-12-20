@@ -195,7 +195,7 @@ Source de vérité : `system/usr/lib/smoky-ui/qml/Smoky/Theme.qml` (Notes la rel
 ## État au 20 déc. 2026
 
 - Dernière version publiée : voir `git log origin/main`. v0.97 démarrée sur le Z13 le 20 déc. (smoky-sante ok).
-  v0.98 → v1.05 construites et publiées (signées cosign), **pas encore vues sur le Z13**. Smoky doit `sudo bootc upgrade` + redémarrer.
+  v0.98 → v1.06 construites et publiées (v1.05 démarrée sur le Z13 le 20 déc. au soir) (signées cosign), **pas encore vues sur le Z13**. Smoky doit `sudo bootc upgrade` + redémarrer.
 - v0.92 barre (un seul script), v0.93 textes tronqués Helper/Budget, v0.94 diag signal 6 + journaux Epic,
   v0.95 sécurité (SHA-256 OmniRCM/Prism, socket smokyd borné, jeton Campus à l'hôte exact), v0.96 autonomie
   (smokyd sur Condvar, `reveils`), v0.97 ergonomie des 9 applis (détecteur `smoky_ui.capture` + un test par appli),
@@ -210,6 +210,13 @@ Source de vérité : `system/usr/lib/smoky-ui/qml/Smoky/Theme.qml` (Notes la rel
   NetworkManager-bluetooth) et docs KIO (requises par kio-core). v1.05 : MariaDB d'Akonadi retirée (il manquait
   `mariadb-cracklib-password-check` au groupe). À mesurer après mise à jour : la limite 40 W survit-elle au D3 de la
   carte (`nvidia-smi --query-gpu=enforced.power.limit`), et nvidia-powerd (12 s de CPU / 15 min, inutile ici).
+  **Vu sur le Z13 (v1.05, `rtx-104.txt`)** : « limite de puissance 40 W en BEAST » dans le journal, `enforced` 39,24 W.
+  Ménage confirmé. Mais le GPU était en **Ultimate** : un Ultimate demandé à 17:57 sous v1.03 (bug corrigé en v1.04)
+  s'est appliqué à ce redémarrage ; Standard est en attente du suivant.
+- v1.06 : `stats` (barre 10 s, panneau ≈ 3 s, en BEAST) lançait `nvidia-smi` et gardait la 3050 Ti en D0 au repos
+  (P8, 4,4 W, mesuré en v1.03, BEAST forcé + Standard). Il lit `power/runtime_status` et n'interroge que les cartes
+  éveillées (`-i`). **À mesurer** en Standard : la carte s'endort-elle (`runtime_status` = suspended) ? Sinon, suspect
+  suivant : nvidia-powerd (lancé alors que « disabled », ≈ 10 réveils/s, `Before=` de smoky-boot ne le lance pas).
 - Mesures du Z13 : sessions Remote Control « smoky-jaunty-newell » (récente) et « smoky-goofy-firefly » ; elles
   répondent par `send_message` et des artefacts PRIVÉS « SMOKY mesures Z13 » (lecture seule, jamais de sudo).
 - `verifier-image.sh` : un contrôle en échec affiche la fin de sa sortie (lignes `| …`).
