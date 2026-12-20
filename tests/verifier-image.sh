@@ -5,7 +5,8 @@ set -uo pipefail
 echec=0
 ok()   { echo "  ok    $1"; }
 ko()   { echo "  ÉCHEC $1"; echec=1; }
-check() { local nom=$1; shift; if "$@" >/dev/null 2>&1; then ok "$nom"; else ko "$nom"; fi; }
+# en cas d'échec, les dernières lignes de la sortie sont affichées (sinon il faut reproduire l'échec à l'aveugle)
+check() { local nom=$1 sortie; shift; if sortie=$("$@" 2>&1); then ok "$nom"; else ko "$nom"; printf '%s\n' "$sortie" | tail -n 15 | sed 's/^/        | /'; fi; }
 
 echo "== Vérification de l'image SMOKY OS =="
 check "smokyd présent et exécutable"        test -x /usr/bin/smokyd
@@ -488,6 +489,12 @@ fi
 check "v1.00 : hygiène ostree : drop-ins des unités connues présents, script exécutable" bash -c 'test -x /usr/libexec/smoky/unites-connues && bash -n /usr/libexec/smoky/unites-connues && grep -qF "exec /usr/libexec/smoky/unites-connues remount-fs" /usr/lib/systemd/system/systemd-remount-fs.service.d/10-smoky.conf && grep -qF "exec /usr/libexec/smoky/unites-connues chargeur" /usr/lib/systemd/system/bootloader-update.service.d/10-smoky.conf'
 check "v1.00 : hygiène ostree : systemd-analyze verify sans remarque sur les drop-ins" bash -c 'for u in systemd-remount-fs.service bootloader-update.service; do [ -e /usr/lib/systemd/system/$u ] || continue; ! systemd-analyze verify --man=no $u 2>&1 | grep -E "10-smoky|unites-connues" || exit 1; done'
 check "v1.00 : hygiène ostree : tests des conditions (fichiers installés)" env SMOKY_RACINE_SYSTEME=/ PYTHONDONTWRITEBYTECODE=1 timeout 120 python3 -m unittest discover -s /tests/ostree
+# Le shim RÉEL de l'image face au micrologiciel du Z13 (Secure Boot actif, db avec 2011 et sans 2023) : sauté
+check "v1.00 : hygiène ostree : bootloader-update sauté avec le shim de l'image et le micrologiciel du Z13" bash -c '
+  e=$(mktemp -d); printf "\007\000\000\000\001" > "$e/SecureBoot-8be4df61-93ca-11d2-aa0d-00e098032b8c"
+  { printf "\007\000\000\000"; head -c 120 /dev/zero; printf "Microsoft Corporation UEFI CA 2011 Microsoft Corporation Third Party Marketplace Root"; } > "$e/db-d719b2cb-3d3a-4596-a3bc-dad00e67656f"
+  SMOKY_EFIVARS="$e" /usr/libexec/smoky/unites-connues chargeur; r=$?; rm -rf "$e"; [ $r -eq 1 ]'
+check "v1.00 : clavier tactile : dictionnaire français" bash -c 'rpm -q hunspell-fr && ls /usr/share/hunspell/fr_FR.dic /usr/share/myspell/fr_FR.dic 2>/dev/null | grep -q .'
 # Informations (ne bloquent pas) : l'unité de bootupd existe-t-elle dans la base, et qui signe le shim de l'image ?
 echo "  info  bootloader-update.service dans la base : $([ -e /usr/lib/systemd/system/bootloader-update.service ] && echo oui || echo 'non (drop-in sans effet)')"
 SMOKY_EFIVARS=/nulle-part /usr/libexec/smoky/unites-connues etat 2>/dev/null | grep "^shim de l'image" | sed 's/^/  info  /'

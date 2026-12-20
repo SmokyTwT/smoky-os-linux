@@ -104,8 +104,10 @@ signataires() {
 }
 
 # Code 1 (sauter) seulement si : Secure Boot actif, base db du micrologiciel lisible SANS l'autorité 2023,
-# et chaque shim de l'image signé uniquement par l'autorité 2023. Dans ce cas, installer ce shim
-# empêcherait le Z13 de démarrer avec Secure Boot : bootupd le refuse et l'unité échoue à chaque démarrage.
+# et chaque shim de l'image signé avec l'autorité 2023 (seule ou avec 2011). C'est la règle de bootupd,
+# mesurée sur le Z13 le 20 déc. : il refuse même le shim double signé 2011+2023 (« Secure Boot is enabled but
+# the Microsoft UEFI CA 2023 certificate was not found ») et l'unité échoue à chaque démarrage sans rien écrire.
+# Un shim signé par 2011 seulement : bootupd peut l'installer, l'unité tourne.
 # Le chargeur déjà dans la partition EFI reste en place. Dès que le micrologiciel reçoit le certificat
 # (mise à jour du BIOS ou de la base db), la condition tombe et bootupd reprend tout seul.
 verdict_chargeur() {
@@ -118,10 +120,10 @@ verdict_chargeur() {
   for f in $(shims_image); do
     n=$((n + 1))
     sig=$(signataires "$f")
-    [[ "$sig" == "2023" ]] || { echo "shim de l'image signé par : $sig : lancé normalement"; return 0; }
+    [[ "$sig" == *2023* ]] || { echo "shim de l'image signé par : $sig : lancé normalement"; return 0; }
   done
   [[ $n -gt 0 ]] || { echo "aucun shim trouvé dans l'image : lancé normalement"; return 0; }
-  echo "mise à jour du chargeur reportée : le nouveau shim exige le certificat $CA2023, absent du micrologiciel (chargeur actuel gardé, Secure Boot intact)"
+  echo "mise à jour du chargeur reportée : le nouveau shim est signé avec le certificat $CA2023, absent du micrologiciel ; bootupd le refuserait (chargeur actuel gardé, Secure Boot intact)"
   return 1
 }
 

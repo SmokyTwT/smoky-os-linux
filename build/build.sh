@@ -16,6 +16,9 @@ done
 systemctl mask supergfxd.service asusd.service 2>/dev/null || true
 dnf5 -y install python3-pyside6 plymouth-plugin-script
 dnf5 -y install --skip-unavailable maliit-keyboard powertop grub2-tools-extra efibootmgr usbutils pciutils qt6-qtvirtualkeyboard poppler-utils qt6-qtpdf
+# v1.01 : dictionnaire français du clavier tactile de Plasma (plasma-keyboard : « Hunspell dictionary is missing
+# for fr_FR » mesuré sur le Z13 le 20 déc.) → suggestions de mots en français en mode tablette
+dnf5 -y install --skip-unavailable hunspell-fr
 python3 -c "import PySide6.QtQuick" # la fenêtre ne s'ouvrirait pas sans ça
 
 # Applis tierces

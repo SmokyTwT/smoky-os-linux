@@ -3,7 +3,8 @@
     "version": "1.00",
     "points": [
       "Démarrage plus propre : deux services qui ne pouvaient rien faire ne s'affichent plus en échec. Secure Boot et le retour arrière sont inchangés.",
-      "La mise à jour du chargeur attend que le BIOS reçoive le certificat Microsoft 2023 : ton démarrage actuel reste tel quel, le rapport de diagnostic l'explique."
+      "La mise à jour du chargeur attend que le BIOS reçoive le certificat Microsoft 2023 : ton démarrage actuel reste tel quel, le rapport de diagnostic l'explique.",
+      "Clavier tactile : dictionnaire français ajouté, pour les suggestions de mots en mode tablette."
     ]
   },
   {

@@ -89,7 +89,7 @@ class RemountFs(Base):
 
 
 class Chargeur(Base):
-    """bootloader-update : sauté seulement si Secure Boot + db sans l'autorité 2023 + shim signé par elle seule."""
+    """bootloader-update : sauté seulement si Secure Boot + db sans l'autorité 2023 + shim signé avec elle (règle de bootupd)."""
 
     def efivar(self, nom, guid, contenu: bytes):
         (self.d / "efivars" / f"{nom}-{guid}").write_bytes(b"\x07\x00\x00\x00" + contenu)
@@ -133,8 +133,15 @@ class Chargeur(Base):
         self.efivar("db", GUID_DB, b"\x00" * 200 + b"Mes propres cles")
         self.assertEqual(lancer(["chargeur"], self.env).returncode, 0)
 
-    def test_shim_double_signe_ou_2011_lance(self):
-        for sig in ((CA2011, CA2023), (CA2011,), ()):
+    def test_shim_double_signe_saute(self):
+        # mesuré sur le Z13 (20 déc.) : bootupd refuse le shim 16.1 double signé 2011+2023 quand la db n'a pas 2023
+        self.z13(); self.shim("shim/16.1/EFI/fedora/shimx64.efi", CA2011, CA2023)
+        r = lancer(["chargeur"], self.env)
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        self.assertIn("bootupd le refuserait", r.stdout)
+
+    def test_shim_2011_seul_ou_non_signe_lance(self):
+        for sig in ((CA2011,), ()):
             with self.subTest(sig=sig):
                 self.z13(); self.shim("shim/16.1/EFI/fedora/shimx64.efi", *sig)
                 self.assertEqual(lancer(["chargeur"], self.env).returncode, 0)
@@ -243,7 +250,10 @@ class DropIns(unittest.TestCase):
                 (r / "etc").mkdir()
                 (u / unite).write_text("[Unit]\nDescription=essai\nDefaultDependencies=no\n"
                                        "[Service]\nType=oneshot\nRemainAfterExit=yes\nExecStart=/usr/bin/true\n")
-                shutil.copytree(UNITS / f"{unite}.d", u / f"{unite}.d")
+                # seulement NOTRE drop-in : dans l'image, le dossier .d contient aussi ceux de la base Fedora
+                # (bootupd : migrate-static-grub-config.conf), qui appellent des programmes absents de cette racine
+                (u / f"{unite}.d").mkdir()
+                shutil.copy(UNITS / f"{unite}.d/10-smoky.conf", u / f"{unite}.d/10-smoky.conf")
                 (r / "usr/bin").mkdir(); shutil.copy("/bin/true", r / "usr/bin/true")
                 v = subprocess.run(["systemd-analyze", "verify", "--man=no", f"--root={r}", unite],
                                    capture_output=True, text=True, timeout=60)
