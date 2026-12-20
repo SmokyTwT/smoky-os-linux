@@ -149,6 +149,11 @@ class Fenetre(unittest.TestCase):
         self.assertEqual(r.returncode, 0, log)
         self.assertNotRegex(log, r"qml.*(Error|Unable)|TypeError|ReferenceError", log)
         self.assertGreater(Path(shot).stat().st_size, 10000)
+        # v1.02 : pas de pied de fenêtre vide : la navigation latérale descend jusqu'au bas de la fenêtre
+        from PySide6.QtGui import QImage
+        img = QImage(shot)
+        h = img.height()
+        self.assertEqual(img.pixelColor(10, h - 4).name(), img.pixelColor(10, h // 2).name(), "bande vide sous la navigation")
         # le loyer de novembre et de décembre a été compté au lancement
         data = json.loads((Path(d) / "budget.json").read_text())
         self.assertEqual(len([o for o in data["operations"] if o["recurring"]]), 2)

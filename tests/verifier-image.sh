@@ -496,6 +496,7 @@ check "v1.00 : hygiène ostree : bootloader-update sauté avec le shim de l'imag
   SMOKY_EFIVARS="$e" /usr/libexec/smoky/unites-connues chargeur; r=$?; rm -rf "$e"; [ $r -eq 1 ]'
 check "v1.00 : clavier tactile : dictionnaire français" bash -c 'rpm -q hunspell-fr && ls /usr/share/hunspell/fr_FR.dic /usr/share/myspell/fr_FR.dic 2>/dev/null | grep -q .'
 check "v1.01 : thème global : écran de chargement SMOKY, sélecteur de fenêtres qui existe" bash -c 'l=/usr/share/plasma/look-and-feel/org.smoky.desktop/contents; test -s $l/splash/Splash.qml && test -s $l/splash/images/logo.png && n=$(sed -n "/WindowSwitcher/,/^\[/s/^LayoutName=//p" $l/defaults) && test -n "$n" && test -d /usr/share/kwin/tabbox/$n -o -d /usr/share/kwin-wayland/tabbox/$n && grep -q "^Theme=org.smoky.desktop" $l/defaults'
+check "v1.02 : messages passagers (Toast) dans Budget et Fichiers, plus de pied de fenêtre" bash -c 'grep -q "^Toast 1.0 Toast.qml" /usr/lib/smoky-ui/qml/Smoky/qmldir && for f in /usr/lib/smoky-budget/smoky_budget/main.qml /usr/lib/smoky-fichiers/smoky_fichiers/main.qml; do grep -q "Toast {" $f && ! grep -q "footer:" $f || exit 1; done'
 # Informations (ne bloquent pas) : l'unité de bootupd existe-t-elle dans la base, et qui signe le shim de l'image ?
 echo "  info  bootloader-update.service dans la base : $([ -e /usr/lib/systemd/system/bootloader-update.service ] && echo oui || echo 'non (drop-in sans effet)')"
 SMOKY_EFIVARS=/nulle-part /usr/libexec/smoky/unites-connues etat 2>/dev/null | grep "^shim de l'image" | sed 's/^/  info  /'

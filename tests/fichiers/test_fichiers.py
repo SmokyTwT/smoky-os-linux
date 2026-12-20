@@ -148,6 +148,11 @@ class Fenetre(Base):
         self.assertEqual(r.returncode, 0, log)
         self.assertNotRegex(log, r"(qml|QML).*(rror|Unable|nexpected)|TypeError|ReferenceError|Traceback", log)
         self.assertGreater(Path(shot).stat().st_size, 10000)
+        # v1.02 : pas de pied de fenêtre vide : le panneau des emplacements descend jusqu'à la marge du bas (16 px)
+        from PySide6.QtGui import QImage
+        img = QImage(shot)
+        h = img.height()
+        self.assertEqual(img.pixelColor(130, h - 22).name(), img.pixelColor(130, h // 2).name(), "bande vide en bas")
 
 
 if __name__ == "__main__":

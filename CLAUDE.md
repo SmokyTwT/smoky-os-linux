@@ -129,7 +129,7 @@ Source de vérité : `system/usr/lib/smoky-ui/qml/Smoky/Theme.qml` (Notes la rel
 - Rayons 12/16/22/26, grille 4 px, barre de titre 44 px, navigation 168 px,
   courbe `cubic-bezier(0.22, 1, 0.36, 1)`, 150/250/900 ms.
 - Composants QML : `TitleBar`, `SideNav`, `NavItem`, `StatTile`, `Meter`, `Glass`, `Caption`, `Chip`, `Field`,
-  `ConfirmButton`, `ChromeText`. **Jamais de couleur en dur** dans les applis (test `tests/contraste`).
+  `ConfirmButton`, `ChromeText`, `Toast` (messages passagers, jamais de pied de fenêtre). **Jamais de couleur en dur** dans les applis (test `tests/contraste`).
 - Fonds : `SmokyLiquide` (SILENT/SECTEUR) et `SmokyLiquideBeast` (BEAST), changés automatiquement par
   `smoky_notify` (jamais un fond personnel).
 - Maquettes : page de design « SMOKY OS — Chrome liquide sombre » (planches bureau SILENT/BEAST, 4 applis).
@@ -193,7 +193,7 @@ Source de vérité : `system/usr/lib/smoky-ui/qml/Smoky/Theme.qml` (Notes la rel
   (smokyd sur Condvar, `reveils`), v0.97 ergonomie des 9 applis (détecteur `smoky_ui.capture` + un test par appli),
   v0.98 Notes en demi-écran (barre 1 à 3 lignes, volet repliable sous 1 000 px), v0.99 noms de cahiers élidés,
   v1.00 unités connues (remount-fs, bootupd) + dictionnaire `hunspell-fr` du clavier tactile, v1.01 écran de
-  chargement SMOKY + Alt+Tab.
+  chargement SMOKY + Alt+Tab, v1.02 composant `Toast` (Budget, Fichiers : plus de pied de 30 px).
 - Mesures du Z13 : sessions Remote Control « smoky-jaunty-newell » (récente) et « smoky-goofy-firefly » ; elles
   répondent par `send_message` et des artefacts PRIVÉS « SMOKY mesures Z13 » (lecture seule, jamais de sudo).
 - `verifier-image.sh` : un contrôle en échec affiche la fin de sa sortie (lignes `| …`).

@@ -145,12 +145,13 @@ ApplicationWindow {
         }
     }
 
-    footer: Text {
-        height: 30
+    // messages et copie en cours : pilule flottante (reste affichée pendant la copie), plus de pied de 30 px (v1.02)
+    Toast {
+        id: toast
+        objectName: "toast"
         text: files.busy ? "Copie en cours…" : files.message
-        color: Theme.dim; font.pixelSize: 13
-        horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter
-        elide: Text.ElideMiddle
+        garder: files.busy
+        Connections { target: files; function onMessageChanged() { toast.montrer() } }
     }
 
     // ---------------------------------------------------------------- contenu

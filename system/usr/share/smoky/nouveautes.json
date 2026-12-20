@@ -1,5 +1,12 @@
 [
   {
+    "version": "1.02",
+    "points": [
+      "Budget et Fichiers : plus de bande vide en bas de la fenêtre, la navigation descend jusqu'en bas.",
+      "Les messages (export, copie…) apparaissent dans une pastille flottante, sans faire bouger le contenu."
+    ]
+  },
+  {
     "version": "1.01",
     "points": [
       "Ouverture de session : un écran de chargement SMOKY (le logo et trois points, comme au démarrage) remplace celui de KDE.",

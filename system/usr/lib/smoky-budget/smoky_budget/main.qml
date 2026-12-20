@@ -76,12 +76,12 @@ ApplicationWindow {
     }
     readonly property int marge: (navVisible ? Theme.navWidth : 0) + 16
 
-    footer: Text {
-        height: 30
+    // messages (export CSV, erreurs) : pilule flottante, plus de pied de 30 px vide sous la navigation (v1.02)
+    Toast {
+        id: toast
+        objectName: "toast"
         text: budget.message
-        color: win.dim; font.pixelSize: 13
-        horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter
-        elide: Text.ElideMiddle
+        Connections { target: budget; function onMessageChanged() { toast.montrer() } }
     }
 
     // ================================================================ page « Mois »
