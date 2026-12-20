@@ -24,6 +24,7 @@ DEFAUTS = ("tronqué :", "déborde :", "hors cadre :", "cible < 44 :")
 LIBRE = "libelleLibre"
 CIBLE = 44
 MARGE = 4
+LISTE_MARGES = 30        # QListWidget::item de la charte : padding 12 + 12, liseré 3, et un peu d'air
 
 
 def _a(it, nom):
@@ -193,7 +194,7 @@ def defauts_widgets(racine, sortie=None) -> list[str]:
     """Même relevé pour une fenêtre Qt Widgets (SMOKY Notes) : QLabel ou bouton trop étroit pour son
     texte, boutons actifs de moins de 44 px. Les QLabel objectName « libelleLibre » (ou propriété « libre »,
     quand l'objectName sert déjà à la feuille de style) peuvent s'élider."""
-    from PySide6.QtWidgets import QAbstractButton, QLabel, QScrollBar, QWidget
+    from PySide6.QtWidgets import QAbstractButton, QLabel, QListWidget, QScrollBar, QWidget
     sortie = sys.stderr if sortie is None else sortie
     lignes = []
 
@@ -214,6 +215,17 @@ def defauts_widgets(racine, sortie=None) -> list[str]:
                 dire("tronqué :", w._full)
             elif w.fontMetrics().horizontalAdvance(t.split("\n")[0]) > w.contentsRect().width() + 0.5:
                 dire("déborde :", t)
+        elif isinstance(w, QListWidget):
+            # lignes d'un élément de liste : Qt les coupe sans « … » quand elles sont trop larges (noms de cahiers
+            # de Notes, v0.98). Un nom choisi par l'utilisateur peut s'élider, mais pas être coupé net.
+            fm = w.fontMetrics()
+            for i in range(w.count()):
+                it = w.item(i)
+                r = w.visualItemRect(it)              # peut être plus large que la liste : on garde la partie visible
+                place = min(r.right(), w.viewport().width()) - max(r.left(), 0) - LISTE_MARGES
+                for ligne in (it.text() or "").split("\n"):
+                    if ligne.strip() and fm.horizontalAdvance(ligne) > place + 0.5:
+                        dire("déborde :", ligne)
         elif isinstance(w, QAbstractButton):
             if w.isEnabled() and min(w.width(), w.height()) < CIBLE:
                 dire("cible < 44 :", w.text() or w.toolTip() or w.objectName() or type(w).__name__,

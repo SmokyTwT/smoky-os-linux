@@ -550,8 +550,15 @@ class NotesWindow(QMainWindow):
 
     def refresh_list(self):
         self.list.clear()
+        # nom élidé « … » à la largeur du volet (Qt le coupait net, sans « … ») ; nom complet en bulle et pour
+        # le lecteur d'écran. Volet de largeur fixe : marges du volet 20, de l'élément 30 + 8, barre de défilement 12
+        place = self.VOLET - 20 - 38 - 12
+        fm = self.list.fontMetrics()
         for path, name, n, _ in m.list_notebooks():
-            it = QListWidgetItem(f"{name}\n{n} page{'s' if n > 1 else ''}")
+            pages = f"{n} page{'s' if n > 1 else ''}"
+            it = QListWidgetItem(f"{fm.elidedText(name, Qt.ElideRight, place)}\n{pages}")
+            it.setToolTip(name)
+            it.setData(Qt.AccessibleTextRole, f"{name}, {pages}")
             it.setData(Qt.UserRole, str(path))
             self.list.addItem(it)
             if self.nb and Path(path) == self.nb.path:

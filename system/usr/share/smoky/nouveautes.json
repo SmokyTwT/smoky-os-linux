@@ -1,5 +1,11 @@
 [
   {
+    "version": "0.99",
+    "points": [
+      "Notes : un nom de cahier trop long finit par « … » au lieu d'être coupé net ; le nom complet s'affiche en bulle."
+    ]
+  },
+  {
     "version": "0.98",
     "points": [
       "SMOKY Notes tient dans une moitié d'écran : la barre d'outils passe sur 2 lignes s'il le faut, et reste sur une seule en plein écran.",

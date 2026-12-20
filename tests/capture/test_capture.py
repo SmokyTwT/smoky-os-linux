@@ -107,6 +107,21 @@ class Widgets(unittest.TestCase):
         self.assertEqual([x for x in l if x.startswith("cible")], ["cible < 44 : Bleu 30×30"])
         self.assertFalse([x for x in l if "Analyse" in x], l)
 
+    def test_liste_coupee_sans_points(self):
+        # Notes v0.98 : un nom de cahier trop long dépassait de la liste, coupé net, sans « … »
+        from PySide6.QtWidgets import QListWidget, QVBoxLayout, QWidget
+        w = QWidget()
+        lay = QVBoxLayout(w)
+        liste = QListWidget()
+        liste.setFixedWidth(230)
+        liste.addItem("Analyse numérique et optimisation – cours magistral\n2 pages")
+        liste.addItem("Algèbre\n1 page")
+        lay.addWidget(liste)
+        w.show()
+        app.processEvents()
+        l = capture.defauts_widgets(w, sortie=io.StringIO())
+        self.assertEqual(l, ["déborde : Analyse numérique et optimisation – cours magistral"])
+
     def test_bouton_a_menu_ecrase(self):
         # Notes v0.98 : « Moyen » (bouton à menu) écrasé à 44 px s'affichait « … » sans être signalé :
         # le texte seul (40 px) tenait, pas le texte + marges + flèche du menu
