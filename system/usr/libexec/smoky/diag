@@ -323,6 +323,14 @@ print(f'{int((time.time()-max(r))//86400)} j' if r else 'aucune réussie')" "${X
   echo "-- systemd-tmpfiles : avertissements de ce démarrage (regroupés) --"
   echo "(connus : « /home, /srv, /root » sont des liens vers /var sur une image ostree, normal)"
   timeout 10 journalctl -b -t systemd-tmpfiles -p warning --no-pager -o cat 2>/dev/null | cut -c1-160 | sort | uniq -c | sort -rn | head -8
+  # v1.01 : une extension systemd-sysext recouvre /usr (mesuré sur le Z13 : celle d'Easy Anti-Cheat, posée par
+  # l'installateur officiel d'Epic le 15 déc.). Elle apporte son propre /usr/local/bin, qui cache le lien de l'image
+  # vers /var/usrlocal : d'où « /usr/local/… : Read-only file system ». Sans effet ; ne jamais la retirer (Fortnite).
+  echo "-- extensions systemd-sysext (elles recouvrent /usr) --"
+  if command -v systemd-sysext >/dev/null 2>&1; then timeout 10 systemd-sysext status --no-pager 2>&1 | head -6; fi
+  if [ -d "${SMOKY_SYSEXT:-/run/systemd/sysext/extensions}/easyanticheat_eos" ]; then
+    echo "(connu : l'extension Easy Anti-Cheat d'Epic apporte son propre /usr/local/bin : les avertissements « /usr/local/… : Read-only file system » viennent de là, sans effet ; ne pas la retirer, Fortnite en a besoin)"
+  fi
 
   rubrique "Services en échec : leur journal"
   for u in $(systemctl --failed --no-legend --plain 2>/dev/null | awk '{print $1}' | head -5) dracut-pre-udev.service; do

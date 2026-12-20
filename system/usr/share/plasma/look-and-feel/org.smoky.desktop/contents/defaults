@@ -20,8 +20,10 @@ theme=Breeze
 ButtonsOnLeft=XIA
 ButtonsOnRight=
 
+# Alt+Tab : défaut de KWin (Plasma 6.8 n'a plus de sélecteur « org.kde.breeze.desktop »)
 [kwinrc][WindowSwitcher]
-LayoutName=org.kde.breeze.desktop
+LayoutName=thumbnail_grid
 
+# écran de chargement de la session : celui de ce thème (contents/splash), dans la suite de Plymouth
 [KSplash]
-Theme=org.kde.breeze.desktop
+Theme=org.smoky.desktop

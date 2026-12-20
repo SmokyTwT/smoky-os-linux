@@ -17,7 +17,10 @@ class Diag(unittest.TestCase):
         f.write_text(f"#!/bin/sh\necho 'Mem: 15Gi  ip 192.168.1.42 mac aa:bb:cc:dd:ee:ff dossier {self.home}/secret steam-1.0.0.87-4'\n")
         f.chmod(f.stat().st_mode | stat.S_IEXEC)
         g = b / "flatpak"; g.write_text("#!/bin/sh\nsleep 60\n"); g.chmod(0o755)
-        self.env = dict(os.environ, HOME=str(self.home), PATH=f"{b}:/usr/bin:/bin", XDG_DOCUMENTS_DIR=str(self.home / "Documents"))
+        # extension systemd-sysext d'Easy Anti-Cheat, comme sur le Z13 (installateur officiel d'Epic)
+        (self.home / "sysext/easyanticheat_eos").mkdir(parents=True)
+        self.env = dict(os.environ, HOME=str(self.home), PATH=f"{b}:/usr/bin:/bin", XDG_DOCUMENTS_DIR=str(self.home / "Documents"),
+                        SMOKY_SYSEXT=str(self.home / "sysext"))
 
     def test_rubriques_et_vie_privee(self):
         r = subprocess.run(["bash", SCRIPT, "-"], env=self.env, capture_output=True, text=True, timeout=120)
@@ -36,6 +39,9 @@ class Diag(unittest.TestCase):
         self.assertIn("-- bootloader-update.service (bootupd) --", out)
         self.assertIn("condition SMOKY :", out)
         self.assertNotIn("(absent :", out.split("== Unités connues", 1)[1].split("\n== ", 1)[0])
+        # /usr/local recouvert par l'extension EAC : expliqué, pas présenté comme une panne
+        self.assertIn("-- extensions systemd-sysext (elles recouvrent /usr) --", out)
+        self.assertIn("(connu : l'extension Easy Anti-Cheat d'Epic apporte son propre /usr/local/bin", out)
 
     def test_ecrit_dans_documents(self):
         r = subprocess.run(["bash", SCRIPT], env=self.env, capture_output=True, text=True, timeout=120)

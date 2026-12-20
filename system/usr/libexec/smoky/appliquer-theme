@@ -29,6 +29,36 @@ if [ ! -e "$cfg/smoky/curseur-v1" ]; then
     mkdir -p "$cfg/smoky" && date -Is > "$cfg/smoky/curseur-v1"
 fi
 
+# Sélecteur de fenêtres (Alt+Tab), v1.01 : le thème global SMOKY jusqu'à la v1.00 nommait
+# « org.kde.breeze.desktop », absent de Plasma 6.8 (KWin : « Could not load window switcher package », mesuré
+# sur le Z13 le 20 déc.) ; KWin retombait sur son choix par défaut. Plasma a recopié cette valeur dans
+# kdedefaults/kwinrc en appliquant le thème : on y met le défaut de KWin, explicitement. Dans kwinrc (choix
+# de l'utilisateur), la valeur cassée est seulement retirée. Un sélecteur qui existe n'est jamais touché.
+SELECTEURS="${SMOKY_SELECTEURS:-/usr/share/kwin/tabbox /usr/share/kwin-wayland/tabbox}"
+LNF="${SMOKY_LOOKANDFEEL:-/usr/share/plasma/look-and-feel}"
+selecteur_existe() {
+    local d
+    for d in $SELECTEURS; do [ -d "$d/$1" ] && return 0; done
+    [ -d "$LNF/$1/contents/windowswitcher" ]
+}
+change=0
+for f in "$cfg/kdedefaults/kwinrc" "$cfg/kwinrc"; do
+    [ -f "$f" ] || continue
+    v=$(kreadconfig6 --file "$f" --group TabBox --key LayoutName 2>/dev/null)
+    [ "$v" = org.kde.breeze.desktop ] || continue
+    selecteur_existe "$v" && continue
+    if [ "$f" = "$cfg/kwinrc" ]; then
+        kwriteconfig6 --file "$f" --group TabBox --key LayoutName --delete >/dev/null 2>&1 && change=1
+    else
+        kwriteconfig6 --file "$f" --group TabBox --key LayoutName thumbnail_grid >/dev/null 2>&1 && change=1
+    fi
+done
+if [ $change -eq 1 ]; then
+    for q in qdbus6 qdbus-qt6 qdbus; do
+        command -v "$q" >/dev/null && { "$q" org.kde.KWin /KWin reconfigure >/dev/null 2>&1; break; }
+    done
+fi
+
 marque="${XDG_CONFIG_HOME:-$HOME/.config}/smoky/theme-v3"
 [ -e "$marque" ] && exit 0
 mkdir -p "$(dirname "$marque")"

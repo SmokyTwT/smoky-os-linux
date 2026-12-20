@@ -167,22 +167,36 @@ Source de vérité : `system/usr/lib/smoky-ui/qml/Smoky/Theme.qml` (Notes la rel
   (« overlay: No changes allowed in reconfigure ») ; `bootloader-update` = bootupd refuse le shim (db du micrologiciel :
   « Microsoft Corporation UEFI CA 2011 » + « Third Party Marketplace Root », **pas de CA 2023**). Les deux sont sautés par
   `ExecCondition=/usr/libexec/smoky/unites-connues …` seulement si toutes les preuves sont là. Ajouter le certificat 2023
-  au micrologiciel = décision de Smoky (mise à jour BIOS/fwupd), jamais faite sans son accord.
-- smokyd v0.91 : **7 réveils/s** mesurés (référence pour la v0.96, qui doit descendre nettement).
+  au micrologiciel = décision de Smoky (mise à jour BIOS/fwupd), jamais faite sans son accord. Le shim de l'image est
+  **double signé 2011+2023** et bootupd le refuse quand même (mesuré) : la condition suit cette règle (signature 2023,
+  seule ou non). Dans l'image, `bootloader-update.service.d/` contient aussi un drop-in de la base Fedora.
+- smokyd : v0.91 **7 réveils/s** → v0.97 **≈ 1,5 réveil/s** (Condvar de la v0.96, mesuré sur le Z13 le 20 déc. :
+  `voluntary_ctxt_switches` sur 10 s).
+- **kdedefaults** : appliquer un thème global recopie ses `defaults` dans `~/.config/kdedefaults/` (ksplashrc, kwinrc…),
+  qui passent **avant** `/etc/xdg`. Ex. : `/etc/xdg/ksplashrc Engine=none` était ignoré (kdedefaults : `KSplashQML`,
+  `org.smoky.desktop`). Corriger `defaults` ne répare pas les comptes existants : il faut une réparation ciblée
+  (`appliquer-theme`). Sélecteurs Alt+Tab de Plasma 6.8 : `/usr/share/kwin/tabbox/` (`thumbnail_grid` par défaut).
+- `/usr/local` du Z13 : recouvert par l'extension **systemd-sysext `easyanticheat_eos`** (installateur officiel d'Epic,
+  `sudo easyanticheat_eos_setup install standalone` le 15 déc., service socket-activé) : elle apporte `/usr/local/bin`
+  et cache le lien `../var/usrlocal` de l'image → avertissements `systemd-tmpfiles` « Read-only file system », sans
+  effet. **Ne jamais la retirer** (Fortnite) ; le diag l'explique (v1.01).
 - Erreurs **connues et sans effet** : `systemd-remount-fs` (composefs en lecture seule), `bootloader-update`
   (certificat Microsoft UEFI CA 2023 absent du micrologiciel), `systemd-tmpfiles /home /srv /root`, erreurs ACPI
   du BIOS ASUS.
 
 ## État au 20 déc. 2026
 
-- Dernière version publiée : **v0.98** sur main (`latest`), construite, contrôles verts, **pas encore vue sur le Z13**.
-  v0.91 (KWin joignable au démarrage de smoky-notify) vérifiée sur le Z13. Smoky doit `sudo bootc upgrade` + redémarrer.
+- Dernière version publiée : voir `git log origin/main`. v0.97 démarrée sur le Z13 le 20 déc. (smoky-sante ok).
+  v0.98 → v1.01 construites, **pas encore vues sur le Z13**. Smoky doit `sudo bootc upgrade` + redémarrer.
 - v0.92 barre (un seul script), v0.93 textes tronqués Helper/Budget, v0.94 diag signal 6 + journaux Epic,
   v0.95 sécurité (SHA-256 OmniRCM/Prism, socket smokyd borné, jeton Campus à l'hôte exact), v0.96 autonomie
   (smokyd sur Condvar, `reveils`), v0.97 ergonomie des 9 applis (détecteur `smoky_ui.capture` + un test par appli),
-  v0.98 Notes en demi-écran (barre 1 à 3 lignes, volet repliable sous 1 000 px).
-- En attente de mesures du Z13 (session Remote Control « smoky-goofy-firefly ») : piles des signal 6, état de
-  `bootloader-update` / `systemd-remount-fs` (le correctif « unités connues » attend ces preuves), réveils smokyd.
+  v0.98 Notes en demi-écran (barre 1 à 3 lignes, volet repliable sous 1 000 px), v0.99 noms de cahiers élidés,
+  v1.00 unités connues (remount-fs, bootupd) + dictionnaire `hunspell-fr` du clavier tactile, v1.01 écran de
+  chargement SMOKY + Alt+Tab.
+- Mesures du Z13 : sessions Remote Control « smoky-jaunty-newell » (récente) et « smoky-goofy-firefly » ; elles
+  répondent par `send_message` et des artefacts PRIVÉS « SMOKY mesures Z13 » (lecture seule, jamais de sudo).
+- `verifier-image.sh` : un contrôle en échec affiche la fin de sa sortie (lignes `| …`).
 - NAS UGREEN : en pause (pas encore branché).
 - Leçon CI : les tests lancés dans l'image n'ont pas `system/` à côté (`/tests` monté en lecture seule) : prendre les
   chemins installés (`/usr/...`, variables de `verifier-image.sh`) ; ne pas dépendre des disques/matériel de la machine

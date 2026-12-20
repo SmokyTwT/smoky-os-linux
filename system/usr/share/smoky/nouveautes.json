@@ -1,5 +1,12 @@
 [
   {
+    "version": "1.01",
+    "points": [
+      "Ouverture de session : un écran de chargement SMOKY (le logo et trois points, comme au démarrage) remplace celui de KDE.",
+      "Alt+Tab : le thème ne demande plus un sélecteur de fenêtres disparu de Plasma ; KWin n'a plus à se rabattre en silence."
+    ]
+  },
+  {
     "version": "1.00",
     "points": [
       "Démarrage plus propre : deux services qui ne pouvaient rien faire ne s'affichent plus en échec. Secure Boot et le retour arrière sont inchangés.",
