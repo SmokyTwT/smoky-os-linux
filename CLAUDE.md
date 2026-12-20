@@ -163,15 +163,24 @@ Source de vérité : `system/usr/lib/smoky-ui/qml/Smoky/Theme.qml` (Notes la rel
   (certificat Microsoft UEFI CA 2023 absent du micrologiciel), `systemd-tmpfiles /home /srv /root`, erreurs ACPI
   du BIOS ASUS.
 
-## État au 19 déc. 2026, 00:26
+## État au 20 déc. 2026
 
-- Dernière version publiée : **v0.88** (toutes les applis à la charte), construite, contrôles verts.
-- Sur le Z13 : **v0.87** installée et vérifiée (disque fusionné OK, courbes de ventilateurs actives, ménage OK).
-  Smoky doit faire `sudo bootc upgrade` + redémarrer pour la v0.88.
+- Dernière version publiée : **v0.98** sur main (`latest`), construite, contrôles verts, **pas encore vue sur le Z13**.
+  v0.91 (KWin joignable au démarrage de smoky-notify) vérifiée sur le Z13. Smoky doit `sudo bootc upgrade` + redémarrer.
+- v0.92 barre (un seul script), v0.93 textes tronqués Helper/Budget, v0.94 diag signal 6 + journaux Epic,
+  v0.95 sécurité (SHA-256 OmniRCM/Prism, socket smokyd borné, jeton Campus à l'hôte exact), v0.96 autonomie
+  (smokyd sur Condvar, `reveils`), v0.97 ergonomie des 9 applis (détecteur `smoky_ui.capture` + un test par appli),
+  v0.98 Notes en demi-écran (barre 1 à 3 lignes, volet repliable sous 1 000 px).
+- En attente de mesures du Z13 (session Remote Control « smoky-goofy-firefly ») : piles des signal 6, état de
+  `bootloader-update` / `systemd-remount-fs` (le correctif « unités connues » attend ces preuves), réveils smokyd.
+- NAS UGREEN : en pause (pas encore branché).
+- Leçon CI : les tests lancés dans l'image n'ont pas `system/` à côté (`/tests` monté en lecture seule) : prendre les
+  chemins installés (`/usr/...`, variables de `verifier-image.sh`) ; ne pas dépendre des disques/matériel de la machine
+  qui teste (faux `lsblk`).
 
 ## À faire (après les priorités du brief de Smoky)
 
-1. **Vérifier la v0.88 sur le Z13** : captures de Budget, Helper, Planner, Campus (page des cours une fois
+1. **Vérifier la v0.98 sur le Z13** : captures de Budget, Helper, Planner, Campus (page des cours une fois
    connecté : jamais vue en capture), Notes, Fichiers. Corriger ce qui s'écarte de la charte.
 2. **Fortnite** : erreur « UE::IoStore::SignatureError (Pak is invalid) » (ESP-INST), fichiers abîmés par un
    téléchargement interrompu. Étapes données à Smoky : `rm -rf /home/smoky/Games/Fortnite/FortniteGame/Content/Paks`
