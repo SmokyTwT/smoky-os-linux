@@ -87,5 +87,24 @@ class ChaineDeConstruction(unittest.TestCase):
             self.assertIn("ARRIVE_ICI", r.stdout)
 
 
+class ActionsGitHub(unittest.TestCase):
+    """La CI construit, publie et signe l'image (droits packages:write et id-token:write) : une action tirée
+    par une étiquette mobile (« @v4 ») pourrait être remplacée en amont et exécuter n'importe quoi avec ces
+    droits. Chaque action est figée sur un commit (40 caractères hexadécimaux), l'étiquette en commentaire."""
+
+    def test_actions_figees_sur_un_commit(self):
+        vues = 0
+        for wf in sorted((DEPOT / ".github" / "workflows").glob("*.yml")):
+            for n, ligne in enumerate(wf.read_text().splitlines(), 1):
+                m = re.search(r"uses:\s*([^\s#]+)", ligne)
+                if not m or m.group(1).startswith("./"):
+                    continue
+                vues += 1
+                with self.subTest(fichier=wf.name, ligne=n):
+                    self.assertRegex(m.group(1), r"^[\w.-]+/[\w./-]+@[0-9a-f]{40}$", ligne.strip())
+                    self.assertRegex(ligne, r"#\s*v\d", "l'étiquette lisible en commentaire : " + ligne.strip())
+        self.assertGreater(vues, 0)
+
+
 if __name__ == "__main__":
     unittest.main()
