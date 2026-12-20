@@ -3,7 +3,8 @@
     "version": "1.02",
     "points": [
       "Budget et Fichiers : plus de bande vide en bas de la fenêtre, la navigation descend jusqu'en bas.",
-      "Les messages (export, copie…) apparaissent dans une pastille flottante, sans faire bouger le contenu."
+      "Les messages (export, copie…) apparaissent dans une pastille flottante, sans faire bouger le contenu.",
+      "Notes : le nom de l'appli et « Cahiers » sont alignés à gauche, comme dans les autres applis SMOKY."
     ]
   },
   {

@@ -193,6 +193,30 @@ class NomChrome(unittest.TestCase):
         self.assertGreater(img.width(), 30)
         w.close()
 
+    def test_titres_du_volet_alignes_sur_16_px(self):
+        # v1.02 : « Notes » commençait à 12 px et « CAHIERS » à 20 px ; les autres applis posent leur nom à 16 px
+        from PySide6.QtWidgets import QWidget, QLabel
+        w = NotesWindow(); w.resize(1180, 820); w.show(); QTest.qWait(100)
+        img = w.side.grab().toImage()
+        ratio = img.devicePixelRatio()
+
+        def premier_trait(widget):
+            r = widget.geometry()
+            if widget.parentWidget() is not w.side:
+                r.moveTopLeft(widget.mapTo(w.side, widget.rect().topLeft()))
+            for x in range(0, 80):
+                for y in range(r.top(), r.bottom()):
+                    if img.pixelColor(int(x * ratio), int(y * ratio)).lightness() > 120:
+                        return x
+            return None
+
+        nom = w.findChild(QWidget, "nomAppli")
+        lab = next(l for l in w.side.findChildren(QLabel) if l.text() == "CAHIERS")
+        for widget, quoi in ((nom, "Notes"), (lab, "CAHIERS")):
+            with self.subTest(titre=quoi):
+                self.assertAlmostEqual(premier_trait(widget), 16, delta=1.5)
+        w.close()
+
 
 if __name__ == "__main__":
     unittest.main()
