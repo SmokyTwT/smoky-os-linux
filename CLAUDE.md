@@ -155,6 +155,12 @@ Source de vérité : `system/usr/lib/smoky-ui/qml/Smoky/Theme.qml` (Notes la rel
   - Pics 94–96 °C et bridages : seulement pendant la pointe PL2 (≈ 53 s, 64→50 W). PL2 à 50 W (essai temporaire) :
     1er bridage à 27 s au lieu de 0 s, mais toujours 96 °C et pointe plus longue (67 s) → **pas de gain net, PL2
     d'usine (115 W) gardé**. Le boost qui se bride à 96 °C est le fonctionnement normal d'Intel avec un seul ventilateur.
+- **RTX 3050 Ti (mesuré le 20 déc., `gpu-1.txt`/`gpu-2.txt`)** : limite 35 W (usine), **maximum de la carte 40 W**,
+  « SW Power Cap » actif à 34 W / 77 °C. Dynamic Boost d'ASUS inopérant sous Linux : `asus_armoury: No matching power
+  limits found for this system` (nv_dynamic_boost, nv_temp_target, ppt_* → ENODEV), NVRM « failed to get target temp
+  from SBIOS », nvidia-powerd « Dynamic Boost DC controller » désactivé (12 s de CPU / 15 min). v1.04 : `nvidia-smi -pl`
+  au maximum en BEAST (`smokyd/src/gpu.rs`). Le Z13 **a un MUX** (`gpu_mux_mode`) ; `gpu_mux_mode` se relit à sa
+  valeur ACTIVE, pas en attente. Liaison PCIe 16 GT/s x8. Proton choisit déjà la carte dédiée en Standard.
 - **Epic** : fenêtre noire réglée avec `WEBKIT_DISABLE_DMABUF_RENDERER=1` (dans `smoky-epic`). Les 8 vérifications
   d'Easy Anti-Cheat passent.
 - **Disque** : Bazzite retiré le 18 déc. ; sa place (p4, 803 Go) a été ajoutée au btrfs de SMOKY
@@ -197,11 +203,9 @@ Source de vérité : `system/usr/lib/smoky-ui/qml/Smoky/Theme.qml` (Notes la rel
   v1.00 unités connues (remount-fs, bootupd) + dictionnaire `hunspell-fr` du clavier tactile, v1.01 écran de
   chargement SMOKY + Alt+Tab, v1.02 composant `Toast` (Budget, Fichiers : plus de pied de 30 px),
   v1.03 Horizon (`smoky-horizon`) + `Toast` dans Planner/Campus/Visionneuse + `grub-sync` sans tube.
-- **Arrêt demandé par Smoky après la v1.03 (20 déc.)** : ne pas reprendre sans sa demande.
-- Prochaine piste (demande de Smoky : « supprime tout les trucs inutiles, même ceux de Fedora ») : inventaire
-  LECTURE SEULE demandé à « smoky-jaunty-newell » (`inventaire-1.txt` dans l'artefact « SMOKY mesures Z13 ») ;
-  retirer seulement ce qui est prouvé inutile, jamais la chaîne de démarrage, Secure Boot, le retour arrière ni
-  l'extension EAC. Firefox, Terminal et Paramètres restent (sécurité, fiabilité), déjà dans le thème.
+- v1.04 (reprise demandée le 20 déc.) : ménage d'après `inventaire-1.txt` (groupes `MENAGE` de `build/apps.py`,
+  retirés seulement si `rpm -e --test` passe), minuteurs Fedora sous condition (countme, dnf-makecache,
+  rpm-ostreed-automatic → smoky-maj-auto seul), RTX 3050 Ti à 40 W en BEAST, annulation du MUX Ultimate en attente.
 - Mesures du Z13 : sessions Remote Control « smoky-jaunty-newell » (récente) et « smoky-goofy-firefly » ; elles
   répondent par `send_message` et des artefacts PRIVÉS « SMOKY mesures Z13 » (lecture seule, jamais de sudo).
 - `verifier-image.sh` : un contrôle en échec affiche la fin de sa sortie (lignes `| …`).

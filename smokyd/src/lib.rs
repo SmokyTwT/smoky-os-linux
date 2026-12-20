@@ -13,6 +13,7 @@ pub const RUN_DIR: &str = "/run/smoky";
 pub const CONF_FILE: &str = "/etc/smoky/smokyd.conf";
 
 pub mod asus;
+pub mod gpu;
 pub mod settings;
 pub mod socket;
 
@@ -385,6 +386,8 @@ pub struct Config {
     pub pl1_silent: Option<u32>,
     pub pl1_secteur: Option<u32>,
     pub pl1_beast: Option<u32>,
+    /// BEAST : limite maximale de la RTX 3050 Ti interne (40 W au lieu de 35 W, v1.04).
+    pub rtx_max_beast: bool,
 }
 
 /// PL1 par défaut en SECTEUR. Mesure du 17 déc. (smoky-chaleur, 30 s à fond, SECTEUR) avec la limite du
@@ -394,7 +397,7 @@ pub const PL1_SECTEUR_DEFAUT: u32 = 35;
 
 impl Default for Config {
     fn default() -> Self {
-        Config { poll_secs: 3, apply_profiles: true, pl1_silent: None, pl1_secteur: Some(PL1_SECTEUR_DEFAUT), pl1_beast: None }
+        Config { poll_secs: 3, apply_profiles: true, pl1_silent: None, pl1_secteur: Some(PL1_SECTEUR_DEFAUT), pl1_beast: None, rtx_max_beast: true }
     }
 }
 
@@ -425,6 +428,7 @@ impl Config {
                     ("pl1_silent", v) => c.pl1_silent = parse_pl1(v).unwrap_or(c.pl1_silent),
                     ("pl1_secteur", v) => c.pl1_secteur = parse_pl1(v).unwrap_or(c.pl1_secteur),
                     ("pl1_beast", v) => c.pl1_beast = parse_pl1(v).unwrap_or(c.pl1_beast),
+                    ("rtx_max_beast", v) => c.rtx_max_beast = !matches!(v, "0" | "false" | "non" | "no"),
                     _ => {}
                 }
             }
@@ -714,6 +718,14 @@ mod tests {
         assert_eq!(c, Config { poll_secs: 10, apply_profiles: false, ..Config::default() });
         assert_eq!(Config::parse("poll_secs=0").poll_secs, 1);
         assert_eq!(Config::parse("poll_secs=abc"), Config::default());
+        assert!(Config::default().rtx_max_beast);
+        assert!(!Config::parse("rtx_max_beast=0").rtx_max_beast);
+        assert!(Config::parse("rtx_max_beast=1").rtx_max_beast);
+        // le fichier livré dans l'image garde l'option active
+        let livre = Path::new(env!("CARGO_MANIFEST_DIR")).join("../system/etc/smoky/smokyd.conf");
+        if let Ok(t) = fs::read_to_string(livre) {
+            assert!(Config::parse(&t).rtx_max_beast);
+        }
     }
 
     #[test]

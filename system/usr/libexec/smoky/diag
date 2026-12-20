@@ -215,7 +215,8 @@ print(f'{int((time.time()-max(r))//86400)} j' if r else 'aucune réussie')" "${X
   echo "NVreg_DynamicPowerManagement=$(grep -o 'DynamicPowerManagement: [0-9a-fx]*' /proc/driver/nvidia/params 2>/dev/null | cut -d' ' -f2 || echo ?)"
   echo "-- nvidia-smi --"
   if [ "$eveillee" = 1 ]; then
-    cmd 15 nvidia-smi --query-gpu=name,driver_version,pstate,temperature.gpu,power.draw --format=csv,noheader
+    cmd 15 nvidia-smi --query-gpu=name,driver_version,pstate,temperature.gpu,power.draw,enforced.power.limit,power.default_limit,power.max_limit,clocks_event_reasons.active --format=csv,noheader
+    echo "(limite relevée par SMOKY en BEAST : $([ -e /run/smoky/rtx_relevee ] && echo oui || echo non))"
   else
     echo "(pas interrogée : la carte dort, nvidia-smi la réveillerait)"
   fi

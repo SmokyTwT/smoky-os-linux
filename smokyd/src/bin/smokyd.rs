@@ -38,6 +38,40 @@ fn run(cmd: &str, args: &[&str]) -> bool {
     }
 }
 
+/// RTX 3050 Ti interne : lit ses limites (nvidia-smi, ce qui la réveille une seconde) et règle celle du mode.
+/// Renvoie si la limite est maintenant au-dessus de celle d'usine.
+fn regler_rtx(slot: &str, mode: Mode, actif: bool, relevee: bool) -> bool {
+    let id = smokyd::gpu::id_nvidia_smi(slot);
+    let q = Command::new("nvidia-smi")
+        .args(["-i", &id, "--query-gpu=power.default_limit,power.max_limit,enforced.power.limit",
+               "--format=csv,noheader,nounits"])
+        .output();
+    let Some(l) = q.ok().filter(|o| o.status.success()).and_then(|o| smokyd::gpu::lire_limites(&String::from_utf8_lossy(&o.stdout)))
+    else {
+        log("RTX 3050 Ti : limites illisibles (nvidia-smi), rien de changé");
+        return relevee;
+    };
+    let Some(w) = smokyd::gpu::cible(mode, actif, l) else {
+        return l.actuelle > l.defaut + 0.5;
+    };
+    match Command::new("nvidia-smi").args(["-i", &id, "-pl", &format!("{:.0}", w)]).output() {
+        Ok(o) if o.status.success() => {
+            log(&format!("RTX 3050 Ti : limite de puissance {:.0} W en {} (usine {:.0} W, maximum de la carte {:.0} W)",
+                         w, mode.name(), l.defaut, l.max));
+            w > l.defaut + 0.5
+        }
+        Ok(o) => {
+            let msg = format!("{} {}", String::from_utf8_lossy(&o.stdout).trim(), String::from_utf8_lossy(&o.stderr).trim());
+            log(&format!("RTX 3050 Ti : limite {:.0} W refusée par le pilote : {}", w, msg.trim()));
+            l.actuelle > l.defaut + 0.5
+        }
+        Err(e) => {
+            log(&format!("RTX 3050 Ti : nvidia-smi introuvable : {}", e));
+            relevee
+        }
+    }
+}
+
 /// Profil d'énergie par power-profiles-daemon ou tuned-ppd (même interface D-Bus).
 fn apply_profile(mode: Mode) {
     let p = mode.power_profile();
@@ -167,6 +201,12 @@ fn handle(cmd: &str, root: &Path, shared: &Mutex<Shared>, wake: &Reveil) -> Stri
                 return "err XG Mobile non branché : branche-le et ferme le verrou du câble".into();
             }
             g.settings.gpu = Some(target);
+            if let Some(m) = asus::annuler_mux_en_attente(root, &run_dir(), target) {
+                log(&m);
+                if !m.starts_with("annulation") && asus::current_gpu(root) == Some(target) {
+                    return format!("ok gpu {} (déjà actif, {})", target.name(), m);
+                }
+            }
             if asus::current_gpu(root) == Some(target) {
                 format!("ok gpu {} (déjà actif)", target.name())
             } else {
@@ -303,6 +343,7 @@ fn boot(root: &Path) {
         }
         let t1 = Instant::now();
         let (log_lines, got) = asus::apply_gpu_at_boot(root, t);
+        asus::noter_mux_en_attente(root, &run_dir(), t, got);
         if ecran.is_some() {
             run("plymouth", &["update", "--status=smoky-fin"]);
         }
@@ -376,6 +417,10 @@ fn main() {
     let mut pl1_avant: Option<u32> = fs::read_to_string(&avant_path).ok().and_then(|t| t.trim().parse().ok());
     let mut pl1_echec_signale = false;
     let mut rapl_prec: Option<(u64, f64)> = None;
+    // RTX 3050 Ti : limite relevée par SMOKY (gardée dans /run comme la PL1 : rendue après un redémarrage de smokyd)
+    let rtx_path = dir.join("rtx_relevee");
+    let mut rtx_relevee = rtx_path.exists();
+    let mut rtx_prec: Option<String> = None;
 
     loop {
         let mut snap = sys.snapshot();
@@ -484,6 +529,24 @@ fn main() {
                 pl1_avant = None;
                 let _ = fs::remove_file(&avant_path);
             }
+        }
+
+        // RTX 3050 Ti interne : limite maximale en BEAST, celle d'usine ailleurs (v1.04). sysfs seulement à chaque
+        // relevé ; nvidia-smi (qui réveille la carte) seulement à un changement de mode ou quand elle apparaît.
+        if conf.apply_profiles && !once {
+            let slot = smokyd::gpu::rtx_interne(&root);
+            let apparue = slot.is_some() && slot != rtx_prec;
+            match &slot {
+                Some(s) if smokyd::gpu::faut_regarder(mode, conf.rtx_max_beast, mode_changed || apparue, rtx_relevee) => {
+                    rtx_relevee = regler_rtx(s, mode, conf.rtx_max_beast, rtx_relevee);
+                }
+                Some(_) => {}
+                None => rtx_relevee = false, // carte retirée ou coupée : elle repartira avec sa limite d'usine
+            }
+            if rtx_relevee != rtx_path.exists() {
+                let _ = if rtx_relevee { write_atomic(&rtx_path, "1\n") } else { fs::remove_file(&rtx_path) };
+            }
+            rtx_prec = slot;
         }
 
         let mut json = state_json(&snap, mode, forced, h, now());

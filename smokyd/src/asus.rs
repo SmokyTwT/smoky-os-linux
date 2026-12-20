@@ -234,6 +234,35 @@ pub fn apply_gpu_at_boot(root: &Path, target: GpuMode) -> (Vec<String>, Option<G
     (log, current_gpu(root))
 }
 
+/// Repère (dans /run/smoky, effacé au redémarrage) : un passage du MUX en Ultimate a été écrit au démarrage et
+/// n'agira qu'au redémarrage suivant. `gpu_mux_mode` se lit à sa valeur ACTIVE, pas à celle en attente (mesuré
+/// sur le Z13 le 20 déc. : écrit à 0 à 17:45, relu à 1 ensuite).
+pub const MUX_EN_ATTENTE: &str = "mux-ultimate-en-attente";
+
+/// Après `apply_gpu_at_boot` : note le passage en Ultimate qui attend le prochain redémarrage.
+pub fn noter_mux_en_attente(root: &Path, run_dir: &Path, cible: GpuMode, obtenu: Option<GpuMode>) {
+    if cible == GpuMode::Ultimate && obtenu != Some(GpuMode::Ultimate) && attr_path(root, "gpu_mux_mode").is_some() {
+        let _ = fs::create_dir_all(run_dir);
+        let _ = fs::write(run_dir.join(MUX_EN_ATTENTE), "0\n");
+    }
+}
+
+/// Choix d'un autre mode qu'Ultimate alors qu'un passage en Ultimate attend le redémarrage : on l'annule tout
+/// de suite (MUX remis sur l'écran intégré), sinon le firmware passerait quand même en Ultimate au prochain
+/// démarrage, contre le choix de l'utilisateur (vu le 20 déc. : Ultimate demandé à 17:45, Standard à 17:57).
+pub fn annuler_mux_en_attente(root: &Path, run_dir: &Path, cible: GpuMode) -> Option<String> {
+    let repere = run_dir.join(MUX_EN_ATTENTE);
+    if cible == GpuMode::Ultimate || !repere.exists() {
+        return None;
+    }
+    let r = match write_attr(root, "gpu_mux_mode", "1") {
+        Ok(()) => "passage en Ultimate annulé (MUX remis sur l'écran intégré)".to_string(),
+        Err(e) => format!("annulation du passage en Ultimate impossible : {}", e),
+    };
+    let _ = fs::remove_file(repere);
+    Some(r)
+}
+
 /// Sécurité au démarrage : eGPU encore activé alors que le XG Mobile est débranché → Standard.
 pub fn boot_sanity(root: &Path) -> Option<GpuMode> {
     if read_flag(root, "egpu_enable") == Some(true) && read_flag(root, "egpu_connected") == Some(false) {
@@ -493,6 +522,44 @@ mod tests {
         f.armoury("dgpu_disable", "1");
         let (_, now) = apply_gpu_at_boot(&f.0, GpuMode::Ultimate);
         assert_eq!(now, Some(GpuMode::Standard));
+    }
+
+    #[test]
+    fn ultimate_en_attente_puis_standard_annule_le_mux() {
+        let f = Fake::new("muxattente");
+        let run = f.0.join("run");
+        f.armoury("dgpu_disable", "1");
+        f.armoury("gpu_mux_mode", "1");
+        f.put("sys/bus/pci/rescan", "0");
+        // le faux firmware garde la valeur écrite ; le vrai relit la valeur active : on simule ce dernier
+        let (_, now) = apply_gpu_at_boot(&f.0, GpuMode::Ultimate);
+        assert_eq!(f.get(&format!("{}/gpu_mux_mode/current_value", ARMOURY)), "0");
+        f.armoury("gpu_mux_mode", "1");
+        let now = if now == Some(GpuMode::Ultimate) { current_gpu(&f.0) } else { now };
+        noter_mux_en_attente(&f.0, &run, GpuMode::Ultimate, now);
+        assert!(run.join(MUX_EN_ATTENTE).exists());
+        // un « 0 » est encore en attente dans le firmware : le choix de Standard doit l'écraser
+        f.armoury("gpu_mux_mode", "0");
+        let msg = annuler_mux_en_attente(&f.0, &run, GpuMode::Standard).unwrap();
+        assert!(msg.contains("annulé"), "{}", msg);
+        assert_eq!(f.get(&format!("{}/gpu_mux_mode/current_value", ARMOURY)), "1");
+        assert!(!run.join(MUX_EN_ATTENTE).exists());
+        assert_eq!(annuler_mux_en_attente(&f.0, &run, GpuMode::Standard), None);   // une seule fois
+    }
+
+    #[test]
+    fn ultimate_redemande_ou_sans_attente_ne_touche_pas_au_mux() {
+        let f = Fake::new("muxrien");
+        let run = f.0.join("run");
+        f.armoury("gpu_mux_mode", "0");
+        assert_eq!(annuler_mux_en_attente(&f.0, &run, GpuMode::Eco), None);         // rien en attente
+        fs::create_dir_all(&run).unwrap();
+        fs::write(run.join(MUX_EN_ATTENTE), "0").unwrap();
+        assert_eq!(annuler_mux_en_attente(&f.0, &run, GpuMode::Ultimate), None);    // toujours voulu
+        assert_eq!(f.get(&format!("{}/gpu_mux_mode/current_value", ARMOURY)), "0");
+        assert!(run.join(MUX_EN_ATTENTE).exists());
+        noter_mux_en_attente(&f.0, &f.0.join("run2"), GpuMode::Standard, Some(GpuMode::Standard));
+        assert!(!f.0.join("run2").exists());
     }
 
     #[test]

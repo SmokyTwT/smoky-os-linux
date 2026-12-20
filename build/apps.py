@@ -27,6 +27,23 @@ RETIRER = {
     "krfb": "partage d'écran à distance (serveur VNC) : surface d'attaque inutile",
 }
 
+# Ménage v1.04 (inventaire du Z13 du 20 déc. : 2 303 paquets) : groupes retirés ENSEMBLE, seulement si
+# « rpm -e --test » prouve qu'aucun autre paquet n'en a besoin ; sinon gardés tels quels (journal). Jamais la
+# chaîne de démarrage, Secure Boot, le retour arrière, le réseau, le son ou l'impression.
+MENAGE = [
+    (("open-vm-tools-desktop", "open-vm-tools"), "outils VMware : le Z13 est un vrai PC, pas une machine virtuelle"),
+    (("virtualbox-guest-additions",), "outils VirtualBox : le Z13 n'est pas une machine virtuelle"),
+    (("qemu-guest-agent",), "agent QEMU : le Z13 n'est pas une machine virtuelle"),
+    (("spice-vdagent", "spice-webdavd"), "agents SPICE : le Z13 n'est pas une machine virtuelle"),
+    (("plasma-workspace-wallpapers",), "fonds d'écran KDE (≈ 300 Mo) : SMOKY a les siens"),
+    (("kf5-kio-doc", "kf6-kio-doc", "git-core-doc"), "documentation de développeur (≈ 47 Mo)"),
+    (("qemu-user-static-aarch64",), "émulation de processeurs ARM : inutile sur ce PC"),
+    (("NetworkManager-wwan", "ModemManager"), "modem 4G/5G : le Z13 n'en a pas (service lancé pour rien)"),
+    (("akonadi-server-mysql", "mariadb-server", "mariadb-server-utils", "mariadb-backup", "mariadb-gssapi-server",
+      "mariadb", "mariadb-errmsg", "mariadb-common"),
+     "serveur MariaDB (≈ 135 Mo) d'Akonadi, la base du courrier KDE : aucune appli SMOKY ne s'en sert"),
+]
+
 # .desktop → raison. Installés mais hors du menu.
 CACHER = {
     "org.kde.dolphin.desktop": "remplacé par SMOKY FICHIERS (Dolphin reste là en secours)",
@@ -88,6 +105,23 @@ def remove(pkg, why) -> bool:
     return r.returncode == 0
 
 
+def menage(groupe, why) -> bool:
+    """Retire un groupe de paquets d'un coup, seulement si rien d'autre n'en dépend. Jamais de cascade."""
+    presents = [p for p in groupe if run(["rpm", "-q", p]).returncode == 0]
+    if not presents:
+        print(f"  absent   {' + '.join(groupe)}")
+        return True
+    test = run(["rpm", "-e", "--test", *presents])
+    if test.returncode != 0:
+        need = sorted({l.split()[-1] for l in test.stderr.splitlines() if "needed by" in l})
+        print(f"  gardé    {' + '.join(presents)} (requis par : {' '.join(need)[:160] or '?'})")
+        return False
+    r = run(["rpm", "-e", *presents])
+    print(f"  retiré   {' + '.join(presents)} : {why}" if r.returncode == 0
+          else f"  échec    {' + '.join(presents)} : {r.stderr.strip()[:120]}")
+    return r.returncode == 0
+
+
 def edit_desktop(name, fn):
     f = APPS / name
     if not f.exists():
@@ -125,6 +159,9 @@ def main():
     print("SMOKY : tri des applications de base")
     for pkg, why in RETIRER.items():
         remove(pkg, why)
+    print("SMOKY : ménage des paquets inutiles (v1.04)")
+    for groupe, why in MENAGE:
+        menage(groupe, why)
     # .desktop d'un paquet gardé malgré la demande de retrait : on le cache
     for name, why in CACHER.items():
         if (APPS / name).exists():
