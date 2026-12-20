@@ -505,6 +505,7 @@ check "v1.04 : ménage sans casse (fonds SMOKY présents, rien de vital retiré)
 echo "  info  ménage v1.04, encore présents : $(rpm -q open-vm-tools virtualbox-guest-additions qemu-guest-agent spice-vdagent plasma-workspace-wallpapers mariadb-server ModemManager qemu-user-static-aarch64 kf6-kio-doc 2>/dev/null | grep -v "not installed" | tr '\n' ' ')"
 check "v1.05 : MariaDB d'Akonadi retirée (greffon cracklib compris), Akonadi lui-même gardé" bash -c 'for p in mariadb-server mariadb-cracklib-password-check akonadi-server-mysql; do ! rpm -q "$p" >/dev/null 2>&1 || { echo "encore là : $p"; exit 1; }; done; rpm -q akonadi-server'
 check "v1.06 : barre et panneau Énergie ne réveillent plus la RTX endormie" env SMOKY_STATS=/usr/libexec/smoky/stats PYTHONDONTWRITEBYTECODE=1 timeout 60 python3 -m unittest discover -s /tests/gpu
+check "v1.07 : nvidia-powerd ne démarre plus (Dynamic Boost refusé par le BIOS du Z13), réactivable" bash -c 'systemctl cat nvidia-powerd.service 2>/dev/null | grep -q "^ConditionPathExists=/etc/smoky/nvidia-powerd" && test ! -e /etc/smoky/nvidia-powerd'
 # Informations (ne bloquent pas) : l'unité de bootupd existe-t-elle dans la base, et qui signe le shim de l'image ?
 echo "  info  bootloader-update.service dans la base : $([ -e /usr/lib/systemd/system/bootloader-update.service ] && echo oui || echo 'non (drop-in sans effet)')"
 SMOKY_EFIVARS=/nulle-part /usr/libexec/smoky/unites-connues etat 2>/dev/null | grep "^shim de l'image" | sed 's/^/  info  /'

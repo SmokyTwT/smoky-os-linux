@@ -1,5 +1,11 @@
 [
   {
+    "version": "1.07",
+    "points": [
+      "nvidia-powerd arrêté : il se réveillait 10 fois par seconde pour un « Dynamic Boost » que le BIOS du Z13 refuse. Moins de travail inutile pour le processeur."
+    ]
+  },
+  {
     "version": "1.06",
     "points": [
       "RTX 3050 Ti : la barre du haut et le panneau Énergie ne la réveillent plus toutes les quelques secondes en BEAST : au repos, elle peut enfin s'endormir."

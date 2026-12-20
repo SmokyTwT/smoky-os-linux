@@ -3,6 +3,8 @@
 Système d'exploitation personnel pour **ASUS ROG Flow Z13 (GZ301ZE)** et **XG Mobile RTX 3080 (GC31S)**.
 Image Fedora atomique (bootc) avec KDE Plasma / KWin, pilote NVIDIA et SMOKY Helper.
 
+> Version 1.07 : **nvidia-powerd arrêté** : mesuré sur le Z13, ce démon du « Dynamic Boost » NVIDIA tournait en permanence (lancé par une règle udev malgré « disabled ») pour 1,1 % d'un cœur et 10 réveils par seconde, alors que son propre journal dit que le BIOS lui refuse tout (« DC power limits table is not supported », « disable Dynamic Boost DC controller »). Il ne démarre plus que si `/etc/smoky/nvidia-powerd` existe ; la limite de la RTX en BEAST reste réglée par smokyd. Le diag affiche son état.
+
 > Version 1.06 : **RTX 3050 Ti au repos** : mesuré sur le Z13 en BEAST sans XG Mobile, la carte restait éveillée (D0, P8, 4,4 W pour rien) ; la barre du haut (toutes les 10 s) et le panneau Énergie (≈ 3 s) lançaient `nvidia-smi`, qui réveille la carte. `stats` lit d'abord `power/runtime_status` dans `/sys` (ce qui ne réveille rien) et n'interroge que les cartes déjà éveillées, une par une ; sinon la barre affiche « GPU en veille ». Le Moniteur n'interroge plus que la carte qu'il décrit.
 
 > Version 1.05 : **Ménage terminé** : la base MariaDB d'Akonadi (≈ 135 Mo, inutilisée par les applis SMOKY) restait en v1.04 parce que son greffon `mariadb-cracklib-password-check` n'était pas dans le groupe ; il y est, le groupe part entier (toujours seulement si `rpm -e --test` passe). ModemManager (requis par NetworkManager-bluetooth) et la documentation KIO (requise par kio-core) restent, volontairement.

@@ -213,6 +213,7 @@ print(f'{int((time.time()-max(r))//86400)} j' if r else 'aucune réussie')" "${X
     [ "$st" = "active" ] && eveillee=1
   done
   echo "NVreg_DynamicPowerManagement=$(grep -o 'DynamicPowerManagement: [0-9a-fx]*' /proc/driver/nvidia/params 2>/dev/null | cut -d' ' -f2 || echo ?)"
+  echo "nvidia-powerd : $(systemctl is-active nvidia-powerd 2>/dev/null) (arrêté par SMOKY depuis la v1.07 : Dynamic Boost refusé par le BIOS ; /etc/smoky/nvidia-powerd le relance)"
   echo "-- nvidia-smi --"
   if [ "$eveillee" = 1 ]; then
     cmd 15 nvidia-smi --query-gpu=name,driver_version,pstate,temperature.gpu,power.draw,enforced.power.limit,power.default_limit,power.max_limit,clocks_event_reasons.active --format=csv,noheader
