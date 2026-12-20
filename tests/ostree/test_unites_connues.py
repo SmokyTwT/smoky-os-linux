@@ -201,9 +201,37 @@ class DropIns(unittest.TestCase):
                 f = UNITS / f"{unite}.d/10-smoky.conf"
                 lignes = [l.strip() for l in f.read_text().splitlines() if l.strip() and not l.startswith("#")]
                 # une seule chose : une condition. Jamais masquer, désactiver ni remplacer la commande de Fedora.
-                self.assertEqual(lignes, ["[Service]", f"ExecCondition=/usr/libexec/smoky/unites-connues {arg}"])
+                self.assertEqual(lignes, ["[Service]", self.ligne(arg)])
         self.assertFalse((SYSTEM / "etc/systemd/system/bootloader-update.service").exists())
         self.assertFalse((SYSTEM / "etc/systemd/system/systemd-remount-fs.service").exists())
+
+    @staticmethod
+    def ligne(arg):
+        s = "/usr/libexec/smoky/unites-connues"
+        return f"ExecCondition=/bin/sh -c 'test -x {s} || exit 0; exec {s} {arg}'"
+
+    def lancer_condition(self, unite, script):
+        """Exécute la commande ExecCondition du drop-in, le script remplacé par `script`."""
+        import shlex
+        f = UNITS / f"{unite}.d/10-smoky.conf"
+        cmd = next(l.split("=", 1)[1] for l in f.read_text().splitlines() if l.startswith("ExecCondition="))
+        argv = [a.replace("/usr/libexec/smoky/unites-connues", str(script)) for a in shlex.split(cmd)]
+        return subprocess.run(argv, capture_output=True, text=True, timeout=10).returncode
+
+    def test_script_absent_l_unite_tourne(self):
+        # systemd saute l'unité pour tout code 1–254, y compris 203 (programme introuvable) : sans le garde-fou,
+        # un script absent ou non exécutable sauterait bootupd pour toujours, même après la mise à jour du BIOS
+        d = Path(tempfile.mkdtemp())
+        sauter = d / "sauter"
+        sauter.write_text("#!/bin/sh\necho \"$@\"\nexit 1\n")
+        sauter.chmod(0o755)
+        non_exec = d / "non-exec"
+        non_exec.write_text("#!/bin/sh\nexit 1\n")
+        for unite in self.CAS:
+            with self.subTest(unite=unite):
+                self.assertEqual(self.lancer_condition(unite, d / "absent"), 0)
+                self.assertEqual(self.lancer_condition(unite, non_exec), 0)
+                self.assertEqual(self.lancer_condition(unite, sauter), 1)
 
     @unittest.skipUnless(shutil.which("systemd-analyze"), "systemd-analyze absent")
     def test_systemd_analyze_verify(self):
@@ -219,7 +247,8 @@ class DropIns(unittest.TestCase):
                 (r / "usr/bin").mkdir(); shutil.copy("/bin/true", r / "usr/bin/true")
                 v = subprocess.run(["systemd-analyze", "verify", "--man=no", f"--root={r}", unite],
                                    capture_output=True, text=True, timeout=60)
-                self.assertIn("unites-connues", v.stdout + v.stderr)      # la condition est bien vue…
+                self.assertIn("/bin/sh", v.stdout + v.stderr)             # la condition est bien vue…
+                (r / "bin").mkdir(); shutil.copy(os.path.realpath("/bin/sh"), r / "bin/sh")
                 s = r / "usr/libexec/smoky"; s.mkdir(parents=True); shutil.copy(SCRIPT, s / "unites-connues")
                 v = subprocess.run(["systemd-analyze", "verify", "--man=no", f"--root={r}", unite],
                                    capture_output=True, text=True, timeout=60)
