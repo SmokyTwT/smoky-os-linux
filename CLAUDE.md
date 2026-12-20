@@ -195,7 +195,7 @@ Source de vérité : `system/usr/lib/smoky-ui/qml/Smoky/Theme.qml` (Notes la rel
 ## État au 20 déc. 2026
 
 - Dernière version publiée : voir `git log origin/main`. v0.97 démarrée sur le Z13 le 20 déc. (smoky-sante ok).
-  v0.98 → v1.06 construites et publiées (v1.05 démarrée sur le Z13 le 20 déc. au soir) (signées cosign), **pas encore vues sur le Z13**. Smoky doit `sudo bootc upgrade` + redémarrer.
+  v0.98 → v1.07 construites et publiées (v1.05 démarrée sur le Z13 le 20 déc. au soir) (signées cosign), **pas encore vues sur le Z13**. Smoky doit `sudo bootc upgrade` + redémarrer.
 - v0.92 barre (un seul script), v0.93 textes tronqués Helper/Budget, v0.94 diag signal 6 + journaux Epic,
   v0.95 sécurité (SHA-256 OmniRCM/Prism, socket smokyd borné, jeton Campus à l'hôte exact), v0.96 autonomie
   (smokyd sur Condvar, `reveils`), v0.97 ergonomie des 9 applis (détecteur `smoky_ui.capture` + un test par appli),
@@ -217,6 +217,10 @@ Source de vérité : `system/usr/lib/smoky-ui/qml/Smoky/Theme.qml` (Notes la rel
   (P8, 4,4 W, mesuré en v1.03, BEAST forcé + Standard). Il lit `power/runtime_status` et n'interroge que les cartes
   éveillées (`-i`). **À mesurer** en Standard : la carte s'endort-elle (`runtime_status` = suspended) ? Sinon, suspect
   suivant : nvidia-powerd (lancé alors que « disabled », ≈ 10 réveils/s, `Before=` de smoky-boot ne le lance pas).
+- v1.07 : nvidia-powerd sous condition (`/etc/smoky/nvidia-powerd`). Mesuré (`rtx-veille.txt`, v1.05, Ultimate) :
+  lancé par **`/usr/lib/udev/rules.d/60-nvidia-powerd.rules`** (SYSTEMD_WANTS dès qu'une carte NVIDIA apparaît),
+  68 ticks CPU + 604 réveils / min. En **Ultimate**, la RTX reste en D0 (elle affiche l'écran) : mesurer la veille
+  seulement en Standard. Smoky n'avait pas encore redémarré vers Standard (21 h 00).
 - Mesures du Z13 : sessions Remote Control « smoky-jaunty-newell » (récente) et « smoky-goofy-firefly » ; elles
   répondent par `send_message` et des artefacts PRIVÉS « SMOKY mesures Z13 » (lecture seule, jamais de sudo).
 - `verifier-image.sh` : un contrôle en échec affiche la fin de sa sortie (lignes `| …`).
