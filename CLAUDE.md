@@ -195,7 +195,7 @@ Source de vérité : `system/usr/lib/smoky-ui/qml/Smoky/Theme.qml` (Notes la rel
 ## État au 20 déc. 2026
 
 - Dernière version publiée : voir `git log origin/main`. v0.97 démarrée sur le Z13 le 20 déc. (smoky-sante ok).
-  v0.98 → v1.03 construites et publiées (signées cosign), **pas encore vues sur le Z13**. Smoky doit `sudo bootc upgrade` + redémarrer.
+  v0.98 → v1.05 construites et publiées (signées cosign), **pas encore vues sur le Z13**. Smoky doit `sudo bootc upgrade` + redémarrer.
 - v0.92 barre (un seul script), v0.93 textes tronqués Helper/Budget, v0.94 diag signal 6 + journaux Epic,
   v0.95 sécurité (SHA-256 OmniRCM/Prism, socket smokyd borné, jeton Campus à l'hôte exact), v0.96 autonomie
   (smokyd sur Condvar, `reveils`), v0.97 ergonomie des 9 applis (détecteur `smoky_ui.capture` + un test par appli),
@@ -206,6 +206,10 @@ Source de vérité : `system/usr/lib/smoky-ui/qml/Smoky/Theme.qml` (Notes la rel
 - v1.04 (reprise demandée le 20 déc.) : ménage d'après `inventaire-1.txt` (groupes `MENAGE` de `build/apps.py`,
   retirés seulement si `rpm -e --test` passe), minuteurs Fedora sous condition (countme, dnf-makecache,
   rpm-ostreed-automatic → smoky-maj-auto seul), RTX 3050 Ti à 40 W en BEAST, annulation du MUX Ultimate en attente.
+  Résultat du ménage (CI) : VM, fonds KDE, émulation ARM retirés ; **gardés exprès** ModemManager (requis par
+  NetworkManager-bluetooth) et docs KIO (requises par kio-core). v1.05 : MariaDB d'Akonadi retirée (il manquait
+  `mariadb-cracklib-password-check` au groupe). À mesurer après mise à jour : la limite 40 W survit-elle au D3 de la
+  carte (`nvidia-smi --query-gpu=enforced.power.limit`), et nvidia-powerd (12 s de CPU / 15 min, inutile ici).
 - Mesures du Z13 : sessions Remote Control « smoky-jaunty-newell » (récente) et « smoky-goofy-firefly » ; elles
   répondent par `send_message` et des artefacts PRIVÉS « SMOKY mesures Z13 » (lecture seule, jamais de sudo).
 - `verifier-image.sh` : un contrôle en échec affiche la fin de sa sortie (lignes `| …`).
