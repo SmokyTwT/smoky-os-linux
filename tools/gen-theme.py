@@ -229,6 +229,8 @@ DOCK_PATHS = {   # tracés de la maquette (grille 24)
     # console portable générique + éclair (injection) : OmniRCM
     # cube de blocs au-dessus d'une ligne d'horizon : Horizon (Minecraft en Rust, v1.03)
     "horizon": "M12 3l7 4v8l-7 4-7-4V7zM5 7l7 4 7-4M12 11v8M2 21h20",
+    # console portable vue de face, flèche au-dessus : Ounce2NX (jeux Switch 2 sur Switch 1, v1.09)
+    "ounce2nx": "M4 9h16a2 2 0 0 1 2 2v6a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2v-6a2 2 0 0 1 2-2zM7 11v6M17 11v6M9 11h6v6H9zM8 5h8M13 2l3 3-3 3",
     "omnircm": "M7 5H5a3 3 0 0 0-3 3v8a3 3 0 0 0 3 3h2zM17 5h2a3 3 0 0 1 3 3v8a3 3 0 0 1-3 3h-2zM7 5h10v14H7zM4.5 10h.01M19.5 14h.01M12.5 8l-2 4h3l-2 4",
 }
 DOCK_NAMES = {
@@ -243,6 +245,7 @@ DOCK_NAMES = {
     "epic": ["com.epicgames.launcher"],
     "omnircm": ["smoky-omnircm"],
     "horizon": ["horizon", "horizon-launcher"],
+    "ounce2nx": ["ounce2nx"],
     "prism": ["prism"],
     # applis restantes du menu (v0.63)
     "editeur": ["org.kde.kate", "kate", "accessories-text-editor"],

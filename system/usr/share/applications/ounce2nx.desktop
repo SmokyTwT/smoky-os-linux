@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Ounce2NX
+GenericName=Jeux Switch 2 sur Switch 1
+Comment=Prépare tes propres jeux Switch 2 pour une Switch 1 (AppImage officielle, version vérifiée)
+Exec=smoky-ounce2nx
+Icon=ounce2nx
+Categories=Game;Utility;
+Terminal=false

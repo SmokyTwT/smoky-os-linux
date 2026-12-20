@@ -3,6 +3,8 @@
 Système d'exploitation personnel pour **ASUS ROG Flow Z13 (GZ301ZE)** et **XG Mobile RTX 3080 (GC31S)**.
 Image Fedora atomique (bootc) avec KDE Plasma / KWin, pilote NVIDIA et SMOKY Helper.
 
+> Version 1.09 : **Ounce2NX** (demandé par Smoky) : jeux Switch 2 sur une Switch 1 à partir de ses propres copies (github.com/traumzip/Ounce2NX, MIT ; aucun jeu, clé ni code Nintendo dedans). `smoky-ounce2nx` télécharge au premier lancement l'AppImage officielle v0.1.6.3, gardée seulement si son SHA-256 est celui relevé (identique au `SHA256SUMS` de la version), puis la lance (sans FUSE : extraction). Entrée « Ounce2NX » dans le menu, pictogramme SMOKY, `kdialog` pour ses boîtes de choix de fichier.
+
 > Version 1.08 : **RTX 3050 Ti à 40 W après sa veille** : vu sur le Z13 (v1.07, Standard) : la carte s'endort enfin (D3cold, mémoire vidéo coupée, ≈ 49 s sur 60 au repos) et nvidia-powerd ne tourne plus ; mais à son réveil la limite était revenue à 35 W. smokyd suit `power/runtime_status` (lu dans `/sys`, ce qui ne réveille rien), ne l'interroge jamais pendant sa veille et lui rend sa limite de BEAST à chaque réveil. Firefox ouvre la carte (EGL) sans l'empêcher de dormir : rien à changer.
 
 > Version 1.07 : **nvidia-powerd arrêté** : mesuré sur le Z13, ce démon du « Dynamic Boost » NVIDIA tournait en permanence (lancé par une règle udev malgré « disabled ») pour 1,1 % d'un cœur et 10 réveils par seconde, alors que son propre journal dit que le BIOS lui refuse tout (« DC power limits table is not supported », « disable Dynamic Boost DC controller »). Il ne démarre plus que si `/etc/smoky/nvidia-powerd` existe ; la limite de la RTX en BEAST reste réglée par smokyd. Le diag affiche son état.

@@ -412,7 +412,7 @@ rm -rf "$tmp"
 # Applis tierces : Epic en AppImage, Horizon (v1.03), Heroic retiré, Steam Flathub seulement sans Steam RPM
 tmp=$(mktemp -d)
 if [[ -d /tests/applis ]]; then
-  if (cd "$tmp" && SMOKY_APPLIS_SCRIPT=/usr/libexec/smoky/applis SMOKY_EPIC_SCRIPT=/usr/bin/smoky-epic SMOKY_HORIZON_SCRIPT=/usr/bin/smoky-horizon PYTHONDONTWRITEBYTECODE=1 \
+  if (cd "$tmp" && SMOKY_APPLIS_SCRIPT=/usr/libexec/smoky/applis SMOKY_EPIC_SCRIPT=/usr/bin/smoky-epic SMOKY_HORIZON_SCRIPT=/usr/bin/smoky-horizon SMOKY_OUNCE2NX_SCRIPT=/usr/bin/smoky-ounce2nx PYTHONDONTWRITEBYTECODE=1 \
         timeout 60 python3 -m unittest discover -s /tests/applis) >"$tmp/log" 2>&1; then
     ok "applis tierces : $(grep -o 'Ran [0-9]* tests' "$tmp/log")"
   else
@@ -507,6 +507,7 @@ check "v1.05 : MariaDB d'Akonadi retirée (greffon cracklib compris), Akonadi lu
 check "v1.06 : barre et panneau Énergie ne réveillent plus la RTX endormie" env SMOKY_STATS=/usr/libexec/smoky/stats PYTHONDONTWRITEBYTECODE=1 timeout 60 python3 -m unittest discover -s /tests/gpu
 check "v1.07 : nvidia-powerd ne démarre plus (Dynamic Boost refusé par le BIOS du Z13), réactivable" bash -c 'systemctl cat nvidia-powerd.service 2>/dev/null | grep -q "^ConditionPathExists=/etc/smoky/nvidia-powerd" && test ! -e /etc/smoky/nvidia-powerd'
 check "v1.08 : smokyd suit la veille de la RTX (limite 40 W rendue à chaque réveil, jamais réveillée)" grep -aq "power/runtime_status" /usr/bin/smokyd
+check "v1.09 : Ounce2NX (AppImage officielle épinglée, entrée de menu, icône du thème, kdialog, FUSE)" bash -c 'test -x /usr/bin/smoky-ounce2nx && grep -Eq "SMOKY_OUNCE2NX_SHA256:-[0-9a-f]{64}" /usr/bin/smoky-ounce2nx && grep -q "^Exec=smoky-ounce2nx$" /usr/share/applications/ounce2nx.desktop && grep -q "#EDEDF0" /usr/share/icons/Smoky/apps/scalable/ounce2nx.svg && command -v kdialog >/dev/null && command -v fusermount >/dev/null'
 # Informations (ne bloquent pas) : l'unité de bootupd existe-t-elle dans la base, et qui signe le shim de l'image ?
 echo "  info  bootloader-update.service dans la base : $([ -e /usr/lib/systemd/system/bootloader-update.service ] && echo oui || echo 'non (drop-in sans effet)')"
 SMOKY_EFIVARS=/nulle-part /usr/libexec/smoky/unites-connues etat 2>/dev/null | grep "^shim de l'image" | sed 's/^/  info  /'

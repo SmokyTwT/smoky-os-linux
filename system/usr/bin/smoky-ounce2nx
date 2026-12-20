@@ -1,0 +1,52 @@
+#!/bin/bash
+# Ounce2NX dans SMOKY OS : jeux Switch 2 sur une Switch 1, à partir de TES propres copies de jeux
+# (github.com/traumzip/Ounce2NX, licence MIT). Ounce2NX ne contient aucun jeu, aucune clé, aucun code Nintendo ;
+# ta clé de console (prod.keys) reste sur ce PC.
+#
+# Premier lancement : l'AppImage OFFICIELLE (version épinglée ci-dessous) est téléchargée pour ton compte dans
+# ~/.local/share/smoky/ounce2nx, et gardée seulement si son SHA-256 est celui relevé le 20 déc. 2026 (identique
+# au SHA256SUMS publié avec la version). Au démarrage, Ounce2NX range ses outils dans ~/.local/share/ounce2nx.
+# Nouvelle version : changer VERSION et SHA256 (vérifier la somme contre le SHA256SUMS de la version).
+set -u
+VERSION="v0.1.6.3"
+SHA256="${SMOKY_OUNCE2NX_SHA256:-6af025076c6de05c22ac28a5dd955719425c3b2066c9368eff42caca2758ac9a}"
+URL="${SMOKY_OUNCE2NX_URL:-https://github.com/traumzip/Ounce2NX/releases/download/$VERSION/Ounce2NX-x86_64.AppImage}"
+DOSSIER="${SMOKY_OUNCE2NX_DIR:-${XDG_DATA_HOME:-$HOME/.local/share}/smoky/ounce2nx}"
+APP="$DOSSIER/Ounce2NX-$VERSION-x86_64.AppImage"
+dire() { command -v notify-send >/dev/null 2>&1 && notify-send -a "Ounce2NX" -i ounce2nx "$@" || echo "$*" >&2; }
+
+installer() {
+  mkdir -p "$DOSSIER" && chmod 700 "$DOSSIER" || return 1
+  tmp=$(mktemp "$DOSSIER/.telechargement.XXXXXX") || return 1
+  dire "Ounce2NX" "Téléchargement de l'AppImage officielle d'Ounce2NX $VERSION (première fois, environ 110 Mo)…"
+  # HTTPS seulement (redirections comprises), 300 Mo au plus : jamais une page ou un fichier sans fin
+  if ! curl -fsSL --proto =https --proto-redir =https --retry 3 --connect-timeout 20 --max-filesize 314572800 \
+       -o "$tmp" "$URL"; then
+    rm -f "$tmp"
+    dire -u critical "Ounce2NX" "Téléchargement impossible : vérifie la connexion Internet, puis relance Ounce2NX."
+    return 1
+  fi
+  if ! printf '%s  %s\n' "$SHA256" "$tmp" | sha256sum -c --status; then
+    rm -f "$tmp"
+    dire -u critical "Ounce2NX" "Le fichier reçu n'est pas la version officielle vérifiée : rien n'a été installé."
+    return 1
+  fi
+  # une AppImage est un exécutable ELF : on refuse tout le reste
+  if [ "$(head -c 4 "$tmp" | od -An -c | tr -d ' ')" != "177ELF" ]; then
+    rm -f "$tmp"
+    dire -u critical "Ounce2NX" "Le fichier reçu n'est pas une AppImage : rien n'a été installé."
+    return 1
+  fi
+  chmod 755 "$tmp" && mv -f "$tmp" "$APP" || return 1
+  # versions épinglées précédentes : plus utiles
+  find "$DOSSIER" -maxdepth 1 -type f -name 'Ounce2NX-v*-x86_64.AppImage' ! -name "${APP##*/}" -delete
+}
+
+if [ ! -x "$APP" ]; then
+  installer || exit 1
+fi
+# sans FUSE (cas rare), l'AppImage peut quand même se lancer en s'extrayant
+"$APP" "$@" && exit 0
+code=$?
+[ "$code" -eq 127 ] || [ "$code" -eq 126 ] || exit "$code"
+APPIMAGE_EXTRACT_AND_RUN=1 exec "$APP" "$@"
