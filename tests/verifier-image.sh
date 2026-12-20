@@ -478,5 +478,9 @@ check "v0.93 : bilan Budget sur 2 colonnes, boutons de Helper sans débordement"
 check "v0.94 : diag avec plantages suivis et journaux Epic masqués" bash -c 'grep -q "Plantages suivis" /usr/libexec/smoky/diag && grep -q "Epic Games et Fortnite" /usr/libexec/smoky/diag && grep -q "^masquer()" /usr/libexec/smoky/diag && bash -n /usr/libexec/smoky/diag'
 check "v0.95 : Campus vérifie l'hôte exact avant d'envoyer le jeton" grep -q "def meme_site" /usr/lib/smoky-campus/smoky_campus/moodle.py
 check "v0.96 : qui réveille le processeur (sans droits), mesures espacées sur batterie" bash -c '/usr/libexec/smoky/reveils 1 | grep -q "réveillent le plus" && grep -q "reveils 5" /usr/libexec/smoky/diag && grep -q "periodeMesures: st.on_ac === false ? 30000" /usr/share/plasma/plasmoids/org.smoky.energie/contents/ui/main.qml'
+check "v0.97 : détecteur d'ergonomie partagé, mode étroit Campus, puces ≥ 44 px" bash -c 'test -s /usr/lib/smoky-ui/smoky_ui/capture.py && grep -q "boutonARendre" /usr/lib/smoky-campus/smoky_campus/main.qml && grep -q "implicitWidth: Math.max(Theme.touch" /usr/lib/smoky-ui/qml/Smoky/Chip.qml && grep -q "minimumWidth: 760" /usr/lib/smoky-planner/smoky_planner/main.qml'
+if [[ -d /tests/capture ]]; then
+  check "v0.97 : détecteur d'ergonomie (tests)" bash -c 'cd "$(mktemp -d)" && HOME="$PWD" QT_QPA_PLATFORM=offscreen PYTHONDONTWRITEBYTECODE=1 timeout 60 python3 -m unittest discover -s /tests/capture'
+fi
 if [[ $echec -eq 0 ]]; then echo "RÉSULTAT : image valide"; else echo "RÉSULTAT : image REFUSÉE"; fi
 exit $echec

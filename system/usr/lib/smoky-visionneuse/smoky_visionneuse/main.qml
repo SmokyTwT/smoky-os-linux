@@ -12,7 +12,7 @@ ApplicationWindow {
     minimumHeight: 420
     visible: true
     title: (viewer.name || "SMOKY VISIONNEUSE") + " — SMOKY VISIONNEUSE"
-    color: "#000000"
+    color: Theme.bg                            // noir profond de la charte (plus de couleur en dur, v0.97)
 
     property bool chrome: true                 // barres visibles
     property real pdfZoom: 1.0
@@ -94,7 +94,7 @@ ApplicationWindow {
         id: pages
         visible: win.isPdf
         anchors.fill: parent
-        anchors.topMargin: win.chrome ? 72 : 0
+        anchors.topMargin: win.chrome ? bar.height + 8 : 0
         Behavior on anchors.topMargin { NumberAnimation { duration: Theme.fast } }
         clip: true
         spacing: 14
@@ -141,49 +141,69 @@ ApplicationWindow {
     Rectangle {
         id: bar
         anchors.left: parent.left; anchors.right: parent.right
-        height: 64
+        height: Math.max(64, grille.implicitHeight + 20)
         y: win.chrome ? 0 : -height
         Behavior on y { NumberAnimation { duration: Theme.base; easing.type: Easing.OutCubic } }
         color: Theme.alpha(Theme.bar, 0.92)
         Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: Theme.stroke }
-        RowLayout {
-            anchors.fill: parent; anchors.leftMargin: 16; anchors.rightMargin: 16
-            spacing: 8
+        // Fenêtre étroite (560 px, demi-écran avec un PDF) : nom et infos sur une ligne, boutons dessous, qui
+        // passent à la ligne s'il le faut (v0.97 : « Plein écran » sortait de la fenêtre, infos coupées à 770 px)
+        readonly property real largeurBoutons: {
+            var l = 0, n = 0
+            for (var i = 0; i < boutons.children.length; i++) {
+                var c = boutons.children[i]
+                if (c.visible && c.width > 0) { l += c.width; n++ }
+            }
+            return l + Math.max(0, n - 1) * boutons.spacing
+        }
+        readonly property bool deuxLignes: largeurBoutons + 300 > width - 32
+        GridLayout {
+            id: grille
+            anchors.left: parent.left; anchors.right: parent.right; anchors.leftMargin: 16; anchors.rightMargin: 16
+            anchors.verticalCenter: parent.verticalCenter
+            columns: bar.deuxLignes ? 1 : 2
+            columnSpacing: 8; rowSpacing: 6
             Column {
                 Layout.fillWidth: true
-                Text { width: parent.width; text: viewer.name; color: Theme.ink; font.family: Theme.text; font.weight: Font.DemiBold; font.pixelSize: Theme.sizeTitle; elide: Text.ElideMiddle }
+                Text { objectName: "libelleLibre"; width: parent.width; text: viewer.name; color: Theme.ink; font.family: Theme.text; font.weight: Font.DemiBold; font.pixelSize: Theme.sizeTitle; elide: Text.ElideMiddle }
                 Text {
                     width: parent.width
                     text: (win.isPdf ? "Page " + pages.current + " / " + viewer.pageCount + " · " : (viewer.total > 1 ? (viewer.index + 1) + " / " + viewer.total + " · " : "")) + viewer.info
-                    color: Theme.dim; font.pixelSize: 12; elide: Text.ElideRight
+                    color: Theme.dim; font.pixelSize: 12; wrapMode: Text.WordWrap
                 }
             }
-            // PDF
-            Chip { visible: win.isPdf; text: "−"; Layout.preferredWidth: 44; onClicked: win.zoomPdf(1 / 1.2); Accessible.name: "Dézoomer" }
-            Text { visible: win.isPdf; text: Math.round(win.pdfZoom * 100) + " %"; color: Theme.dim; font.pixelSize: 13; Layout.preferredWidth: 50; horizontalAlignment: Text.AlignHCenter }
-            Chip { visible: win.isPdf; text: "+"; Layout.preferredWidth: 44; onClicked: win.zoomPdf(1.2); Accessible.name: "Zoomer" }
-            Field {
-                visible: win.isPdf
-                Layout.preferredWidth: 110
-                placeholderText: "Aller p."
-                inputMethodHints: Qt.ImhDigitsOnly
-                onAccepted: { var n = parseInt(text); if (n >= 1 && n <= viewer.pageCount) pages.positionViewAtIndex(n - 1, ListView.Beginning); text = "" }
-            }
-            // photo
-            Chip { visible: !win.isPdf && viewer.total > 1; text: "‹"; Layout.preferredWidth: 44; onClicked: viewer.prev(); Accessible.name: "Précédente" }
-            Chip { visible: !win.isPdf && viewer.total > 1; text: "›"; Layout.preferredWidth: 44; onClicked: viewer.next(); Accessible.name: "Suivante" }
-            Chip { visible: !win.isPdf; text: "Pivoter"; onClicked: viewer.rotate() }
-            // commun
-            Chip { text: "Dossier"; onClicked: viewer.showInFolder() }
-            ConfirmButton {
-                text: "Corbeille"
-                confirmText: "Toucher encore"
-                implicitWidth: armed ? 170 : 110
-                onConfirmed: viewer.trash()
-            }
-            Chip {
-                text: win.visibility === Window.FullScreen ? "Fenêtre" : "Plein écran"
-                onClicked: win.visibility === Window.FullScreen ? win.showNormal() : win.showFullScreen()
+            Flow {
+                id: boutons
+                Layout.fillWidth: bar.deuxLignes
+                Layout.preferredWidth: bar.deuxLignes ? -1 : bar.largeurBoutons
+                spacing: 8
+                // PDF
+                Chip { visible: win.isPdf; text: "−"; onClicked: win.zoomPdf(1 / 1.2); Accessible.name: "Dézoomer" }
+                Text { visible: win.isPdf; text: Math.round(win.pdfZoom * 100) + " %"; color: Theme.dim; font.pixelSize: 13; width: 50; height: Theme.touch; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter }
+                Chip { visible: win.isPdf; text: "+"; onClicked: win.zoomPdf(1.2); Accessible.name: "Zoomer" }
+                Field {
+                    visible: win.isPdf
+                    width: 110
+                    placeholderText: "Aller p."
+                    inputMethodHints: Qt.ImhDigitsOnly
+                    onAccepted: { var n = parseInt(text); if (n >= 1 && n <= viewer.pageCount) pages.positionViewAtIndex(n - 1, ListView.Beginning); text = "" }
+                }
+                // photo
+                Chip { visible: !win.isPdf && viewer.total > 1; text: "‹"; onClicked: viewer.prev(); Accessible.name: "Précédente" }
+                Chip { visible: !win.isPdf && viewer.total > 1; text: "›"; onClicked: viewer.next(); Accessible.name: "Suivante" }
+                Chip { visible: !win.isPdf; text: "Pivoter"; onClicked: viewer.rotate() }
+                // commun
+                Chip { text: "Dossier"; onClicked: viewer.showInFolder() }
+                ConfirmButton {
+                    text: "Corbeille"
+                    confirmText: "Toucher encore"
+                    implicitWidth: armed ? 170 : 110
+                    onConfirmed: viewer.trash()
+                }
+                Chip {
+                    text: win.visibility === Window.FullScreen ? "Fenêtre" : "Plein écran"
+                    onClicked: win.visibility === Window.FullScreen ? win.showNormal() : win.showFullScreen()
+                }
             }
         }
         TapHandler { onTapped: hideTimer.restart() }

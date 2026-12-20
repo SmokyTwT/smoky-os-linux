@@ -228,6 +228,18 @@ def wake_on(server, window):
         w.requestActivate() if hasattr(w, "requestActivate") else w.activateWindow()
     server.newConnection.connect(incoming)
 
+def _smoky_ui():
+    """Module partagé smoky_ui.capture (mode capture des tests) : dossier smoky-ui voisin, comme le module QML."""
+    ici = Path(__file__).resolve().parents[2]
+    for d in (os.environ.get("SMOKY_UI_DIR"), ici / "smoky-ui", ici / "lib/smoky-ui", "/usr/lib/smoky-ui"):
+        if d and Path(d, "smoky_ui/capture.py").is_file():
+            if str(d) not in sys.path:
+                sys.path.insert(0, str(d))
+            break
+    from smoky_ui import capture
+    return capture
+
+
 def main():
     app = QGuiApplication(sys.argv)
     _server = single_instance("smoky-budget")
@@ -263,47 +275,25 @@ def main():
     wake_on(_server, lambda: engine.rootObjects()[0])
     shot = os.environ.get("SMOKY_BUDGET_SCREENSHOT")
     if shot:
-        from PySide6.QtQuick import QQuickWindow
-        from shiboken6 import Shiboken
-
-        from PySide6.QtQuick import QQuickItem
-
-        def tronques(root):
-            # textes coupés par « … » et visibles : une puce ou un bouton trop étroit pour son texte.
-            # On parcourt l'arbre VISUEL (childItems) : les éléments créés par un Repeater (tuiles, lignes)
-            # n'ont pas forcément la fenêtre pour parent QObject, findChildren ne les voyait pas (v0.93).
-            # Les libellés saisis par l'utilisateur (objectName « libelleLibre ») ont le droit de s'élider.
-            def tous(item):
-                for c in item.childItems():
-                    yield c
-                    yield from tous(c)
-            fenetre = Shiboken.wrapInstance(Shiboken.getCppPointer(root)[0], QQuickWindow)
-            for it in tous(fenetre.contentItem()):
-                if it.objectName() == "libelleLibre" or not it.isVisible():
-                    continue
-                if it.property("truncated") and it.property("text"):
-                    print("tronqué :", it.property("text"), file=sys.stderr)
-
-        largeur = os.environ.get("SMOKY_BUDGET_WIDTH")
-        if largeur:
-            engine.rootObjects()[0].setProperty("width", int(largeur))
+        capture_ui = _smoky_ui()
+        capture_ui.tailles(engine.rootObjects()[0], "BUDGET")
 
         def grab(root):
-            tronques(root)
-            Shiboken.wrapInstance(Shiboken.getCppPointer(root)[0], QQuickWindow).grabWindow().save(shot)
+            try:
+                capture_ui.capturer(root, shot)    # défauts (tronqué, déborde, hors cadre, cible < 44) puis image
+            except Exception as e:  # noqa: BLE001 — jamais en silence : le test verrait « rien de coupé »
+                print("capture impossible :", e, file=sys.stderr)
+            finally:
+                app.quit()
 
         def capture():
-            try:
-                root = engine.rootObjects()[0]
-                page = os.environ.get("SMOKY_BUDGET_PAGE")
-                if page:
-                    root.setProperty("page", page)
-                    QTimer.singleShot(300, lambda: (grab(root), app.quit()))
-                    return
-                grab(root)
-            except Exception:
-                pass
-            app.quit()
+            root = engine.rootObjects()[0]
+            page = os.environ.get("SMOKY_BUDGET_PAGE")
+            if page:
+                root.setProperty("page", page)
+                QTimer.singleShot(300, lambda: grab(root))
+                return
+            grab(root)
 
         QTimer.singleShot(900, capture)
     code = app.exec()

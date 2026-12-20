@@ -9,7 +9,7 @@ ApplicationWindow {
     id: win
     width: 1180
     height: 820
-    minimumWidth: 720
+    minimumWidth: 760          // demi-écran du Z13 : 768 px ; à 720, « Importer » sortait de la fenêtre (v0.97)
     minimumHeight: 560
     visible: true
     title: "SMOKY PLANNER"
@@ -188,17 +188,25 @@ ApplicationWindow {
                             x: 16; y: 6; width: parent.width - 22
                             spacing: 2
                             clip: true
+                            // Intitulé, salle, enseignant : textes de l'emploi du temps (importé ou saisi), ils peuvent
+                            // s'élider (« libelleLibre ») ; l'horaire, jamais (v0.97 : « 09:45 – 11:15 · D1… »).
                             Text {
+                                objectName: "libelleLibre"
                                 width: parent.width; text: ev.modelData.title; color: win.ink
                                 font.pixelSize: 13; font.weight: Font.DemiBold; elide: Text.ElideRight
                                 maximumLineCount: ev.height > 70 ? 2 : 1; wrapMode: Text.WordWrap
                             }
-                            Text {
+                            Row {
                                 width: parent.width; visible: ev.height > 44
-                                text: ev.modelData.time + (ev.modelData.room ? " · " + ev.modelData.room : "")
-                                color: win.dim; font.pixelSize: 12; elide: Text.ElideRight
+                                Text { id: horaire; text: ev.modelData.time; color: win.dim; font.pixelSize: 12 }
+                                Text {
+                                    objectName: "libelleLibre"
+                                    width: Math.max(0, parent.width - horaire.width); visible: ev.modelData.room !== ""
+                                    text: " · " + ev.modelData.room; color: win.dim; font.pixelSize: 12; elide: Text.ElideRight
+                                }
                             }
                             Text {
+                                objectName: "libelleLibre"
                                 width: parent.width; visible: ev.height > 84 && ev.modelData.teacher !== ""
                                 text: ev.modelData.teacher; color: win.dim; font.pixelSize: 12; elide: Text.ElideRight
                             }
@@ -306,26 +314,42 @@ ApplicationWindow {
                             width: hwList.width; height: 56; radius: Theme.radiusMd
                             color: Theme.raised
                             RowLayout {
-                                anchors.fill: parent; anchors.leftMargin: 10; anchors.rightMargin: 6
-                                spacing: 10
-                                Rectangle {
-                                    width: 26; height: 26; radius: 8
-                                    color: modelData.done ? win.glacier : "transparent"
-                                    border.color: modelData.late ? Theme.ember : Theme.strokeStrong; border.width: 1.5
-                                    Text { anchors.centerIn: parent; text: "✓"; visible: modelData.done; color: Theme.bg; font.pixelSize: 15; font.bold: true }
+                                anchors.fill: parent; anchors.leftMargin: 1; anchors.rightMargin: 6
+                                spacing: 1
+                                // Case à cocher : 26 px dessinés, 44 px sous le doigt (v0.97 : la zone faisait 26 × 26)
+                                Item {
+                                    Layout.preferredWidth: Theme.touch; Layout.preferredHeight: Theme.touch
+                                    Accessible.role: Accessible.CheckBox; Accessible.name: "Devoir fait"
+                                    Rectangle {
+                                        anchors.centerIn: parent; width: 26; height: 26; radius: 8
+                                        color: modelData.done ? win.glacier : "transparent"
+                                        border.color: modelData.late ? Theme.ember : Theme.strokeStrong; border.width: 1.5
+                                        Text { anchors.centerIn: parent; text: "✓"; visible: modelData.done; color: Theme.bg; font.pixelSize: 15; font.bold: true }
+                                    }
                                     TapHandler { onTapped: planner.toggleHomework(modelData.id) }
                                 }
                                 Column {
                                     Layout.fillWidth: true
                                     Text {
+                                        objectName: "libelleLibre"          // saisi par l'utilisateur : peut s'élider
                                         width: parent.width; text: modelData.title; elide: Text.ElideRight
                                         color: modelData.done ? Theme.faint : win.ink; font.pixelSize: 14
                                         font.strikeout: modelData.done
                                     }
-                                    Text {
-                                        width: parent.width; elide: Text.ElideRight
-                                        text: [modelData.course, modelData.due].filter(x => x).join(" · ")
-                                        color: modelData.late ? Theme.ember : win.dim; font.pixelSize: 12
+                                    // Le cours peut s'élider, l'échéance jamais (v0.97 : « TP Électronique numérique · j… »)
+                                    Row {
+                                        width: parent.width
+                                        Text {
+                                            objectName: "libelleLibre"
+                                            width: Math.min(implicitWidth, Math.max(0, parent.width - echeance.width))
+                                            text: modelData.course
+                                            elide: Text.ElideRight
+                                            color: modelData.late ? Theme.ember : win.dim; font.pixelSize: 12
+                                        }
+                                        Text {
+                                            id: echeance; text: (modelData.course && modelData.due ? " · " : "") + modelData.due
+                                            color: modelData.late ? Theme.ember : win.dim; font.pixelSize: 12
+                                        }
                                     }
                                 }
                                 ToolButton {

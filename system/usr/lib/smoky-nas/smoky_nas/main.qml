@@ -19,6 +19,9 @@ ApplicationWindow {
     property string choixLocal: ""
     property string choixPartage: ""
     property string choixSens: "sauvegarde"
+    // Fenêtre étroite (demi-écran du Z13, ~770 px) : colonne de gauche plus étroite et formulaire « Nouvelle
+    // synchro » sur plusieurs lignes (v0.97 : à 760 px, « Ajouter », « Retirer » et le dossier sortaient de la fenêtre)
+    readonly property bool narrow: width < 1000
     Component.onCompleted: if (nas.connecte) nas.rafraichir()     // partages à jour dès l'ouverture
 
     // ---------------------------------------------------------------- barre du haut
@@ -45,7 +48,7 @@ ApplicationWindow {
 
         // ============================================================ connexion
         Glass {
-            Layout.preferredWidth: 340
+            Layout.preferredWidth: win.narrow ? 300 : 340
             Layout.fillHeight: true
             ColumnLayout {
                 anchors.fill: parent; anchors.margins: Theme.space6
@@ -61,7 +64,7 @@ ApplicationWindow {
                 Field { id: usr; objectName: "utilisateur"; Layout.fillWidth: true; placeholderText: "Utilisateur"; text: nas.utilisateur }
                 Field {
                     id: pwd; objectName: "motdepasse"; Layout.fillWidth: true
-                    placeholderText: nas.connecte ? "Mot de passe (dans le trousseau)" : "Mot de passe"
+                    placeholderText: nas.connecte ? "Mot de passe (enregistré)" : "Mot de passe"   // le texte dessous dit où
                     echoMode: TextInput.Password
                     onAccepted: connecter.clicked()
                 }
@@ -150,22 +153,30 @@ ApplicationWindow {
                     anchors.fill: parent; anchors.margins: Theme.space6
                     spacing: Theme.space3
                     Caption { text: "NOUVELLE SYNCHRO" }
-                    RowLayout {
-                        Layout.fillWidth: true; spacing: 8
+                    GridLayout {
+                        Layout.fillWidth: true; columnSpacing: 8; rowSpacing: 8
+                        columns: win.narrow ? 1 : 3
                         Chip {
                             Layout.fillWidth: true
+                            libre: win.choixLocal !== ""             // chemin choisi : peut s'élider
                             text: win.choixLocal ? "PC : " + win.choixLocal.replace(/^file:\/\//, "") : "Choisir un dossier du PC…"
                             onClicked: dossier.open()
                         }
-                        Text { text: "⇄"; color: Theme.dim; font.pixelSize: 20 }
-                        Field { id: sousDossier; Layout.preferredWidth: 220; placeholderText: (win.choixPartage || "partage") + " / dossier" }
+                        Text { visible: !win.narrow; text: "⇄"; color: Theme.dim; font.pixelSize: 20 }
+                        Field {
+                            id: sousDossier
+                            Layout.preferredWidth: win.narrow ? -1 : 220; Layout.fillWidth: win.narrow
+                            placeholderText: (win.choixPartage || "partage") + " / dossier"
+                        }
                     }
-                    RowLayout {
-                        spacing: 8
+                    GridLayout {
+                        Layout.fillWidth: true; columnSpacing: 8; rowSpacing: 8
+                        columns: win.narrow ? 2 : 4
                         Chip { text: "Sauvegarde vers le NAS"; active: win.choixSens === "sauvegarde"; onClicked: win.choixSens = "sauvegarde" }
                         Chip { text: "Deux sens"; active: win.choixSens === "deux sens"; onClicked: win.choixSens = "deux sens" }
-                        Item { Layout.fillWidth: true }
+                        Item { visible: !win.narrow; Layout.fillWidth: true }
                         Chip {
+                            Layout.columnSpan: win.narrow ? 2 : 1; Layout.fillWidth: win.narrow
                             text: "Ajouter"; active: true
                             enabled: win.choixLocal !== "" && win.choixPartage !== ""
                             onClicked: { nas.ajouterPaire(win.choixLocal, win.choixPartage, sousDossier.text, win.choixSens); sousDossier.text = "" }
@@ -181,7 +192,7 @@ ApplicationWindow {
                 }
             }
 
-            Caption { text: "MES SYNCHROS · toutes les 15 min quand le NAS est joignable" }
+            Caption { text: "MES SYNCHROS · toutes les 15 min quand le NAS est joignable"; Layout.fillWidth: true; wrapMode: Text.WordWrap }
             ListView {
                 id: liste
                 objectName: "listeSynchros"
@@ -192,8 +203,10 @@ ApplicationWindow {
                 model: nas.paires
                 delegate: Glass {
                     width: liste.width
-                    height: 76
+                    // hauteur selon le texte : le message d'erreur passe à la ligne au lieu d'être coupé (v0.97)
+                    height: Math.max(76, etatSynchro.implicitHeight + 24)
                     RowLayout {
+                        id: etatSynchro
                         anchors.fill: parent; anchors.leftMargin: Theme.space4; anchors.rightMargin: Theme.space4
                         spacing: Theme.space3
                         Rectangle {
@@ -203,15 +216,26 @@ ApplicationWindow {
                         ColumnLayout {
                             Layout.fillWidth: true; spacing: 2
                             Text {
+                                objectName: "libelleLibre"          // dossiers choisis : élidés au milieu
                                 Layout.fillWidth: true; elide: Text.ElideMiddle
                                 text: modelData.nom + (modelData.sens === "deux sens" ? "  ⇄  " : "  →  ") + modelData.partage + (modelData.dossier ? "/" + modelData.dossier : "")
                                 color: Theme.ink; font.family: Theme.text; font.pixelSize: Theme.sizeTitle
                             }
+                            // état (jamais coupé) puis message de rclone (2 lignes au plus) : v0.97, l'heure et la
+                            // fin de l'erreur étaient coupées par « … »
                             Text {
-                                Layout.fillWidth: true; elide: Text.ElideRight
+                                Layout.fillWidth: true; wrapMode: Text.WordWrap
                                 text: (modelData.retard > 0 ? "aucune synchro réussie depuis " + modelData.retard + " jours · " : "")
-                                      + modelData.sens + " · " + modelData.message + (modelData.quand ? " · " + modelData.quand : "")
+                                      + modelData.sens + (modelData.quand ? " · " + modelData.quand : "")
                                 color: (modelData.ok === false || modelData.retard > 0) ? Theme.emberSoft : Theme.dim
+                                font.family: Theme.text; font.pixelSize: Theme.sizeSmall
+                            }
+                            Text {
+                                objectName: "libelleLibre"          // message d'outil externe, longueur quelconque
+                                visible: text !== ""
+                                Layout.fillWidth: true; wrapMode: Text.WordWrap; maximumLineCount: 2; elide: Text.ElideRight
+                                text: modelData.message
+                                color: modelData.ok === false ? Theme.emberSoft : Theme.dim
                                 font.family: Theme.text; font.pixelSize: Theme.sizeSmall
                             }
                         }

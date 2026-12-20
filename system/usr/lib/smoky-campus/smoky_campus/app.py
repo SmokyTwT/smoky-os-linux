@@ -385,6 +385,18 @@ class Backend(QObject):
         self.changed.emit()
 
 
+def _smoky_ui():
+    """Module partagé smoky_ui.capture (mode capture des tests) : dossier smoky-ui voisin, comme le module QML."""
+    ici = Path(__file__).resolve().parents[2]
+    for d in (os.environ.get("SMOKY_UI_DIR"), ici / "smoky-ui", ici / "lib/smoky-ui", "/usr/lib/smoky-ui"):
+        if d and Path(d, "smoky_ui/capture.py").is_file():
+            if str(d) not in sys.path:
+                sys.path.insert(0, str(d))
+            break
+    from smoky_ui import capture
+    return capture
+
+
 def main():
     app = QGuiApplication(sys.argv)
     # Typo SMOKY : Inter (texte) et Unbounded (titres), comme la maquette ; Nunito en « classique »
@@ -442,13 +454,14 @@ def main():
 
     shot = os.environ.get("SMOKY_CAMPUS_SCREENSHOT")
     if shot:
-        from PySide6.QtQuick import QQuickWindow
-        from shiboken6 import Shiboken
+        capture_ui = _smoky_ui()
+        capture_ui.tailles(engine.rootObjects()[0], "CAMPUS")
+        if os.environ.get("SMOKY_CAMPUS_PANEL"):          # fenêtre étroite : colonne « À rendre » ouverte
+            engine.rootObjects()[0].setProperty("asgOpen", True)
 
         def capture():
             try:
-                root = engine.rootObjects()[0]
-                Shiboken.wrapInstance(Shiboken.getCppPointer(root)[0], QQuickWindow).grabWindow().save(shot)
+                capture_ui.capturer(engine.rootObjects()[0], shot)   # défauts puis image
             finally:
                 app.quit()
         QTimer.singleShot(int(os.environ.get("SMOKY_CAMPUS_SHOT_DELAY", "900")), capture)

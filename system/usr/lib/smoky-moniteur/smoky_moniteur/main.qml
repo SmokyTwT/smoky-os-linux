@@ -10,7 +10,7 @@ ApplicationWindow {
     id: win
     width: 1180
     height: 760
-    minimumWidth: 820
+    minimumWidth: 760          // demi-écran du Z13 (768 px) : à 820, la fenêtre ne pouvait pas s'y ranger (v0.97)
     minimumHeight: 560
     visible: true
     title: "SMOKY Moniteur"
@@ -73,13 +73,15 @@ ApplicationWindow {
         ColumnLayout {
             anchors.fill: parent; anchors.margins: Theme.space4
             spacing: 2
-            Caption { text: t.titre }
+            // passe à la ligne si la tuile est étroite (v0.97 : « ÉNERGIE · BATTERIE » débordait sur la tuile voisine)
+            Caption { text: t.titre; Layout.fillWidth: true; wrapMode: Text.WordWrap }
             RowLayout {
                 spacing: 6
                 ChromeText { objectName: "valeur"; text: t.valeur; pixelSize: 48; warm: win.beast; Accessible.name: t.titre + " " + t.valeur + " " + t.unite }
                 Text { text: t.unite; color: Theme.dim; font.family: Theme.display; font.pixelSize: 18; Layout.alignment: Qt.AlignBottom; Layout.bottomMargin: 8 }
             }
-            Text { text: t.detail; color: Theme.dim; font.family: Theme.text; font.pixelSize: Theme.sizeSmall; elide: Text.ElideRight; Layout.fillWidth: true }
+            // passe à la ligne (v0.97 : « 58 % · 5 h 10 restantes · limite 60 % » était coupé sous 1180 px)
+            Text { text: t.detail; color: Theme.dim; font.family: Theme.text; font.pixelSize: Theme.sizeSmall; wrapMode: Text.WordWrap; Layout.fillWidth: true }
             Courbe { Layout.fillWidth: true; Layout.fillHeight: true; valeurs: t.histo; maxi: t.maxi; teinte: t.teinte }
         }
     }
@@ -243,11 +245,14 @@ ApplicationWindow {
                 ColumnLayout {
                     anchors.fill: parent; anchors.margins: Theme.space4
                     spacing: Theme.space2
+                    // Titre sur sa ligne, en-têtes de colonnes en dessous (v0.97 : les trois titres en capitales se
+                    // chevauchaient sous 1180 px, « PROCESSEUR » ne tenait pas dans sa colonne de 110 px)
+                    Caption { text: "PROGRAMMES LES PLUS ACTIFS"; Layout.fillWidth: true; wrapMode: Text.WordWrap }
                     RowLayout {
                         Layout.fillWidth: true
-                        Caption { text: "PROGRAMMES LES PLUS ACTIFS"; Layout.fillWidth: true }
-                        Caption { text: "PROCESSEUR"; Layout.preferredWidth: 110; horizontalAlignment: Text.AlignRight }
-                        Caption { text: "MÉMOIRE"; Layout.preferredWidth: 90; horizontalAlignment: Text.AlignRight }
+                        Item { Layout.fillWidth: true }
+                        Text { text: "Processeur"; color: Theme.dim; font.family: Theme.text; font.pixelSize: Theme.sizeSmall; Layout.preferredWidth: 110; horizontalAlignment: Text.AlignRight }
+                        Text { text: "Mémoire"; color: Theme.dim; font.family: Theme.text; font.pixelSize: Theme.sizeSmall; Layout.preferredWidth: 90; horizontalAlignment: Text.AlignRight }
                     }
                     ListView {
                         id: liste
@@ -269,7 +274,7 @@ ApplicationWindow {
                             }
                             RowLayout {
                                 anchors.fill: parent; anchors.leftMargin: 10
-                                Text { text: modelData.nom; color: Theme.ink; font.family: Theme.text; font.pixelSize: Theme.sizeBody; elide: Text.ElideRight; Layout.fillWidth: true }
+                                Text { objectName: "libelleLibre"; text: modelData.nom; color: Theme.ink; font.family: Theme.text; font.pixelSize: Theme.sizeBody; elide: Text.ElideRight; Layout.fillWidth: true }
                                 Text { text: chiffre(modelData.cpu, 1) + " %"; color: modelData.cpu >= 50 ? Theme.amber : Theme.dim; font.family: Theme.display; font.pixelSize: Theme.sizeBody; Layout.preferredWidth: 110; horizontalAlignment: Text.AlignRight }
                                 Text { text: modelData.memoire >= 1073741824 ? go(modelData.memoire) : Math.round(modelData.memoire / 1048576) + " Mo"; color: Theme.dim; font.family: Theme.display; font.pixelSize: Theme.sizeBody; Layout.preferredWidth: 90; horizontalAlignment: Text.AlignRight }
                             }
@@ -277,7 +282,7 @@ ApplicationWindow {
                     }
                     Text {
                         Layout.fillWidth: true
-                        text: "Mesuré chaque seconde · moyenne des watts sur 10 s"
+                        text: "Mesuré chaque seconde · moyenne des watts sur 10 s"; wrapMode: Text.WordWrap
                         color: Theme.faint; font.family: Theme.text; font.pixelSize: Theme.sizeSmall
                     }
                 }

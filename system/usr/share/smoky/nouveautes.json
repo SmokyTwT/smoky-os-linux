@@ -1,5 +1,14 @@
 [
   {
+    "version": "0.97",
+    "points": [
+      "Plus aucun texte coupé dans Planner, Campus, Fichiers, Moniteur, NAS et Visionneuse, même en demi-écran : un test le vérifie à chaque version.",
+      "Planner : l'horaire et l'échéance ne sont plus jamais coupés, et les cases des devoirs sont assez grandes pour le doigt.",
+      "Campus et NAS se réorganisent en fenêtre étroite ; Moniteur et Planner tiennent dans une moitié d'écran.",
+      "Notes : les pastilles de couleur sont plus faciles à toucher, le rond affiché ne change pas."
+    ]
+  },
+  {
     "version": "0.96",
     "points": [
       "Le service SMOKY ne réveille plus le processeur 5 fois par seconde pour rien : il dort jusqu'au prochain relevé ou à ta commande.",

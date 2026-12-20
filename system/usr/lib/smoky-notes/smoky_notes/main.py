@@ -142,7 +142,7 @@ QFrame#cote {{ background: rgba(20,22,28,0.62); border-right: 1px solid {t['stro
 QToolButton {{ background: transparent; border: 1px solid transparent; border-radius: 12px; padding: 6px; }}
 QToolButton:hover {{ background: {t['hover']}; }}
 QToolButton:checked {{ background: {sel}; border: 1px solid {sel_line}; }}
-QToolButton#couleur {{ border-radius: 14px; }}
+QToolButton#couleur {{ border-radius: 14px; margin: 7px; }}
 QToolButton#couleur:checked {{ border: 2px solid {t['ink']}; }}
 QLabel#titre {{ font-size: 15px; font-weight: 600; }}
 QLabel#sous {{ color: {t['dim']}; font-family: "{titres}"; font-size: 13px; font-weight: 500; letter-spacing: 1.6px; }}
@@ -336,6 +336,7 @@ class NotesWindow(QMainWindow):
         lay.addWidget(self._btn("cahiers", "Afficher / masquer les cahiers",
                                 lambda: self.side.setVisible(not self.side.isVisible())))
         self.title = ElidedLabel(objectName="titre")
+        self.title.setProperty("libre", True)          # nom du cahier, choisi par l'utilisateur : peut s'élider
         self.title.setMaximumWidth(260)
         self.title.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Fixed)
         lay.addWidget(self.title)
@@ -355,8 +356,9 @@ class NotesWindow(QMainWindow):
         self.color_group = QButtonGroup(self)
         self.color_buttons = []
         for i in range(4):
+            # pastille de 30 px dessinée, 44 px sous le doigt (marge de la feuille de style ; v0.97 : 30 × 30)
             b = QToolButton(objectName="couleur", checkable=True)
-            b.setFixedSize(30, 30)
+            b.setFixedSize(44, 44)
             b.clicked.connect(lambda _=False, k=i: self.set_color(k))
             self.color_group.addButton(b)
             self.color_buttons.append(b)
@@ -648,6 +650,18 @@ def wake_on(server, window):
         w.requestActivate() if hasattr(w, "requestActivate") else w.activateWindow()
     server.newConnection.connect(incoming)
 
+def _smoky_ui():
+    """Module partagé smoky_ui.capture (mode capture des tests) : dossier smoky-ui voisin, comme le module QML."""
+    ici = Path(__file__).resolve().parents[2]
+    for d in (os.environ.get("SMOKY_UI_DIR"), ici / "smoky-ui", ici / "lib/smoky-ui", "/usr/lib/smoky-ui"):
+        if d and Path(d, "smoky_ui/capture.py").is_file():
+            if str(d) not in sys.path:
+                sys.path.insert(0, str(d))
+            break
+    from smoky_ui import capture
+    return capture
+
+
 def main():
     app = QApplication(sys.argv)
     _server = single_instance("smoky-notes")
@@ -671,8 +685,19 @@ def main():
     win.show()
     shot = os.environ.get("SMOKY_NOTES_SCREENSHOT")
     if shot:
-        QTimer.singleShot(int(os.environ.get("SMOKY_NOTES_SHOT_DELAY", "600")),
-                          lambda: (win.grab().save(shot), app.quit()))
+        capture_ui = _smoky_ui()
+        if os.environ.get("SMOKY_NOTES_WIDTH"):
+            win.resize(int(os.environ["SMOKY_NOTES_WIDTH"]), win.height())
+
+        def capture():
+            try:
+                # largeur obtenue (la fenêtre ne descend pas sous la largeur minimale de sa barre d'outils)
+                print(f"fenêtre : {win.width()}×{win.height()}", file=sys.stderr)
+                capture_ui.defauts_widgets(win)       # tronqué, déborde, cible < 44 (tests v0.97)
+                win.grab().save(shot)
+            finally:
+                app.quit()
+        QTimer.singleShot(int(os.environ.get("SMOKY_NOTES_SHOT_DELAY", "600")), capture)
     return app.exec()
 
 

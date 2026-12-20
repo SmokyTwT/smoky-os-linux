@@ -8,6 +8,10 @@ LIB = os.environ.get("SMOKY_BUDGET_LIB", str(Path(__file__).resolve().parents[2]
 sys.path.insert(0, LIB)
 os.environ["SMOKY_BUDGET_TODAY"] = "2026-12-08"
 from smoky_budget import model as m
+# dépôt : system/usr/lib/smoky-ui ; dans l'image (verifier-image.sh) : /usr/lib/smoky-ui
+sys.path.insert(0, next((str(d) for d in (Path(__file__).resolve().parents[2] / "system/usr/lib/smoky-ui", Path("/usr/lib/smoky-ui"))
+                         if (d / "smoky_ui/capture.py").is_file()), str(Path(__file__).resolve().parents[2] / "system/usr/lib/smoky-ui")))
+from smoky_ui.capture import DEFAUTS          # tronqué, déborde, hors cadre, cible < 44 (module partagé, v0.97)
 
 # Les vraies polices de SMOKY (Inter, Unbounded) : sans elles, Qt prend une police de secours aux autres
 # largeurs et un texte coupé sur le Z13 peut passer ici (dépôt : system/usr/share/fonts/smoky ; image : en place).
@@ -168,24 +172,27 @@ class Fenetre(unittest.TestCase):
         # Audit v0.93 : avec des montants à 4 chiffres, les tuiles Revenus / Dépenses / Solde affichaient
         # « 1 49… » / « −299… » à 770 et 960 px, et « 1 490,7… » même à 1180 px (le test sans données ne le voyait pas).
         # Les libellés saisis par l'utilisateur (objectName « libelleLibre ») ont le droit de s'élider.
-        for page in ("mois", "fixes", "budgets"):
-            for largeur in (770, 960, 1180):
-                with self.subTest(page=page, largeur=largeur):
-                    d = tempfile.mkdtemp()
-                    b = m.Budget.load(Path(d) / "budget.json")
-                    b.add("revenu", 149075, "Job", "Job étudiant bibliothèque universitaire", "2026-12-05")
-                    b.add("revenu", 45000, "Bourse", "Bourse CROUS échelon 4", "2026-12-06")
-                    b.add("depense", 123456, "Shopping", "Ordinateur de remplacement pour les cours " * 2, "2026-12-07")
-                    b.add("depense", 64850, "Logement", "Loyer", "2026-12-01")
-                    b.add_recurring("Loyer résidence universitaire CROUS bâtiment B", 64850, "depense", "Logement", day=1)
-                    b.save()
-                    env = {**os.environ, "SMOKY_MULTI_INSTANCE": "1", "SMOKY_BUDGET_DIR": d, "QT_QPA_PLATFORM": "offscreen",
-                           "SMOKY_BUDGET_SCREENSHOT": str(Path(d) / "b.png"), "SMOKY_BUDGET_PAGE": page,
-                           "SMOKY_BUDGET_WIDTH": str(largeur), "PYTHONPATH": LIB, "HOME": d, **POLICES}
-                    r = subprocess.run([sys.executable, "-m", "smoky_budget.app"], env=env, capture_output=True, text=True, timeout=90)
-                    self.assertEqual(r.returncode, 0, r.stderr)
-                    coupes = [l for l in r.stderr.splitlines() if l.startswith("tronqué :")]
-                    self.assertEqual(coupes, [], f"textes coupés à {largeur} px sur la page {page}")
+        # v0.97 : tous les défauts du module partagé (aussi « déborde », « hors cadre », « cible < 44 »), 2 polices
+        for page, largeur, police in [(p, l, f) for p in ("mois", "fixes", "budgets") for l in (770, 960, 1180)
+                                      for f in ("maquette", "classique")]:
+            with self.subTest(page=page, largeur=largeur, police=police):
+                d = tempfile.mkdtemp()
+                b = m.Budget.load(Path(d) / "budget.json")
+                b.add("revenu", 149075, "Job", "Job étudiant bibliothèque universitaire", "2026-12-05")
+                b.add("revenu", 45000, "Bourse", "Bourse CROUS échelon 4", "2026-12-06")
+                b.add("depense", 123456, "Shopping", "Ordinateur de remplacement pour les cours " * 2, "2026-12-07")
+                b.add("depense", 64850, "Logement", "Loyer", "2026-12-01")
+                b.add_recurring("Loyer résidence universitaire CROUS bâtiment B", 64850, "depense", "Logement", day=1)
+                b.save()
+                env = {**os.environ, "SMOKY_MULTI_INSTANCE": "1", "SMOKY_BUDGET_DIR": d, "QT_QPA_PLATFORM": "offscreen",
+                       "SMOKY_BUDGET_SCREENSHOT": str(Path(d) / "b.png"), "SMOKY_BUDGET_PAGE": page,
+                       "SMOKY_BUDGET_WIDTH": str(largeur), "PYTHONPATH": LIB, "HOME": d, **POLICES,
+                       **({"SMOKY_POLICE": police} if POLICES else {})}
+                r = subprocess.run([sys.executable, "-m", "smoky_budget.app"], env=env, capture_output=True, text=True, timeout=90)
+                self.assertEqual(r.returncode, 0, r.stderr)
+                self.assertTrue((Path(d) / "b.png").is_file(), r.stderr[-1500:])
+                coupes = [l for l in r.stderr.splitlines() if l.startswith(DEFAUTS)]
+                self.assertEqual(coupes, [], f"défauts à {largeur} px sur la page {page} ({police})")
 
 
 if __name__ == "__main__":

@@ -41,6 +41,18 @@ def build_backend():
     return Moniteur
 
 
+def _smoky_ui():
+    """Module partagé smoky_ui.capture (mode capture des tests) : dossier smoky-ui voisin, comme le module QML."""
+    ici = Path(__file__).resolve().parents[2]
+    for d in (os.environ.get("SMOKY_UI_DIR"), ici / "smoky-ui", ici / "lib/smoky-ui", "/usr/lib/smoky-ui"):
+        if d and Path(d, "smoky_ui/capture.py").is_file():
+            if str(d) not in sys.path:
+                sys.path.insert(0, str(d))
+            break
+    from smoky_ui import capture
+    return capture
+
+
 def gui() -> int:
     from PySide6.QtCore import QTimer, QUrl
     from PySide6.QtGui import QFont, QFontDatabase, QGuiApplication, QIcon
@@ -72,13 +84,14 @@ def gui() -> int:
         return 1
     shot = os.environ.get("SMOKY_MONITEUR_SCREENSHOT")
     if shot:
-        from PySide6.QtQuick import QQuickWindow
-        from shiboken6 import Shiboken
+        capture_ui = _smoky_ui()
+        capture_ui.tailles(engine.rootObjects()[0], "MONITEUR")
 
         def capture():
-            root = engine.rootObjects()[0]
-            Shiboken.wrapInstance(Shiboken.getCppPointer(root)[0], QQuickWindow).grabWindow().save(shot)
-            app.quit()
+            try:
+                capture_ui.capturer(engine.rootObjects()[0], shot)   # défauts puis image
+            finally:
+                app.quit()
         QTimer.singleShot(int(os.environ.get("SMOKY_MONITEUR_DELAY", "2500")), capture)
     code = app.exec()
     del engine

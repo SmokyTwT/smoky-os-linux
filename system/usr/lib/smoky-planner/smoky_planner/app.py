@@ -410,6 +410,18 @@ def wake_on(server, window):
         w.requestActivate() if hasattr(w, "requestActivate") else w.activateWindow()
     server.newConnection.connect(incoming)
 
+def _smoky_ui():
+    """Module partagé smoky_ui.capture (mode capture des tests) : dossier smoky-ui voisin, comme le module QML."""
+    ici = Path(__file__).resolve().parents[2]
+    for d in (os.environ.get("SMOKY_UI_DIR"), ici / "smoky-ui", ici / "lib/smoky-ui", "/usr/lib/smoky-ui"):
+        if d and Path(d, "smoky_ui/capture.py").is_file():
+            if str(d) not in sys.path:
+                sys.path.insert(0, str(d))
+            break
+    from smoky_ui import capture
+    return capture
+
+
 def main():
     from . import cli
     if len(sys.argv) > 1 and sys.argv[1] in cli.VERBS:
@@ -451,29 +463,20 @@ def main():
         QTimer.singleShot(1500, backend.refreshSources)
     shot = os.environ.get("SMOKY_PLANNER_SCREENSHOT")
     if shot:
-        from PySide6.QtQuick import QQuickWindow
-        from shiboken6 import Shiboken
-
         from PySide6.QtQuick import QQuickItem
-
-        largeur = os.environ.get("SMOKY_PLANNER_WIDTH")
-        if largeur:
-            engine.rootObjects()[0].setProperty("width", int(largeur))
+        capture_ui = _smoky_ui()
+        capture_ui.tailles(engine.rootObjects()[0], "PLANNER")
         if os.environ.get("SMOKY_PLANNER_PANEL"):
             engine.rootObjects()[0].setProperty("panelOpen", True)
 
         def capture():
             try:
                 root = engine.rootObjects()[0]
-                # textes coupés par « … » et visibles : bouton trop étroit pour son texte (relevé pour les tests)
-                for it in root.findChildren(QQuickItem):
-                    if it.property("truncated") and it.isVisible() and it.property("text"):
-                        print("tronqué :", it.property("text"), file=sys.stderr)
                 for nom in ("boutonDevoirs", "panneauDroite", "coinMois"):     # état du volet, pour les tests
                     o = root.findChild(QQuickItem, nom)
                     if o is not None:
                         print(f"objet : {nom} visible={o.isVisible()} largeur={round(o.width())}", file=sys.stderr)
-                Shiboken.wrapInstance(Shiboken.getCppPointer(root)[0], QQuickWindow).grabWindow().save(shot)
+                capture_ui.capturer(root, shot)        # défauts (tronqué, déborde, hors cadre, cible < 44) puis image
             finally:
                 app.quit()
 

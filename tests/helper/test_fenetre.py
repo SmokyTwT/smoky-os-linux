@@ -22,7 +22,10 @@ BEAST = {"mode": "BEAST", "on_ac": True, "cpu_watts": 64.3,
          "helper": {"profile": "beast", "gpu_current": "xg", "gpu_target": "xg", "gpu_pending_reboot": True,
                     "gpu_supported": ["eco", "standard", "ultimate", "xg"], "charge_limit": 60, "fans": "perf",
                     "fan_curves": True, "attributes": "asus-armoury"}}
-DEFAUTS = ("tronqué :", "déborde :", "cible < 44 :")
+# dépôt : system/usr/lib/smoky-ui ; dans l'image (verifier-image.sh) : /usr/lib/smoky-ui
+sys.path.insert(0, next((str(d) for d in (ROOT / "system/usr/lib/smoky-ui", Path("/usr/lib/smoky-ui"))
+                         if (d / "smoky_ui/capture.py").is_file()), str(ROOT / "system/usr/lib/smoky-ui")))
+from smoky_ui.capture import DEFAUTS          # tronqué, déborde, hors cadre, cible < 44 (module partagé, v0.97)
 
 
 class Fenetre(unittest.TestCase):

@@ -542,6 +542,18 @@ def start_dir(args) -> str | None:
     return None
 
 
+def _smoky_ui():
+    """Module partagé smoky_ui.capture (mode capture des tests) : dossier smoky-ui voisin, comme le module QML."""
+    ici = Path(__file__).resolve().parents[2]
+    for d in (os.environ.get("SMOKY_UI_DIR"), ici / "smoky-ui", ici / "lib/smoky-ui", "/usr/lib/smoky-ui"):
+        if d and Path(d, "smoky_ui/capture.py").is_file():
+            if str(d) not in sys.path:
+                sys.path.insert(0, str(d))
+            break
+    from smoky_ui import capture
+    return capture
+
+
 def main():
     app = QGuiApplication(sys.argv)
     args = [a for a in sys.argv[1:] if not a.startswith("-")]
@@ -588,13 +600,12 @@ def main():
         server.newConnection.connect(incoming)
     shot = os.environ.get("SMOKY_FICHIERS_SCREENSHOT")
     if shot:
-        from shiboken6 import Shiboken
-        from PySide6.QtQuick import QQuickWindow
+        capture_ui = _smoky_ui()
+        capture_ui.tailles(engine.rootObjects()[0], "FICHIERS")
 
         def capture():
             try:
-                root = engine.rootObjects()[0]
-                Shiboken.wrapInstance(Shiboken.getCppPointer(root)[0], QQuickWindow).grabWindow().save(shot)
+                capture_ui.capturer(engine.rootObjects()[0], shot)   # défauts puis image
             except Exception as e:  # noqa: BLE001
                 print("capture impossible :", e, file=sys.stderr)
             app.quit()

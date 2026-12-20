@@ -18,6 +18,11 @@ ApplicationWindow {
     readonly property color dim: Theme.dim
     readonly property color glacier: Theme.glacier
     readonly property color ember: Theme.ember
+    // Fenêtre étroite (demi-écran du Z13, ~770 px, ou 960 px) : trois colonnes ne tiennent pas (contenu du cours
+    // réduit à 150 px, « Télécharger » coupé, v0.97). La colonne « À rendre » s'ouvre alors à la place du cours,
+    // avec le bouton « À rendre » de la barre (comme « Devoirs » dans Planner).
+    readonly property bool narrow: width < 1100
+    property bool asgOpen: false
 
     component Label2: Caption {}          // titres de section de la charte (Unbounded 500, capitales espacées)
 
@@ -25,7 +30,7 @@ ApplicationWindow {
     header: TitleBar {
         visible: campus.page === "main"
         title: "Campus"
-        context: campus.busy !== "" ? campus.busy : campus.fetched
+        context: campus.busy !== "" ? campus.busy : (win.narrow ? "" : campus.fetched)
         Rectangle {
             implicitWidth: stateRow.implicitWidth + 24; implicitHeight: 30; radius: 15
             color: campus.online ? Theme.alpha(Theme.mint, 0.10) : Theme.alpha(Theme.ember, 0.12)
@@ -37,7 +42,13 @@ ApplicationWindow {
                 Text { text: campus.online ? "En ligne" : "Hors ligne"; color: win.ink; font.pixelSize: 12; font.family: Theme.text }
             }
         }
-        Text { text: campus.user; color: win.dim; font.pixelSize: 13; font.family: Theme.text }
+        Text { visible: !win.narrow; text: campus.user; color: win.dim; font.pixelSize: 13; font.family: Theme.text }
+        Chip {
+            objectName: "boutonARendre"
+            visible: win.narrow; active: win.asgOpen
+            text: campus.assignments.length > 0 ? "À rendre · " + campus.assignments.length : "À rendre"
+            onClicked: win.asgOpen = !win.asgOpen
+        }
         Chip { text: "Mettre à jour"; onClicked: campus.refresh() }
         Chip { text: "Se déconnecter"; onClicked: campus.logout() }
     }
@@ -126,8 +137,9 @@ ApplicationWindow {
                             Rectangle { visible: modelData.current; width: 3; height: parent.height - 18; radius: 1.5; color: Theme.glacier; anchors.verticalCenter: parent.verticalCenter }
                             Column {
                                 anchors.verticalCenter: parent.verticalCenter; x: 12; width: parent.width - 24; spacing: 2
-                                Text { width: parent.width; text: modelData.name; color: modelData.current ? win.ink : Theme.silver; font.pixelSize: 14; font.weight: modelData.current ? Font.DemiBold : Font.Normal; elide: Text.ElideRight }
-                                Text { width: parent.width; text: modelData.short; color: win.dim; font.pixelSize: 12; elide: Text.ElideRight }
+                                // noms des cours : données de la Moodle, ils peuvent s'élider (nom complet au survol du titre)
+                                Text { objectName: "libelleLibre"; width: parent.width; text: modelData.name; color: modelData.current ? win.ink : Theme.silver; font.pixelSize: 14; font.weight: modelData.current ? Font.DemiBold : Font.Normal; elide: Text.ElideRight }
+                                Text { objectName: "libelleLibre"; width: parent.width; text: modelData.short; color: win.dim; font.pixelSize: 12; elide: Text.ElideRight }
                             }
                             MouseArea { id: ma; anchors.fill: parent; hoverEnabled: true; onClicked: campus.openCourse(modelData.id) }
                         }
@@ -137,10 +149,16 @@ ApplicationWindow {
 
             // Contenu du cours
             Glass {
+                objectName: "contenuCours"
+                visible: !win.narrow || !win.asgOpen
                 Layout.fillWidth: true; Layout.fillHeight: true; Layout.preferredWidth: 600
                 ColumnLayout {
                     anchors.fill: parent; anchors.margins: 18; spacing: 10
-                    Text { text: campus.courseName; color: win.ink; font.pixelSize: 20; font.weight: Font.DemiBold; Layout.fillWidth: true; elide: Text.ElideRight }
+                    Text {
+                        objectName: "libelleLibre"              // nom donné par la Moodle : 2 lignes, puis « … »
+                        text: campus.courseName; color: win.ink; font.pixelSize: 20; font.weight: Font.DemiBold
+                        Layout.fillWidth: true; wrapMode: Text.WordWrap; maximumLineCount: 2; elide: Text.ElideRight
+                    }
                     ListView {
                         id: secList
                         Layout.fillWidth: true; Layout.fillHeight: true; clip: true; spacing: 14
@@ -150,7 +168,8 @@ ApplicationWindow {
                             required property var modelData
                             width: secList.width - 10
                             spacing: 6
-                            Label2 { text: modelData.name.toUpperCase() }
+                            // titre de section de la Moodle : il passe à la ligne (v0.97 : il sortait du cadre)
+                            Label2 { width: parent.width; wrapMode: Text.WordWrap; text: modelData.name.toUpperCase() }
                             Repeater {
                                 model: modelData.items
                                 delegate: Rectangle {
@@ -164,7 +183,11 @@ ApplicationWindow {
                                         x: 14; y: 10; width: parent.width - 28; spacing: 6
                                         RowLayout {
                                             Layout.fillWidth: true
-                                            Text { text: itemBox.modelData.name; color: win.ink; font.pixelSize: 14; Layout.fillWidth: true; elide: Text.ElideRight }
+                                            Text {
+                                                objectName: "libelleLibre"      // nom de l'activité (Moodle) : 2 lignes, puis « … »
+                                                text: itemBox.modelData.name; color: win.ink; font.pixelSize: 14; Layout.fillWidth: true
+                                                wrapMode: Text.WordWrap; maximumLineCount: 2; elide: Text.ElideRight
+                                            }
                                             Text { text: itemBox.modelData.type; color: win.dim; font.pixelSize: 12 }
                                             Chip {
                                                 visible: itemBox.modelData.url !== "" && itemBox.modelData.files.length === 0
@@ -177,7 +200,7 @@ ApplicationWindow {
                                             delegate: RowLayout {
                                                 required property var modelData
                                                 Layout.fillWidth: true
-                                                Text { text: "▸ " + modelData.name; color: win.dim; font.pixelSize: 13; Layout.fillWidth: true; elide: Text.ElideMiddle }
+                                                Text { objectName: "libelleLibre"; text: "▸ " + modelData.name; color: win.dim; font.pixelSize: 13; Layout.fillWidth: true; elide: Text.ElideMiddle }
                                                 Text { text: modelData.size; color: Theme.faint; font.pixelSize: 12 }
                                                 Text { visible: modelData.local; text: "hors ligne ✓"; color: win.glacier; font.pixelSize: 12 }
                                                 Chip {
@@ -208,7 +231,7 @@ ApplicationWindow {
                                 delegate: RowLayout {
                                     required property var modelData
                                     Layout.fillWidth: true
-                                    Text { text: modelData.name; color: modelData.total ? win.ink : win.dim; font.pixelSize: 13; font.weight: modelData.total ? Font.DemiBold : Font.Normal; Layout.fillWidth: true; elide: Text.ElideRight }
+                                    Text { objectName: modelData.total ? "" : "libelleLibre"; text: modelData.name; color: modelData.total ? win.ink : win.dim; font.pixelSize: 13; font.weight: modelData.total ? Font.DemiBold : Font.Normal; Layout.fillWidth: true; elide: Text.ElideRight }
                                     Text { text: modelData.grade + (modelData.max ? " / " + modelData.max : ""); color: win.ink; font.pixelSize: 14; font.weight: Font.DemiBold }
                                 }
                             }
@@ -219,7 +242,10 @@ ApplicationWindow {
 
             // Devoirs
             Glass {
-                Layout.preferredWidth: 300; Layout.maximumWidth: 300; Layout.fillHeight: true
+                objectName: "colonneARendre"
+                visible: !win.narrow || win.asgOpen
+                Layout.fillWidth: win.narrow
+                Layout.preferredWidth: 300; Layout.maximumWidth: win.narrow ? 100000 : 300; Layout.fillHeight: true
                 ColumnLayout {
                     anchors.fill: parent; anchors.margins: 16; spacing: 8
                     Label2 { text: "À RENDRE" }
@@ -234,8 +260,8 @@ ApplicationWindow {
                             ColumnLayout {
                                 id: asgCol
                                 x: 12; y: 10; width: parent.width - 24; spacing: 4
-                                Text { text: modelData.name; color: win.ink; font.pixelSize: 14; Layout.fillWidth: true; wrapMode: Text.WordWrap; maximumLineCount: 2; elide: Text.ElideRight }
-                                Text { text: modelData.course; color: win.dim; font.pixelSize: 12; Layout.fillWidth: true; elide: Text.ElideRight }
+                                Text { objectName: "libelleLibre"; text: modelData.name; color: win.ink; font.pixelSize: 14; Layout.fillWidth: true; wrapMode: Text.WordWrap; maximumLineCount: 2; elide: Text.ElideRight }
+                                Text { objectName: "libelleLibre"; text: modelData.course; color: win.dim; font.pixelSize: 12; Layout.fillWidth: true; elide: Text.ElideRight }
                                 RowLayout {
                                     Layout.fillWidth: true
                                     Text { text: modelData.due; color: modelData.late ? win.ember : (modelData.soon ? Theme.amber : win.dim); font.pixelSize: 12; Layout.fillWidth: true }

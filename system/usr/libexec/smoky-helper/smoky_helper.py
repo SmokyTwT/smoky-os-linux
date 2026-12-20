@@ -430,6 +430,18 @@ def wake_on(server, window):
         w.requestActivate() if hasattr(w, "requestActivate") else w.activateWindow()
     server.newConnection.connect(incoming)
 
+def _smoky_ui():
+    """Module partagé smoky_ui.capture (mode capture des tests) : dossier smoky-ui voisin, comme le module QML."""
+    ici = Path(__file__).resolve().parents[2]
+    for d in (os.environ.get("SMOKY_UI_DIR"), ici / "smoky-ui", ici / "lib/smoky-ui", "/usr/lib/smoky-ui"):
+        if d and Path(d, "smoky_ui/capture.py").is_file():
+            if str(d) not in sys.path:
+                sys.path.insert(0, str(d))
+            break
+    from smoky_ui import capture
+    return capture
+
+
 def main():
     app = QGuiApplication(sys.argv)
     if "--taux" in sys.argv:   # « smoky-helper --taux 120 » : fréquence de l'écran sans ouvrir la fenêtre (widget Énergie)
@@ -470,55 +482,13 @@ def main():
     wake_on(_server, lambda: engine.rootObjects()[0])
     shot = os.environ.get("SMOKY_HELPER_SCREENSHOT")
     if shot:  # pour les tests : capture de la fenêtre puis sortie
-        from PySide6.QtQuick import QQuickWindow
-        from shiboken6 import Shiboken
-
-        root0 = engine.rootObjects()[0]
-        for var, prop in (("SMOKY_HELPER_WIDTH", "width"), ("SMOKY_HELPER_HEIGHT", "height")):
-            if os.environ.get(var):
-                root0.setProperty(prop, int(os.environ[var]))
-
-        def defauts(qw):
-            """Sur stderr (tests v0.93) : « tronqué : » (texte élidé), « déborde : » (texte qui sort de son
-            bouton ou le touche à moins de 4 px), « cible < 44 : » (bouton trop petit pour un doigt)."""
-            from PySide6.QtCore import QRectF
-
-            def tous(item):
-                for c in item.childItems():
-                    yield c
-                    yield from tous(c)
-            for it in tous(qw.contentItem()):
-                if not it.isVisible() or it.width() <= 0:
-                    continue
-                mo = it.metaObject()
-                if mo.indexOfProperty("truncated") >= 0 and mo.indexOfProperty("contentWidth") >= 0:
-                    t = it.property("text") or ""
-                    if not t.strip():
-                        continue
-                    if it.property("truncated"):
-                        print("tronqué :", t, file=sys.stderr)
-                    p = it.parentItem()
-                    while p is not None and p.metaObject().indexOfProperty("availableWidth") < 0:
-                        p = p.parentItem()
-                    if p is not None and p.width() > 0:
-                        cw = it.property("contentWidth")
-                        r = it.mapRectToItem(p, QRectF(0, 0, it.width(), it.height()))
-                        if cw > it.width() + 0.5:                      # le texte dépasse sa propre boîte
-                            print("déborde :", t, file=sys.stderr)
-                        elif it.width() - cw < 1 and (r.left() < 4 or r.right() > p.width() - 4):
-                            print("déborde :", t, file=sys.stderr)     # boîte à la taille du texte, collée au bord
-                elif (mo.indexOfProperty("pressed") >= 0 and mo.indexOfProperty("availableWidth") >= 0
-                      and "ScrollBar" not in mo.className()          # barre de défilement : pas une cible
-                      and it.isEnabled() and min(it.width(), it.height()) < 44):
-                    print("cible < 44 :", it.property("text") or "", f"{it.width():.0f}×{it.height():.0f}",
-                          file=sys.stderr)
+        capture_ui = _smoky_ui()
+        capture_ui.tailles(engine.rootObjects()[0], "HELPER")
 
         def capture():
             try:
-                root = engine.rootObjects()[0]
-                qw = Shiboken.wrapInstance(Shiboken.getCppPointer(root)[0], QQuickWindow)
-                defauts(qw)
-                qw.grabWindow().save(shot)
+                # sur stderr : « tronqué : », « déborde : », « hors cadre : », « cible < 44 : » (tests v0.93)
+                capture_ui.capturer(engine.rootObjects()[0], shot)
             finally:
                 app.quit()
 

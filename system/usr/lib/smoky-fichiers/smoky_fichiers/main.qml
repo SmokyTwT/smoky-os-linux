@@ -87,13 +87,20 @@ ApplicationWindow {
             spacing: 4
             clip: true
             model: files.crumbs
+            // le dossier courant (dernier morceau) toujours en vue, aussi quand la largeur change
             onCountChanged: positionViewAtEnd()
+            onWidthChanged: positionViewAtEnd()
+            onContentWidthChanged: positionViewAtEnd()
             delegate: Row {
                 required property var modelData
                 required property int index
                 spacing: 4
                 Text { visible: index > 0; text: "/"; color: Theme.faint; font.pixelSize: 15; anchors.verticalCenter: parent.verticalCenter }
                 Chip {
+                    // nom de dossier : jamais plus large que le fil d'Ariane (v0.97 : le dossier courant,
+                    // plus large que lui, restait coupé à gauche à 770 px), « … » à la place
+                    libre: true
+                    width: Math.min(implicitWidth, crumbs.width - (index > 0 ? 16 : 0))
                     text: modelData.name
                     active: index === crumbs.count - 1
                     implicitHeight: Theme.touch
@@ -201,6 +208,7 @@ ApplicationWindow {
                     Layout.fillWidth: true
                     spacing: 12
                     Text {
+                        objectName: "libelleLibre"              // nom du dossier
                         text: files.title
                         color: Theme.ink; font.family: Theme.display; font.pixelSize: 24; font.weight: Font.Medium
                         elide: Text.ElideRight; Layout.fillWidth: true
@@ -272,21 +280,34 @@ ApplicationWindow {
                                 visible: win.selecting
                                 width: 22; height: 22; radius: 11
                                 anchors.right: parent.right; anchors.top: parent.top; anchors.margins: -4
-                                color: sel ? Theme.glacier : Theme.alpha("#000000", 0.5)
-                                border.color: sel ? Theme.glacier : Theme.alpha("#FFFFFF", 0.6)
-                                Text { anchors.centerIn: parent; text: sel ? "✓" : ""; color: "#0A0A0C"; font.pixelSize: 13; font.bold: true }
+                                color: sel ? Theme.glacier : Theme.alpha(Theme.bg, 0.5)
+                                border.color: sel ? Theme.glacier : Theme.alpha(Theme.ink, 0.6)
+                                Text { anchors.centerIn: parent; text: sel ? "✓" : ""; color: Theme.bg; font.pixelSize: 13; font.bold: true }
                             }
                         }
+                        // Nom sur 2 lignes. Qt n'élide pas au milieu un texte de plusieurs lignes : il le coupait sans
+                        // « … » (« …semestre d'automne.xls », v0.97). Coupé aux mots s'il tient en 2 lignes, sinon
+                        // élidé au milieu par TextMetrics : l'extension reste lisible.
                         Text {
+                            id: nomTuile
                             anchors.top: tile.bottom; anchors.topMargin: 8
                             anchors.left: parent.left; anchors.right: parent.right; anchors.margins: 8
-                            text: modelData.name
+                            readonly property bool tient: sonde.lineCount <= 2
+                            text: tient ? modelData.name : court.elidedText
                             color: modelData.hidden ? Theme.dim : Theme.ink
                             font.pixelSize: 13
                             horizontalAlignment: Text.AlignHCenter
-                            wrapMode: Text.WrapAnywhere
+                            wrapMode: tient ? Text.WrapAtWordBoundaryOrAnywhere : Text.WrapAnywhere
                             maximumLineCount: 2
-                            elide: Text.ElideMiddle
+                            elide: Text.ElideRight
+                            Text {
+                                id: sonde; visible: false; width: parent.width; font: parent.font
+                                text: modelData.name; wrapMode: Text.WrapAtWordBoundaryOrAnywhere
+                            }
+                            TextMetrics {
+                                id: court; font: nomTuile.font; text: modelData.name
+                                elide: Text.ElideMiddle; elideWidth: 2 * nomTuile.width - 2 * font.pixelSize
+                            }
                         }
                         MouseArea {
                             id: ma
@@ -335,8 +356,9 @@ ApplicationWindow {
                             }
                             Column {
                                 Layout.fillWidth: true
-                                Text { width: parent.width; text: modelData.name; color: modelData.hidden ? Theme.dim : Theme.ink; font.pixelSize: 14; elide: Text.ElideMiddle }
-                                Text { width: parent.width; text: modelData.where !== "" ? modelData.where : modelData.kind; color: Theme.faint; font.pixelSize: 12; elide: Text.ElideMiddle }
+                                // nom et dossier du fichier : élidés au milieu, l'extension reste visible
+                                Text { objectName: "libelleLibre"; width: parent.width; text: modelData.name; color: modelData.hidden ? Theme.dim : Theme.ink; font.pixelSize: 14; elide: Text.ElideMiddle }
+                                Text { objectName: modelData.where !== "" ? "libelleLibre" : ""; width: parent.width; text: modelData.where !== "" ? modelData.where : modelData.kind; color: Theme.faint; font.pixelSize: 12; elide: Text.ElideMiddle }
                             }
                             Text { text: modelData.size; color: Theme.dim; font.pixelSize: 13; Layout.preferredWidth: 80; horizontalAlignment: Text.AlignRight }
                             Text { text: modelData.date; color: Theme.dim; font.pixelSize: 13; Layout.preferredWidth: 130; horizontalAlignment: Text.AlignRight; visible: !win.narrow }
@@ -490,13 +512,21 @@ ApplicationWindow {
             Image { source: pr.icon; Layout.preferredWidth: 22; Layout.preferredHeight: 22; sourceSize: Qt.size(44, 44) }
             Column {
                 Layout.fillWidth: true
-                Text { width: parent.width; text: pr.label; color: pr.here ? Theme.ink : Theme.silver; font.pixelSize: 14; font.weight: pr.here ? Font.DemiBold : Font.Normal; elide: Text.ElideRight }
+                Text { objectName: pr.pinned || pr.drive ? "libelleLibre" : ""; width: parent.width; text: pr.label; color: pr.here ? Theme.ink : Theme.silver; font.pixelSize: 14; font.weight: pr.here ? Font.DemiBold : Font.Normal; elide: Text.ElideRight }
                 Text { visible: pr.detail !== ""; text: pr.detail; color: Theme.faint; font.pixelSize: 12 }
             }
-            Text {
-                visible: pr.pinned && pma.containsMouse
-                text: "✕"; color: Theme.dim; font.pixelSize: 12
-                MouseArea { anchors.fill: parent; anchors.margins: -8; onClicked: files.unpin(pr.path) }
+            // Retirer un favori : toujours là (au doigt, pas de survol) et 44 px sous le doigt
+            // (v0.97 : visible seulement au survol de la souris, zone de 28 px)
+            Item {
+                objectName: "retirerFavori"
+                visible: pr.pinned
+                Layout.preferredWidth: Theme.touch; Layout.preferredHeight: Theme.touch; Layout.rightMargin: -8
+                Accessible.role: Accessible.Button; Accessible.name: "Retirer « " + pr.label + " » des favoris"
+                Text {
+                    anchors.centerIn: parent
+                    text: "✕"; color: pma.containsMouse ? Theme.silver : Theme.faint; font.pixelSize: 12
+                }
+                MouseArea { anchors.fill: parent; onClicked: files.unpin(pr.path) }
             }
         }
         MouseArea { id: pma; anchors.fill: parent; hoverEnabled: true; onClicked: pr.drive ? files.openDrive(pr.drive) : files.go(pr.path); z: -1 }
