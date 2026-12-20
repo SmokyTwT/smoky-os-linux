@@ -1,5 +1,11 @@
 [
   {
+    "version": "1.08",
+    "points": [
+      "RTX 3050 Ti : elle s'endort au repos, et en BEAST elle retrouve ses 40 W à chaque réveil (la veille les remettait à 35 W)."
+    ]
+  },
+  {
     "version": "1.07",
     "points": [
       "nvidia-powerd arrêté : il se réveillait 10 fois par seconde pour un « Dynamic Boost » que le BIOS du Z13 refuse. Moins de travail inutile pour le processeur."

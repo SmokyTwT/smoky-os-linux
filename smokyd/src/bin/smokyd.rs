@@ -421,6 +421,7 @@ fn main() {
     let rtx_path = dir.join("rtx_relevee");
     let mut rtx_relevee = rtx_path.exists();
     let mut rtx_prec: Option<String> = None;
+    let mut rtx_eveil_prec = false;
 
     loop {
         let mut snap = sys.snapshot();
@@ -532,12 +533,18 @@ fn main() {
         }
 
         // RTX 3050 Ti interne : limite maximale en BEAST, celle d'usine ailleurs (v1.04). sysfs seulement à chaque
-        // relevé ; nvidia-smi (qui réveille la carte) seulement à un changement de mode ou quand elle apparaît.
+        // relevé ; nvidia-smi seulement si elle est déjà éveillée, à un changement de mode, quand elle apparaît ou
+        // quand elle se réveille (v1.08 : sa veille profonde la remet à la limite d'usine, mesuré sur le Z13).
         if conf.apply_profiles && !once {
             let slot = smokyd::gpu::rtx_interne(&root);
             let apparue = slot.is_some() && slot != rtx_prec;
+            let eveil = slot.as_deref().is_some_and(|s| smokyd::gpu::eveillee(&root, s));
+            let reveillee = eveil && !rtx_eveil_prec;
+            rtx_eveil_prec = eveil;
             match &slot {
-                Some(s) if smokyd::gpu::faut_regarder(mode, conf.rtx_max_beast, mode_changed || apparue, rtx_relevee) => {
+                Some(_) if !eveil => rtx_relevee = false, // endormie : elle repartira avec sa limite d'usine
+                Some(s) if smokyd::gpu::faut_regarder(mode, conf.rtx_max_beast, mode_changed || apparue || reveillee,
+                                                      rtx_relevee) => {
                     rtx_relevee = regler_rtx(s, mode, conf.rtx_max_beast, rtx_relevee);
                 }
                 Some(_) => {}

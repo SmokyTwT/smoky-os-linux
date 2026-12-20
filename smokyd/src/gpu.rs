@@ -7,6 +7,10 @@
 //! pas les tables du BIOS (« failed to get target temp from SBIOS » ; nvidia-powerd : contrôleur désactivé).
 //! En BEAST (choisi, sur secteur, chaleur et bruit acceptés), SMOKY donne à la carte la limite maximale que son
 //! propre VBIOS autorise ; ailleurs, celle d'usine. Réglage volatil : un redémarrage le remet à l'usine.
+//!
+//! v1.08 : mesuré sur le Z13 (v1.07, `rtx-107.txt`) : en Standard la carte s'endort en D3cold après ≈ 10 s, et à son
+//! réveil la limite appliquée est revenue à 35 W. smokyd suit donc `power/runtime_status` (sysfs : ne réveille rien)
+//! et règle la limite à chaque réveil, jamais pendant la veille.
 use std::fs;
 use std::path::Path;
 
@@ -30,6 +34,14 @@ pub fn rtx_interne(root: &Path) -> Option<String> {
             && pilote.file_name()? == "nvidia")
             .then(|| e.file_name().to_string_lossy().to_string())
     })
+}
+
+/// La carte est-elle éveillée ? `power/runtime_status` lu dans sysfs : ne la réveille pas. Sans gestion d'énergie
+/// (fichier absent, « unsupported »), elle est toujours allumée.
+pub fn eveillee(root: &Path, slot: &str) -> bool {
+    let f = root.join("sys/bus/pci/devices").join(slot).join("power/runtime_status");
+    !matches!(fs::read_to_string(f).ok().as_deref().map(str::trim),
+              Some("suspended" | "suspending" | "resuming" | "error"))
 }
 
 /// Identifiant attendu par « nvidia-smi -i » : domaine sur 8 chiffres (« 00000000:01:00.0 »).
@@ -66,8 +78,8 @@ pub fn cible(mode: Mode, actif: bool, l: Limites) -> Option<f64> {
     ((voulue - l.actuelle).abs() >= 0.5).then_some(voulue.floor())
 }
 
-/// Faut-il interroger la carte (ce qui la réveille une seconde) ? Seulement à un changement de mode ou quand
-/// elle apparaît, et hors BEAST seulement si SMOKY avait relevé sa limite.
+/// Faut-il interroger la carte (éveillée : smokyd ne l'appelle jamais pendant sa veille) ? Seulement à un
+/// changement de mode, quand elle apparaît ou se réveille, et hors BEAST seulement si SMOKY avait relevé sa limite.
 pub fn faut_regarder(mode: Mode, actif: bool, changement: bool, relevee: bool) -> bool {
     changement && ((actif && mode == Mode::Beast) || relevee)
 }
@@ -107,6 +119,20 @@ mod tests {
         let _ = fs::remove_dir_all(r.join("sys/bus/pci/devices/0000:01:00.0"));
         carte(&r, "0000:01:00.0", "0x10de", RTX_3050_TI, Some("nvidia"));
         assert_eq!(rtx_interne(&r).as_deref(), Some("0000:01:00.0"));
+        let _ = fs::remove_dir_all(&r);
+    }
+
+    #[test]
+    fn veille_lue_sans_reveiller() {
+        let r = racine("veille");
+        carte(&r, "0000:01:00.0", "0x10de", RTX_3050_TI, Some("nvidia"));
+        let etat = r.join("sys/bus/pci/devices/0000:01:00.0/power");
+        assert!(eveillee(&r, "0000:01:00.0")); // pas de gestion d'énergie : toujours allumée
+        fs::create_dir_all(&etat).unwrap();
+        for (s, eveil) in [("active\n", true), ("suspended\n", false), ("resuming\n", false), ("unsupported\n", true)] {
+            fs::write(etat.join("runtime_status"), s).unwrap();
+            assert_eq!(eveillee(&r, "0000:01:00.0"), eveil, "{}", s.trim());
+        }
         let _ = fs::remove_dir_all(&r);
     }
 
