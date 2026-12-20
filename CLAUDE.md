@@ -189,13 +189,19 @@ Source de vérité : `system/usr/lib/smoky-ui/qml/Smoky/Theme.qml` (Notes la rel
 ## État au 20 déc. 2026
 
 - Dernière version publiée : voir `git log origin/main`. v0.97 démarrée sur le Z13 le 20 déc. (smoky-sante ok).
-  v0.98 → v1.01 construites, **pas encore vues sur le Z13**. Smoky doit `sudo bootc upgrade` + redémarrer.
+  v0.98 → v1.03 construites et publiées (signées cosign), **pas encore vues sur le Z13**. Smoky doit `sudo bootc upgrade` + redémarrer.
 - v0.92 barre (un seul script), v0.93 textes tronqués Helper/Budget, v0.94 diag signal 6 + journaux Epic,
   v0.95 sécurité (SHA-256 OmniRCM/Prism, socket smokyd borné, jeton Campus à l'hôte exact), v0.96 autonomie
   (smokyd sur Condvar, `reveils`), v0.97 ergonomie des 9 applis (détecteur `smoky_ui.capture` + un test par appli),
   v0.98 Notes en demi-écran (barre 1 à 3 lignes, volet repliable sous 1 000 px), v0.99 noms de cahiers élidés,
   v1.00 unités connues (remount-fs, bootupd) + dictionnaire `hunspell-fr` du clavier tactile, v1.01 écran de
-  chargement SMOKY + Alt+Tab, v1.02 composant `Toast` (Budget, Fichiers : plus de pied de 30 px).
+  chargement SMOKY + Alt+Tab, v1.02 composant `Toast` (Budget, Fichiers : plus de pied de 30 px),
+  v1.03 Horizon (`smoky-horizon`) + `Toast` dans Planner/Campus/Visionneuse + `grub-sync` sans tube.
+- **Arrêt demandé par Smoky après la v1.03 (20 déc.)** : ne pas reprendre sans sa demande.
+- Prochaine piste (demande de Smoky : « supprime tout les trucs inutiles, même ceux de Fedora ») : inventaire
+  LECTURE SEULE demandé à « smoky-jaunty-newell » (`inventaire-1.txt` dans l'artefact « SMOKY mesures Z13 ») ;
+  retirer seulement ce qui est prouvé inutile, jamais la chaîne de démarrage, Secure Boot, le retour arrière ni
+  l'extension EAC. Firefox, Terminal et Paramètres restent (sécurité, fiabilité), déjà dans le thème.
 - Mesures du Z13 : sessions Remote Control « smoky-jaunty-newell » (récente) et « smoky-goofy-firefly » ; elles
   répondent par `send_message` et des artefacts PRIVÉS « SMOKY mesures Z13 » (lecture seule, jamais de sudo).
 - `verifier-image.sh` : un contrôle en échec affiche la fin de sa sortie (lignes `| …`).
