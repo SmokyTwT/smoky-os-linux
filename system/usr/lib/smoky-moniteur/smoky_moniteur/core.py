@@ -159,7 +159,8 @@ def cartes_graphiques() -> list[dict]:
                      "pilote": Path(os.readlink(d / "driver")).name if (d / "driver").is_symlink() else None}
             if carte["eveillee"] and shutil.which("nvidia-smi") and RACINE == Path("/"):
                 try:   # déjà réveillée : la question ne coûte rien
-                    r = subprocess.run(["nvidia-smi", "--query-gpu=utilization.gpu,temperature.gpu,power.draw",
+                    r = subprocess.run(["nvidia-smi", "-i", "0000" + d.name,   # cette carte seule : pas l'autre
+                                        "--query-gpu=utilization.gpu,temperature.gpu,power.draw",
                                         "--format=csv,noheader,nounits"], capture_output=True, text=True, timeout=3)
                     u, t, w = (x.strip() for x in r.stdout.split(","))
                     carte.update(charge=int(float(u)), degres=int(float(t)), watts=float(w))

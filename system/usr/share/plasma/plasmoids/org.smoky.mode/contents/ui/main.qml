@@ -21,7 +21,7 @@ PlasmoidItem {
 
     function hm(m) { return Math.floor(m / 60) + " h " + ("0" + (m % 60)).slice(-2) }
     readonly property string stat: beast
-        ? (gpu ? "GPU " + Math.round(gpu.temp) + " °C" + (gpu.power ? " · " + Math.round(gpu.power) + " W" : "") : "GPU …")
+        ? (gpu ? (gpu.veille ? "GPU en veille" : "GPU " + Math.round(gpu.temp) + " °C" + (gpu.power ? " · " + Math.round(gpu.power) + " W" : "")) : "GPU …")
         : (st.cpu_temp_c !== undefined && st.cpu_temp_c !== null ? "CPU " + st.cpu_temp_c + " °C" : "")
     readonly property string battery: bat.percent === undefined ? ""
         : (st.on_ac ? "Secteur · " + bat.percent + " %" : bat.percent + " %" + (bat.minutes_left ? " · " + hm(bat.minutes_left) : ""))

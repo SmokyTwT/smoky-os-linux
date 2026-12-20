@@ -1,0 +1,89 @@
+"""stats (barre du haut, panneau Énergie) ne réveille jamais une carte NVIDIA endormie (v1.06).
+
+Mesuré sur le Z13 le 20 déc. : en BEAST sans XG Mobile, la RTX 3050 Ti restait en D0 au repos (P8, 4,4 W) parce que la
+barre et le panneau lançaient nvidia-smi toutes les 3 à 10 s. Faux /sys et faux nvidia-smi qui note ses arguments.
+    python3 -m unittest discover -s tests/gpu
+"""
+import json, os, subprocess, sys, tempfile, unittest
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+STATS = Path(os.environ.get("SMOKY_STATS", HERE.parents[1] / "system/usr/libexec/smoky/stats"))
+XML = """<?xml version="1.0"?><nvidia_smi_log><gpu id="00000000:01:00.0">
+<product_name>NVIDIA GeForce RTX 3050 Ti Laptop GPU</product_name><temperature><gpu_temp>61 C</gpu_temp></temperature>
+<gpu_power_readings><power_draw>9.50 W</power_draw></gpu_power_readings><clocks><graphics_clock>1035 MHz</graphics_clock></clocks>
+<utilization><gpu_util>3 %</gpu_util></utilization><fb_memory_usage><total>4096 MiB</total><used>12 MiB</used></fb_memory_usage>
+<processes></processes></gpu></nvidia_smi_log>"""
+
+
+class Veille(unittest.TestCase):
+    def setUp(self):
+        self.t = Path(tempfile.mkdtemp())
+        self.pci = self.t / "pci"
+        self.journal = self.t / "appels"
+        smi = self.t / "nvidia-smi"
+        smi.write_text(f"#!/bin/sh\necho \"$*\" >> '{self.journal}'\ncat <<'X'\n{XML}\nX\n")
+        smi.chmod(0o755)
+        self.env = {**os.environ, "SMOKY_PCI": str(self.pci), "SMOKY_NVIDIA_SMI": str(smi),
+                    "XDG_RUNTIME_DIR": str(self.t)}
+
+    def carte(self, nom, vendeur, classe, etat):
+        d = self.pci / nom
+        (d / "power").mkdir(parents=True)
+        (d / "vendor").write_text(vendeur + "\n")
+        (d / "class").write_text(classe + "\n")
+        if etat is not None:
+            (d / "power/runtime_status").write_text(etat + "\n")
+
+    def stats(self, *args):
+        r = subprocess.run([sys.executable, str(STATS), *args], env=self.env, capture_output=True, text=True, timeout=20)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        return json.loads(r.stdout)
+
+    def appels(self):
+        return self.journal.read_text().splitlines() if self.journal.exists() else []
+
+    def test_carte_endormie_jamais_interrogee(self):
+        self.carte("0000:00:02.0", "0x8086", "0x030000", "active")
+        self.carte("0000:01:00.0", "0x10de", "0x030200", "suspended")
+        self.carte("0000:01:00.1", "0x10de", "0x040300", "active")       # fonction son : pas une carte
+        g = self.stats("--gpu-seul")["gpu"]
+        self.assertEqual(self.appels(), [])
+        self.assertTrue(g["veille"])
+        self.assertEqual(g["procs"], [])
+
+    def test_carte_eveillee_interrogee_seule(self):
+        self.carte("0000:01:00.0", "0x10de", "0x030200", "active")
+        self.carte("0000:3c:00.0", "0x10de", "0x030000", "suspended")    # l'autre carte dort : on ne la touche pas
+        g = self.stats("--gpu")["gpu"]
+        self.assertEqual(self.appels(), ["-q -x -i 00000000:01:00.0"])
+        self.assertNotIn("veille", g)
+        self.assertEqual(g["name"], "RTX 3050 Ti Laptop GPU")
+        self.assertEqual(g["temp"], 61.0)
+
+    def test_sans_gestion_energie_interrogee_comme_avant(self):
+        self.carte("0000:01:00.0", "0x10de", "0x030200", None)
+        self.stats("--gpu-seul")
+        self.assertEqual(self.appels(), ["-q -x -i 00000000:01:00.0"])
+
+    def test_sans_carte_nvidia(self):
+        self.carte("0000:00:02.0", "0x8086", "0x030000", "active")
+        self.assertIsNone(self.stats("--gpu-seul")["gpu"])
+        self.assertEqual(self.appels(), [])
+
+    def test_sans_option_gpu_rien(self):
+        self.carte("0000:01:00.0", "0x10de", "0x030200", "active")
+        self.assertNotIn("gpu", self.stats())
+        self.assertEqual(self.appels(), [])
+
+
+class Pastille(unittest.TestCase):
+    def test_barre_affiche_la_veille(self):
+        qml = (HERE.parents[1] / "system/usr/share/plasma/plasmoids/org.smoky.mode/contents/ui/main.qml")
+        if not qml.exists():
+            self.skipTest("sources absentes (test lancé dans l'image)")
+        self.assertIn('gpu.veille ? "GPU en veille"', qml.read_text())
+
+
+if __name__ == "__main__":
+    unittest.main()
