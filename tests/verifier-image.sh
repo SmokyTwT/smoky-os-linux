@@ -409,10 +409,10 @@ if [[ -d /tests/centre ]]; then
 fi
 rm -rf "$tmp"
 
-# Applis tierces : Epic en AppImage, Heroic retiré, Steam Flathub seulement sans Steam RPM
+# Applis tierces : Epic en AppImage, Horizon (v1.03), Heroic retiré, Steam Flathub seulement sans Steam RPM
 tmp=$(mktemp -d)
 if [[ -d /tests/applis ]]; then
-  if (cd "$tmp" && SMOKY_APPLIS_SCRIPT=/usr/libexec/smoky/applis SMOKY_EPIC_SCRIPT=/usr/bin/smoky-epic PYTHONDONTWRITEBYTECODE=1 \
+  if (cd "$tmp" && SMOKY_APPLIS_SCRIPT=/usr/libexec/smoky/applis SMOKY_EPIC_SCRIPT=/usr/bin/smoky-epic SMOKY_HORIZON_SCRIPT=/usr/bin/smoky-horizon PYTHONDONTWRITEBYTECODE=1 \
         timeout 60 python3 -m unittest discover -s /tests/applis) >"$tmp/log" 2>&1; then
     ok "applis tierces : $(grep -o 'Ran [0-9]* tests' "$tmp/log")"
   else
@@ -498,6 +498,7 @@ check "v1.00 : clavier tactile : dictionnaire français" bash -c 'rpm -q hunspel
 check "v1.01 : thème global : écran de chargement SMOKY, sélecteur de fenêtres qui existe" bash -c 'l=/usr/share/plasma/look-and-feel/org.smoky.desktop/contents; test -s $l/splash/Splash.qml && test -s $l/splash/images/logo.png && n=$(sed -n "/WindowSwitcher/,/^\[/s/^LayoutName=//p" $l/defaults) && test -n "$n" && test -d /usr/share/kwin/tabbox/$n -o -d /usr/share/kwin-wayland/tabbox/$n && grep -q "^Theme=org.smoky.desktop" $l/defaults'
 check "v1.02 : messages passagers (Toast) dans Budget et Fichiers, plus de pied de fenêtre" bash -c 'grep -q "^Toast 1.0 Toast.qml" /usr/lib/smoky-ui/qml/Smoky/qmldir && for f in /usr/lib/smoky-budget/smoky_budget/main.qml /usr/lib/smoky-fichiers/smoky_fichiers/main.qml; do grep -q "Toast {" $f && ! grep -q "footer:" $f || exit 1; done'
 check "v1.03 : Planner, Campus et Visionneuse passent aussi par le Toast partagé" bash -c 'for a in planner campus visionneuse; do f=/usr/lib/smoky-$a/smoky_$a/main.qml; grep -q "Toast {" $f && ! grep -q toastText $f || exit 1; done'
+check "v1.03 : Horizon (lanceur officiel épinglé, entrée de menu unique, icône du thème, bibliothèques présentes)" bash -c 'test -x /usr/bin/smoky-horizon && grep -Eq "SMOKY_HORIZON_SHA256:-[0-9a-f]{64}" /usr/bin/smoky-horizon && grep -q "^Exec=smoky-horizon$" /usr/share/applications/horizon-launcher.desktop && grep -q "#EDEDF0" /usr/share/icons/Smoky/apps/scalable/horizon.svg && for l in libxcb.so.1 libxkbcommon.so.0 libxkbcommon-x11.so.0; do ldconfig -p | grep -q "$l " || { echo "manque $l"; exit 1; }; done'
 # Informations (ne bloquent pas) : l'unité de bootupd existe-t-elle dans la base, et qui signe le shim de l'image ?
 echo "  info  bootloader-update.service dans la base : $([ -e /usr/lib/systemd/system/bootloader-update.service ] && echo oui || echo 'non (drop-in sans effet)')"
 SMOKY_EFIVARS=/nulle-part /usr/libexec/smoky/unites-connues etat 2>/dev/null | grep "^shim de l'image" | sed 's/^/  info  /'

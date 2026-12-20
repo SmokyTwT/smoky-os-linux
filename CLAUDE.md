@@ -116,7 +116,9 @@ Commence immédiatement par inspecter le dépôt pour la **priorité 1 (thermiqu
 - Applis SMOKY : Helper (réglages, équivalent G-Helper), Notes (Qt Widgets, stylet), Planner, Campus (Moodle,
   jeton dans le trousseau), Budget, Fichiers, Visionneuse, NAS (UGREEN), Moniteur. Smoky les **utilise toutes**.
 - Widgets Plasma `org.smoky.*` : logo, mode (pastille), centre (contrôle), energie, aujourdhui.
-- Applis tierces : Epic (AppImage officielle, `smoky-epic`), Steam, Prism (torrents), OmniRCM, Claude Code.
+- Applis tierces : Epic (AppImage officielle, `smoky-epic`), Steam, Prism (torrents), OmniRCM, Claude Code,
+  **Horizon** (v1.03, Minecraft en Rust : `smoky-horizon`, archive officielle épinglée par SHA-256 après vérification
+  de la signature Ed25519 de son `SHA256SUMS` ; pour changer de version : nouveau tag + SHA-256 vérifié de la même façon).
 
 ## Charte graphique « Chrome liquide sombre » (v0.88)
 

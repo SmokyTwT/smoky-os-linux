@@ -2,6 +2,7 @@
   {
     "version": "1.03",
     "points": [
+      "Nouveau jeu : Horizon, Minecraft: Java Edition réécrit en Rust. Le lanceur officiel s'installe au premier lancement, vérifié, puis se met à jour seul.",
       "Planner, Campus et Visionneuse : les messages utilisent la même pastille que Budget et Fichiers, et un long message ne sort plus de la fenêtre."
     ]
   },

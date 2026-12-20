@@ -1,0 +1,13 @@
+[Desktop Entry]
+# Même nom de fichier que l'entrée que le lanceur Horizon écrit lui-même dans ~/.local/share/applications :
+# la sienne remplace celle-ci une fois installé, jamais deux « Horizon » dans le menu (v1.03).
+Type=Application
+Name=Horizon
+GenericName=Minecraft en Rust
+Comment=Minecraft: Java Edition réécrit en Rust ; il faut posséder le jeu (compte Microsoft)
+Exec=smoky-horizon
+Icon=horizon
+Terminal=false
+Categories=Game;
+Keywords=minecraft;horizon;jeu;rust;
+StartupWMClass=horizon-launcher
