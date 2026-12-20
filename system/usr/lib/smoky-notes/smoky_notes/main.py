@@ -13,7 +13,7 @@ from PySide6.QtGui import (QAction, QColor, QIcon, QImage, QKeySequence, QPageSi
 from PySide6.QtWidgets import (QApplication, QButtonGroup, QFileDialog, QFrame, QHBoxLayout,
                                QInputDialog, QLabel, QListWidget, QListWidgetItem, QMainWindow,
                                QMenu, QMessageBox, QPinchGesture, QScrollArea, QScroller,
-                               QSizePolicy, QToolButton, QVBoxLayout, QWidget)
+                               QSizePolicy, QSpacerItem, QToolButton, QVBoxLayout, QWidget)
 
 from . import model as m
 from .canvas import PageWidget, ToolState, draw_paper, draw_stroke
@@ -244,6 +244,9 @@ class NotesWindow(QMainWindow):
         self.fit_width = True
 
         self.save_timer = QTimer(self, singleShot=True, interval=1200, timeout=self.save)
+        self._volet_voulu = True
+        cote = os.environ.get("SMOKY_NOTES_COTE")          # captures des tests : volet imposé ouvert / fermé
+        self._volet_force = None if cote is None else cote == "1"
 
         fond = QWidget(objectName="fond")
         root = QHBoxLayout(fond)
@@ -310,6 +313,7 @@ class NotesWindow(QMainWindow):
                           (QKeySequence("Ctrl+E"), self.export)):
             QShortcut(seq, self, activated=slot)
 
+        self._adapter()
         self.refresh_list()
         books = m.list_notebooks()
         if books:
@@ -328,13 +332,19 @@ class NotesWindow(QMainWindow):
         return b
 
     def _toolbar(self):
+        # Barre de titre de la charte (44 px + marges). En fenêtre étroite (demi-écran du Z13 : 768 px), les
+        # actions passent sur une 2e ligne, puis les outils sur une 3e : la barre n'impose plus ~1 300 px.
         bar = QFrame(objectName="barre")
-        bar.setFixedHeight(52)            # barre de titre de la charte (44 px + marges)
-        lay = QHBoxLayout(bar)
-        lay.setContentsMargins(10, 8, 14, 8)
-        lay.setSpacing(4)
-        lay.addWidget(self._btn("cahiers", "Afficher / masquer les cahiers",
-                                lambda: self.side.setVisible(not self.side.isVisible())))
+        self.bar = bar
+        rangees = QVBoxLayout(bar)
+        rangees.setContentsMargins(10, 8, 14, 8)
+        rangees.setSpacing(4)
+        self.rangees = [QHBoxLayout() for _ in range(3)]
+        for r in self.rangees:
+            r.setSpacing(4)
+            rangees.addLayout(r)
+        lay = self.rangees[0]
+        lay.addWidget(self._btn("cahiers", "Afficher / masquer les cahiers", self.toggle_side))
         self.title = ElidedLabel(objectName="titre")
         self.title.setProperty("libre", True)          # nom du cahier, choisi par l'utilisateur : peut s'élider
         self.title.setMaximumWidth(260)
@@ -342,6 +352,10 @@ class NotesWindow(QMainWindow):
         lay.addWidget(self.title)
         lay.addStretch(1)
 
+        self.tb_outils = QWidget()
+        lay = QHBoxLayout(self.tb_outils)
+        lay.setContentsMargins(0, 0, 0, 0)
+        lay.setSpacing(4)
         self.tool_group = QButtonGroup(self)
         for name, tip in (("stylo", "Stylo"), ("surligneur", "Surligneur"), ("gomme", "Gomme"),
                           ("lasso", "Sélection (lasso) : entourer puis déplacer")):
@@ -371,9 +385,20 @@ class NotesWindow(QMainWindow):
         for w, label in WIDTHS:
             menu.addAction(label, lambda w=w, label=label: self.set_width(w, label))
         self.width_btn.setMenu(menu)
+        # largeur fixe, celle du plus long libellé (« Épais ») : jamais écrasé en « … », et la barre ne bouge pas
+        # quand on change d'épaisseur ; c'est le titre du cahier qui s'élide en premier
+        larg = 44
+        for _w, label in WIDTHS:
+            self.width_btn.setText(label)
+            larg = max(larg, self.width_btn.sizeHint().width())
+        self.width_btn.setText("Moyen")
+        self.width_btn.setFixedWidth(larg)
         lay.addWidget(self.width_btn)
-        lay.addSpacing(12)
 
+        self.tb_actions = QWidget()
+        lay = QHBoxLayout(self.tb_actions)
+        lay.setContentsMargins(0, 0, 0, 0)
+        lay.setSpacing(4)
         lay.addWidget(self._btn("annuler", "Annuler (Ctrl+Z)", self.undo))
         lay.addWidget(self._btn("retablir", "Rétablir (Ctrl+Maj+Z)", self.redo))
         lay.addWidget(self._btn("suppr", "Supprimer la sélection", self.delete_selection))
@@ -395,7 +420,75 @@ class NotesWindow(QMainWindow):
         lay.addWidget(self.finger_btn)
         lay.addWidget(self._btn("export", "Exporter en PDF (Ctrl+E)", self.export))
         self._paint_colors()
+        self._lignes = None
+        self._espace = QSpacerItem(12, 0, QSizePolicy.Fixed, QSizePolicy.Minimum)   # entre outils et actions
+        self._ranger_barre(1)
         return bar
+
+    # ------------------------------------------------------------ fenêtre étroite (demi-écran, tablette)
+    VOLET = 250              # largeur du volet des cahiers
+    REPLI = 1000             # sous cette largeur, le volet se replie tout seul (un appui le rouvre)
+
+    def _ranger_barre(self, lignes):
+        """Outils et actions sur la 1re ligne (1), actions sur la 2e (2), ou outils 2e et actions 3e (3)."""
+        if lignes == self._lignes:
+            return
+        self._lignes = lignes
+        r0, r1, r2 = self.rangees
+        for w in (self.tb_outils, self.tb_actions):
+            for r in self.rangees:
+                r.removeWidget(w)
+        r0.removeItem(self._espace)
+        for r in (r1, r2):
+            while r.count():
+                r.takeAt(0)                                  # anciens ressorts
+        if lignes == 1:
+            r0.addWidget(self.tb_outils)
+            r0.addItem(self._espace)
+            r0.addWidget(self.tb_actions)
+        elif lignes == 2:
+            r0.addWidget(self.tb_outils)
+            r1.addStretch(1)
+            r1.addWidget(self.tb_actions)
+        else:
+            r1.addWidget(self.tb_outils)
+            r1.addStretch(1)
+            r2.addStretch(1)
+            r2.addWidget(self.tb_actions)
+        self.bar.setFixedHeight(16 + lignes * 44 + (lignes - 1) * 4)
+
+    def _largeurs(self):
+        """(début de la 1re ligne, outils, actions) en px, d'après les tailles réelles (police comprise)."""
+        debut = 10 + 14 + 44 + 4 + self.title.minimumSizeHint().width() + 4
+        return debut, self.tb_outils.sizeHint().width(), self.tb_actions.sizeHint().width()
+
+    def _adapter(self):
+        """Volet et lignes de la barre selon la largeur de la fenêtre ; minimum = ce qui tient vraiment."""
+        w = self.width()
+        etroite = w < self.REPLI
+        if etroite != getattr(self, "_etroite", None):
+            self._etroite = etroite
+            self.side.setVisible(self._volet_voulu and not etroite if self._volet_force is None else self._volet_force)
+        debut, outils, actions = self._largeurs()
+        volet = self.VOLET if not self.side.isHidden() else 0   # isVisible() : faux avant show()
+        dispo = w - volet
+        if dispo >= debut + outils + 12 + actions:
+            self._ranger_barre(1)
+        elif dispo >= debut + outils:
+            self._ranger_barre(2)
+        else:
+            self._ranger_barre(3)
+        mini = max(debut, outils + 24, actions + 24) + volet
+        if self.minimumWidth() != max(560, mini):
+            self.setMinimumWidth(max(560, mini))
+
+    def toggle_side(self):
+        self._volet_force = None
+        self._volet_voulu = self.side.isHidden()
+        if self._volet_voulu and getattr(self, "_etroite", False):
+            self._volet_force = True                         # rouvert à la main en fenêtre étroite : il reste
+        self.side.setVisible(self._volet_voulu)
+        self._adapter()
 
     def _paint_colors(self):
         hl = self.tools.tool == "surligneur"
@@ -578,6 +671,7 @@ class NotesWindow(QMainWindow):
 
     def resizeEvent(self, e):
         super().resizeEvent(e)
+        self._adapter()
         QTimer.singleShot(0, self._fit)
 
     def eventFilter(self, obj, ev):
@@ -693,6 +787,8 @@ def main():
             try:
                 # largeur obtenue (la fenêtre ne descend pas sous la largeur minimale de sa barre d'outils)
                 print(f"fenêtre : {win.width()}×{win.height()}", file=sys.stderr)
+                print(f"volet : {'oui' if win.side.isVisible() else 'non'}", file=sys.stderr)
+                print(f"barre : {win._lignes} ligne(s)", file=sys.stderr)
                 capture_ui.defauts_widgets(win)       # tronqué, déborde, cible < 44 (tests v0.97)
                 win.grab().save(shot)
             finally:

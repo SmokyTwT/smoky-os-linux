@@ -221,6 +221,9 @@ def defauts_widgets(racine, sortie=None) -> list[str]:
             t = w.text()
             if t and w.fontMetrics().horizontalAdvance(t) > w.width() - 2:
                 dire("déborde :", t)
+            elif t and w.sizeHint().width() > w.width() + 0.5:
+                # le style demande plus (marges, flèche d'un menu) : Qt affiche le texte en « … » (v0.98, Notes)
+                dire("tronqué :", t)
     return lignes
 
 

@@ -479,6 +479,7 @@ check "v0.94 : diag avec plantages suivis et journaux Epic masqués" bash -c 'gr
 check "v0.95 : Campus vérifie l'hôte exact avant d'envoyer le jeton" grep -q "def meme_site" /usr/lib/smoky-campus/smoky_campus/moodle.py
 check "v0.96 : qui réveille le processeur (sans droits), mesures espacées sur batterie" bash -c '/usr/libexec/smoky/reveils 1 | grep -q "réveillent le plus" && grep -q "reveils 5" /usr/libexec/smoky/diag && grep -q "periodeMesures: st.on_ac === false ? 30000" /usr/share/plasma/plasmoids/org.smoky.energie/contents/ui/main.qml'
 check "v0.97 : détecteur d'ergonomie partagé, mode étroit Campus, puces ≥ 44 px" bash -c 'test -s /usr/lib/smoky-ui/smoky_ui/capture.py && grep -q "boutonARendre" /usr/lib/smoky-campus/smoky_campus/main.qml && grep -q "implicitWidth: Math.max(Theme.touch" /usr/lib/smoky-ui/qml/Smoky/Chip.qml && grep -q "minimumWidth: 760" /usr/lib/smoky-planner/smoky_planner/main.qml'
+check "v0.98 : Notes en demi-écran (barre sur plusieurs lignes, volet repliable)" bash -c 'grep -q "def _ranger_barre" /usr/lib/smoky-notes/smoky_notes/main.py && grep -q "REPLI = 1000" /usr/lib/smoky-notes/smoky_notes/main.py && grep -q "maximumLineCount: 3" /usr/lib/smoky-fichiers/smoky_fichiers/main.qml'
 if [[ -d /tests/capture ]]; then
   check "v0.97 : détecteur d'ergonomie (tests)" bash -c 'cd "$(mktemp -d)" && HOME="$PWD" QT_QPA_PLATFORM=offscreen PYTHONDONTWRITEBYTECODE=1 timeout 60 python3 -m unittest discover -s /tests/capture'
 fi

@@ -107,6 +107,29 @@ class Widgets(unittest.TestCase):
         self.assertEqual([x for x in l if x.startswith("cible")], ["cible < 44 : Bleu 30×30"])
         self.assertFalse([x for x in l if "Analyse" in x], l)
 
+    def test_bouton_a_menu_ecrase(self):
+        # Notes v0.98 : « Moyen » (bouton à menu) écrasé à 44 px s'affichait « … » sans être signalé :
+        # le texte seul (40 px) tenait, pas le texte + marges + flèche du menu
+        from PySide6.QtWidgets import QMenu, QToolButton, QVBoxLayout, QWidget
+        w = QWidget()
+        lay = QVBoxLayout(w)
+        b = QToolButton(text="Moyen")
+        b.setPopupMode(QToolButton.InstantPopup)
+        b.setMenu(QMenu(w))
+        ok = QToolButton(text="Moyen")
+        ok.setPopupMode(QToolButton.InstantPopup)
+        ok.setMenu(QMenu(w))
+        largeur = ok.sizeHint().width()
+        self.assertGreater(largeur, 44)
+        b.setFixedSize(44, 44)
+        ok.setFixedSize(max(44, largeur), 44)
+        lay.addWidget(b)
+        lay.addWidget(ok)
+        w.show()
+        app.processEvents()
+        l = capture.defauts_widgets(w, sortie=io.StringIO())
+        self.assertEqual([x for x in l if "Moyen" in x], ["tronqué : Moyen"], l)
+
 
 if __name__ == "__main__":
     unittest.main()

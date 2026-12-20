@@ -3,6 +3,7 @@
 Système d'exploitation personnel pour **ASUS ROG Flow Z13 (GZ301ZE)** et **XG Mobile RTX 3080 (GC31S)**.
 Image Fedora atomique (bootc) avec KDE Plasma / KWin, pilote NVIDIA et SMOKY Helper.
 
+> Version 0.98 : SMOKY Notes en demi-écran. La barre d'outils imposait ~1 300 px : elle passe sur 2 ou 3 lignes selon la place (une seule en plein écran, comme avant), le volet des cahiers se replie sous 1 000 px (un appui le rouvre), bouton d'épaisseur à largeur fixe. Fichiers : le détail des disques passe à la ligne (test avec un faux `lsblk`). Le détecteur d'ergonomie voit aussi un bouton Widgets affiché en « … ».
 > Version 0.97 : ergonomie de toutes les applis. Détecteur partagé `smoky_ui.capture` (texte élidé, qui déborde ou sort de son cadre, cible < 44 px) branché sur les 9 applis, et un test d'ergonomie par appli aux largeurs du Z13 avec les vraies polices : Planner (horaire et échéance jamais coupés, cases 44 px, largeur min 760), Campus (mode étroit avec « À rendre »), Fichiers (noms sur 2 lignes, ✕ des favoris visible), Moniteur (tableau et tuile batterie, tient dans un demi-écran), NAS (lignes sur 1–2 colonnes), Visionneuse (barre sur 2 lignes), Notes (pastilles 44 px).
 > Version 0.96 : autonomie. smokyd attend sur une variable de condition (fin de période ou commande de Helper) au lieu de regarder un drapeau toutes les 200 ms (10 réveils en 2 s → ≤ 2, test d'intégration) et lit le matériel une seule fois par relevé ; widget Énergie : `stats` toutes les 30 s sur batterie ; nouvel outil `/usr/libexec/smoky/reveils` (lecture seule) dans le diag.
 

@@ -1,5 +1,13 @@
 [
   {
+    "version": "0.98",
+    "points": [
+      "SMOKY Notes tient dans une moitié d'écran : la barre d'outils passe sur 2 lignes s'il le faut, et reste sur une seule en plein écran.",
+      "Notes : en fenêtre étroite, la liste des cahiers se replie toute seule ; le bouton en haut à gauche la rouvre.",
+      "Fichiers : la taille d'un disque et « toucher pour ouvrir » ne sortent plus du volet de gauche."
+    ]
+  },
+  {
     "version": "0.97",
     "points": [
       "Plus aucun texte coupé dans Planner, Campus, Fichiers, Moniteur, NAS et Visionneuse, même en demi-écran : un test le vérifie à chaque version.",
