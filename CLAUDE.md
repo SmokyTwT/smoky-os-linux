@@ -195,7 +195,7 @@ Source de vérité : `system/usr/lib/smoky-ui/qml/Smoky/Theme.qml` (Notes la rel
 ## État au 20 déc. 2026
 
 - Dernière version publiée : voir `git log origin/main`. v0.97 démarrée sur le Z13 le 20 déc. (smoky-sante ok).
-  v0.98 → v1.11 construites (v1.09 démarrée sur le Z13 le 21 déc. vers 2 h) (v1.07 démarrée sur le Z13 le 20 déc. à 23 h) (v1.05 démarrée sur le Z13 le 20 déc. au soir) (signées cosign), **pas encore vues sur le Z13**. Smoky doit `sudo bootc upgrade` + redémarrer.
+  v0.98 → v1.11 construites (**v1.11 vue sur le Z13 le 21 déc. 16 h 51**) (v1.09 démarrée sur le Z13 le 21 déc. vers 2 h) (v1.07 démarrée sur le Z13 le 20 déc. à 23 h) (v1.05 démarrée sur le Z13 le 20 déc. au soir) (signées cosign), **pas encore vues sur le Z13**. Smoky doit `sudo bootc upgrade` + redémarrer.
 - v0.92 barre (un seul script), v0.93 textes tronqués Helper/Budget, v0.94 diag signal 6 + journaux Epic,
   v0.95 sécurité (SHA-256 OmniRCM/Prism, socket smokyd borné, jeton Campus à l'hôte exact), v0.96 autonomie
   (smokyd sur Condvar, `reveils`), v0.97 ergonomie des 9 applis (détecteur `smoky_ui.capture` + un test par appli),
@@ -238,6 +238,9 @@ Source de vérité : `system/usr/lib/smoky-ui/qml/Smoky/Theme.qml` (Notes la rel
   la limite, note le refus (`/run/smoky/rtx_refusee`, diag) et ne réessaie plus avant le redémarrage.
   La carte s'endort ≈ 15 s après la dernière question nvidia-smi ; la barre et le panneau Énergie l'interrogeaient
   toutes les 10 s → v1.10 : 30 s quand la dernière lecture la montre au repos (utilisation < 1 %), 2,5 s en jeu.
+- **Vu sur le Z13 (v1.11, `rtx-111.txt`, BEAST forcé sur batterie, Standard)** : smokyd a noté le refus une fois
+  (« relue : 16.00 W » : sur batterie le pilote abaisse encore la limite), `rtx_relevee` absent ; la RTX est restée
+  **endormie 120 s sur 120** avec la barre et les widgets (actif +0 ms) ; personne ne tient /dev/nvidia*.
 - Mesures du Z13 : sessions Remote Control « smoky-jaunty-newell » (récente) et « smoky-goofy-firefly » ; elles
   répondent par `send_message` et des artefacts PRIVÉS « SMOKY mesures Z13 » (lecture seule, jamais de sudo).
 - `verifier-image.sh` : un contrôle en échec affiche la fin de sa sortie (lignes `| …`).
