@@ -16,7 +16,7 @@ XML = """<?xml version="1.0"?><nvidia_smi_log><gpu id="00000000:01:00.0">
 <processes></processes></gpu></nvidia_smi_log>"""
 
 
-class Veille(unittest.TestCase):
+class Base(unittest.TestCase):
     def setUp(self):
         self.t = Path(tempfile.mkdtemp())
         self.pci = self.t / "pci"
@@ -43,6 +43,7 @@ class Veille(unittest.TestCase):
     def appels(self):
         return self.journal.read_text().splitlines() if self.journal.exists() else []
 
+class Veille(Base):
     def test_carte_endormie_jamais_interrogee(self):
         self.carte("0000:00:02.0", "0x8086", "0x030000", "active")
         self.carte("0000:01:00.0", "0x10de", "0x030200", "suspended")
@@ -75,6 +76,44 @@ class Veille(unittest.TestCase):
         self.carte("0000:01:00.0", "0x10de", "0x030200", "active")
         self.assertNotIn("gpu", self.stats())
         self.assertEqual(self.appels(), [])
+
+
+class Repos(Base):
+    """v1.10 : une carte éveillée mais inoccupée n'est plus réinterrogée toutes les 3 s (elle doit pouvoir dormir)."""
+
+    def vieillir(self, secondes):
+        cache = self.t / "smoky-stats-gpu.json"
+        t = cache.stat().st_mtime - secondes
+        os.utime(cache, (t, t))
+
+    def charge(self, pourcent):
+        self.env["SMOKY_NVIDIA_SMI"] = str(self.t / "nvidia-smi")
+        (self.t / "nvidia-smi").write_text((self.t / "nvidia-smi").read_text().replace("3 %", f"{pourcent} %"))
+
+    def test_au_repos_pas_de_question_avant_30_s(self):
+        self.carte("0000:01:00.0", "0x10de", "0x030200", "active")
+        self.charge(0)
+        self.stats("--gpu-seul"); self.vieillir(10)
+        self.stats("--gpu-seul")
+        self.assertEqual(len(self.appels()), 1, "carte au repos réinterrogée après 10 s")
+        self.vieillir(30)
+        self.stats("--gpu-seul")
+        self.assertEqual(len(self.appels()), 2)
+
+    def test_en_jeu_suivie_de_pres(self):
+        self.carte("0000:01:00.0", "0x10de", "0x030200", "active")
+        self.charge(87)
+        self.stats("--gpu"); self.vieillir(3)
+        self.assertEqual(self.stats("--gpu")["gpu"]["util"], 87.0)
+        self.assertEqual(len(self.appels()), 2)
+
+    def test_endormie_entre_temps_pas_de_vieille_lecture(self):
+        self.carte("0000:01:00.0", "0x10de", "0x030200", "active")
+        self.charge(0)
+        self.stats("--gpu-seul")
+        (self.pci / "0000:01:00.0/power/runtime_status").write_text("suspended\n")
+        self.assertTrue(self.stats("--gpu-seul")["gpu"]["veille"])
+        self.assertEqual(len(self.appels()), 1)
 
 
 class Pastille(unittest.TestCase):

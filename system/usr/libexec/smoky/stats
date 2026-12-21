@@ -165,12 +165,22 @@ def gpu() -> dict | None:
     }
 
 
-def gpu_cached(max_age=2.5):
-    """Le panneau et la barre demandent le GPU en même temps : un seul nvidia-smi toutes les 2,5 s."""
+def au_repos(g) -> bool:
+    """Dernière lecture d'une carte éveillée mais inoccupée (charge 0 %) : rien ne tourne dessus."""
+    return bool(g) and not g.get("veille") and (g.get("util") or 0) < 1
+
+
+def gpu_cached(max_age=2.5, max_age_repos=30):
+    """Le panneau et la barre demandent le GPU en même temps : un seul nvidia-smi toutes les 2,5 s.
+    v1.10 : carte au repos à la dernière lecture → pas de nouvelle question avant 30 s, sinon les questions
+    (panneau toutes les ≈ 3 s) la tiennent éveillée et elle ne se rendort jamais (mesuré sur le Z13)."""
+    if not cartes_nvidia()[0]:
+        return gpu()                                       # endormie : réponse lue dans /sys, sans nvidia-smi
     cache = STATE.with_name("smoky-stats-gpu.json")
     try:
-        if time.time() - cache.stat().st_mtime < max_age:
-            return json.loads(cache.read_text())
+        g = json.loads(cache.read_text())
+        if time.time() - cache.stat().st_mtime < (max_age_repos if au_repos(g) else max_age):
+            return g
     except (OSError, ValueError):
         pass
     g = gpu()

@@ -3,6 +3,8 @@
 Système d'exploitation personnel pour **ASUS ROG Flow Z13 (GZ301ZE)** et **XG Mobile RTX 3080 (GC31S)**.
 Image Fedora atomique (bootc) avec KDE Plasma / KWin, pilote NVIDIA et SMOKY Helper.
 
+> Version 1.10 : **la RTX se rendort** : mesuré sur le Z13 (v1.09), elle s'endort ≈ 15 s après la dernière question de `nvidia-smi` ; la barre et le panneau Énergie l'interrogeaient toutes les 10 s dès qu'elle était éveillée, de quoi la tenir éveillée indéfiniment. Quand la dernière lecture la montre au repos (charge 0 %), `stats` attend 30 s avant de la réinterroger ; en jeu, elle reste suivie toutes les 2,5 s.
+
 > Version 1.09 : **Ounce2NX** (demandé par Smoky) : jeux Switch 2 sur une Switch 1 à partir de ses propres copies (github.com/traumzip/Ounce2NX, MIT ; aucun jeu, clé ni code Nintendo dedans). `smoky-ounce2nx` télécharge au premier lancement l'AppImage officielle v0.1.6.3, gardée seulement si son SHA-256 est celui relevé (identique au `SHA256SUMS` de la version), puis la lance (sans FUSE : extraction). Entrée « Ounce2NX » dans le menu, pictogramme SMOKY, `kdialog` pour ses boîtes de choix de fichier.
 
 > Version 1.08 : **RTX 3050 Ti à 40 W après sa veille** : vu sur le Z13 (v1.07, Standard) : la carte s'endort enfin (D3cold, mémoire vidéo coupée, ≈ 49 s sur 60 au repos) et nvidia-powerd ne tourne plus ; mais à son réveil la limite était revenue à 35 W. smokyd suit `power/runtime_status` (lu dans `/sys`, ce qui ne réveille rien), ne l'interroge jamais pendant sa veille et lui rend sa limite de BEAST à chaque réveil. Firefox ouvre la carte (EGL) sans l'empêcher de dormir : rien à changer.
