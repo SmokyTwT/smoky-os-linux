@@ -38,38 +38,53 @@ fn run(cmd: &str, args: &[&str]) -> bool {
     }
 }
 
-/// RTX 3050 Ti interne : lit ses limites (nvidia-smi, ce qui la réveille une seconde) et règle celle du mode.
-/// Renvoie si la limite est maintenant au-dessus de celle d'usine.
-fn regler_rtx(slot: &str, mode: Mode, actif: bool, relevee: bool) -> bool {
-    let id = smokyd::gpu::id_nvidia_smi(slot);
-    let q = Command::new("nvidia-smi")
-        .args(["-i", &id, "--query-gpu=power.default_limit,power.max_limit,enforced.power.limit",
+/// Limites de la RTX 3050 Ti (nvidia-smi : la réveille une seconde si elle dormait).
+fn limites_rtx(id: &str) -> Option<smokyd::gpu::Limites> {
+    let o = Command::new("nvidia-smi")
+        .args(["-i", id, "--query-gpu=power.default_limit,power.max_limit,enforced.power.limit",
                "--format=csv,noheader,nounits"])
-        .output();
-    let Some(l) = q.ok().filter(|o| o.status.success()).and_then(|o| smokyd::gpu::lire_limites(&String::from_utf8_lossy(&o.stdout)))
-    else {
+        .output()
+        .ok()
+        .filter(|o| o.status.success())?;
+    smokyd::gpu::lire_limites(&String::from_utf8_lossy(&o.stdout))
+}
+
+/// Résultat d'un réglage de la RTX : limite au-dessus de l'usine ou non, ou refus du pilote (avec son message).
+enum Reglage {
+    Fait(bool),
+    Refuse(String),
+}
+
+/// RTX 3050 Ti interne : lit ses limites et règle celle du mode, puis la relit (v1.11 : le pilote peut refuser
+/// en sortant avec 0, mesuré sur le Z13 en mode GPU Standard).
+fn regler_rtx(slot: &str, mode: Mode, actif: bool, relevee: bool) -> Reglage {
+    let id = smokyd::gpu::id_nvidia_smi(slot);
+    let Some(l) = limites_rtx(&id) else {
         log("RTX 3050 Ti : limites illisibles (nvidia-smi), rien de changé");
-        return relevee;
+        return Reglage::Fait(relevee);
     };
     let Some(w) = smokyd::gpu::cible(mode, actif, l) else {
-        return l.actuelle > l.defaut + 0.5;
+        return Reglage::Fait(l.actuelle > l.defaut + 0.5);
     };
-    match Command::new("nvidia-smi").args(["-i", &id, "-pl", &format!("{:.0}", w)]).output() {
-        Ok(o) if o.status.success() => {
-            log(&format!("RTX 3050 Ti : limite de puissance {:.0} W en {} (usine {:.0} W, maximum de la carte {:.0} W)",
-                         w, mode.name(), l.defaut, l.max));
-            w > l.defaut + 0.5
-        }
-        Ok(o) => {
-            let msg = format!("{} {}", String::from_utf8_lossy(&o.stdout).trim(), String::from_utf8_lossy(&o.stderr).trim());
-            log(&format!("RTX 3050 Ti : limite {:.0} W refusée par le pilote : {}", w, msg.trim()));
-            l.actuelle > l.defaut + 0.5
-        }
+    let o = match Command::new("nvidia-smi").args(["-i", &id, "-pl", &format!("{:.0}", w)]).output() {
+        Ok(o) => o,
         Err(e) => {
             log(&format!("RTX 3050 Ti : nvidia-smi introuvable : {}", e));
-            relevee
+            return Reglage::Fait(relevee);
         }
+    };
+    let msg = format!("{} {}", String::from_utf8_lossy(&o.stdout), String::from_utf8_lossy(&o.stderr))
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ");
+    let apres = limites_rtx(&id);
+    if o.status.success() && !smokyd::gpu::refus_annonce(&msg) && smokyd::gpu::appliquee(apres, w) {
+        log(&format!("RTX 3050 Ti : limite de puissance {:.0} W en {} (usine {:.0} W, maximum de la carte {:.0} W, relue)",
+                     w, mode.name(), l.defaut, l.max));
+        return Reglage::Fait(w > l.defaut + 0.5);
     }
+    let relue = apres.map_or("illisible".to_string(), |a| format!("{:.2} W", a.actuelle));
+    Reglage::Refuse(format!("limite {:.0} W refusée par le pilote (relue : {}) : {}", w, relue, msg))
 }
 
 /// Profil d'énergie par power-profiles-daemon ou tuned-ppd (même interface D-Bus).
@@ -422,6 +437,10 @@ fn main() {
     let mut rtx_relevee = rtx_path.exists();
     let mut rtx_prec: Option<String> = None;
     let mut rtx_eveil_prec = false;
+    // v1.11 : refus du pilote (mode GPU Standard) gardé dans /run jusqu'au redémarrage : plus aucun essai, donc plus
+    // aucun appel à nvidia-smi qui garderait la carte éveillée pour rien.
+    let refus_path = dir.join("rtx_refusee");
+    let mut rtx_refusee = refus_path.exists();
 
     loop {
         let mut snap = sys.snapshot();
@@ -543,9 +562,21 @@ fn main() {
             rtx_eveil_prec = eveil;
             match &slot {
                 Some(_) if !eveil => rtx_relevee = false, // endormie : elle repartira avec sa limite d'usine
-                Some(s) if smokyd::gpu::faut_regarder(mode, conf.rtx_max_beast, mode_changed || apparue || reveillee,
-                                                      rtx_relevee) => {
-                    rtx_relevee = regler_rtx(s, mode, conf.rtx_max_beast, rtx_relevee);
+                Some(s) if !rtx_refusee
+                    && smokyd::gpu::faut_regarder(mode, conf.rtx_max_beast, mode_changed || apparue || reveillee,
+                                                  rtx_relevee) =>
+                {
+                    match regler_rtx(s, mode, conf.rtx_max_beast, rtx_relevee) {
+                        Reglage::Fait(r) => rtx_relevee = r,
+                        Reglage::Refuse(pourquoi) => {
+                            log(&format!("RTX 3050 Ti : {} ; limite d'usine gardée, plus d'essai avant le prochain \
+                                          démarrage (en mode GPU Standard, le pilote ne permet pas de la changer)",
+                                         pourquoi));
+                            let _ = write_atomic(&refus_path, &format!("{}\n", pourquoi));
+                            rtx_refusee = true;
+                            rtx_relevee = false;
+                        }
+                    }
                 }
                 Some(_) => {}
                 None => rtx_relevee = false, // carte retirée ou coupée : elle repartira avec sa limite d'usine

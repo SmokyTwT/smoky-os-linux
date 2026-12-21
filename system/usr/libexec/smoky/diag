@@ -218,6 +218,7 @@ print(f'{int((time.time()-max(r))//86400)} j' if r else 'aucune réussie')" "${X
   if [ "$eveillee" = 1 ]; then
     cmd 15 nvidia-smi --query-gpu=name,driver_version,pstate,temperature.gpu,power.draw,enforced.power.limit,power.default_limit,power.max_limit,clocks_event_reasons.active --format=csv,noheader
     echo "(limite relevée par SMOKY en BEAST : $([ -e /run/smoky/rtx_relevee ] && echo oui || echo non))"
+    [ -e /run/smoky/rtx_refusee ] && echo "(refus du pilote noté par smokyd, plus d'essai avant le redémarrage : $(cat /run/smoky/rtx_refusee))"
   else
     echo "(pas interrogée : la carte dort, nvidia-smi la réveillerait)"
   fi

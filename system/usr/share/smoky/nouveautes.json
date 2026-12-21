@@ -1,5 +1,12 @@
 [
   {
+    "version": "1.11",
+    "points": [
+      "RTX 3050 Ti : en mode GPU Standard, le pilote NVIDIA refuse de passer à 40 W (vérifié sur ton Z13). smokyd relit la limite et ne prétend plus l'avoir changée.",
+      "Après un refus, smokyd ne réessaie plus avant le redémarrage : il ne réveille plus la carte pour rien. Les 40 W restent possibles en mode GPU Ultimate."
+    ]
+  },
+  {
     "version": "1.10",
     "points": [
       "RTX 3050 Ti : au repos, la barre et le panneau Énergie la laissent se rendormir (une question toutes les 30 s au lieu de 10 s)."

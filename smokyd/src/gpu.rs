@@ -11,6 +11,12 @@
 //! v1.08 : mesuré sur le Z13 (v1.07, `rtx-107.txt`) : en Standard la carte s'endort en D3cold après ≈ 10 s, et à son
 //! réveil la limite appliquée est revenue à 35 W. smokyd suit donc `power/runtime_status` (sysfs : ne réveille rien)
 //! et règle la limite à chaque réveil, jamais pendant la veille.
+//!
+//! v1.11 : mesuré sur le Z13 (root, mode GPU Standard, carte éveillée en P0) : « nvidia-smi -pl 40 » répond
+//! « Changing power management limit is not supported for GPU … Treating as warning and moving on. All done. »
+//! et sort avec le code 0 ; la limite relue reste 35 W. smokyd annonçait donc « 40 W » à tort. Il relit maintenant
+//! la limite après chaque réglage ; si le pilote refuse, il le dit une fois et ne réessaie plus jusqu'au prochain
+//! démarrage (le mode GPU ne change qu'au redémarrage). En Ultimate, la limite s'appliquait (39,24 W relus).
 use std::fs;
 use std::path::Path;
 
@@ -76,6 +82,16 @@ pub fn lire_limites(csv: &str) -> Option<Limites> {
 pub fn cible(mode: Mode, actif: bool, l: Limites) -> Option<f64> {
     let voulue = if actif && mode == Mode::Beast { l.max } else { l.defaut };
     ((voulue - l.actuelle).abs() >= 0.5).then_some(voulue.floor())
+}
+
+/// « nvidia-smi -pl » annonce-t-il un refus ? (Il sort avec 0 même dans ce cas : « Treating as warning ».)
+pub fn refus_annonce(sortie: &str) -> bool {
+    sortie.to_ascii_lowercase().contains("not supported")
+}
+
+/// La limite relue après « nvidia-smi -pl » est-elle celle demandée ?
+pub fn appliquee(apres: Option<Limites>, voulue: f64) -> bool {
+    apres.is_some_and(|l| (l.actuelle - voulue).abs() < 0.5)
 }
 
 /// Faut-il interroger la carte (éveillée : smokyd ne l'appelle jamais pendant sa veille) ? Seulement à un
@@ -160,6 +176,19 @@ mod tests {
         assert_eq!(cible(Mode::Secteur, true, relevee), Some(35.0));
         assert_eq!(cible(Mode::Silent, true, usine), None);
         assert_eq!(cible(Mode::Beast, false, relevee), Some(35.0)); // option coupée : retour à l'usine
+    }
+
+    #[test]
+    fn refus_du_pilote_mesure_sur_le_z13() {
+        let sortie = "Changing power management limit is not supported for GPU: 00000000:01:00.0.\n\
+                      Treating as warning and moving on.\nAll done.";
+        assert!(refus_annonce(sortie));
+        assert!(!refus_annonce("Power limit for GPU 00000000:01:00.0 was set to 40.00 W from 35.00 W.\nAll done."));
+        let usine = Limites { defaut: 35.0, max: 40.0, actuelle: 35.0 };
+        assert!(!appliquee(Some(usine), 40.0)); // relue à 35 W : refusée sans le dire
+        assert!(appliquee(Some(Limites { actuelle: 40.0, ..usine }), 40.0));
+        assert!(appliquee(Some(Limites { actuelle: 39.6, ..usine }), 40.0));
+        assert!(!appliquee(None, 40.0)); // illisible : on ne prétend rien
     }
 
     #[test]
