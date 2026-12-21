@@ -195,7 +195,7 @@ Source de vérité : `system/usr/lib/smoky-ui/qml/Smoky/Theme.qml` (Notes la rel
 ## État au 20 déc. 2026
 
 - Dernière version publiée : voir `git log origin/main`. v0.97 démarrée sur le Z13 le 20 déc. (smoky-sante ok).
-  v0.98 → v1.09 construites et publiées (v1.07 démarrée sur le Z13 le 20 déc. à 23 h) (v1.05 démarrée sur le Z13 le 20 déc. au soir) (signées cosign), **pas encore vues sur le Z13**. Smoky doit `sudo bootc upgrade` + redémarrer.
+  v0.98 → v1.11 construites (v1.09 démarrée sur le Z13 le 21 déc. vers 2 h) (v1.07 démarrée sur le Z13 le 20 déc. à 23 h) (v1.05 démarrée sur le Z13 le 20 déc. au soir) (signées cosign), **pas encore vues sur le Z13**. Smoky doit `sudo bootc upgrade` + redémarrer.
 - v0.92 barre (un seul script), v0.93 textes tronqués Helper/Budget, v0.94 diag signal 6 + journaux Epic,
   v0.95 sécurité (SHA-256 OmniRCM/Prism, socket smokyd borné, jeton Campus à l'hôte exact), v0.96 autonomie
   (smokyd sur Condvar, `reveils`), v0.97 ergonomie des 9 applis (détecteur `smoky_ui.capture` + un test par appli),
@@ -231,6 +231,13 @@ Source de vérité : `system/usr/lib/smoky-ui/qml/Smoky/Theme.qml` (Notes la rel
   l'AppImage officielle épinglée (v0.1.6.3, SHA-256 = celui du `SHA256SUMS` publié, non signé) dans
   `~/.local/share/smoky/ounce2nx` ; l'appli range ses outils dans `~/.local/share/ounce2nx`. Pour changer de
   version : nouveau tag + SHA-256 recoupé avec son SHA256SUMS. `kdialog` ajouté (boîtes de fichiers).
+- **Vu sur le Z13 (v1.09, `rtx-109.txt`, `rtx-reveil.txt`, essai root de Smoky le 21 déc.)** : en mode GPU
+  **Standard**, `nvidia-smi -pl 40` répond « Changing power management limit is not supported … Treating as warning »
+  **avec le code 0**, `power.limit` = [N/A], `enforced` reste 35 W (« Requested Power Limit » 35 W). smokyd
+  journalisait « 40 W » à tort. **Les 40 W ne marchent qu'en Ultimate** (39,24 W relus, v1.05). v1.11 : smokyd relit
+  la limite, note le refus (`/run/smoky/rtx_refusee`, diag) et ne réessaie plus avant le redémarrage.
+  La carte s'endort ≈ 15 s après la dernière question nvidia-smi ; la barre et le panneau Énergie l'interrogeaient
+  toutes les 10 s → v1.10 : 30 s quand la dernière lecture la montre au repos (utilisation < 1 %), 2,5 s en jeu.
 - Mesures du Z13 : sessions Remote Control « smoky-jaunty-newell » (récente) et « smoky-goofy-firefly » ; elles
   répondent par `send_message` et des artefacts PRIVÉS « SMOKY mesures Z13 » (lecture seule, jamais de sudo).
 - `verifier-image.sh` : un contrôle en échec affiche la fin de sa sortie (lignes `| …`).
