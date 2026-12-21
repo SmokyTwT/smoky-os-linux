@@ -117,7 +117,7 @@ Commence immédiatement par inspecter le dépôt pour la **priorité 1 (thermiqu
   jeton dans le trousseau), Budget, Fichiers, Visionneuse, NAS (UGREEN), Moniteur. Smoky les **utilise toutes**.
 - Widgets Plasma `org.smoky.*` : logo, mode (pastille), centre (contrôle), energie, aujourdhui.
 - Applis tierces : Epic (AppImage officielle, `smoky-epic`), Steam, Prism (torrents), OmniRCM, Claude Code,
-  **Horizon** (v1.03, Minecraft en Rust : `smoky-horizon`, archive officielle épinglée par SHA-256 après vérification
+  **Ounce2NX** (v1.09, `smoky-ounce2nx`), **Horizon** (v1.03, Minecraft en Rust : `smoky-horizon`, archive officielle épinglée par SHA-256 après vérification
   de la signature Ed25519 de son `SHA256SUMS` ; pour changer de version : nouveau tag + SHA-256 vérifié de la même façon).
 
 ## Charte graphique « Chrome liquide sombre » (v0.88)
@@ -195,7 +195,7 @@ Source de vérité : `system/usr/lib/smoky-ui/qml/Smoky/Theme.qml` (Notes la rel
 ## État au 20 déc. 2026
 
 - Dernière version publiée : voir `git log origin/main`. v0.97 démarrée sur le Z13 le 20 déc. (smoky-sante ok).
-  v0.98 → v1.07 construites et publiées (v1.05 démarrée sur le Z13 le 20 déc. au soir) (signées cosign), **pas encore vues sur le Z13**. Smoky doit `sudo bootc upgrade` + redémarrer.
+  v0.98 → v1.09 construites et publiées (v1.07 démarrée sur le Z13 le 20 déc. à 23 h) (v1.05 démarrée sur le Z13 le 20 déc. au soir) (signées cosign), **pas encore vues sur le Z13**. Smoky doit `sudo bootc upgrade` + redémarrer.
 - v0.92 barre (un seul script), v0.93 textes tronqués Helper/Budget, v0.94 diag signal 6 + journaux Epic,
   v0.95 sécurité (SHA-256 OmniRCM/Prism, socket smokyd borné, jeton Campus à l'hôte exact), v0.96 autonomie
   (smokyd sur Condvar, `reveils`), v0.97 ergonomie des 9 applis (détecteur `smoky_ui.capture` + un test par appli),
@@ -221,6 +221,16 @@ Source de vérité : `system/usr/lib/smoky-ui/qml/Smoky/Theme.qml` (Notes la rel
   lancé par **`/usr/lib/udev/rules.d/60-nvidia-powerd.rules`** (SYSTEMD_WANTS dès qu'une carte NVIDIA apparaît),
   68 ticks CPU + 604 réveils / min. En **Ultimate**, la RTX reste en D0 (elle affiche l'écran) : mesurer la veille
   seulement en Standard. Smoky n'avait pas encore redémarré vers Standard (21 h 00).
+- **Vu sur le Z13 (v1.07, Standard, BEAST, `rtx-107.txt`)** : la RTX s'endort en **D3cold** ≈ 10 s après le
+  démarrage (49 s sur 60 endormie, mémoire vidéo « Off »), nvidia-powerd ne tourne plus, la barre reçoit
+  « RTX en veille ». Mais **après un réveil la limite était revenue à 35 W** → v1.08 : smokyd suit
+  `runtime_status`, rend 40 W à chaque réveil, ne lance jamais nvidia-smi pendant la veille (test `tests/rtx.rs`).
+  Firefox (« RDD Process ») ouvre /dev/nvidia* via EGL (glvnd charge libEGL_nvidia) mais décode sur Intel (iHD)
+  et **n'empêche pas la veille** (mesuré, `firefox-rdd.txt`) : rien à corriger.
+- v1.09 : **Ounce2NX** (demandé par Smoky, github.com/traumzip/Ounce2NX, MIT) : `smoky-ounce2nx` télécharge
+  l'AppImage officielle épinglée (v0.1.6.3, SHA-256 = celui du `SHA256SUMS` publié, non signé) dans
+  `~/.local/share/smoky/ounce2nx` ; l'appli range ses outils dans `~/.local/share/ounce2nx`. Pour changer de
+  version : nouveau tag + SHA-256 recoupé avec son SHA256SUMS. `kdialog` ajouté (boîtes de fichiers).
 - Mesures du Z13 : sessions Remote Control « smoky-jaunty-newell » (récente) et « smoky-goofy-firefly » ; elles
   répondent par `send_message` et des artefacts PRIVÉS « SMOKY mesures Z13 » (lecture seule, jamais de sudo).
 - `verifier-image.sh` : un contrôle en échec affiche la fin de sa sortie (lignes `| …`).
