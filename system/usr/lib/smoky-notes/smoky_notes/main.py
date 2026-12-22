@@ -1379,8 +1379,9 @@ class NotesWindow(QMainWindow):
                 changed = any(p.dirty for p in self.nb.pages)
                 n_before = getattr(self, "_listed_pages", None)
                 self.nb.save()
-                if changed or n_before != len(self.nb.pages):
-                    self._listed_pages = len(self.nb.pages)
+                pages = [p.id for p in self.nb.pages]            # l'ordre aussi : la recherche donne des numéros de page
+                if changed or n_before != pages:
+                    self._listed_pages = pages
                     if self.recherche.text().strip():
                         self._chercher_bientot.start()       # une formule a pu changer : la recherche est refaite
                     else:

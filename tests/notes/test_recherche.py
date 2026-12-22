@@ -198,6 +198,24 @@ class Fenetre(unittest.TestCase):
         win.save()                                              # l'enregistrement refait la recherche affichée
         self.assertEqual(self.chercher("mu_0")[0].text().split("\n")[0], "Aucun résultat")
 
+    def test_page_deplacee_le_resultat_ouvre_la_bonne_page(self):
+        win = self.win
+        nb = m.Notebook.create("Mécanique")
+        nb.add_page(); nb.add_page()
+        nb.pages[0].formulas.append(m.Formula(r"\hbar\omega", 100, 200))
+        nb.pages[0].dirty = True
+        nb.save()
+        win.open_notebook(nb.path)
+        self.assertEqual([it.text().split("\n")[-1] for it in self.chercher("hbar") if it.data(win.ROLE_PAGE) is not None], ["Page 1"])
+        win.ouvrir_vue()
+        win.deplacer_page(0, 2)
+        win.save()
+        fin = time.monotonic() + 3
+        while (win._chercher_bientot.isActive() or win._lire_formules.isActive()) and time.monotonic() < fin:
+            self.app.processEvents()
+        l = [win.list.item(i) for i in range(win.list.count())]
+        self.assertEqual([it.data(win.ROLE_PAGE) for it in l if it.data(win.ROLE_PAGE) is not None], [2])
+
 
 if __name__ == "__main__":
     unittest.main()
