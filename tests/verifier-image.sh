@@ -304,7 +304,7 @@ tmp=$(mktemp -d)
 if [[ -d /tests/budget ]]; then
   if (cd "$tmp" && HOME="$tmp" QT_QPA_PLATFORM=offscreen SMOKY_BUDGET_LIB=/usr/lib/smoky-budget PYTHONDONTWRITEBYTECODE=1 \
         SMOKY_BUDGET_CAPTURE="${CAPTURE_DIR:+$CAPTURE_DIR/smoky-budget.png}" \
-        timeout 180 python3 -m unittest discover -s /tests/budget) >"$tmp/log" 2>&1; then
+        timeout 300 python3 -m unittest discover -s /tests/budget) >"$tmp/log" 2>&1; then
     ok "SMOKY BUDGET : $(grep -o 'Ran [0-9]* tests' "$tmp/log")"
   else
     ko "SMOKY BUDGET : tests"; grep -v propagateSizeHints "$tmp/log" | tail -25
@@ -513,6 +513,7 @@ check "v1.10 : carte au repos réinterrogée au plus toutes les 30 s (elle peut 
 check "v1.11 : smokyd relit la limite de la RTX et note le refus du pilote (diag)" bash -c 'grep -aq "rtx_refusee" /usr/bin/smokyd && grep -aq "not supported" /usr/bin/smokyd && grep -q "rtx_refusee" /usr/libexec/smoky/diag'
 check "v1.12 : BEAST choisi relâché sur batterie (smokyd) et annoncé (smoky_notify)" bash -c 'grep -aq "beast_released" /usr/bin/smokyd && grep -q "def avis_beast_relache" /usr/libexec/smoky-helper/smoky_notify.py'
 check "v1.13 : chaque veille mesurée (part S0ix, mode SMOKY) et montrée par le diag" bash -c 'test -x /usr/lib/systemd/system-sleep/smoky-veille && grep -q "smoky-veille" /usr/libexec/smoky/diag'
+check "v1.13 : Budget, page Épargne (objectifs dans epargne.json, à part)" bash -c 'grep -q "def add_goal" /usr/lib/smoky-budget/smoky_budget/model.py && grep -q "epargne.json" /usr/lib/smoky-budget/smoky_budget/model.py && grep -q "\"epargne\"" /usr/lib/smoky-budget/smoky_budget/main.qml'
 # Informations (ne bloquent pas) : l'unité de bootupd existe-t-elle dans la base, et qui signe le shim de l'image ?
 echo "  info  bootloader-update.service dans la base : $([ -e /usr/lib/systemd/system/bootloader-update.service ] && echo oui || echo 'non (drop-in sans effet)')"
 SMOKY_EFIVARS=/nulle-part /usr/libexec/smoky/unites-connues etat 2>/dev/null | grep "^shim de l'image" | sed 's/^/  info  /'

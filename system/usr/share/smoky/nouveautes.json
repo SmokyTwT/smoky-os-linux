@@ -2,7 +2,8 @@
   {
     "version": "1.13",
     "points": [
-      "Chaque mise en veille est mesurée : durée, part de vraie veille matérielle, mode SMOKY. Le rapport de diagnostic les montre (rubrique « Veille »)."
+      "Chaque mise en veille est mesurée : durée, part de vraie veille matérielle, mode SMOKY. Le rapport de diagnostic les montre (rubrique « Veille »).",
+      "SMOKY Budget : nouvelle page « Épargne » : tes objectifs (vacances, permis…), ce qui est mis de côté, et combien verser par mois pour tenir ta date."
     ]
   },
   {
