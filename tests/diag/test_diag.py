@@ -55,10 +55,10 @@ class Diag(unittest.TestCase):
         self.assertIn("asus::kbd_backlight 2/3", asus)
         self.assertIn("input3::capslock 0/1", asus)
         self.assertEqual((leds / "asus::kbd_backlight/brightness").read_text(), "2\n")
-        # clavier détaché
+        # LED absente (noyau sans asus-nb-wmi)
         env["SMOKY_LEDS"] = str(self.home / "rien")
         out = subprocess.run(["bash", SCRIPT, "-"], env=env, capture_output=True, text=True, timeout=120).stdout
-        self.assertIn("asus::kbd_backlight absent (clavier détaché ?)", out)
+        self.assertIn("asus::kbd_backlight absent : le noyau ne donne pas ce réglage", out)
 
     def test_ecrit_dans_documents(self):
         r = subprocess.run(["bash", SCRIPT], env=self.env, capture_output=True, text=True, timeout=120)

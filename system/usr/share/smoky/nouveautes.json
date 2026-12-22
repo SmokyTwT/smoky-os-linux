@@ -1,5 +1,16 @@
 [
   {
+    "version": "1.15",
+    "points": [
+      "SMOKY Notes : pages infinies au choix (cahier ou page), qui s'agrandissent quand tu écris près du bord ; export PDF découpé en pages A4.",
+      "SMOKY Budget : page Graphiques, revenus et dépenses sur 6 ou 12 mois et dépenses par catégorie ; touche une colonne pour voir les montants du mois.",
+      "SMOKY Helper : carte Clavier pour le rétroéclairage (éteint, faible, moyen, fort) ; ton choix revient au démarrage.",
+      "Écran de connexion : toucher le mot de passe ouvre le clavier, l'heure et les boutons Veille, Redémarrer, Éteindre restent visibles, le champ se vide après une erreur.",
+      "Clavier et lecteur d'écran : Tab, Entrée et Espace sur les boutons SMOKY, avec un anneau visible seulement au clavier.",
+      "Autonomie : la synchro NAS ne lance plus rien tant que le NAS n'est pas configuré, et le panneau Énergie lit moins souvent sur batterie."
+    ]
+  },
+  {
     "version": "1.14",
     "points": [
       "SMOKY Budget : comptes (courant, livret, espèces…) avec leur solde, virements de l'un à l'autre, et filtre des opérations par compte.",

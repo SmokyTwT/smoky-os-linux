@@ -199,7 +199,7 @@ print(f'{int((time.time()-max(r))//86400)} j' if r else 'aucune réussie')" "${X
     printf '%s %s/%s\n' "${l##*/}" "$(cat "$l/brightness" 2>/dev/null)" "$(cat "$l/max_brightness" 2>/dev/null)"
     case "${l##*/}" in asus::kbd_backlight*) kbd=1 ;; esac
   done
-  [ "$kbd" = 1 ] || echo "asus::kbd_backlight absent (clavier détaché ?)"
+  [ "$kbd" = 1 ] || echo "asus::kbd_backlight absent : le noyau ne donne pas ce réglage"
 
   rubrique "Thermique (mesure de base sur 5 s, lecture seule)"
   # point de départ avant tout réglage thermique : température, fréquence, limites PL1/PL2, bridages

@@ -253,6 +253,12 @@ Source de vérité : `system/usr/lib/smoky-ui/qml/Smoky/Theme.qml` (Notes la rel
 - v1.14 (pas encore vue sur le Z13) : Budget comptes et virements, Notes formules / dossiers / lasso, Planner cours simultanés,
   Campus échéances et « Tout télécharger », Fichiers éjection / recherche en fond / annuler, Moniteur sobre, Visionneuse à
   décodage borné, centre de contrôle et widgets au doigt, lanceurs tiers en HTTPS strict (plus de `curl | bash`).
+- v1.15 (pas encore vue sur le Z13) : Notes pages infinies, Budget Graphiques, rétroéclairage du clavier, connexion au doigt,
+  accessibilité smoky-ui, NAS et panneau Énergie plus sobres. **LED mesurée (`clavier.txt`, 22 déc.)** :
+  `asus::kbd_backlight` 0-3 vient de `asus-nb-wmi`, donc présente même clavier détaché : ne pas s'en servir pour savoir s'il
+  est branché. L'effet réel sur la lumière reste à voir. Verr. maj jamais signalé par SDDM sous Wayland (limite de SDDM 0.21).
+- **`sudo tools/simuler-image.sh [suites]`** (et `--controles v1.N`) : lance ici les suites de `verifier-image.sh` comme dans
+  l'image. À passer avant de pousser. La CI n'a que DejaVu : un test qui mesure du texte charge les polices du dépôt.
 - **Règle des données (retour arrière ostree)** : une ancienne appli réécrit son fichier sans les clés qu'elle ne connaît
   pas. Toute donnée nouvelle va dans un **fichier à part** (écriture atomique + `.bak`) : `epargne.json`, `comptes.json`,
   `echeances.json`, `formules-<id>.json`, `dossiers.json`.

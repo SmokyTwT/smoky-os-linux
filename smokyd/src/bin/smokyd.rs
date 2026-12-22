@@ -135,7 +135,7 @@ struct HelperHw {
     charge_limit: Option<u8>,
     fan_curves: bool,
     armoury: bool,
-    /// Rétroéclairage du clavier ASUS (None : clavier détaché ou absent → Helper cache le réglage).
+    /// Rétroéclairage du clavier ASUS (None : pas de LED → Helper cache le réglage).
     clavier: Option<Clavier>,
 }
 
@@ -466,7 +466,7 @@ fn main() {
     let mut rtx_refusee = refus_path.exists();
     let mut ac_prec: Option<bool> = None;
     let mut beast_relache = false;
-    // Clavier détachable : le niveau choisi dans Helper est rendu quand il apparaît (démarrage, clavier rebranché).
+    // Le niveau choisi dans Helper est rendu quand la LED apparaît (au démarrage sur le Z13, où elle ne part jamais).
     // None : premier relevé de ce smokyd.
     let mut clavier_present: Option<bool> = None;
 
@@ -641,7 +641,7 @@ fn main() {
                 match clavier::regler(&root, n) {
                     Ok(()) => {
                         log(&format!("rétroéclairage du clavier : niveau {} rendu (clavier {})", n,
-                                     if clavier_present.is_none() { "trouvé au démarrage" } else { "rebranché" }));
+                                     if clavier_present.is_none() { "trouvé au démarrage" } else { "réapparu" }));
                         clavier_lu = clavier::lire(&root);
                     }
                     Err(e) => log(&format!("rétroéclairage du clavier : niveau {} impossible : {}", n, e)),

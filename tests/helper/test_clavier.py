@@ -113,7 +113,7 @@ class Carte(unittest.TestCase):
         self.assertEqual(r["labels"], ["Éteint", "Allumé"])
 
     def test_cachee_sans_clavier_ou_avec_un_smokyd_plus_ancien(self):
-        self.assertFalse(self.ouvrir(None)["visible"])       # clavier détaché : smokyd publie null
+        self.assertFalse(self.ouvrir(None)["visible"])       # pas de LED : smokyd publie null
         self.assertFalse(self.ouvrir(...)["visible"])        # smokyd v1.12 : pas de clé kbd_backlight
         self.assertFalse(self.ouvrir({"level": 0, "max": 255})["visible"])   # LED inconnue : rien
 

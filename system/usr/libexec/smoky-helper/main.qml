@@ -368,8 +368,8 @@ ApplicationWindow {
                     }
                 }
 
-                // Rétroéclairage du clavier ASUS (v1.15, comme G-Helper) : publié par smokyd quand le clavier
-                // détachable est là ; caché s'il est détaché ou si smokyd est plus ancien (pas de kbd_backlight)
+                // Rétroéclairage du clavier ASUS (v1.15, comme G-Helper) : publié par smokyd quand le noyau
+                // donne la LED (sur le Z13, elle reste là même clavier détaché) ; caché sinon, ou si smokyd est plus ancien
                 Card {
                     id: clavierCard
                     objectName: "carteClavier"
@@ -387,7 +387,7 @@ ApplicationWindow {
                     }
                     Text {
                         Layout.fillWidth: true; wrapMode: Text.WordWrap
-                        text: "Rétroéclairage du clavier détachable. Ton choix revient au démarrage et quand tu rebranches le clavier."
+                        text: "Rétroéclairage du clavier ASUS. Ton choix revient au démarrage."
                         color: win.dim; font.pixelSize: 12
                     }
                 }

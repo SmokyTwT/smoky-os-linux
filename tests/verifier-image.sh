@@ -524,6 +524,12 @@ check "v1.14 : Moniteur sobre (nvidia-smi espacé) et carte smokyd" bash -c 'gre
 check "v1.14 : centre de contrôle, tuile Son" bash -c 'grep -q "muet" /usr/libexec/smoky/centre && grep -q "muet" /usr/share/plasma/plasmoids/org.smoky.centre/contents/ui/main.qml'
 check "v1.14 : Visionneuse, décodage borné (image://photo)" bash -c 'grep -q "image://photo" /usr/lib/smoky-visionneuse/smoky_visionneuse/app.py'
 check "v1.14 : lanceurs tiers en HTTPS strict, sans curl | bash" bash -c 'for f in smoky-epic smoky-ounce2nx smoky-horizon smoky-claude; do grep -q -- "--proto-redir =https" /usr/bin/$f || exit 1; done; ! grep -vE "^[[:space:]]*#" /usr/bin/smoky-claude | grep -qE "curl[^|]*\| *bash"'
+check "v1.15 : Notes, pages infinies (infinies.json)" bash -c 'grep -q "infinies.json" /usr/lib/smoky-notes/smoky_notes/model.py'
+check "v1.15 : Budget, page Graphiques" bash -c 'grep -q "\"graphiques\"" /usr/lib/smoky-budget/smoky_budget/main.qml'
+check "v1.15 : rétroéclairage du clavier (smokyd, Helper)" bash -c 'grep -aq "KBD_BACKLIGHT_MAX" /usr/bin/smokyd && grep -q "kbd_backlight" /usr/libexec/smoky-helper/main.qml'
+check "v1.15 : anneau de focus au clavier (module Smoky)" bash -c 'grep -q "FocusRing" /usr/lib/smoky-ui/qml/Smoky/qmldir && test -f /usr/lib/smoky-ui/qml/Smoky/FocusRing.qml'
+check "v1.15 : connexion, clavier de secours" test -s /usr/share/sddm/themes/smoky/KeyboardSecours.qml
+check "v1.15 : synchro NAS sautée sans configuration" bash -c 'grep -q "^ConditionPathExists=%E/smoky/nas.json" /usr/lib/systemd/user/smoky-nas-sync.service'
 # Informations (ne bloquent pas) : l'unité de bootupd existe-t-elle dans la base, et qui signe le shim de l'image ?
 echo "  info  bootloader-update.service dans la base : $([ -e /usr/lib/systemd/system/bootloader-update.service ] && echo oui || echo 'non (drop-in sans effet)')"
 SMOKY_EFIVARS=/nulle-part /usr/libexec/smoky/unites-connues etat 2>/dev/null | grep "^shim de l'image" | sed 's/^/  info  /'

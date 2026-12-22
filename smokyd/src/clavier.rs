@@ -1,8 +1,8 @@
 //! Rétroéclairage du clavier ASUS (comme la rangée « Keyboard » de G-Helper).
 //!
-//! Sur le Flow Z13, le clavier détachable est un clavier USB ASUS : le pilote `hid-asus` (ou `asus-nb-wmi` sur les
-//! portables à clavier intégré) publie une LED `asus::kbd_backlight` dans /sys/class/leds, avec des niveaux 0 à 3.
-//! Clavier détaché : la LED disparaît, Helper cache le réglage.
+//! Mesuré sur le Flow Z13 le 22 déc. (`clavier.txt`) : la LED `asus::kbd_backlight` (niveaux 0 à 3) vient de la
+//! plateforme `asus-nb-wmi`. Elle est donc là même quand le clavier est détaché, et ne dit pas s'il est branché.
+//! Sur un PC où elle dépend du clavier USB, elle disparaît avec lui : Helper cache alors le réglage.
 //!
 //! Sûreté (smokyd tourne en root) : on n'écrit QUE dans /sys/class/leds/<nom>/brightness, pour un nom de la liste
 //! blanche (`asus::kbd_backlight`, ou `asus::kbd_backlight_<n>` quand le noyau en numérote plusieurs), jamais dans un
@@ -60,7 +60,7 @@ fn leds(root: &Path) -> Vec<(PathBuf, u8)> {
     v
 }
 
-/// Rétroéclairage du clavier, s'il est là (None : clavier détaché, ou PC sans clavier ASUS rétroéclairé).
+/// Rétroéclairage du clavier, s'il est là (None : le noyau ne donne pas cette LED).
 pub fn lire(root: &Path) -> Option<Clavier> {
     let (led, max) = leds(root).into_iter().next()?;
     let niveau = lire_u8(&led.join("brightness"))?.min(max);
@@ -72,7 +72,7 @@ pub fn lire(root: &Path) -> Option<Clavier> {
 pub fn regler(root: &Path, niveau: u8) -> io::Result<()> {
     let toutes = leds(root);
     let Some(&(_, max)) = toutes.first() else {
-        return Err(io::Error::new(io::ErrorKind::NotFound, "rétroéclairage du clavier absent (clavier détaché ?)"));
+        return Err(io::Error::new(io::ErrorKind::NotFound, "rétroéclairage du clavier absent : le noyau ne donne pas ce réglage"));
     };
     if niveau > max {
         return Err(io::Error::new(io::ErrorKind::InvalidInput, format!("niveau entre 0 et {}", max)));
