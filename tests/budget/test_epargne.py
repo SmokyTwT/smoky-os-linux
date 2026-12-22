@@ -139,6 +139,9 @@ class Objectifs(unittest.TestCase):
 
 
 class FichierEpargne(unittest.TestCase):
+    """Objectifs dans epargne.json, à côté de budget.json : une ancienne version de Budget (retour arrière
+    ostree) réécrit budget.json sans les connaître, elle ne doit pas pouvoir les effacer."""
+
     def test_aller_retour(self):
         b = jeu_d_objectifs(fresh())
         b.add(m.EXPENSE, 330, "Resto & CROUS", "RU")
@@ -147,9 +150,57 @@ class FichierEpargne(unittest.TestCase):
         self.assertEqual([(g.id, g.name, g.target, g.deadline, g.saved, g.deposits) for g in again.goals],
                          [(g.id, g.name, g.target, g.deadline, g.saved, g.deposits) for g in b.goals])
         self.assertEqual(len(again.operations), 1)
-        data = json.loads(b.path.read_text())
+        data = json.loads(b.goals_path.read_text())
         self.assertEqual(data["format"], m.FORMAT)
         self.assertNotIn("saved", data["goals"][0])                           # toujours recalculé des versements
+
+    def test_fichier_separe(self):
+        b = jeu_d_objectifs(fresh())
+        b.save()
+        self.assertEqual(b.goals_path, b.path.parent / "epargne.json")
+        self.assertEqual(len(json.loads(b.goals_path.read_text())["goals"]), 3)
+        self.assertNotIn("goals", json.loads(b.path.read_text()))              # budget.json sans objectifs
+        self.assertEqual(b.goals_path.stat().st_mode, b.path.stat().st_mode)   # mêmes droits
+
+    def test_retour_arriere_ancien_code(self):
+        b = jeu_d_objectifs(fresh())
+        b.add(m.EXPENSE, 330, "Resto & CROUS", "RU")
+        b.save()
+        # l'ancienne version de Budget relit puis réécrit budget.json avec ses seules clés
+        ancien = json.loads(b.path.read_text())
+        ancien = {k: ancien[k] for k in ("format", "operations", "recurring", "budgets")}
+        ancien["operations"].append({"id": "x1", "date": "2026-12-09", "amount": 500, "kind": "depense",
+                                     "category": "Courses", "label": "", "recurring": ""})
+        b.path.write_text(json.dumps(ancien))
+        again = m.Budget.load(b.path)
+        self.assertEqual([g.name for g in again.goals], [g.name for g in b.goals])   # objectifs toujours là
+        self.assertEqual(len(again.operations), 2)
+
+    def test_migration_depuis_la_cle_goals(self):
+        b = fresh()
+        b.path.parent.mkdir(parents=True, exist_ok=True)
+        b.path.write_text(json.dumps({"format": 1, "operations": [], "recurring": [], "budgets": {},
+                                      "goals": [{"id": "a", "name": "Permis", "target": 100000, "deadline": "2027-06",
+                                                 "deposits": [{"id": "d", "date": "2026-12-01", "amount": 2500}]}]}))
+        self.assertFalse(b.goals_path.exists())
+        old = m.Budget.load(b.path)
+        self.assertEqual([(g.name, g.saved, g.deadline) for g in old.goals], [("Permis", 2500, "2027-06")])
+        old.save()
+        self.assertEqual(json.loads(b.goals_path.read_text())["goals"][0]["name"], "Permis")
+        self.assertNotIn("goals", json.loads(b.path.read_text()))
+        self.assertEqual(len(m.Budget.load(b.path).goals), 1)
+
+    def test_epargne_prioritaire_sur_la_cle_goals(self):
+        # epargne.json existe (même vide) : une vieille clé « goals » de budget.json ne ressuscite rien
+        b = fresh()
+        b.add_goal("Permis", 100000)
+        b.save()
+        b.remove_goal(b.goals[0].id)
+        b.save()
+        data = json.loads(b.path.read_text())
+        data["goals"] = [{"id": "z", "name": "Fantôme", "target": 1000}]
+        b.path.write_text(json.dumps(data))
+        self.assertEqual(m.Budget.load(b.path).goals, [])
 
     def test_ancien_fichier_sans_objectifs(self):
         b = fresh()
@@ -159,19 +210,24 @@ class FichierEpargne(unittest.TestCase):
         self.assertEqual((old.goals, old.budgets), ([], {"Courses": 18000}))
         old.add_goal("Permis", 100000)
         old.save()
-        self.assertEqual(len(json.loads(b.path.read_text())["goals"]), 1)
+        self.assertEqual(len(json.loads(b.goals_path.read_text())["goals"]), 1)
 
     def test_copie_de_secours(self):
         b = fresh()
         b.add_goal("Permis", 100000, initial=2000)
         b.save(); b.save()
-        b.path.write_text("{abîmé")
-        self.assertEqual(m.Budget.load(b.path).goals[0].saved, 2000)          # relu depuis la copie .bak
+        self.assertTrue(b.goals_path.with_suffix(".json.bak").is_file())
+        b.goals_path.write_text("{abîmé")
+        self.assertEqual(m.Budget.load(b.path).goals[0].saved, 2000)          # relu depuis epargne.json.bak
+        b.goals_path.unlink()
+        self.assertEqual(m.Budget.load(b.path).goals[0].saved, 2000)
+        b.path.write_text("{abîmé")                                             # budget.json abîmé : objectifs intacts
+        self.assertEqual(len(m.Budget.load(b.path).goals), 1)
 
     def test_objectif_abime_ignore(self):
         b = fresh()
         b.path.parent.mkdir(parents=True, exist_ok=True)
-        b.path.write_text(json.dumps({"format": 1, "goals": [
+        b.goals_path.write_text(json.dumps({"format": 1, "goals": [
             {"id": "a", "name": "Bon", "target": 1000, "deposits": [{"date": "2026-12-01", "amount": 300}], "futur": 1},
             {"id": "b", "name": "Sans montant"},
             {"id": "c", "name": "Montant illisible", "target": "beaucoup"}]}))
@@ -215,7 +271,8 @@ class LienQml(unittest.TestCase):
         self.assertEqual(k.message, "Objectif « Permis » atteint !")
         g = k.goals[0]
         self.assertEqual((g["progress"], g["percent"], g["reached"]), (f"{m.euros(100000)} sur {m.euros(100000)}", "100 %", True))
-        self.assertTrue(m.Budget.load(k.b.path).goals)                        # enregistré
+        self.assertTrue(m.Budget.load(k.b.path).goals)                        # enregistré (epargne.json)
+        self.assertTrue(k.b.goals_path.is_file())
         k.removeGoal(gid)
         self.assertEqual(k.goals, [])
 

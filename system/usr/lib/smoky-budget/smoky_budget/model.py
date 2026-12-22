@@ -1,7 +1,8 @@
 """SMOKY BUDGET — données : opérations, dépenses fixes (récurrentes), budgets par catégorie, objectifs d'épargne.
 Sans interface.
 
-Fichier : ~/.local/share/smoky-budget/budget.json (écrit en entier puis remplacé, avec copie de secours).
+Fichiers : ~/.local/share/smoky-budget/budget.json et, à côté, epargne.json (objectifs d'épargne), chacun écrit
+en entier puis remplacé, avec sa copie de secours .json.bak.
 Montants en centimes (entiers) : jamais d'erreur d'arrondi. Toujours positifs ; le sens est dans « kind ».
 """
 
@@ -160,22 +161,45 @@ class Budget:
     path: Path = field(default_factory=data_path, repr=False)
 
     # ---------------------------------------------------------------- fichier
+    @property
+    def goals_path(self) -> Path:
+        """Objectifs d'épargne : fichier à part, à côté de budget.json. Une ancienne version de Budget (après un
+        retour arrière ostree) réécrit budget.json sans connaître les objectifs : ils ne doivent pas y être."""
+        return self.path.with_name("epargne.json")
+
+    @staticmethod
+    def _read(path: Path) -> dict | None:
+        """Le fichier, ou sa copie de secours .json.bak s'il est absent ou abîmé ; None si aucun n'est lisible."""
+        for candidate in (path, path.with_suffix(".json.bak")):
+            try:
+                raw = json.loads(candidate.read_text())
+            except (OSError, ValueError):
+                continue
+            if isinstance(raw, dict):
+                return raw
+        return None
+
+    @staticmethod
+    def _write(path: Path, data: dict):
+        """Écriture atomique : fichier temporaire, ancienne version gardée en .json.bak, puis remplacement."""
+        path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = path.with_suffix(".json.tmp")
+        tmp.write_text(json.dumps(data, ensure_ascii=False, indent=1))
+        if path.exists():
+            os.replace(path, path.with_suffix(".json.bak"))
+        os.replace(tmp, path)
+
     @classmethod
     def load(cls, path: Path | None = None) -> "Budget":
         path = path or data_path()
         b = cls(path=path)
-        for candidate in (path, path.with_suffix(".json.bak")):
-            try:
-                raw = json.loads(candidate.read_text())
-                break
-            except (OSError, ValueError):
-                continue
-        else:
-            return b
+        raw = cls._read(path) or {}
         b.operations = [Operation(**o) for o in raw.get("operations", [])]
         b.recurring = [Recurring(**r) for r in raw.get("recurring", [])]
         b.budgets = {k: int(v) for k, v in raw.get("budgets", {}).items()}
-        for g in raw.get("goals", []):
+        # epargne.json (ou sa copie) ; sinon migration depuis l'ancienne clé « goals » de budget.json
+        epargne = cls._read(b.goals_path)
+        for g in (epargne if epargne is not None else raw).get("goals", []):
             try:
                 b.goals.append(_goal_from(g))
             except (KeyError, TypeError, ValueError, AttributeError):
@@ -183,15 +207,10 @@ class Budget:
         return b
 
     def save(self):
-        self.path.parent.mkdir(parents=True, exist_ok=True)
-        data = {"format": FORMAT, "operations": [asdict(o) for o in self.operations],
-                "recurring": [asdict(r) for r in self.recurring], "budgets": self.budgets,
-                "goals": [asdict(g) for g in self.goals]}
-        tmp = self.path.with_suffix(".json.tmp")
-        tmp.write_text(json.dumps(data, ensure_ascii=False, indent=1))
-        if self.path.exists():
-            os.replace(self.path, self.path.with_suffix(".json.bak"))
-        os.replace(tmp, self.path)
+        # epargne.json d'abord : une migration depuis budget.json n'efface « goals » qu'une fois les objectifs à l'abri
+        self._write(self.goals_path, {"format": FORMAT, "goals": [asdict(g) for g in self.goals]})
+        self._write(self.path, {"format": FORMAT, "operations": [asdict(o) for o in self.operations],
+                                "recurring": [asdict(r) for r in self.recurring], "budgets": self.budgets})
 
     # ---------------------------------------------------------------- opérations
     def add(self, kind: str, amount: int, category: str, label: str = "", day: str = "", recurring: str = "") -> Operation:
