@@ -731,10 +731,37 @@ class Boites(Fenetre):
         QTest.qWait(200)
         self.assertEqual((self.lances(), self.ouverts), ([], []))
         self.cliquer(self.tuile("a-script"))
-        self.assertTrue(self.attendre(lambda: b.property("opened")))
+        self.assertTrue(self.attendre(lambda: b.property("opened") and self.dans(b, "Lancer").isEnabled()))
         self.cliquer(self.dans(b, "Lancer"))
         self.assertTrue(self.attendre(lambda: self.lances(), 8000))
         self.assertEqual((self.lances(), self.ouverts), ([["script"]], []))
+
+    def test_double_toucher_ne_lance_pas_un_programme(self):
+        """Habitude du double-clic : la boîte s'ouvre au 1er toucher, le 2e ne doit pas tomber sur « Lancer »."""
+        for i in range(24):
+            (self.docs / f"p{i:02d}.sh").write_text(f"#!/bin/sh\necho '[\"script\"]' >> {self.journal}\n")
+            (self.docs / f"p{i:02d}.sh").chmod(0o755)
+        self.files.refresh()
+        QTest.qWait(50)
+        b = self.boite("confirmerLancement")
+        self.cliquer(self.tuile("p00.sh"))
+        self.assertTrue(self.attendre(lambda: b.property("opened")))
+        ici = self.centre(self.dans(b, "Lancer"))
+        self.touche(Qt.Key_Escape)
+        self.assertTrue(self.attendre(lambda: not b.property("visible")))
+        dessous = [self.donnees(x)["name"] for x in tous(self.w.contentItem()) if x.isVisible()
+                   and x.property("sel") is not None and x.contains(x.mapFromScene(ici))]
+        self.assertRegex(dessous[0], r"^p\d\d\.sh$")
+        QTest.mouseClick(self.w, Qt.LeftButton, Qt.NoModifier, ici)
+        QTest.qWait(60)
+        QTest.mouseClick(self.w, Qt.LeftButton, Qt.NoModifier, ici)
+        QTest.qWait(400)
+        self.assertEqual(self.lances(), [])
+        self.assertTrue(b.property("opened"))
+        self.assertTrue(self.attendre(lambda: self.dans(b, "Lancer").isEnabled()))
+        self.cliquer(self.dans(b, "Lancer"))                       # question lue : le bouton répond
+        self.assertTrue(self.attendre(lambda: self.lances(), 8000))
+        self.assertEqual(self.lances(), [["script"]])
 
     def test_raccourci_montre_sa_commande_entiere(self):
         longue = "x" * 900

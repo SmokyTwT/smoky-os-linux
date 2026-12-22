@@ -998,7 +998,10 @@ ApplicationWindow {
         objectName: "confirmerLancement"
         property var demande: ({ nom: "", texte: "", detail: "", bouton: "", genre: "", chemin: "" })
         property bool oui: false
-        Connections { target: files; function onConfirmationDemandee(d) { lancerDlg.demande = d; lancerDlg.oui = false; lancerDlg.open() } }
+        // Double toucher par habitude : le second tombait sur « Lancer » à peine apparu. Le bouton ne répond qu'ensuite.
+        property bool pret: false
+        Timer { id: delaiLancer; interval: 700; onTriggered: lancerDlg.pret = true }
+        Connections { target: files; function onConfirmationDemandee(d) { lancerDlg.demande = d; lancerDlg.oui = lancerDlg.pret = false; delaiLancer.restart(); lancerDlg.open() } }
         onOpened: annulerLancer.forceActiveFocus(win.clavier ? Qt.TabFocusReason : Qt.OtherFocusReason)
         onClosed: files.confirmer(oui)
         contentItem: ColumnLayout {
@@ -1051,6 +1054,7 @@ ApplicationWindow {
                 }
                 Chip {
                     objectName: "lancerQuandMeme"
+                    enabled: lancerDlg.pret
                     libre: true
                     Layout.maximumWidth: 240
                     text: lancerDlg.demande.bouton
