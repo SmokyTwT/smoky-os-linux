@@ -433,7 +433,11 @@ def set_refresh(hz):
     cible = min((m for m in modes if m.get("size") == cur.get("size")), key=lambda m: abs(m.get("refreshRate", 0) - hz))
     if str(cible.get("id")) == str(cur.get("id")):
         return round(cible.get("refreshRate", hz))                  # déjà bon
-    r = subprocess.run([KSCREEN, f"output.{o['name']}.mode.{cible['id']}"], capture_output=True, text=True, timeout=10, env=env)
+    try:
+        r = subprocess.run([KSCREEN, f"output.{o['name']}.mode.{cible['id']}"], capture_output=True, text=True, timeout=10, env=env)
+    except (OSError, subprocess.SubprocessError) as e:
+        print(f"SMOKY notify : écran sans réponse ({type(e).__name__})", flush=True)
+        return None
     if r.returncode != 0:
         print(f"SMOKY notify : kscreen-doctor a refusé ({(r.stderr or r.stdout).strip()[:200]})", flush=True)
         return None

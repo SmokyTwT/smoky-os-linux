@@ -4,6 +4,7 @@ Vrai script « centre » et vrai smoky_notify, faux kscreen-doctor ; un choix fa
 """
 import importlib.util, json, os, subprocess, tempfile, unittest
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[2]
 NOTIFY = os.environ.get("SMOKY_NOTIFY", str(ROOT / "system/usr/libexec/smoky-helper/smoky_notify.py"))
@@ -127,6 +128,20 @@ class EcranProvisoire(unittest.TestCase):
         (self.d / "refus").touch()
         self.assertEqual(self.tuile(60), "err Écran : le système a refusé")
         self.assertFalse(self.etat()["provisoire"])
+
+    def test_ecran_muet_n_arrete_pas_le_service(self):
+        """kscreen-doctor lit l'écran puis ne répond plus au réglage : smoky-notify plantait, avec ses questions en cours."""
+        vrai = self.m.subprocess.run
+
+        def run(cmd, **k):
+            if cmd[-1].startswith("output."):
+                raise subprocess.TimeoutExpired(cmd, k["timeout"])
+            return vrai(cmd, **k)
+        with mock.patch.object(self.m.subprocess, "run", run):
+            self.alimentation(False)
+        self.assertEqual(self.hz(), 120)
+        self.alimentation(False)
+        self.assertEqual(self.hz(), 60)
 
     def test_fichier_abime_ignore(self):
         self.alimentation(True)
