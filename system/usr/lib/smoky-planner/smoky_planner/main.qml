@@ -112,6 +112,7 @@ ApplicationWindow {
                             border.color: modelData && modelData.today ? win.glacier : "transparent"
                         }
                         Text {
+                            textFormat: Text.PlainText
                             id: dayText
                             anchors.centerIn: parent
                             text: modelData ? modelData.label : ""
@@ -144,6 +145,7 @@ ApplicationWindow {
                         y: index * win.hourH
                         width: grid.width; height: win.hourH
                         Text {
+                            textFormat: Text.PlainText
                             text: (modelData < 10 ? "0" : "") + modelData + ":00"
                             color: Theme.faint; font.pixelSize: 12
                             x: 10; y: -7
@@ -243,12 +245,14 @@ ApplicationWindow {
                                 width: parent.width; visible: ev.height > 44 && !ev.serre && horaire.implicitWidth <= width
                                 Text { id: horaire; text: ev.modelData.time; color: win.dim; font.pixelSize: 12 }
                                 Text {
+                                    textFormat: Text.PlainText
                                     objectName: "libelleLibre"
                                     width: Math.max(0, parent.width - horaire.width); visible: ev.modelData.room !== ""
                                     text: " · " + ev.modelData.room; color: win.dim; font.pixelSize: 12; elide: Text.ElideRight
                                 }
                             }
                             Text {
+                                textFormat: Text.PlainText
                                 objectName: "libelleLibre"
                                 width: parent.width; visible: ev.height > 84 && !ev.serre && ev.modelData.teacher !== ""
                                 text: ev.modelData.teacher; color: win.dim; font.pixelSize: 12; elide: Text.ElideRight
@@ -312,8 +316,8 @@ ApplicationWindow {
                         Layout.fillWidth: true
                         spacing: 2
                         Text { text: "PROCHAIN PARTIEL"; color: Theme.emberSoft; font.pixelSize: 12; font.family: Theme.display; font.letterSpacing: 2; font.weight: Font.DemiBold }
-                        Text { Layout.fillWidth: true; wrapMode: Text.WordWrap; text: planner.nextExam.title || ""; color: win.ink; font.pixelSize: 15; font.weight: Font.DemiBold }
-                        Text { Layout.fillWidth: true; wrapMode: Text.WordWrap; color: Theme.emberSoft; font.pixelSize: 12
+                        Text { textFormat: Text.PlainText; Layout.fillWidth: true; wrapMode: Text.WordWrap; text: planner.nextExam.title || ""; color: win.ink; font.pixelSize: 15; font.weight: Font.DemiBold }
+                        Text { textFormat: Text.PlainText; Layout.fillWidth: true; wrapMode: Text.WordWrap; color: Theme.emberSoft; font.pixelSize: 12
                                text: (planner.nextExam.when || "") + (planner.nextExam.room ? " · " + planner.nextExam.room : "") }
                     }
                 }
@@ -347,6 +351,7 @@ ApplicationWindow {
                     Text { Layout.fillWidth: true; wrapMode: Text.WordWrap; text: carteConflits.premier.when || ""
                            color: win.ink; font.pixelSize: 14; font.weight: Font.DemiBold; font.features: { "tnum": 1 } }
                     Text {
+                        textFormat: Text.PlainText
                         objectName: "libelleLibre"              // intitulés de l'emploi du temps : peuvent s'élider
                         Layout.fillWidth: true; wrapMode: Text.WordWrap; maximumLineCount: 3; elide: Text.ElideRight
                         text: (carteConflits.premier.titles || []).join(" · "); color: win.dim; font.pixelSize: 13
@@ -383,11 +388,13 @@ ApplicationWindow {
                         }
                     }
                     Text {
+                        textFormat: Text.PlainText
                         visible: planner.nextClass.valid === true
                         Layout.fillWidth: true; wrapMode: Text.WordWrap
                         text: planner.nextClass.title || ""; color: win.ink; font.pixelSize: 18; font.weight: Font.DemiBold
                     }
                     Text {
+                        textFormat: Text.PlainText
                         visible: planner.nextClass.valid === true
                         Layout.fillWidth: true; wrapMode: Text.WordWrap
                         text: (planner.nextClass.when || "") + (planner.nextClass.room ? " · " + planner.nextClass.room : "")
@@ -452,6 +459,7 @@ ApplicationWindow {
                                         anchors.verticalCenter: parent.verticalCenter
                                         width: Math.max(0, ouvrirDevoir.x - 4)
                                         Text {
+                                            textFormat: Text.PlainText
                                             objectName: "libelleLibre"          // saisi par l'utilisateur : peut s'élider
                                             width: parent.width; text: modelData.title; elide: Text.ElideRight
                                             color: modelData.done ? Theme.faint : win.ink; font.pixelSize: 14
@@ -461,6 +469,7 @@ ApplicationWindow {
                                         Row {
                                             width: parent.width
                                             Text {
+                                                textFormat: Text.PlainText
                                                 objectName: "libelleLibre"
                                                 width: Math.min(implicitWidth, Math.max(0, parent.width - echeance.width))
                                                 text: modelData.course
@@ -617,10 +626,10 @@ ApplicationWindow {
                 Text { text: details.ev.kind || ""; color: details.ev.color || win.glacier; font.pixelSize: 12; font.family: Theme.display; font.letterSpacing: 2; font.weight: Font.DemiBold }
                 Text { visible: details.ev.imported === true; text: "· importé"; color: win.dim; font.pixelSize: 12 }
             }
-            Text { text: details.ev.title || ""; color: win.ink; font.pixelSize: 22; font.weight: Font.DemiBold; wrapMode: Text.WordWrap; Layout.fillWidth: true }
+            Text { textFormat: Text.PlainText; text: details.ev.title || ""; color: win.ink; font.pixelSize: 22; font.weight: Font.DemiBold; wrapMode: Text.WordWrap; Layout.fillWidth: true }
             Text { text: details.ev.time || ""; color: win.ink; font.pixelSize: 15 }
-            Text { visible: !!details.ev.room; text: "Salle : " + (details.ev.room || ""); color: win.dim; font.pixelSize: 14 }
-            Text { visible: !!details.ev.teacher; text: "Enseignant : " + (details.ev.teacher || ""); color: win.dim; font.pixelSize: 14 }
+            Text { textFormat: Text.PlainText; visible: !!details.ev.room; text: "Salle : " + (details.ev.room || ""); color: win.dim; font.pixelSize: 14 }
+            Text { textFormat: Text.PlainText; visible: !!details.ev.teacher; text: "Enseignant : " + (details.ev.teacher || ""); color: win.dim; font.pixelSize: 14 }
             Text { visible: details.ev.recurring === true; text: "Toutes les semaines"; color: win.dim; font.pixelSize: 13 }
             // Notes du cours (description de l'emploi du temps ADE), v1.15 : texte brut (rien n'est interprété, un lien
             // reste du texte et ne s'ouvre pas) ; un long texte défile dans son cadre.
@@ -679,6 +688,7 @@ ApplicationWindow {
                         spacing: 10
                         Text { text: modelData.time; color: win.dim; font.pixelSize: 13; font.features: { "tnum": 1 } }
                         Text {
+                            textFormat: Text.PlainText
                             objectName: "libelleLibre"
                             Layout.fillWidth: true; elide: Text.ElideRight
                             text: modelData.title; color: win.ink; font.pixelSize: 14
@@ -954,6 +964,7 @@ ApplicationWindow {
                     Accessible.role: Accessible.Button
                     Accessible.name: modelData !== "" ? modelData : "Aucun cours"
                     Text {
+                        textFormat: Text.PlainText
                         objectName: "libelleLibre"
                         anchors { fill: parent; leftMargin: 14; rightMargin: 14 }
                         verticalAlignment: Text.AlignVCenter; elide: Text.ElideRight
@@ -1007,7 +1018,7 @@ ApplicationWindow {
                 delegate: RowLayout {
                     required property var modelData
                     Layout.fillWidth: true
-                    Text { text: modelData.name; color: win.ink; font.pixelSize: 14; Layout.fillWidth: true; elide: Text.ElideRight }
+                    Text { textFormat: Text.PlainText; text: modelData.name; color: win.ink; font.pixelSize: 14; Layout.fillWidth: true; elide: Text.ElideRight }
                     Text { text: modelData.last ? "mis à jour le " + modelData.last : ""; color: win.dim; font.pixelSize: 12 }
                 }
             }

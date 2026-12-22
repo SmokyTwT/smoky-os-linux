@@ -15,6 +15,7 @@ fichiers standard d'UGOS Pro) avec rclone.
 """
 from __future__ import annotations
 
+import html
 import json
 import os
 import subprocess
@@ -281,7 +282,8 @@ def prevenir(c: dict, state: dict, maintenant: float | None = None, notifier=Non
 
 def _notify(titre, texte):
     try:
-        subprocess.run(["notify-send", "-a", "SMOKY NAS", "-i", "smoky-nas", "-u", "critical", titre, texte],
+        subprocess.run(["notify-send", "-a", "SMOKY NAS", "-i", "smoky-nas", "-u", "critical", titre,
+                        html.escape(texte, quote=False)],       # corps balisé : noms de dossiers et de partages
                        timeout=10, check=False)
     except (OSError, subprocess.SubprocessError):
         pass

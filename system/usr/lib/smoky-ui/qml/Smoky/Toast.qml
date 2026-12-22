@@ -34,6 +34,7 @@ Rectangle {
     Accessible.name: toast.text
 
     Text {
+        textFormat: Text.PlainText
         id: texte
         anchors.centerIn: parent
         width: Math.min(implicitWidth, toast.width - 2 * Theme.space5)

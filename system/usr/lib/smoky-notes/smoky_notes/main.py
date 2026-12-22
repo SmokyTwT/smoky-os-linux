@@ -11,6 +11,7 @@ from pathlib import Path
 from PySide6.QtCore import QByteArray, QEvent, QMarginsF, QPointF, QRectF, QSize, Qt, QTimer
 from PySide6.QtGui import (QAction, QColor, QIcon, QImage, QKeySequence, QPageSize, QPainter,
                            QPdfWriter, QPixmap, QShortcut)
+from PySide6.QtGui import Qt as QtTexte
 from PySide6.QtWidgets import (QApplication, QButtonGroup, QFileDialog, QFrame, QHBoxLayout,
                                QInputDialog, QLabel, QListWidget, QListWidgetItem, QMainWindow,
                                QMenu, QMessageBox, QPinchGesture, QScrollArea, QScroller,
@@ -97,16 +98,22 @@ class ChromeLabel(QWidget):
         p.end()
 
 
+def bulle(texte: str) -> str:
+    """Texte d'infobulle montré tel quel : Qt lirait comme du HTML un nom de cahier (PDF importé) qui a des balises."""
+    return QtTexte.convertFromPlainText(texte) if QtTexte.mightBeRichText(texte) else texte
+
+
 class ElidedLabel(QLabel):
     """Titre qui se coupe proprement avec « … » selon la place réellement disponible."""
 
     def __init__(self, *a, **kw):
         super().__init__(*a, **kw)
+        self.setTextFormat(Qt.PlainText)
         self._full = ""
 
     def setFullText(self, text):
         self._full = text
-        self.setToolTip(text)
+        self.setToolTip(bulle(text))
         self._apply()
 
     def resizeEvent(self, e):
@@ -735,7 +742,7 @@ class NotesWindow(QMainWindow):
                 ouvert = folder["ouvert"]
                 it = QListWidgetItem(icon("ouvert" if ouvert else "ferme"),
                                      f"{fm.elidedText(folder['nom'], Qt.ElideRight, place_icone)}\n{compte}")
-                it.setToolTip(folder["nom"])
+                it.setToolTip(bulle(folder["nom"]))
                 it.setData(Qt.AccessibleTextRole,
                            f"Dossier {folder['nom']}, {compte}, {'ouvert' if ouvert else 'replié'}")
                 it.setData(self.ROLE_DOSSIER, folder["id"])
@@ -748,7 +755,7 @@ class NotesWindow(QMainWindow):
                 it = QListWidgetItem(f"{fm.elidedText(name, Qt.ElideRight, largeur)}\n{pages}")
                 if folder is not None:
                     it.setIcon(QIcon(retrait))
-                it.setToolTip(name)
+                it.setToolTip(bulle(name))
                 it.setData(Qt.AccessibleTextRole, f"{name}, {pages}")
                 it.setData(Qt.UserRole, str(path))
                 self.list.addItem(it)

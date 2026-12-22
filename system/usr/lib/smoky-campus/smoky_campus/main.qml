@@ -42,7 +42,7 @@ ApplicationWindow {
                 Text { text: campus.online ? "En ligne" : "Hors ligne"; color: win.ink; font.pixelSize: 12; font.family: Theme.text }
             }
         }
-        Text { visible: !win.narrow; text: campus.user; color: win.dim; font.pixelSize: 13; font.family: Theme.text }
+        Text { textFormat: Text.PlainText; visible: !win.narrow; text: campus.user; color: win.dim; font.pixelSize: 13; font.family: Theme.text }
         Chip {
             objectName: "boutonARendre"
             visible: win.narrow; active: win.asgOpen
@@ -206,8 +206,8 @@ ApplicationWindow {
                                 Column {
                                     anchors.verticalCenter: parent.verticalCenter; x: 12; width: parent.width - 24; spacing: 2
                                     // noms des cours : données de la Moodle, ils peuvent s'élider (nom complet au survol du titre)
-                                    Text { objectName: "libelleLibre"; width: parent.width; text: cours.modelData.name; color: cours.ouvert ? win.ink : Theme.silver; font.pixelSize: 14; font.weight: cours.ouvert ? Font.DemiBold : Font.Normal; elide: Text.ElideRight }
-                                    Text { objectName: "libelleLibre"; width: parent.width; text: cours.modelData.short; color: win.dim; font.pixelSize: 12; elide: Text.ElideRight }
+                                    Text { textFormat: Text.PlainText; objectName: "libelleLibre"; width: parent.width; text: cours.modelData.name; color: cours.ouvert ? win.ink : Theme.silver; font.pixelSize: 14; font.weight: cours.ouvert ? Font.DemiBold : Font.Normal; elide: Text.ElideRight }
+                                    Text { textFormat: Text.PlainText; objectName: "libelleLibre"; width: parent.width; text: cours.modelData.short; color: win.dim; font.pixelSize: 12; elide: Text.ElideRight }
                                 }
                                 FocusRing { control: cours; rayon: Theme.radiusSm }
                             }
@@ -227,6 +227,7 @@ ApplicationWindow {
                     RowLayout {
                         Layout.fillWidth: true; spacing: 12
                         Text {
+                            textFormat: Text.PlainText
                             objectName: "libelleLibre"              // nom donné par la Moodle : 2 lignes, puis « … »
                             text: campus.courseName; color: win.ink; font.pixelSize: 20; font.weight: Font.DemiBold
                             Layout.fillWidth: true; wrapMode: Text.WordWrap; maximumLineCount: 2; elide: Text.ElideRight
@@ -273,11 +274,12 @@ ApplicationWindow {
                                         RowLayout {
                                             Layout.fillWidth: true
                                             Text {
+                                                textFormat: Text.PlainText
                                                 objectName: "libelleLibre"      // nom de l'activité (Moodle) : 2 lignes, puis « … »
                                                 text: itemBox.modelData.name; color: win.ink; font.pixelSize: 14; Layout.fillWidth: true
                                                 wrapMode: Text.WordWrap; maximumLineCount: 2; elide: Text.ElideRight
                                             }
-                                            Text { text: itemBox.modelData.type; color: win.dim; font.pixelSize: 12 }
+                                            Text { textFormat: Text.PlainText; text: itemBox.modelData.type; color: win.dim; font.pixelSize: 12 }
                                             Chip {
                                                 visible: itemBox.modelData.url !== "" && itemBox.modelData.files.length === 0
                                                 text: "Ouvrir"; implicitHeight: Theme.touch
@@ -289,7 +291,7 @@ ApplicationWindow {
                                             delegate: RowLayout {
                                                 required property var modelData
                                                 Layout.fillWidth: true
-                                                Text { objectName: "libelleLibre"; text: "▸ " + modelData.name; color: win.dim; font.pixelSize: 13; Layout.fillWidth: true; elide: Text.ElideMiddle }
+                                                Text { textFormat: Text.PlainText; objectName: "libelleLibre"; text: "▸ " + modelData.name; color: win.dim; font.pixelSize: 13; Layout.fillWidth: true; elide: Text.ElideMiddle }
                                                 Text { text: modelData.size; color: Theme.faint; font.pixelSize: 12 }
                                                 Text { visible: modelData.local; text: "hors ligne ✓"; color: win.glacier; font.pixelSize: 12 }
                                                 Chip {
@@ -320,8 +322,8 @@ ApplicationWindow {
                                 delegate: RowLayout {
                                     required property var modelData
                                     Layout.fillWidth: true
-                                    Text { objectName: modelData.total ? "" : "libelleLibre"; text: modelData.name; color: modelData.total ? win.ink : win.dim; font.pixelSize: 13; font.weight: modelData.total ? Font.DemiBold : Font.Normal; Layout.fillWidth: true; elide: Text.ElideRight }
-                                    Text { text: modelData.grade + (modelData.max ? " / " + modelData.max : ""); color: win.ink; font.pixelSize: 14; font.weight: Font.DemiBold }
+                                    Text { textFormat: Text.PlainText; objectName: modelData.total ? "" : "libelleLibre"; text: modelData.name; color: modelData.total ? win.ink : win.dim; font.pixelSize: 13; font.weight: modelData.total ? Font.DemiBold : Font.Normal; Layout.fillWidth: true; elide: Text.ElideRight }
+                                    Text { textFormat: Text.PlainText; text: modelData.grade + (modelData.max ? " / " + modelData.max : ""); color: win.ink; font.pixelSize: 14; font.weight: Font.DemiBold }
                                 }
                             }
                         }
@@ -376,8 +378,8 @@ ApplicationWindow {
                                 ColumnLayout {
                                     id: asgCol
                                     x: 12; y: 10; width: parent.width - 24; spacing: 6
-                                    Text { objectName: "libelleLibre"; text: ech.modelData.name; color: win.ink; font.pixelSize: 14; Layout.fillWidth: true; wrapMode: Text.WordWrap; maximumLineCount: 2; elide: Text.ElideRight }
-                                    Text { objectName: "libelleLibre"; text: ech.modelData.course; color: win.dim; font.pixelSize: 12; Layout.fillWidth: true; elide: Text.ElideRight; visible: text !== "" }
+                                    Text { textFormat: Text.PlainText; objectName: "libelleLibre"; text: ech.modelData.name; color: win.ink; font.pixelSize: 14; Layout.fillWidth: true; wrapMode: Text.WordWrap; maximumLineCount: 2; elide: Text.ElideRight }
+                                    Text { textFormat: Text.PlainText; objectName: "libelleLibre"; text: ech.modelData.course; color: win.dim; font.pixelSize: 12; Layout.fillWidth: true; elide: Text.ElideRight; visible: text !== "" }
                                     // état, date et note, puis les boutons : sur une ligne quand la colonne est large
                                     // (volet « À rendre » ouvert en grand), l'un sous l'autre dans la colonne de 300 px
                                     GridLayout {
@@ -404,6 +406,7 @@ ApplicationWindow {
                                                 color: ech.modelData.late ? Theme.emberSoft : (ech.modelData.soon ? Theme.amber : win.dim)
                                             }
                                             Text {
+                                                textFormat: Text.PlainText
                                                 objectName: "noteEcheance"
                                                 visible: ech.modelData.note !== ""
                                                 width: Math.min(implicitWidth, etatFlow.width); wrapMode: Text.WordWrap

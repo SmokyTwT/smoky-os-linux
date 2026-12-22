@@ -76,6 +76,7 @@ class DialogueDossiers(QDialog):
         lay.addWidget(QLabel("Dossiers", objectName="titre"))
         aide = QLabel(f"Cahier ouvert : « {notebook_name} ». Touchez « Ranger ici » pour le mettre dans un dossier ; "
                       "touchez un nom pour le modifier.", objectName="aide")
+        aide.setTextFormat(Qt.PlainText)         # le nom du cahier peut venir d'un PDF importé
         aide.setWordWrap(True)
         lay.addWidget(aide)
 
@@ -90,6 +91,7 @@ class DialogueDossiers(QDialog):
         lay.addWidget(self.zone, 1)
 
         self.message = QLabel(objectName="aide")
+        self.message.setTextFormat(Qt.PlainText)
         self.message.setWordWrap(True)
         self.message.hide()
         lay.addWidget(self.message)

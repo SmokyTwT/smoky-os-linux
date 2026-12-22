@@ -50,6 +50,7 @@ Button {
     contentItem: Item {
         implicitHeight: libelle.implicitHeight
         Text {
+            textFormat: Text.PlainText
             id: libelle
             anchors.left: parent.left; anchors.right: pastille.left; anchors.verticalCenter: parent.verticalCenter
             text: nav.text
@@ -59,6 +60,7 @@ Button {
             elide: Text.ElideRight
         }
         Text {
+            textFormat: Text.PlainText
             id: pastille
             anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
             text: nav.badge; visible: text !== ""

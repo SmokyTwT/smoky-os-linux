@@ -415,6 +415,7 @@ ApplicationWindow {
                     Layout.fillWidth: true
                     spacing: 12
                     Text {
+                        textFormat: Text.PlainText
                         objectName: "libelleLibre"              // nom du dossier
                         text: files.title
                         color: Theme.ink; font.family: Theme.display; font.pixelSize: 24; font.weight: Font.Medium
@@ -509,6 +510,7 @@ ApplicationWindow {
                         // « … » (« …semestre d'automne.xls », v0.97). Coupé aux mots s'il tient en 2 lignes, sinon
                         // élidé au milieu par TextMetrics : l'extension reste lisible.
                         Text {
+                            textFormat: Text.PlainText
                             id: nomTuile
                             anchors.top: tile.bottom; anchors.topMargin: 8
                             anchors.left: parent.left; anchors.right: parent.right; anchors.margins: 8
@@ -521,6 +523,7 @@ ApplicationWindow {
                             maximumLineCount: 2
                             elide: Text.ElideRight
                             Text {
+                                textFormat: Text.PlainText
                                 id: sonde; visible: false; width: parent.width; font: parent.font
                                 text: modelData.name; wrapMode: Text.WrapAtWordBoundaryOrAnywhere
                             }
@@ -603,8 +606,8 @@ ApplicationWindow {
                                 Column {
                                     Layout.fillWidth: true
                                     // nom et dossier du fichier : élidés au milieu, l'extension reste visible
-                                    Text { objectName: "libelleLibre"; width: parent.width; text: modelData.name; color: modelData.hidden ? Theme.dim : Theme.ink; font.pixelSize: 14; elide: Text.ElideMiddle }
-                                    Text { objectName: modelData.where !== "" ? "libelleLibre" : ""; width: parent.width; text: modelData.where !== "" ? modelData.where : modelData.kind; color: Theme.faint; font.pixelSize: 12; elide: Text.ElideMiddle }
+                                    Text { textFormat: Text.PlainText; objectName: "libelleLibre"; width: parent.width; text: modelData.name; color: modelData.hidden ? Theme.dim : Theme.ink; font.pixelSize: 14; elide: Text.ElideMiddle }
+                                    Text { textFormat: Text.PlainText; objectName: modelData.where !== "" ? "libelleLibre" : ""; width: parent.width; text: modelData.where !== "" ? modelData.where : modelData.kind; color: Theme.faint; font.pixelSize: 12; elide: Text.ElideMiddle }
                                 }
                                 Text { text: modelData.size; color: Theme.dim; font.pixelSize: 13; Layout.preferredWidth: 80; horizontalAlignment: Text.AlignRight }
                                 Text { text: modelData.date; color: Theme.dim; font.pixelSize: 13; Layout.preferredWidth: 130; horizontalAlignment: Text.AlignRight; visible: !win.narrow }
@@ -792,10 +795,10 @@ ApplicationWindow {
                 Column {
                     id: prCol
                     Layout.fillWidth: true
-                    Text { objectName: pr.pinned || pr.drive ? "libelleLibre" : ""; width: parent.width; text: pr.label; color: pr.here ? Theme.ink : Theme.silver; font.pixelSize: 14; font.weight: pr.here ? Font.DemiBold : Font.Normal; elide: Text.ElideRight }
+                    Text { textFormat: Text.PlainText; objectName: pr.pinned || pr.drive ? "libelleLibre" : ""; width: parent.width; text: pr.label; color: pr.here ? Theme.ink : Theme.silver; font.pixelSize: 14; font.weight: pr.here ? Font.DemiBold : Font.Normal; elide: Text.ElideRight }
                     // taille · lecture seule · toucher pour ouvrir : à la ligne, jamais hors de la ligne du volet
                     // (v0.97 : « 931 Go · lecture seule · toucher pour ouvrir » sortait du volet)
-                    Text { visible: pr.detail !== ""; width: parent.width; text: pr.detail; color: Theme.faint; font.pixelSize: 12
+                    Text { textFormat: Text.PlainText; visible: pr.detail !== ""; width: parent.width; text: pr.detail; color: Theme.faint; font.pixelSize: 12
                            wrapMode: Text.WordWrap; maximumLineCount: 3; elide: Text.ElideRight }
                 }
                 // Retirer un favori : toujours là (au doigt, pas de survol) et 44 px sous le doigt
@@ -853,7 +856,7 @@ ApplicationWindow {
         Accessible.role: Accessible.Button
         Accessible.focusable: true
         Accessible.onPressAction: if (actif) choisi()
-        Text { anchors.centerIn: parent; text: bl.signe; font.pixelSize: bl.taille; color: bl.encre }
+        Text { textFormat: Text.PlainText; anchors.centerIn: parent; text: bl.signe; font.pixelSize: bl.taille; color: bl.encre }
         MouseArea { id: bma; anchors.fill: parent; hoverEnabled: true; enabled: bl.actif; onClicked: bl.choisi() }
         FocusRing { control: bl; rayon: Theme.radiusSm }
     }

@@ -29,6 +29,7 @@ ApplicationWindow {
     header: TitleBar {
         title: "NAS"
         Text {
+            textFormat: Text.PlainText
             text: nas.message; color: Theme.dim; font.family: Theme.text; font.pixelSize: Theme.sizeBody
             elide: Text.ElideRight; Layout.maximumWidth: 420
         }
@@ -121,6 +122,7 @@ ApplicationWindow {
                     spacing: Theme.space3
                     Caption { text: "SAUVEGARDER TES DONNÉES SMOKY" }
                     Text {
+                        textFormat: Text.PlainText
                         Layout.fillWidth: true; wrapMode: Text.WordWrap
                         color: Theme.dim; font.pixelSize: 13
                         text: nas.proposition.map(x => x.nom).join(", ")
@@ -130,6 +132,7 @@ ApplicationWindow {
                     RowLayout {
                         Layout.fillWidth: true; spacing: 8
                         Text {
+                            textFormat: Text.PlainText
                             Layout.fillWidth: true; color: Theme.faint; font.pixelSize: 12; wrapMode: Text.WordWrap
                             text: win.choixPartage ? "vers le partage « " + win.choixPartage + " »" : "choisis un partage à gauche"
                         }
@@ -166,7 +169,7 @@ ApplicationWindow {
                         Field {
                             id: sousDossier
                             Layout.preferredWidth: win.narrow ? -1 : 220; Layout.fillWidth: win.narrow
-                            placeholderText: (win.choixPartage || "partage") + " / dossier"
+                            placeholderText: (win.choixPartage || "partage").replace(/</g, "‹") + " / dossier"   // un champ n'a pas de textFormat
                         }
                     }
                     GridLayout {
@@ -216,6 +219,7 @@ ApplicationWindow {
                         ColumnLayout {
                             Layout.fillWidth: true; spacing: 2
                             Text {
+                                textFormat: Text.PlainText
                                 objectName: "libelleLibre"          // dossiers choisis : élidés au milieu
                                 Layout.fillWidth: true; elide: Text.ElideMiddle
                                 text: modelData.nom + (modelData.sens === "deux sens" ? "  ⇄  " : "  →  ") + modelData.partage + (modelData.dossier ? "/" + modelData.dossier : "")
@@ -231,6 +235,7 @@ ApplicationWindow {
                                 font.family: Theme.text; font.pixelSize: Theme.sizeSmall
                             }
                             Text {
+                                textFormat: Text.PlainText
                                 objectName: "libelleLibre"          // message d'outil externe, longueur quelconque
                                 visible: text !== ""
                                 Layout.fillWidth: true; wrapMode: Text.WordWrap; maximumLineCount: 2; elide: Text.ElideRight

@@ -19,6 +19,7 @@ Rectangle {
         anchors.leftMargin: Theme.space4; anchors.rightMargin: Theme.space3
         spacing: Theme.space3
         Text {
+            textFormat: Text.PlainText
             id: nom
             objectName: "nomAppli"
             text: barre.title
@@ -28,6 +29,7 @@ Rectangle {
             Accessible.name: barre.title
         }
         Text {
+            textFormat: Text.PlainText
             text: barre.context; visible: text !== ""
             Accessible.role: Accessible.StaticText
             Accessible.name: barre.context

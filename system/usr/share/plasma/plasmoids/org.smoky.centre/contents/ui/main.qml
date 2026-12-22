@@ -111,8 +111,8 @@ PlasmoidItem {
         Behavior on color { ColorAnimation { duration: Theme.fast } }
         Column {
             anchors.verticalCenter: parent.verticalCenter; x: 12; width: parent.width - 20; spacing: 2
-            Text { width: parent.width; text: tile.title; color: Theme.ink; font.family: Theme.text; font.pixelSize: 13; font.weight: Font.DemiBold; elide: Text.ElideRight }
-            Text { width: parent.width; text: tile.detail; color: tile.on ? tile.tint : Theme.dim; font.family: Theme.text; font.pixelSize: 12; elide: Text.ElideRight }
+            Text { textFormat: Text.PlainText; width: parent.width; text: tile.title; color: Theme.ink; font.family: Theme.text; font.pixelSize: 13; font.weight: Font.DemiBold; elide: Text.ElideRight }
+            Text { textFormat: Text.PlainText; width: parent.width; text: tile.detail; color: tile.on ? tile.tint : Theme.dim; font.family: Theme.text; font.pixelSize: 12; elide: Text.ElideRight }
         }
         MouseArea { id: tileArea; anchors.fill: parent; onClicked: tile.tapped() }
         Accessible.role: Accessible.Button
@@ -144,6 +144,7 @@ PlasmoidItem {
             anchors.leftMargin: 12; anchors.rightMargin: 12; anchors.topMargin: 10
             spacing: 0
             Text {
+                textFormat: Text.PlainText
                 Layout.fillWidth: true
                 text: gl.titre + gl.etat
                 color: Theme.dim; font.family: Theme.text; font.pixelSize: 12; elide: Text.ElideRight
@@ -295,7 +296,7 @@ PlasmoidItem {
                                 color: on ? Theme.alpha(Theme.glacier, 0.18) : Theme.alpha(Theme.ink, chg.pressed ? 0.14 : 0.06)
                                 border.color: on ? Theme.glacier : Theme.alpha(Theme.ink, 0.10)
                                 Behavior on color { ColorAnimation { duration: Theme.fast } }
-                                Text { anchors.centerIn: parent; text: modelData + " %"; color: Theme.ink; font.family: Theme.text; font.pixelSize: 13; font.weight: on ? Font.Bold : Font.Normal }
+                                Text { textFormat: Text.PlainText; anchors.centerIn: parent; text: modelData + " %"; color: Theme.ink; font.family: Theme.text; font.pixelSize: 13; font.weight: on ? Font.Bold : Font.Normal }
                                 MouseArea { id: chg; anchors.fill: parent; onClicked: root.setCharge(modelData) }
                                 Accessible.role: Accessible.RadioButton
                                 Accessible.name: "Limite de charge " + modelData + " %"
@@ -325,6 +326,7 @@ PlasmoidItem {
                 color: Theme.faint; font.family: Theme.text; font.pixelSize: 12; lineHeight: 1.3
             }
             Text {
+                textFormat: Text.PlainText
                 visible: root.note !== ""
                 Layout.fillWidth: true; wrapMode: Text.WordWrap
                 text: root.note

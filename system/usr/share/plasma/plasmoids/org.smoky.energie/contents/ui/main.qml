@@ -148,6 +148,7 @@ PlasmoidItem {
                 spacing: 10
                 ChromeText { text: root.bigValue; pixelSize: 42; warm: root.beast }
                 Text {
+                    textFormat: Text.PlainText
                     Layout.alignment: Qt.AlignVCenter
                     Layout.fillWidth: true
                     wrapMode: Text.WordWrap; maximumLineCount: 2; elide: Text.ElideRight
@@ -177,8 +178,8 @@ PlasmoidItem {
                         clip: true
                         Column {
                             anchors.verticalCenter: parent.verticalCenter; x: 12; width: parent.width - 18; spacing: 2
-                            Text { text: modelData.label; color: Theme.faint; font.family: Theme.text; font.pixelSize: 11 }
-                            Text { width: parent.width; text: modelData.value; color: Theme.ink; font.family: Theme.text; font.pixelSize: 16; font.weight: Font.DemiBold; elide: Text.ElideRight }
+                            Text { textFormat: Text.PlainText; text: modelData.label; color: Theme.faint; font.family: Theme.text; font.pixelSize: 11 }
+                            Text { textFormat: Text.PlainText; width: parent.width; text: modelData.value; color: Theme.ink; font.family: Theme.text; font.pixelSize: 16; font.weight: Font.DemiBold; elide: Text.ElideRight }
                         }
                     }
                 }
@@ -196,8 +197,8 @@ PlasmoidItem {
                     delegate: RowLayout {
                         required property var modelData
                         Layout.fillWidth: true
-                        Text { Layout.fillWidth: true; text: modelData.name; color: Theme.ink; font.family: Theme.text; font.pixelSize: 13; elide: Text.ElideRight }
-                        Text { text: modelData.val; color: Theme.dim; font.family: Theme.text; font.pixelSize: 13 }
+                        Text { textFormat: Text.PlainText; Layout.fillWidth: true; text: modelData.name; color: Theme.ink; font.family: Theme.text; font.pixelSize: 13; elide: Text.ElideRight }
+                        Text { textFormat: Text.PlainText; text: modelData.val; color: Theme.dim; font.family: Theme.text; font.pixelSize: 13 }
                     }
                 }
                 Text {
@@ -235,6 +236,7 @@ PlasmoidItem {
                 }
             }
             Text {
+                textFormat: Text.PlainText
                 visible: actions.lastError !== ""
                 Layout.fillWidth: true; wrapMode: Text.WordWrap
                 text: actions.lastError

@@ -13,6 +13,7 @@ même si le service redémarre.
 
 from __future__ import annotations
 
+import html
 import json
 import os
 import subprocess
@@ -51,7 +52,8 @@ def state_path() -> Path:
 
 def notify(title, body, urgency="normal"):
     try:
-        subprocess.run(["notify-send", "-a", "SMOKY PLANNER", "-i", "smoky-planner", "-u", urgency, title, body],
+        subprocess.run(["notify-send", "-a", "SMOKY PLANNER", "-i", "smoky-planner", "-u", urgency, title,
+                        html.escape(body, quote=False)],        # corps balisé : titres et salles viennent de l'ICS
                        timeout=10, check=False)
     except (OSError, subprocess.SubprocessError):
         pass

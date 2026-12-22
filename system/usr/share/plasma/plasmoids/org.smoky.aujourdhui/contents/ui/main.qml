@@ -171,8 +171,8 @@ PlasmoidItem {
                             }
                             Column {
                                 Layout.fillWidth: true
-                                Text { width: parent.width; text: (modelData.x.kind && modelData.x.kind !== "Autre" && modelData.x.title.indexOf(modelData.x.kind) !== 0 ? modelData.x.kind + " · " : "") + modelData.x.title; color: Theme.ink; font.family: Theme.text; font.pixelSize: 14; font.weight: Font.DemiBold; wrapMode: Text.Wrap; maximumLineCount: 2; elide: Text.ElideRight }
-                                Text { width: parent.width; visible: text !== ""; text: modelData.x.room || ""; color: Theme.faint; font.family: Theme.text; font.pixelSize: 12; elide: Text.ElideRight }
+                                Text { textFormat: Text.PlainText; width: parent.width; text: (modelData.x.kind && modelData.x.kind !== "Autre" && modelData.x.title.indexOf(modelData.x.kind) !== 0 ? modelData.x.kind + " · " : "") + modelData.x.title; color: Theme.ink; font.family: Theme.text; font.pixelSize: 14; font.weight: Font.DemiBold; wrapMode: Text.Wrap; maximumLineCount: 2; elide: Text.ElideRight }
+                                Text { textFormat: Text.PlainText; width: parent.width; visible: text !== ""; text: modelData.x.room || ""; color: Theme.faint; font.family: Theme.text; font.pixelSize: 12; elide: Text.ElideRight }
                             }
                         }
                     }
@@ -189,13 +189,14 @@ PlasmoidItem {
                             Layout.fillWidth: true
                             spacing: 12
                             Text {
+                                textFormat: Text.PlainText
                                 text: modelData.label; Layout.preferredWidth: 72
                                 color: Theme.ember; font.family: Theme.text; font.pixelSize: 13
                             }
                             Column {
                                 Layout.fillWidth: true
-                                Text { width: parent.width; text: "Devoir · " + modelData.title; color: Theme.ink; font.family: Theme.text; font.pixelSize: 14; font.weight: Font.DemiBold; wrapMode: Text.Wrap; maximumLineCount: 2; elide: Text.ElideRight }
-                                Text { width: parent.width; visible: text !== ""; text: modelData.course || ""; color: Theme.faint; font.family: Theme.text; font.pixelSize: 12; elide: Text.ElideRight }
+                                Text { textFormat: Text.PlainText; width: parent.width; text: "Devoir · " + modelData.title; color: Theme.ink; font.family: Theme.text; font.pixelSize: 14; font.weight: Font.DemiBold; wrapMode: Text.Wrap; maximumLineCount: 2; elide: Text.ElideRight }
+                                Text { textFormat: Text.PlainText; width: parent.width; visible: text !== ""; text: modelData.course || ""; color: Theme.faint; font.family: Theme.text; font.pixelSize: 12; elide: Text.ElideRight }
                             }
                             // rond à cocher de 24 px, zone touchable de 44 px : devoir fait (annulable 5 s)
                             Rectangle {

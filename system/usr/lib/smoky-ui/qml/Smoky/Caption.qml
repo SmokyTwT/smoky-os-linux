@@ -3,6 +3,7 @@
 import QtQuick
 
 Text {
+    textFormat: Text.PlainText
     property color accent: Theme.dim
     color: accent
     font.family: Theme.display

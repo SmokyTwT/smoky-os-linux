@@ -82,7 +82,7 @@ ApplicationWindow {
                 Text { text: t.unite; color: Theme.dim; font.family: Theme.display; font.pixelSize: 18; Layout.alignment: Qt.AlignBottom; Layout.bottomMargin: 8 }
             }
             // passe à la ligne (v0.97 : « 58 % · 5 h 10 restantes · limite 60 % » était coupé sous 1180 px)
-            Text { text: t.detail; color: Theme.dim; font.family: Theme.text; font.pixelSize: Theme.sizeSmall; wrapMode: Text.WordWrap; Layout.fillWidth: true }
+            Text { textFormat: Text.PlainText; text: t.detail; color: Theme.dim; font.family: Theme.text; font.pixelSize: Theme.sizeSmall; wrapMode: Text.WordWrap; Layout.fillWidth: true }
             Courbe { Layout.fillWidth: true; Layout.fillHeight: true; valeurs: t.histo; maxi: t.maxi; teinte: t.teinte }
         }
     }
@@ -177,7 +177,7 @@ ApplicationWindow {
                                     width: 10; height: 10; radius: 5
                                     color: modelData.eveillee ? (modelData.nom.indexOf("RTX") >= 0 ? Theme.ember : Theme.mint) : Theme.faint
                                 }
-                                Text { text: modelData.nom; color: Theme.ink; font.family: Theme.text; font.pixelSize: Theme.sizeBody; Layout.fillWidth: true }
+                                Text { textFormat: Text.PlainText; text: modelData.nom; color: Theme.ink; font.family: Theme.text; font.pixelSize: Theme.sizeBody; Layout.fillWidth: true }
                                 Text {
                                     objectName: "detailCarte"
                                     color: Theme.dim; font.family: Theme.text; font.pixelSize: Theme.sizeSmall
@@ -219,7 +219,7 @@ ApplicationWindow {
                             model: d.capteurs ? d.capteurs.temperatures : []
                             RowLayout {
                                 Layout.fillWidth: true
-                                Text { text: modelData.nom; color: Theme.ink; font.family: Theme.text; font.pixelSize: Theme.sizeBody; Layout.fillWidth: true }
+                                Text { textFormat: Text.PlainText; text: modelData.nom; color: Theme.ink; font.family: Theme.text; font.pixelSize: Theme.sizeBody; Layout.fillWidth: true }
                                 Text { text: modelData.degres + " °C"; color: couleurChaleur(modelData.degres); font.family: Theme.display; font.pixelSize: Theme.sizeBody; font.features: ({ "tnum": 1 }) }
                             }
                         }
@@ -227,7 +227,7 @@ ApplicationWindow {
                             model: d.capteurs ? d.capteurs.ventilateurs : []
                             RowLayout {
                                 Layout.fillWidth: true
-                                Text { text: modelData.nom; color: Theme.ink; font.family: Theme.text; font.pixelSize: Theme.sizeBody; Layout.fillWidth: true }
+                                Text { textFormat: Text.PlainText; text: modelData.nom; color: Theme.ink; font.family: Theme.text; font.pixelSize: Theme.sizeBody; Layout.fillWidth: true }
                                 Text { text: modelData.trmin > 0 ? modelData.trmin + " tr/min" : "à l'arrêt"; color: Theme.dim; font.family: Theme.display; font.pixelSize: Theme.sizeBody; font.features: ({ "tnum": 1 }) }
                             }
                         }
@@ -283,8 +283,8 @@ ApplicationWindow {
                                 objectName: "ligneSmokyd"
                                 Layout.fillWidth: true
                                 spacing: Theme.space3
-                                Text { text: modelData.nom; color: Theme.ink; font.family: Theme.text; font.pixelSize: Theme.sizeBody; wrapMode: Text.WordWrap; Layout.fillWidth: true }
-                                Text { text: modelData.valeur; color: Theme.dim; font.family: Theme.display; font.pixelSize: Theme.sizeBody; font.features: ({ "tnum": 1 }); horizontalAlignment: Text.AlignRight }
+                                Text { textFormat: Text.PlainText; text: modelData.nom; color: Theme.ink; font.family: Theme.text; font.pixelSize: Theme.sizeBody; wrapMode: Text.WordWrap; Layout.fillWidth: true }
+                                Text { textFormat: Text.PlainText; text: modelData.valeur; color: Theme.dim; font.family: Theme.display; font.pixelSize: Theme.sizeBody; font.features: ({ "tnum": 1 }); horizontalAlignment: Text.AlignRight }
                             }
                         }
                         Text {
@@ -315,6 +315,7 @@ ApplicationWindow {
                                     font.family: Theme.text; font.pixelSize: Theme.sizeBody; font.weight: Font.DemiBold
                                 }
                                 Text {
+                                    textFormat: Text.PlainText
                                     Layout.fillWidth: true; wrapMode: Text.WordWrap
                                     visible: text !== ""
                                     text: d.smokyd ? d.smokyd.avis_message || "" : ""
@@ -361,7 +362,7 @@ ApplicationWindow {
                                 }
                                 RowLayout {
                                     anchors.fill: parent; anchors.leftMargin: 10
-                                    Text { objectName: "libelleLibre"; text: modelData.nom; color: Theme.ink; font.family: Theme.text; font.pixelSize: Theme.sizeBody; elide: Text.ElideRight; Layout.fillWidth: true }
+                                    Text { textFormat: Text.PlainText; objectName: "libelleLibre"; text: modelData.nom; color: Theme.ink; font.family: Theme.text; font.pixelSize: Theme.sizeBody; elide: Text.ElideRight; Layout.fillWidth: true }
                                     Text { text: chiffre(modelData.cpu, 1) + " %"; color: modelData.cpu >= 50 ? Theme.amber : Theme.dim; font.family: Theme.display; font.pixelSize: Theme.sizeBody; font.features: ({ "tnum": 1 }); Layout.preferredWidth: 110; horizontalAlignment: Text.AlignRight }
                                     Text { text: modelData.memoire >= 1073741824 ? go(modelData.memoire) : Math.round(modelData.memoire / 1048576) + " Mo"; color: Theme.dim; font.family: Theme.display; font.pixelSize: Theme.sizeBody; font.features: ({ "tnum": 1 }); Layout.preferredWidth: 90; horizontalAlignment: Text.AlignRight }
                                 }

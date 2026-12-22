@@ -411,7 +411,7 @@ ApplicationWindow {
             columnSpacing: 8; rowSpacing: 6
             Column {
                 Layout.fillWidth: true
-                Text { objectName: "libelleLibre"; width: parent.width; text: viewer.name; color: Theme.ink; font.family: Theme.text; font.weight: Font.DemiBold; font.pixelSize: Theme.sizeTitle; elide: Text.ElideMiddle }
+                Text { textFormat: Text.PlainText; objectName: "libelleLibre"; width: parent.width; text: viewer.name; color: Theme.ink; font.family: Theme.text; font.weight: Font.DemiBold; font.pixelSize: Theme.sizeTitle; elide: Text.ElideMiddle }
                 Text {
                     width: parent.width
                     text: (win.isPdf ? "Page " + pages.current + " / " + viewer.pageCount + " · " : (viewer.total > 1 ? (viewer.index + 1) + " / " + viewer.total + " · " : "")) + viewer.info

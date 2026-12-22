@@ -42,6 +42,7 @@ Button {
         FocusRing { control: cb; rayon: Theme.radiusMd }
     }
     contentItem: Text {
+        textFormat: Text.PlainText
         text: cb.armed ? cb.confirmText : cb.text
         color: cb.armed ? Theme.emberSoft : Theme.ink
         font.family: Theme.text; font.pixelSize: Theme.sizeBody

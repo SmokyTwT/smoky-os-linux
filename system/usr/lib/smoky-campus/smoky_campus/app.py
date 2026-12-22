@@ -191,7 +191,7 @@ class Backend(QObject):
                         "kind": kind, "url": url or mod.get("url", ""), "files": []}
                 for f in files:
                     local = store.local_path(cname, f.get("filename", "fichier"))
-                    item["files"].append({"name": f.get("filename", ""), "size": human_size(int(f.get("filesize") or 0)),
+                    item["files"].append({"name": store.sans_inversion(f.get("filename", "")), "size": human_size(int(f.get("filesize") or 0)),
                                           "url": f.get("fileurl", ""), "local": local.exists(), "path": str(local)})
                 items.append(item)
             if items or sec.get("summary"):
@@ -382,7 +382,7 @@ class Backend(QObject):
                 name = g.get("itemname") or ("Moyenne du cours" if g.get("itemtype") == "course" else "")
                 if not name:
                     continue
-                grade = g.get("gradeformatted") or "–"
+                grade = echeances._texte(g.get("gradeformatted")) or "–"      # Moodle y met parfois une icône HTML
                 out.append({"name": name, "grade": grade, "max": fmt_max(g.get("grademax")),
                             "total": g.get("itemtype") == "course"})
         return out
@@ -535,8 +535,10 @@ class Backend(QObject):
 
     @Slot(str)
     def openLink(self, url):
-        if url:
+        if url and QUrl(url).scheme() in ("https", "http"):      # jamais file:// ni une autre appli (texte de la Moodle)
             QDesktopServices.openUrl(QUrl(url))
+        elif url:
+            self.say("Lien refusé : ce n'est pas une page web")
 
     # ------------------------------------------------------------ SMOKY PLANNER
     def _planner(self):

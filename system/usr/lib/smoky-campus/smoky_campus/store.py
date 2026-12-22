@@ -32,8 +32,14 @@ def files_dir() -> Path:
     return Path(base) if base else Path.home() / "Documents" / "SMOKY Campus"
 
 
+def sans_inversion(name: str) -> str:
+    """Sans les caractères invisibles qui retournent le sens de lecture : « cours[U+202E]fdp.desktop » s'affichait
+    « courspotksed.pdf »."""
+    return re.sub("[\u200e\u200f\u202a-\u202e\u2066-\u2069]", "", name)
+
+
 def safe_name(name: str) -> str:
-    name = re.sub(r'[\\/:*?"<>|\x00-\x1f]+', " ", name)
+    name = re.sub(r'[\\/:*?"<>|\x00-\x1f]+', " ", sans_inversion(name))
     name = re.sub(r"\s+", " ", name).strip(" .")
     return (name or "fichier")[:120]
 

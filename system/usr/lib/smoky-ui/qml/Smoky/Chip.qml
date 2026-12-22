@@ -32,6 +32,7 @@ Button {
         FocusRing { control: chip; rayon: Theme.radiusMd }
     }
     contentItem: Text {
+        textFormat: Text.PlainText
         objectName: chip.libre ? "libelleLibre" : ""
         text: chip.text; color: Theme.ink
         font.family: Theme.text; font.pixelSize: Theme.sizeBody

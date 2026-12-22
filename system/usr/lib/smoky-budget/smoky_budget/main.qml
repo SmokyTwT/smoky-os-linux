@@ -303,7 +303,7 @@ ApplicationWindow {
                             RowLayout {
                                 Layout.fillWidth: true
                                 Rectangle { width: 8; height: 8; radius: 4; color: modelData.color }
-                                Text { text: modelData.name; color: win.ink; font.pixelSize: 14; Layout.fillWidth: true; elide: Text.ElideRight }
+                                Text { textFormat: Text.PlainText; text: modelData.name; color: win.ink; font.pixelSize: 14; Layout.fillWidth: true; elide: Text.ElideRight }
                                 Text {
                                     text: modelData.spentText + (modelData.budgetText ? " / " + modelData.budgetText : "")
                                     color: modelData.over ? win.ember : win.dim; font.pixelSize: 13
@@ -457,9 +457,9 @@ ApplicationWindow {
                                     Rectangle { width: 4; height: 28; radius: 2; color: modelData.transfer ? win.glacier : modelData.color }
                                     Column {
                                         Layout.fillWidth: true
-                                        Text { objectName: "libelleLibre"; width: parent.width; text: modelData.label + (modelData.fixed ? "  ·  fixe" : ""); color: win.ink; font.pixelSize: 14; elide: Text.ElideRight }
+                                        Text { textFormat: Text.PlainText; objectName: "libelleLibre"; width: parent.width; text: modelData.label + (modelData.fixed ? "  ·  fixe" : ""); color: win.ink; font.pixelSize: 14; elide: Text.ElideRight }
                                         // catégorie · compte, ou « compte → compte » : noms saisis, ils peuvent s'élider
-                                        Text { objectName: "libelleLibre"; width: parent.width; text: modelData.category; color: Theme.faint; font.pixelSize: 12; elide: Text.ElideRight }
+                                        Text { textFormat: Text.PlainText; objectName: "libelleLibre"; width: parent.width; text: modelData.category; color: Theme.faint; font.pixelSize: 12; elide: Text.ElideRight }
                                     }
                                     Text {
                                         text: modelData.amount
@@ -519,8 +519,8 @@ ApplicationWindow {
                             Rectangle { width: 4; height: 30; radius: 2; color: modelData.color }
                             Column {
                                 Layout.fillWidth: true
-                                Text { objectName: "libelleLibre"; width: parent.width; text: modelData.label; color: win.ink; font.pixelSize: 14; elide: Text.ElideRight }
-                                Text { objectName: "libelleLibre"; width: parent.width; text: "le " + modelData.day + " · " + modelData.category; color: Theme.faint; font.pixelSize: 12; elide: Text.ElideRight }
+                                Text { textFormat: Text.PlainText; objectName: "libelleLibre"; width: parent.width; text: modelData.label; color: win.ink; font.pixelSize: 14; elide: Text.ElideRight }
+                                Text { textFormat: Text.PlainText; objectName: "libelleLibre"; width: parent.width; text: "le " + modelData.day + " · " + modelData.category; color: Theme.faint; font.pixelSize: 12; elide: Text.ElideRight }
                             }
                             Text {
                                 text: recs.armed === modelData.id ? "Toucher encore pour arrêter" : modelData.amount
@@ -606,7 +606,7 @@ ApplicationWindow {
                         Layout.fillWidth: true
                         spacing: 12
                         Rectangle { width: 10; height: 10; radius: 5; color: modelData.color }
-                        Text { text: modelData.name; color: win.ink; font.pixelSize: 15; Layout.fillWidth: true }
+                        Text { textFormat: Text.PlainText; text: modelData.name; color: win.ink; font.pixelSize: 15; Layout.fillWidth: true }
                         Field {
                             Layout.preferredWidth: 140
                             text: modelData.value
@@ -684,6 +684,7 @@ ApplicationWindow {
                                         Layout.fillWidth: true
                                         spacing: 10
                                         Text {
+                                            textFormat: Text.PlainText
                                             objectName: "libelleLibre"
                                             text: compte.modelData.name
                                             color: win.ink; font.pixelSize: Theme.sizeTitle; font.weight: Font.DemiBold
@@ -912,6 +913,7 @@ ApplicationWindow {
                                 Layout.fillWidth: true
                                 spacing: 10
                                 Text {
+                                    textFormat: Text.PlainText
                                     objectName: "libelleLibre"
                                     text: carte.modelData.name
                                     color: win.ink; font.pixelSize: Theme.sizeTitle; font.weight: Font.DemiBold
@@ -1087,7 +1089,7 @@ ApplicationWindow {
                                 required property var modelData
                                 spacing: 6
                                 Rectangle { width: 10; height: 10; radius: 3; color: modelData.couleur }
-                                Text { text: modelData.nom; color: win.dim; font.pixelSize: Theme.sizeCaption }
+                                Text { textFormat: Text.PlainText; text: modelData.nom; color: win.dim; font.pixelSize: Theme.sizeCaption }
                             }
                         }
                         Item { Layout.fillWidth: true }
@@ -1135,6 +1137,7 @@ ApplicationWindow {
                                     color: index === 0 ? Theme.strokeStrong : Theme.stroke
                                 }
                                 Text {
+                                    textFormat: Text.PlainText
                                     width: zone.gouttiere - 10
                                     anchors.verticalCenter: parent.verticalCenter
                                     horizontalAlignment: Text.AlignRight
@@ -1322,6 +1325,7 @@ ApplicationWindow {
                                 Accessible.name: modelData.name + " : " + modelData.amount + ", " + modelData.percent
                                 Rectangle { width: 10; height: 10; radius: 5; color: modelData.color }
                                 Text {
+                                    textFormat: Text.PlainText
                                     text: modelData.name; color: win.ink; font.pixelSize: Theme.sizeBody
                                     Layout.fillWidth: true; elide: Text.ElideRight
                                 }
