@@ -41,8 +41,13 @@ pub fn read_attr(root: &Path, name: &str) -> Option<String> {
     read_trim(&attr_path(root, name)?)
 }
 
+/// Interrupteur du firmware : « 1 », « 0 », ou None si la valeur est absente, vide ou absurde (jamais « non »).
 pub fn read_flag(root: &Path, name: &str) -> Option<bool> {
-    read_attr(root, name).map(|v| v == "1")
+    match read_attr(root, name)?.as_str() {
+        "1" => Some(true),
+        "0" => Some(false),
+        _ => None,
+    }
 }
 
 pub fn write_attr(root: &Path, name: &str, value: &str) -> io::Result<()> {
@@ -386,33 +391,48 @@ pub fn fan_hwmon(root: &Path) -> Option<PathBuf> {
 /// Applique un préréglage de ventilateurs aux deux ventilateurs (CPU = pwm1, GPU = pwm2) pour ce mode.
 /// À refaire après chaque changement de profil d'énergie : le noyau remet alors la courbe d'usine.
 /// Retour arrière : préréglage « usine » (Helper → Ventilateurs → Usine, ou smokyctl ventilos usine).
+/// Un ventilateur refusé n'empêche pas de régler l'autre ; l'erreur est rendue quand même.
 pub fn apply_fans(root: &Path, preset: FanPreset, mode: Mode) -> io::Result<Vec<String>> {
     let h = fan_hwmon(root)
         .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "courbes de ventilateurs non gérées par ce noyau"))?;
     let mut log = Vec::new();
+    let mut erreur = None;
     for fan in [1u8, 2u8] {
-        let enable = h.join(format!("pwm{}_enable", fan));
-        if !enable.exists() {
+        if !h.join(format!("pwm{}_enable", fan)).exists() {
             continue;
         }
-        match preset.curve(mode) {
-            None => {
-                fs::write(&enable, "2")?; // 2 = courbe d'usine
-                log.push(format!("ventilateur {} : courbe d'usine", fan));
-            }
-            Some(points) => {
-                for (i, (t, pct)) in points.iter().enumerate() {
-                    let n = i + 1;
-                    fs::write(h.join(format!("pwm{}_auto_point{}_temp", fan, n)), t.to_string())?;
-                    let pwm = (*pct as u32 * 255 / 100).to_string();
-                    fs::write(h.join(format!("pwm{}_auto_point{}_pwm", fan, n)), pwm)?;
-                }
-                fs::write(&enable, "1")?; // 1 = courbe personnalisée active
-                log.push(format!("ventilateur {} : courbe {} ({})", fan, preset.name(), mode.name()));
-            }
+        match regler_ventilateur(&h, fan, preset, mode) {
+            Ok(l) => log.push(l),
+            Err(e) => erreur = erreur.or(Some(io::Error::new(e.kind(), format!("ventilateur {} : {}", fan, e)))),
         }
     }
-    Ok(log)
+    erreur.map_or(Ok(log), Err)
+}
+
+fn regler_ventilateur(h: &Path, fan: u8, preset: FanPreset, mode: Mode) -> io::Result<String> {
+    let enable = h.join(format!("pwm{}_enable", fan));
+    let Some(points) = preset.curve(mode) else {
+        fs::write(&enable, "2")?; // 2 = courbe d'usine
+        return Ok(format!("ventilateur {} : courbe d'usine", fan));
+    };
+    for (i, (t, pct)) in points.iter().enumerate() {
+        let n = i + 1;
+        fs::write(h.join(format!("pwm{}_auto_point{}_temp", fan, n)), t.to_string())?;
+        let pwm = (*pct as u32 * 255 / 100).to_string();
+        fs::write(h.join(format!("pwm{}_auto_point{}_pwm", fan, n)), pwm)?;
+    }
+    fs::write(&enable, "1")?; // 1 = courbe personnalisée active
+    Ok(format!("ventilateur {} : courbe {} ({})", fan, preset.name(), mode.name()))
+}
+
+/// La courbe SMOKY voulue a-t-elle été coupée ? Le noyau (asus-wmi, `throttle_thermal_policy_write`) la désactive à
+/// chaque changement de profil, même décidé ailleurs (Fn+F5, curseur d'énergie de KDE, tuned) : `pwmN_enable` se relit
+/// alors à 2 (lecture en mémoire du noyau, aucun appel au firmware). « usine » : rien à remettre.
+pub fn courbe_perdue(root: &Path, preset: FanPreset) -> bool {
+    preset != FanPreset::Usine
+        && fan_hwmon(root).is_some_and(|h| {
+            [1u8, 2u8].iter().any(|f| read_trim(&h.join(format!("pwm{}_enable", f))).is_some_and(|v| v != "1"))
+        })
 }
 
 #[cfg(test)]
@@ -607,6 +627,31 @@ mod tests {
         assert_eq!(f.get("sys/class/hwmon/hwmon6/pwm1_auto_point3_temp"), "55");
         apply_fans(&f.0, FanPreset::Usine, Mode::Secteur).unwrap();
         assert_eq!(f.get("sys/class/hwmon/hwmon6/pwm2_enable"), "2");
+    }
+
+    #[test]
+    fn courbe_perdue_seulement_si_smoky_en_veut_une() {
+        let f = Fake::new("fans-perdue");
+        assert!(!courbe_perdue(&f.0, FanPreset::Auto)); // noyau sans courbes
+        f.put("sys/class/hwmon/hwmon6/name", "asus_custom_fan_curve");
+        f.put("sys/class/hwmon/hwmon6/pwm1_enable", "2");
+        assert!(courbe_perdue(&f.0, FanPreset::Auto));
+        assert!(!courbe_perdue(&f.0, FanPreset::Usine));
+        apply_fans(&f.0, FanPreset::Auto, Mode::Secteur).unwrap(); // un seul ventilateur : l'absent ne compte pas
+        assert!(!courbe_perdue(&f.0, FanPreset::Auto));
+    }
+
+    #[test]
+    fn interrupteur_vide_ou_absurde_inconnu() {
+        let f = Fake::new("flag");
+        for (v, attendu) in [("1", Some(true)), ("0", Some(false)), ("", None), ("255", None), ("-19", None)] {
+            f.armoury("egpu_connected", v);
+            assert_eq!(read_flag(&f.0, "egpu_connected"), attendu, "{:?}", v);
+        }
+        // au démarrage : une lecture vide ne fait pas quitter le XG Mobile
+        f.armoury("egpu_enable", "1");
+        f.armoury("egpu_connected", "");
+        assert_eq!(boot_sanity(&f.0), None);
     }
 
     #[test]

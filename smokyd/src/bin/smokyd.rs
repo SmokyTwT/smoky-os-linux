@@ -20,32 +20,65 @@ use std::io::Write;
 use std::os::unix::fs::PermissionsExt;
 use std::os::unix::net::UnixListener;
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::process::{Command, Output, Stdio};
 use std::sync::{Arc, Mutex};
 use std::thread::sleep;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 fn log(msg: &str) {
-    eprintln!("{}", msg); // journalctl -u smokyd
+    // journalctl -u smokyd. Jamais `eprintln!` : il panique si le journal est fermé (systemd-journald arrêté).
+    let _ = writeln!(std::io::stderr(), "{}", msg);
+}
+
+/// Temps maximal d'un outil externe (profil d'énergie, nvidia-smi, Plymouth) : bloqué, il figeait toute la boucle
+/// (plus de changement de mode, de ventilateurs ni de PL1).
+const DELAI_OUTIL: Duration = Duration::from_secs(10);
+
+/// Lance un outil et attend sa fin, au plus `DELAI_OUTIL` ; ensuite il est tué. Un outil bloqué dans le noyau ne meurt
+/// pas tout de suite : on ne l'attend pas davantage.
+fn sortie(cmd: &str, args: &[&str]) -> std::io::Result<Output> {
+    let mut fils = Command::new(cmd)
+        .args(args)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()?;
+    let fin = Instant::now() + DELAI_OUTIL;
+    let mut pas = Duration::from_millis(5);
+    while fils.try_wait()?.is_none() {
+        if Instant::now() >= fin {
+            let _ = fils.kill();
+            sleep(Duration::from_millis(100));
+            let _ = fils.try_wait();
+            return Err(std::io::Error::new(std::io::ErrorKind::TimedOut,
+                                           format!("sans réponse en {} s, arrêté", DELAI_OUTIL.as_secs())));
+        }
+        sleep(pas);
+        pas = (pas * 2).min(Duration::from_millis(100));
+    }
+    fils.wait_with_output()
 }
 
 fn run(cmd: &str, args: &[&str]) -> bool {
-    match Command::new(cmd).args(args).output() {
+    match sortie(cmd, args) {
         Ok(o) if o.status.success() => true,
         Ok(o) => {
             log(&format!("{} {} : échec ({})", cmd, args.join(" "), String::from_utf8_lossy(&o.stderr).trim()));
             false
         }
-        Err(_) => false,
+        Err(e) => {
+            if e.kind() != std::io::ErrorKind::NotFound {
+                log(&format!("{} {} : {}", cmd, args.join(" "), e));
+            }
+            false
+        }
     }
 }
 
 /// Limites de la RTX 3050 Ti (nvidia-smi : la réveille une seconde si elle dormait).
 fn limites_rtx(id: &str) -> Option<smokyd::gpu::Limites> {
-    let o = Command::new("nvidia-smi")
-        .args(["-i", id, "--query-gpu=power.default_limit,power.max_limit,enforced.power.limit",
-               "--format=csv,noheader,nounits"])
-        .output()
+    let o = sortie("nvidia-smi", &["-i", id, "--query-gpu=power.default_limit,power.max_limit,enforced.power.limit",
+                                   "--format=csv,noheader,nounits"])
         .ok()
         .filter(|o| o.status.success())?;
     smokyd::gpu::lire_limites(&String::from_utf8_lossy(&o.stdout))
@@ -68,10 +101,10 @@ fn regler_rtx(slot: &str, mode: Mode, actif: bool, relevee: bool) -> Reglage {
     let Some(w) = smokyd::gpu::cible(mode, actif, l) else {
         return Reglage::Fait(l.actuelle > l.defaut + 0.5);
     };
-    let o = match Command::new("nvidia-smi").args(["-i", &id, "-pl", &format!("{:.0}", w)]).output() {
+    let o = match sortie("nvidia-smi", &["-i", &id, "-pl", &format!("{:.0}", w)]) {
         Ok(o) => o,
         Err(e) => {
-            log(&format!("RTX 3050 Ti : nvidia-smi introuvable : {}", e));
+            log(&format!("RTX 3050 Ti : nvidia-smi : {}", e));
             return Reglage::Fait(relevee);
         }
     };
@@ -105,13 +138,18 @@ fn apply_profile(mode: Mode) {
     }
 }
 
-fn apply_fans(root: &Path, preset: FanPreset, mode: Mode) {
-    match asus::apply_fans(root, preset, mode) {
-        Ok(lines) => lines.iter().for_each(|l| log(l)),
-        // noyau sans courbes de ventilateurs : la courbe d'usine reste, rien à signaler
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
-        Err(e) => log(&format!("ventilateurs : {}", e)),
+/// Règle les ventilateurs ; renvoie faux s'il faut réessayer au prochain relevé. `muet` : déjà dit au relevé d'avant.
+fn apply_fans(root: &Path, preset: FanPreset, mode: Mode, muet: bool) -> bool {
+    let r = asus::apply_fans(root, preset, mode);
+    if !muet {
+        match &r {
+            Ok(lines) => lines.iter().for_each(|l| log(l)),
+            // noyau sans courbes de ventilateurs : la courbe d'usine reste, rien à signaler
+            Err(_) if asus::fan_hwmon(root).is_none() => {}
+            Err(e) => log(&format!("ventilateurs : {} ; nouvel essai à chaque relevé", e)),
+        }
     }
+    r.is_ok() || asus::fan_hwmon(root).is_none()
 }
 
 fn settings_path() -> PathBuf {
@@ -309,7 +347,8 @@ fn handle(cmd: &str, root: &Path, shared: &Mutex<Shared>, wake: &Reveil) -> Stri
     };
 
     if let Err(e) = g.settings.save(&path) {
-        log(&format!("enregistrement de {} impossible : {}", path.display(), e));
+        log(&format!("commande : {} ; enregistrement de {} impossible : {}", cmd.trim(), path.display(), e));
+        return format!("err choix non enregistré, il sera perdu au redémarrage : {}", e);
     }
     log(&format!("commande : {} → {}", cmd.trim(), reply));
     reply
@@ -445,6 +484,9 @@ fn main() {
 
     let mut last_mode: Option<Mode> = None;
     let mut last_fans: Option<FanPreset> = None;
+    // Ventilateurs : dernier réglage refusé, et courbe déjà trouvée coupée au relevé d'avant (dit une seule fois)
+    let mut fans_echec = false;
+    let mut fans_perdue_prec = false;
     let mut last_hint = Hint::Rien;
     let mut charge_warned = false;
     let t_depart = Instant::now();
@@ -452,7 +494,7 @@ fn main() {
     // comme le réglage lui-même). On la rend une seule fois en quittant un mode réglé ; les modes « usine »
     // ne réaffirment rien (le micrologiciel peut avoir sa propre valeur sur batterie : on n'y touche pas).
     let avant_path = dir.join("pl1_avant");
-    let mut pl1_avant: Option<u32> = fs::read_to_string(&avant_path).ok().and_then(|t| t.trim().parse().ok());
+    let mut pl1_avant: Option<u32> = fs::read_to_string(&avant_path).ok().and_then(|t| t.trim().parse().ok()).filter(|w| *w > 0);
     let mut pl1_echec_signale = false;
     let mut rapl_prec: Option<(u64, f64)> = None;
     // RTX 3050 Ti : limite relevée par SMOKY (gardée dans /run comme la PL1 : rendue après un redémarrage de smokyd)
@@ -465,6 +507,7 @@ fn main() {
     let refus_path = dir.join("rtx_refusee");
     let mut rtx_refusee = refus_path.exists();
     let mut ac_prec: Option<bool> = None;
+    let (mut suivi_ac, mut suivi_xg, mut suivi_egpu) = (Suivi::default(), Suivi::default(), Suivi::default());
     let mut beast_relache = false;
     // Le niveau choisi dans Helper est rendu quand la LED apparaît (au démarrage sur le Z13, où elle ne part jamais).
     // None : premier relevé de ce smokyd.
@@ -472,6 +515,11 @@ fn main() {
 
     loop {
         let mut snap = sys.snapshot();
+        // Une lecture ratée n'est pas un débranchement : la dernière valeur connue tient quelques relevés.
+        let ac = suivi_ac.suivre(snap.ac_lu);
+        snap.on_ac = ac.unwrap_or(snap.on_ac);
+        snap.egpu_connected = suivi_xg.suivre(snap.egpu_connected);
+        snap.egpu_enabled = suivi_egpu.suivre(snap.egpu_enabled);
         // Puissance du processeur entre ce relevé et le précédent (RAPL, lisible par root seulement)
         let t = t_depart.elapsed().as_secs_f64();
         if let Some(uj) = snap.cpu_energy_uj {
@@ -483,7 +531,7 @@ fn main() {
         // v1.12 : un BEAST choisi ne suit pas sur batterie (mesuré : 24 %, 28 W, ≈ 31 min restantes, PL1 60 W).
         {
             let mut g = shared.lock().unwrap();
-            if conf.apply_profiles && !once && smokyd::relacher_beast(g.settings.profile, &snap, ac_prec) {
+            if conf.apply_profiles && !once && ac.is_some() && smokyd::relacher_beast(g.settings.profile, &snap, ac_prec) {
                 g.settings.profile = None;
                 if let Err(e) = g.settings.save(&settings_path()) {
                     log(&format!("enregistrement de {} impossible : {}", settings_path().display(), e));
@@ -496,7 +544,7 @@ fn main() {
                 beast_relache = false; // rebranché, ou un mode choisi ensuite : l'avis n'a plus lieu d'être
             }
         }
-        ac_prec = Some(snap.on_ac);
+        ac_prec = ac.or(ac_prec);
         let settings = shared.lock().unwrap().settings.clone();
         let mode = settings.profile.unwrap_or_else(|| decide(&snap));
         let forced = settings.profile.is_some();
@@ -527,9 +575,22 @@ fn main() {
                 if mode_changed {
                     sleep(Duration::from_millis(500));
                 }
-                apply_fans(&root, settings.fans, mode);
+                fans_echec = !apply_fans(&root, settings.fans, mode, false);
             }
             last_fans = Some(settings.fans);
+        } else if !once {
+            // Courbe coupée par un changement de profil venu d'ailleurs, pilote arrivé après smokyd ou écriture refusée :
+            // remise au relevé suivant, sous le verrou pour ne pas croiser une commande « ventilos ».
+            let g = shared.lock().unwrap();
+            let perdue = asus::courbe_perdue(&root, g.settings.fans);
+            if perdue || fans_echec {
+                let muet = fans_echec || fans_perdue_prec;
+                if !muet {
+                    log("ventilateurs : courbe d'usine trouvée (profil d'énergie changé hors de SMOKY ?), courbe SMOKY remise");
+                }
+                fans_echec = !apply_fans(&root, g.settings.fans, mode, muet);
+            }
+            fans_perdue_prec = perdue;
         }
         if h != last_hint {
             if h != Hint::Rien {

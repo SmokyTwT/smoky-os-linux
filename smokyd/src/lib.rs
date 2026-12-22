@@ -109,6 +109,9 @@ pub struct Battery {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Snapshot {
     pub on_ac: bool,
+    /// Même chose, mais None quand la prise est illisible (fichier vide, lecture refusée) : `on_ac` vaut alors faux
+    /// sans que ce soit une mesure.
+    pub ac_lu: Option<bool>,
     pub battery: Option<Battery>,
     /// XG Mobile physiquement branché et verrouillé (attribut egpu_connected).
     pub egpu_connected: Option<bool>,
@@ -133,7 +136,8 @@ const RAPL_PL1: &str = "sys/class/powercap/intel-rapl:0/constraint_0_power_limit
 /// Limite longue (PL1) actuelle du processeur, en W.
 pub fn rapl_pl1(root: &Path) -> Option<u32> {
     let uw: f64 = fs::read_to_string(root.join(RAPL_PL1)).ok()?.trim().parse().ok()?;
-    Some((uw / 1e6).round() as u32)
+    // 0 W n'est pas une limite : gardée comme « valeur d'avant SMOKY », elle serait rendue telle quelle ensuite
+    Some((uw / 1e6).round() as u32).filter(|w| *w > 0)
 }
 
 /// Règle la limite longue (PL1). Réservé à root ; autorisé sous « lockdown=integrity » (pilote du noyau,
@@ -204,13 +208,16 @@ impl Sys {
     pub fn snapshot(&self) -> Snapshot {
         let mut s = Snapshot::default();
         let mut mains_online = false;
+        let mut mains_illisible = false;
 
         for ps in self.list("sys/class/power_supply") {
             let kind = self.read(&ps.join("type")).unwrap_or_default();
             match kind.as_str() {
                 "Mains" => {
-                    if self.read(&ps.join("online")).as_deref() == Some("1") {
-                        mains_online = true;
+                    match self.read(&ps.join("online")).as_deref() {
+                        Some("1") => mains_online = true,
+                        Some("0") => {}
+                        _ => mains_illisible = true,
                     }
                 }
                 "Battery" if s.battery.is_none() => s.battery = Some(self.battery(&ps)),
@@ -226,6 +233,7 @@ impl Sys {
             .map(|b| b.status != "Discharging" && b.status != "Unknown")
             .unwrap_or(false);
         s.on_ac = mains_online || charging;
+        s.ac_lu = (s.on_ac || !mains_illisible).then_some(s.on_ac);
 
         s.egpu_connected = self.asus_flag("egpu_connected");
         s.egpu_enabled = self.asus_flag("egpu_enable");
@@ -282,6 +290,31 @@ impl Sys {
             _ => None,
         };
         Battery { percent, status, watts, minutes_left }
+    }
+}
+
+/// Relevés illisibles de suite pendant lesquels la dernière valeur connue est gardée.
+pub const TENUE_RELEVES: u8 = 3;
+
+/// Dernière valeur connue d'un fichier du noyau. Une lecture ratée (contrôleur occupé, réveil, XG Mobile débranché en
+/// pleine lecture) ne vaut pas « non » : sans cela, une seule lecture vide passait pour un chargeur ou un XG Mobile
+/// débranché, faisait basculer le mode et effaçait un BEAST choisi. Bornée : au-delà, la valeur redevient inconnue.
+#[derive(Default)]
+pub struct Suivi {
+    derniere: Option<bool>,
+    rates: u8,
+}
+
+impl Suivi {
+    pub fn suivre(&mut self, lue: Option<bool>) -> Option<bool> {
+        if lue.is_some() {
+            *self = Suivi { derniere: lue, rates: 0 };
+        } else if self.rates < TENUE_RELEVES {
+            self.rates += 1;
+        } else {
+            self.derniere = None;
+        }
+        self.derniere
     }
 }
 
@@ -508,10 +541,13 @@ impl Reveil {
     }
 }
 
-/// Écrit un fichier de façon atomique (fichier temporaire puis renommage).
+/// Écrit un fichier de façon atomique (fichier temporaire, mis sur le disque, puis renommage). Sans `sync_all`, btrfs
+/// peut enregistrer le renommage avant le contenu : une coupure laisse un fichier vide. Sans effet dans /run (tmpfs).
 pub fn write_atomic(path: &Path, content: &str) -> std::io::Result<()> {
     let tmp = path.with_extension("tmp");
-    fs::write(&tmp, content)?;
+    let mut f = fs::File::create(&tmp)?;
+    std::io::Write::write_all(&mut f, content.as_bytes())?;
+    f.sync_all()?;
     fs::rename(&tmp, path)
 }
 
@@ -780,6 +816,34 @@ mod tests {
         let t = Instant::now();
         assert!(!r.attendre(Duration::from_millis(150)));
         assert!(t.elapsed() >= Duration::from_millis(150));
+    }
+
+    #[test]
+    fn suivi_garde_la_derniere_valeur_puis_l_oublie() {
+        let mut s = Suivi::default();
+        assert_eq!(s.suivre(None), None); // jamais lue : inconnue
+        assert_eq!(s.suivre(Some(true)), Some(true));
+        for _ in 0..TENUE_RELEVES {
+            assert_eq!(s.suivre(None), Some(true));
+        }
+        assert_eq!(s.suivre(None), None);
+        assert_eq!(s.suivre(Some(false)), Some(false)); // une vraie lecture compte tout de suite
+        assert_eq!(s.suivre(None), Some(false));
+        assert_eq!(s.suivre(Some(true)), Some(true));
+    }
+
+    #[test]
+    fn prise_illisible_n_est_pas_un_debranchement() {
+        let f = FakeSys::new("ac-illisible");
+        f.z13_on_battery();
+        assert_eq!(f.sys().snapshot().ac_lu, Some(false));
+        for v in ["", "-1", "oui"] {
+            f.put("sys/class/power_supply/AC0/online", v);
+            let s = f.sys().snapshot();
+            assert_eq!((s.ac_lu, s.on_ac), (None, false), "{:?}", v);
+        }
+        f.put("sys/class/power_supply/BAT0/status", "Charging"); // la batterie se charge : le chargeur est là
+        assert_eq!(f.sys().snapshot().ac_lu, Some(true));
     }
 
     #[test]

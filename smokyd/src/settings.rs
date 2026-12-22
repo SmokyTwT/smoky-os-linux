@@ -4,7 +4,7 @@
 use crate::asus::{FanPreset, GpuMode};
 use crate::Mode;
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 pub const SETTINGS_FILE: &str = "/etc/smoky/helper.conf";
 
@@ -26,6 +26,20 @@ impl Default for Settings {
     fn default() -> Self {
         Settings { profile: None, gpu: None, charge: None, fans: FanPreset::Auto, clavier: None }
     }
+}
+
+/// Le texte contient-il au moins un de nos réglages ? (Non : fichier vidé, rempli de zéros ou d'un autre format.)
+fn reconnu(text: &str) -> bool {
+    text.lines()
+        .filter_map(|l| l.split_once('='))
+        .any(|(k, _)| matches!(k.trim(), "profile" | "gpu" | "charge" | "fans" | "clavier"))
+}
+
+/// « helper.conf » → « helper.conf.bak »
+fn a_cote(path: &Path, suffixe: &str) -> PathBuf {
+    let mut p = path.as_os_str().to_owned();
+    p.push(suffixe);
+    PathBuf::from(p)
 }
 
 impl Settings {
@@ -62,15 +76,38 @@ profile={}\ngpu={}\ncharge={}\nfans={}\nclavier={}\n",
         )
     }
 
+    /// Fichier absent (jamais écrit, ou effacé exprès) : valeurs par défaut. Vidé, abîmé ou illisible : la copie
+    /// `.bak` de l'enregistrement précédent. Un octet abîmé ne fait perdre que sa ligne.
     pub fn load(path: &Path) -> Settings {
-        fs::read_to_string(path).map(|t| Settings::parse(&t)).unwrap_or_default()
+        let texte = |p: &Path| fs::read(p).map(|o| String::from_utf8_lossy(&o).into_owned());
+        let t = match texte(path) {
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Settings::default(),
+            lu => lu.unwrap_or_default(),
+        };
+        if reconnu(&t) {
+            return Settings::parse(&t);
+        }
+        Settings::parse(&texte(&a_cote(path, ".bak")).unwrap_or_default())
     }
 
+    /// Écriture atomique ; l'enregistrement précédent est gardé en `.bak`, un contenu qu'on ne sait pas lire (autre
+    /// version, fichier abîmé) en `.illisible`. Une copie impossible n'empêche pas d'enregistrer.
     pub fn save(&self, path: &Path) -> std::io::Result<()> {
         if let Some(dir) = path.parent() {
             fs::create_dir_all(dir)?;
         }
-        crate::write_atomic(path, &self.to_text())
+        let nouveau = self.to_text();
+        let ancien = fs::read(path).unwrap_or_default();
+        if ancien == nouveau.as_bytes() {
+            return Ok(());
+        }
+        let t = String::from_utf8_lossy(&ancien);
+        if reconnu(&t) {
+            let _ = crate::write_atomic(&a_cote(path, ".bak"), &t);
+        } else if ancien.iter().any(|b| *b != 0 && !b.is_ascii_whitespace()) {
+            let _ = fs::write(a_cote(path, ".illisible"), &ancien);
+        }
+        crate::write_atomic(path, &nouveau)
     }
 }
 
@@ -89,6 +126,37 @@ mod tests {
         };
         assert_eq!(Settings::parse(&s.to_text()), s);
         assert_eq!(Settings::parse(&Settings::default().to_text()), Settings::default());
+    }
+
+    #[test]
+    fn fichier_abime_repris_de_la_copie_jamais_ecrase_sans_copie() {
+        let d = std::env::temp_dir().join(format!("smoky-reglages-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&d);
+        let f = d.join("helper.conf");
+        assert_eq!(Settings::load(&f), Settings::default()); // jamais écrit
+        let a = Settings { charge: Some(60), ..Default::default() };
+        let b = Settings { charge: Some(60), fans: FanPreset::Perf, ..Default::default() };
+        a.save(&f).unwrap();
+        b.save(&f).unwrap();
+        b.save(&f).unwrap(); // inchangé : la copie reste celle d'avant
+        assert_eq!(Settings::load(&f), b);
+        assert_eq!(Settings::load(&d.join("helper.conf.bak")), a);
+        fs::write(&f, "").unwrap();
+        assert_eq!(Settings::load(&f), a);
+        a.save(&f).unwrap(); // le fichier vide ne remplace pas la bonne copie
+        assert_eq!(Settings::load(&d.join("helper.conf.bak")), a);
+        // coupé au milieu : ce qui reste est lu ; format inconnu : mis de côté avant d'être remplacé
+        fs::write(&f, "profile=auto\ngpu=eco\ncharge=6").unwrap();
+        assert_eq!(Settings::load(&f), Settings { gpu: Some(GpuMode::Eco), ..Default::default() });
+        fs::write(&f, "{\"charge\": 60}").unwrap();
+        b.save(&f).unwrap();
+        assert_eq!(fs::read_to_string(d.join("helper.conf.illisible")).unwrap(), "{\"charge\": 60}");
+        // un octet abîmé : seule sa ligne est perdue
+        fs::write(&f, b"# \xff\xfe\ncharge=80\n").unwrap();
+        assert_eq!(Settings::load(&f).charge, Some(80));
+        fs::remove_file(&f).unwrap(); // effacé exprès : retour aux valeurs par défaut
+        assert_eq!(Settings::load(&f), Settings::default());
+        let _ = fs::remove_dir_all(&d);
     }
 
     #[test]
