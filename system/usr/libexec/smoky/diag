@@ -481,6 +481,17 @@ PY
     | grep -v '^-- ' | tail -15 | cut -c1-170
   timeout 10 journalctl -b --no-pager -o short-monotonic -t smoky-lecteur-sd 2>/dev/null | grep -v '^-- ' | tail -6
 
+  rubrique "Veille (s2idle) : part de vraie veille matérielle"
+  echo "mode de veille : $(cat /sys/power/mem_sleep 2>/dev/null)"
+  st=/sys/power/suspend_stats
+  if [ -r "$st/success" ]; then
+    echo "réussies : $(cat $st/success 2>/dev/null)  échouées : $(cat $st/fail 2>/dev/null) (dernière erreur : $(cat $st/last_failed_errno 2>/dev/null))"
+    echo "veille matérielle depuis le démarrage : $(( $(cat $st/total_hw_sleep 2>/dev/null || echo 0) / 1000000 )) s ; dernière : $(( $(cat $st/last_hw_sleep 2>/dev/null || echo 0) / 1000000 )) s"
+  fi
+  echo "-- chaque veille (crochet smoky-veille, 7 derniers jours) --"
+  timeout 10 journalctl --since -7d --no-pager -o short -t smoky-veille 2>/dev/null | grep -v '^-- ' | tail -15 \
+    | sed -E "s/ $(hostname -s 2>/dev/null) / /" | cut -c1-200
+
   rubrique "Erreurs depuis le démarrage (30 dernières)"
   cmd 20 journalctl -b -p err --no-pager -o short-monotonic | tail -30 | sed -E "s/^(\[[^]]*\]) $(hostname -s 2>/dev/null) /\1 /"
 }

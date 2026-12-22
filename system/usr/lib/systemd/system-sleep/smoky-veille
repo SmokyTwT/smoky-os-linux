@@ -1,0 +1,56 @@
+#!/bin/sh
+# SMOKY OS : mesure de chaque veille (v1.13). Lecture seule : rien n'est réglé ici.
+# Mesuré sur le Z13 (21-22 déc., `veille-nuit.txt`) : 19 h de veille s2idle, mais seulement 2,07 h de vraie veille
+# matérielle (S0ix, /sys/power/suspend_stats/total_hw_sleep) ; la veille faite en SILENT l'était à 100 %
+# (2 551,6 s sur 2 552 s), les deux faites en BEAST à 7 % : la batterie est passée de 24 % à 10 %.
+# Ce crochet note, pour chaque veille, sa durée, la part passée en veille matérielle, le mode SMOKY et la prise,
+# pour savoir quel réglage empêche la veille profonde avant d'y toucher.
+#   avant la veille : heure, compteur total_hw_sleep (µs), mode et secteur (état de smokyd) dans /run/smoky/veille
+#   au réveil       : une ligne dans le journal (journalctl -t smoky-veille), lue par le diag (rubrique « Veille »)
+SYS="${SMOKY_SYS:-/sys}"
+NOTE="${SMOKY_VEILLE_NOTE:-/run/smoky/veille}"
+ETAT="${SMOKY_ETAT:-/run/smoky/state.json}"
+log() { echo "$*" | systemd-cat -t smoky-veille 2>/dev/null || echo "$*"; }
+maintenant() { if [ -n "$SMOKY_HORLOGE" ]; then cat "$SMOKY_HORLOGE"; else date +%s; fi; }
+compteur() {   # µs passées en veille matérielle depuis le démarrage (absent : -)
+  v=$(cat "$SYS/power/suspend_stats/total_hw_sleep" 2>/dev/null)
+  case "$v" in ''|*[!0-9]*) echo - ;; *) echo "$v" ;; esac
+}
+nombre() { case "$1" in ''|*[!0-9]*) return 1 ;; *) return 0 ;; esac; }
+
+[ "$2" = "suspend" ] || [ -z "$2" ] || exit 0   # hibernation : bloquée par Secure Boot (lockdown), rien à mesurer
+
+case "$1" in
+  pre)
+    mode=$(sed -n 's/.*"mode":"\([A-Z]*\)".*/\1/p' "$ETAT" 2>/dev/null)
+    case "$(cat "$ETAT" 2>/dev/null)" in
+      *'"on_ac":true'*) prise=secteur ;;
+      *'"on_ac":false'*) prise=batterie ;;
+      *) prise=? ;;
+    esac
+    mkdir -p "$(dirname "$NOTE")" 2>/dev/null
+    echo "$(maintenant) $(compteur) ${mode:-?} $prise" > "$NOTE" 2>/dev/null
+    ;;
+  post)
+    [ -r "$NOTE" ] || exit 0
+    read -r t0 h0 mode prise < "$NOTE"
+    rm -f "$NOTE"
+    t1=$(maintenant); h1=$(compteur)
+    nombre "$t0" && nombre "$t1" || exit 0
+    duree=$((t1 - t0))
+    [ "$duree" -gt 0 ] || exit 0
+    if nombre "$h0" && nombre "$h1" && [ "$h1" -ge "$h0" ]; then
+      hw=$(( (h1 - h0) / 1000000 ))
+      [ "$hw" -le "$duree" ] || hw=$duree
+      part=$(( hw * 100 / duree ))
+      ligne="veille de $((duree / 60)) min ($duree s), mode $mode, sur $prise : $part % en veille matérielle (S0ix, $hw s)"
+      if [ "$duree" -ge 600 ] && [ "$part" -lt 80 ]; then
+        ligne="$ligne ; FAIBLE : la batterie se vide pendant cette veille"
+      fi
+    else
+      ligne="veille de $((duree / 60)) min ($duree s), mode $mode, sur $prise : veille matérielle illisible"
+    fi
+    log "$ligne"
+    ;;
+esac
+exit 0

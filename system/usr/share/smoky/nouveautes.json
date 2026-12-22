@@ -1,5 +1,11 @@
 [
   {
+    "version": "1.13",
+    "points": [
+      "Chaque mise en veille est mesurée : durée, part de vraie veille matérielle, mode SMOKY. Le rapport de diagnostic les montre (rubrique « Veille »)."
+    ]
+  },
+  {
     "version": "1.12",
     "points": [
       "BEAST ne suit plus sur batterie : au débranchement du chargeur (ou au démarrage sur batterie), SMOKY repasse en automatique (SILENT) et te prévient.",

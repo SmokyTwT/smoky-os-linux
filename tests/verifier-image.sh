@@ -351,9 +351,10 @@ rm -rf "$tmp"
 # Veille : lecteur microSD remis en marche au réveil (faux /sys)
 tmp=$(mktemp -d)
 if [[ -d /tests/veille ]]; then
-  if (cd "$tmp" && SMOKY_SD_HOOK=/usr/lib/systemd/system-sleep/smoky-lecteur-sd PYTHONDONTWRITEBYTECODE=1 \
+  if (cd "$tmp" && SMOKY_SD_HOOK=/usr/lib/systemd/system-sleep/smoky-lecteur-sd \
+        SMOKY_VEILLE_HOOK=/usr/lib/systemd/system-sleep/smoky-veille PYTHONDONTWRITEBYTECODE=1 \
         timeout 60 python3 -m unittest discover -s /tests/veille) >"$tmp/log" 2>&1; then
-    ok "lecteur microSD au réveil : $(grep -o 'Ran [0-9]* tests' "$tmp/log")"
+    ok "veille (lecteur microSD, mesure S0ix) : $(grep -o 'Ran [0-9]* tests' "$tmp/log")"
   else
     ko "lecteur microSD au réveil : tests"; tail -20 "$tmp/log"
   fi
@@ -511,6 +512,7 @@ check "v1.09 : Ounce2NX (AppImage officielle épinglée, entrée de menu, icône
 check "v1.10 : carte au repos réinterrogée au plus toutes les 30 s (elle peut se rendormir)" grep -q "max_age_repos=30" /usr/libexec/smoky/stats
 check "v1.11 : smokyd relit la limite de la RTX et note le refus du pilote (diag)" bash -c 'grep -aq "rtx_refusee" /usr/bin/smokyd && grep -aq "not supported" /usr/bin/smokyd && grep -q "rtx_refusee" /usr/libexec/smoky/diag'
 check "v1.12 : BEAST choisi relâché sur batterie (smokyd) et annoncé (smoky_notify)" bash -c 'grep -aq "beast_released" /usr/bin/smokyd && grep -q "def avis_beast_relache" /usr/libexec/smoky-helper/smoky_notify.py'
+check "v1.13 : chaque veille mesurée (part S0ix, mode SMOKY) et montrée par le diag" bash -c 'test -x /usr/lib/systemd/system-sleep/smoky-veille && grep -q "smoky-veille" /usr/libexec/smoky/diag'
 # Informations (ne bloquent pas) : l'unité de bootupd existe-t-elle dans la base, et qui signe le shim de l'image ?
 echo "  info  bootloader-update.service dans la base : $([ -e /usr/lib/systemd/system/bootloader-update.service ] && echo oui || echo 'non (drop-in sans effet)')"
 SMOKY_EFIVARS=/nulle-part /usr/libexec/smoky/unites-connues etat 2>/dev/null | grep "^shim de l'image" | sed 's/^/  info  /'
