@@ -15,7 +15,8 @@ SILENT = {"mode": "SILENT", "on_ac": False, "battery": {"percent": 70, "watts": 
           "cpu_temp_c": 45, "cpu_mhz": 1400, "egpu_connected": False, "hint": "none",
           "helper": {"profile": "auto", "gpu_current": "eco", "gpu_target": None, "gpu_pending_reboot": False,
                      "gpu_supported": ["eco", "standard", "xg"], "charge_limit": 80, "fans": "auto",
-                     "fan_curves": True, "attributes": "asus-armoury"}}
+                     "fan_curves": True, "attributes": "asus-armoury",
+                     "kbd_backlight": {"level": 2, "max": 3}}}
 BEAST = {"mode": "BEAST", "on_ac": True, "cpu_watts": 64.3,
          "battery": {"percent": 60, "watts": 0.0, "minutes_left": None, "status": "Discharging"},
          "cpu_temp_c": 96, "cpu_mhz": 4210, "egpu_connected": True, "egpu_enabled": True, "hint": "xg_detected",
@@ -25,6 +26,8 @@ BEAST = {"mode": "BEAST", "on_ac": True, "cpu_watts": 64.3,
 # v1.12 : BEAST relâché au débranchement, et BEAST choisi de nouveau sur batterie (une ligne d'explication de plus)
 RELACHE = dict(SILENT, hint="beast_released")
 BEAST_BATTERIE = dict(SILENT, mode="BEAST", helper=dict(SILENT["helper"], profile="beast", gpu_current="standard"))
+# v1.15 : rétroéclairage du clavier (4 niveaux dans SILENT, absent dans BEAST) ; une LED à 2 niveaux, au cas où
+CLAVIER_2_NIVEAUX = dict(SILENT, helper=dict(SILENT["helper"], kbd_backlight={"level": 1, "max": 1}))
 # dépôt : system/usr/lib/smoky-ui ; dans l'image (verifier-image.sh) : /usr/lib/smoky-ui
 sys.path.insert(0, next((str(d) for d in (ROOT / "system/usr/lib/smoky-ui", Path("/usr/lib/smoky-ui"))
                          if (d / "smoky_ui/capture.py").is_file()), str(ROOT / "system/usr/lib/smoky-ui")))
@@ -43,7 +46,8 @@ class Fenetre(unittest.TestCase):
         return [l for l in r.stderr.splitlines() if l.startswith(DEFAUTS)]
 
     def test_rien_de_coupe_ni_trop_petit(self):
-        for nom, etat in (("SILENT", SILENT), ("BEAST", BEAST), ("RELACHE", RELACHE), ("BEAST_BATTERIE", BEAST_BATTERIE)):
+        for nom, etat in (("SILENT", SILENT), ("BEAST", BEAST), ("RELACHE", RELACHE), ("BEAST_BATTERIE", BEAST_BATTERIE),
+                          ("CLAVIER_2_NIVEAUX", CLAVIER_2_NIVEAUX)):
             for largeur in (400, 460, 770):
                 for police in ("maquette", "classique"):
                     with self.subTest(mode=nom, largeur=largeur, police=police):

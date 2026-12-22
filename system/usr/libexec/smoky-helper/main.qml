@@ -368,6 +368,30 @@ ApplicationWindow {
                     }
                 }
 
+                // Rétroéclairage du clavier ASUS (v1.15, comme G-Helper) : publié par smokyd quand le clavier
+                // détachable est là ; caché s'il est détaché ou si smokyd est plus ancien (pas de kbd_backlight)
+                Card {
+                    id: clavierCard
+                    objectName: "carteClavier"
+                    readonly property var kb: win.hp.kbd_backlight || null
+                    readonly property int max: kb ? kb.max : 0
+                    title: "Clavier"
+                    visible: win.online && max >= 1 && max <= 3
+                    Segmented {
+                        objectName: "choixClavier"
+                        current: clavierCard.kb ? String(clavierCard.kb.level) : ""
+                        options: (clavierCard.max === 1 ? ["Éteint", "Allumé"]
+                                  : clavierCard.max === 2 ? ["Éteint", "Faible", "Fort"]
+                                  : ["Éteint", "Faible", "Moyen", "Fort"]).map((n, i) => ({ key: String(i), label: n }))
+                        onPicked: (k) => helper.send("clavier " + k)
+                    }
+                    Text {
+                        Layout.fillWidth: true; wrapMode: Text.WordWrap
+                        text: "Rétroéclairage du clavier détachable. Ton choix revient au démarrage et quand tu rebranches le clavier."
+                        color: win.dim; font.pixelSize: 12
+                    }
+                }
+
                 Card {
                     title: "Limite de charge"
                     visible: win.online
