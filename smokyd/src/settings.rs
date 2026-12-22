@@ -17,11 +17,14 @@ pub struct Settings {
     /// Limite de charge de la batterie en %, réappliquée à chaque démarrage.
     pub charge: Option<u8>,
     pub fans: FanPreset,
+    /// Rétroéclairage du clavier (0 à 3) choisi dans Helper ; réappliqué quand le clavier apparaît (v1.15).
+    /// Retour arrière ostree : un smokyd plus ancien ignore la ligne `clavier=` (testé, tests/retour_arriere.rs).
+    pub clavier: Option<u8>,
 }
 
 impl Default for Settings {
     fn default() -> Self {
-        Settings { profile: None, gpu: None, charge: None, fans: FanPreset::Auto }
+        Settings { profile: None, gpu: None, charge: None, fans: FanPreset::Auto, clavier: None }
     }
 }
 
@@ -40,6 +43,7 @@ impl Settings {
                 "gpu" => s.gpu = GpuMode::parse(v),
                 "charge" => s.charge = v.parse::<u8>().ok().filter(|c| (20..=100).contains(c)),
                 "fans" => s.fans = FanPreset::parse(v).unwrap_or(FanPreset::Auto),
+                "clavier" => s.clavier = v.parse::<u8>().ok().filter(|n| *n <= crate::clavier::NIVEAU_MAX),
                 _ => {}
             }
         }
@@ -49,11 +53,12 @@ impl Settings {
     pub fn to_text(&self) -> String {
         format!(
             "# SMOKY Helper — choix enregistrés (modifiés par la fenêtre SMOKY Helper ou smokyctl)\n\
-profile={}\ngpu={}\ncharge={}\nfans={}\n",
+profile={}\ngpu={}\ncharge={}\nfans={}\nclavier={}\n",
             self.profile.map(|m| m.name().to_lowercase()).unwrap_or_else(|| "auto".into()),
             self.gpu.map(|g| g.name()).unwrap_or(""),
             self.charge.map(|c| c.to_string()).unwrap_or_default(),
-            self.fans.name()
+            self.fans.name(),
+            self.clavier.map(|n| n.to_string()).unwrap_or_default()
         )
     }
 
@@ -75,14 +80,34 @@ mod tests {
 
     #[test]
     fn aller_retour() {
-        let s = Settings { profile: Some(Mode::Beast), gpu: Some(GpuMode::Eco), charge: Some(80), fans: FanPreset::Silencieux };
+        let s = Settings {
+            profile: Some(Mode::Beast),
+            gpu: Some(GpuMode::Eco),
+            charge: Some(80),
+            fans: FanPreset::Silencieux,
+            clavier: Some(2),
+        };
         assert_eq!(Settings::parse(&s.to_text()), s);
         assert_eq!(Settings::parse(&Settings::default().to_text()), Settings::default());
     }
 
     #[test]
     fn valeurs_invalides_ignorees() {
-        let s = Settings::parse("profile=turbo\ngpu=??\ncharge=5\nfans=bruyant\n");
+        let s = Settings::parse("profile=turbo\ngpu=??\ncharge=5\nfans=bruyant\nclavier=4\n");
         assert_eq!(s, Settings::default());
+        assert_eq!(Settings::parse("clavier=-1\n").clavier, None);
+        assert_eq!(Settings::parse("clavier=\n").clavier, None);
+        assert_eq!(Settings::parse("clavier=0\n").clavier, Some(0));
+    }
+
+    #[test]
+    fn fichier_d_une_version_d_avant_le_clavier() {
+        // écrit par smokyd v1.12 (sans « clavier= ») : relu à l'identique, rien de choisi pour le clavier
+        let s = Settings::parse("# SMOKY Helper\nprofile=auto\ngpu=standard\ncharge=60\nfans=auto\n");
+        assert_eq!(s.charge, Some(60));
+        assert_eq!(s.gpu, Some(GpuMode::Standard));
+        assert_eq!(s.clavier, None);
+        // et une clé d'une version future est ignorée de la même façon
+        assert_eq!(Settings::parse("charge=80\naura=ff0000\n").charge, Some(80));
     }
 }

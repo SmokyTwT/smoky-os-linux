@@ -13,6 +13,7 @@ pub const RUN_DIR: &str = "/run/smoky";
 pub const CONF_FILE: &str = "/etc/smoky/smokyd.conf";
 
 pub mod asus;
+pub mod clavier;
 pub mod gpu;
 pub mod settings;
 pub mod socket;

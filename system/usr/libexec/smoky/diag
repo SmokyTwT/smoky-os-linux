@@ -191,6 +191,15 @@ print(f'{int((time.time()-max(r))//86400)} j' if r else 'aucune réussie')" "${X
   for h in /sys/class/hwmon/hwmon*; do printf '%s ' "$(cat "$h/name" 2>/dev/null)"; done; echo
   lim=$(cat /sys/class/power_supply/BAT*/charge_control_end_threshold 2>/dev/null | head -1)
   echo "limite de charge : ${lim:-absent}${lim:+ %}"
+  # Rétroéclairage du clavier (Helper → Clavier, v1.15) : LED publiées par le noyau, lues sans rien changer
+  echo "-- LED (rétroéclairage du clavier : asus::kbd_backlight) --"
+  kbd=0
+  for l in "${SMOKY_LEDS:-/sys/class/leds}"/*; do
+    [ -e "$l/brightness" ] || continue
+    printf '%s %s/%s\n' "${l##*/}" "$(cat "$l/brightness" 2>/dev/null)" "$(cat "$l/max_brightness" 2>/dev/null)"
+    case "${l##*/}" in asus::kbd_backlight*) kbd=1 ;; esac
+  done
+  [ "$kbd" = 1 ] || echo "asus::kbd_backlight absent (clavier détaché ?)"
 
   rubrique "Thermique (mesure de base sur 5 s, lecture seule)"
   # point de départ avant tout réglage thermique : température, fréquence, limites PL1/PL2, bridages

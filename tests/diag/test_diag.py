@@ -43,6 +43,23 @@ class Diag(unittest.TestCase):
         self.assertIn("-- extensions systemd-sysext (elles recouvrent /usr) --", out)
         self.assertIn("(connu : l'extension Easy Anti-Cheat d'Epic apporte son propre /usr/local/bin", out)
 
+    def test_retroeclairage_du_clavier(self):
+        # v1.15 : la rubrique « Matériel ASUS » montre les LED (niveau / maximum), sans rien écrire
+        leds = self.home / "leds"
+        for nom, n, m in (("asus::kbd_backlight", "2", "3"), ("input3::capslock", "0", "1")):
+            (leds / nom).mkdir(parents=True)
+            (leds / nom / "brightness").write_text(n + "\n"); (leds / nom / "max_brightness").write_text(m + "\n")
+        env = dict(self.env, SMOKY_LEDS=str(leds))
+        out = subprocess.run(["bash", SCRIPT, "-"], env=env, capture_output=True, text=True, timeout=120).stdout
+        asus = out.split("== Matériel ASUS", 1)[1].split("\n== ", 1)[0]
+        self.assertIn("asus::kbd_backlight 2/3", asus)
+        self.assertIn("input3::capslock 0/1", asus)
+        self.assertEqual((leds / "asus::kbd_backlight/brightness").read_text(), "2\n")
+        # clavier détaché
+        env["SMOKY_LEDS"] = str(self.home / "rien")
+        out = subprocess.run(["bash", SCRIPT, "-"], env=env, capture_output=True, text=True, timeout=120).stdout
+        self.assertIn("asus::kbd_backlight absent (clavier détaché ?)", out)
+
     def test_ecrit_dans_documents(self):
         r = subprocess.run(["bash", SCRIPT], env=self.env, capture_output=True, text=True, timeout=120)
         p = Path(r.stdout.strip())

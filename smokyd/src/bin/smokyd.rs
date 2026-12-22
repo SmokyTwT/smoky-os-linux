@@ -3,6 +3,7 @@
 //!   smokyd          service permanent : lit le matériel, choisit le mode, applique le profil
 //!                   d'énergie et les ventilateurs, répond aux commandes de SMOKY Helper
 //!                   sur /run/smoky/control.sock (réservé au groupe wheel = administrateurs).
+//!                   Réglages : profil, gpu, charge, ventilos, clavier (rétroéclairage 0 à 3), maj, sante.
 //!   smokyd boot     lancé une fois au démarrage, AVANT l'écran de connexion : applique le mode
 //!                   graphique choisi (Éco / Standard / Ultimate / XG Mobile) et la limite de charge.
 //!   smokyd --once   une seule lecture, état affiché (tests, diagnostic).
@@ -11,6 +12,7 @@
 //! au démarrage suivant (c'est la manière sûre de détacher une carte NVIDIA).
 
 use smokyd::asus::{self, FanPreset, GpuMode};
+use smokyd::clavier::{self, Clavier};
 use smokyd::settings::{Settings, SETTINGS_FILE};
 use smokyd::*;
 use std::fs;
@@ -133,16 +135,19 @@ struct HelperHw {
     charge_limit: Option<u8>,
     fan_curves: bool,
     armoury: bool,
+    /// Rétroéclairage du clavier ASUS (None : clavier détaché ou absent → Helper cache le réglage).
+    clavier: Option<Clavier>,
 }
 
 impl HelperHw {
-    fn read(root: &Path, charge_limit: Option<u8>) -> HelperHw {
+    fn read(root: &Path, charge_limit: Option<u8>, clavier: Option<Clavier>) -> HelperHw {
         HelperHw {
             gpu_current: asus::current_gpu(root),
             gpu_supported: asus::supported_gpu(root),
             charge_limit,
             fan_curves: asus::fan_hwmon(root).is_some(),
             armoury: root.join("sys/class/firmware-attributes/asus-armoury").exists(),
+            clavier,
         }
     }
 }
@@ -153,7 +158,7 @@ fn helper_json(hw: &HelperHw, s: &Settings) -> String {
     let pending = matches!((s.gpu, hw.gpu_current), (Some(t), Some(c)) if t != c);
     format!(
         "{{\"profile\":\"{}\",\"gpu_current\":{},\"gpu_target\":{},\"gpu_pending_reboot\":{},\"gpu_supported\":[{}],\
-\"charge_limit\":{},\"fans\":\"{}\",\"fan_curves\":{},\"attributes\":\"{}\"}}",
+\"charge_limit\":{},\"fans\":\"{}\",\"fan_curves\":{},\"attributes\":\"{}\",\"kbd_backlight\":{}}}",
         s.profile.map(|m| m.name().to_lowercase()).unwrap_or_else(|| "auto".into()),
         hw.gpu_current.map(|g| format!("\"{}\"", g.name())).unwrap_or_else(|| "null".into()),
         s.gpu.map(|g| format!("\"{}\"", g.name())).unwrap_or_else(|| "null".into()),
@@ -162,18 +167,24 @@ fn helper_json(hw: &HelperHw, s: &Settings) -> String {
         hw.charge_limit.map(|c| c.to_string()).unwrap_or_else(|| "null".into()),
         s.fans.name(),
         hw.fan_curves,
-        if hw.armoury { "asus-armoury" } else { "asus-nb-wmi" }
+        if hw.armoury { "asus-armoury" } else { "asus-nb-wmi" },
+        hw.clavier
+            .as_ref()
+            .map(|c| format!("{{\"level\":{},\"max\":{}}}", c.niveau, c.max))
+            .unwrap_or_else(|| "null".into())
     )
 }
 
 fn helper_env(hw: &HelperHw, s: &Settings) -> String {
     format!(
-        "PROFILE={}\nGPU_CURRENT={}\nGPU_TARGET={}\nCHARGE_LIMIT={}\nFANS={}\n",
+        "PROFILE={}\nGPU_CURRENT={}\nGPU_TARGET={}\nCHARGE_LIMIT={}\nFANS={}\nKBD_BACKLIGHT={}\nKBD_BACKLIGHT_MAX={}\n",
         s.profile.map(|m| m.name().to_lowercase()).unwrap_or_else(|| "auto".into()),
         hw.gpu_current.map(|g| g.name()).unwrap_or(""),
         s.gpu.map(|g| g.name()).unwrap_or(""),
         hw.charge_limit.map(|c| c.to_string()).unwrap_or_default(),
-        s.fans.name()
+        s.fans.name(),
+        hw.clavier.as_ref().map(|c| c.niveau.to_string()).unwrap_or_default(),
+        hw.clavier.as_ref().map(|c| c.max.to_string()).unwrap_or_default()
     )
 }
 
@@ -248,6 +259,18 @@ fn handle(cmd: &str, root: &Path, shared: &Mutex<Shared>, wake: &Reveil) -> Stri
             g.settings.fans = p;
             format!("ok ventilos {}", p.name())
         }
+        "clavier" => {
+            // Seul le niveau vient du socket ; le fichier écrit est choisi par smokyd (liste blanche, clavier.rs).
+            let Some(n) = arg.parse::<u8>().ok().filter(|n| *n <= clavier::NIVEAU_MAX) else {
+                return "err niveau attendu : 0 (éteint) à 3, par exemple : clavier 2".into();
+            };
+            if let Err(e) = clavier::regler(root, n) {
+                return format!("err {}", e);
+            }
+            g.settings.clavier = Some(n);
+            wake.sonner(); // état publié tout de suite (Helper relit son choix)
+            format!("ok clavier {}", n)
+        }
         "sante" => {
             drop(g);
             // Après un retour arrière automatique : l'utilisateur garde la version précédente ou réessaie.
@@ -282,7 +305,7 @@ fn handle(cmd: &str, root: &Path, shared: &Mutex<Shared>, wake: &Reveil) -> Stri
                 _ => "err impossible de lancer smoky-maj.service".into(),
             };
         }
-        _ => return "err commandes : etat, profil, gpu, charge, ventilos, maj, sante".into(),
+        _ => return "err commandes : etat, profil, gpu, charge, ventilos, clavier, maj, sante".into(),
     };
 
     if let Err(e) = g.settings.save(&path) {
@@ -443,6 +466,9 @@ fn main() {
     let mut rtx_refusee = refus_path.exists();
     let mut ac_prec: Option<bool> = None;
     let mut beast_relache = false;
+    // Clavier détachable : le niveau choisi dans Helper est rendu quand il apparaît (démarrage, clavier rebranché).
+    // None : premier relevé de ce smokyd.
+    let mut clavier_present: Option<bool> = None;
 
     loop {
         let mut snap = sys.snapshot();
@@ -609,8 +635,23 @@ fn main() {
             rtx_prec = slot;
         }
 
+        let mut clavier_lu = clavier::lire(&root);
+        if !once {
+            if let Some(n) = clavier::a_reappliquer(settings.clavier, clavier_present == Some(true), clavier_lu.as_ref()) {
+                match clavier::regler(&root, n) {
+                    Ok(()) => {
+                        log(&format!("rétroéclairage du clavier : niveau {} rendu (clavier {})", n,
+                                     if clavier_present.is_none() { "trouvé au démarrage" } else { "rebranché" }));
+                        clavier_lu = clavier::lire(&root);
+                    }
+                    Err(e) => log(&format!("rétroéclairage du clavier : niveau {} impossible : {}", n, e)),
+                }
+            }
+        }
+        clavier_present = Some(clavier_lu.is_some());
+
         let mut json = state_json(&snap, mode, forced, h, now());
-        let hw = HelperHw::read(&root, charge_lue);
+        let hw = HelperHw::read(&root, charge_lue, clavier_lu);
         let helper = helper_json(&hw, &settings);
         if json.ends_with("}\n") {
             json.truncate(json.len() - 2);
