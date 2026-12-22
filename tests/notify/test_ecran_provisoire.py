@@ -143,6 +143,14 @@ class EcranProvisoire(unittest.TestCase):
         self.alimentation(False)
         self.assertEqual(self.hz(), 60)
 
+    def test_ecran_externe_seul_choix_pas_annonce_comme_provisoire(self):
+        """Seul l'écran du Z13 est remis à l'automatique : sur un écran externe, le choix reste, et la tuile le dit ainsi."""
+        k = self.d / "bin/kscreen-doctor"
+        k.write_text(k.read_text().replace("eDP-1", "DP-1"))
+        self.alimentation(True)
+        self.assertEqual(self.tuile(60), "ok")
+        self.assertEqual((self.hz(), self.etat()["provisoire"]), (60, False))
+
     def test_fichier_abime_ignore(self):
         self.alimentation(True)
         f = self.d / "session/smoky-notify/hz"

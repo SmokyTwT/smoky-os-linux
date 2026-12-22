@@ -169,7 +169,8 @@ def choisir_hz(hz):
     avant = ancien.get("avant") or round(cur["refreshRate"])
     habituel = avant if not auto else 60 if st.get("mode") == "SILENT" and not st.get("on_ac") else 120
     try:
-        if abs(cible["refreshRate"] - habituel) < 1:          # revenu au taux habituel : plus rien de provisoire
+        interne = str(o.get("name", "")).startswith(("eDP", "LVDS", "DSI"))      # le seul que smoky-notify remet
+        if not interne or abs(cible["refreshRate"] - habituel) < 1:      # taux habituel : plus rien de provisoire
             HZ_CHOISI.unlink(missing_ok=True)
         else:
             HZ_CHOISI.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
