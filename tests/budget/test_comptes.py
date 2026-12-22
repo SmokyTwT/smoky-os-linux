@@ -14,7 +14,7 @@ sys.path.insert(0, next((str(d) for d in (Path(__file__).resolve().parents[2] / 
                          if (d / "smoky_ui/capture.py").is_file()), str(Path(__file__).resolve().parents[2] / "system/usr/lib/smoky-ui")))
 from smoky_ui.capture import DEFAUTS          # tronqué, déborde, hors cadre, cible < 44
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from parallele import lancer_tous            # 4 fenêtres de capture à la fois
+from parallele import lancer_tous            # plusieurs fenêtres de capture à la fois
 
 _FONTS = Path(__file__).resolve().parents[2] / "system/usr/share/fonts/smoky"
 POLICES = {"SMOKY_FONTS_DIR": str(_FONTS), "SMOKY_POLICE": "maquette"} if _FONTS.is_dir() else {}

@@ -16,7 +16,7 @@ UI = next((str(d) for d in (Path(__file__).resolve().parents[2] / "system/usr/li
 sys.path.insert(0, UI)
 from smoky_ui.capture import DEFAUTS          # tronqué, déborde, hors cadre, cible < 44
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from parallele import lancer_tous            # 4 fenêtres de capture à la fois
+from parallele import lancer_tous            # plusieurs fenêtres de capture à la fois
 from test_comptes import AncienneOperation, ancien_load, ancien_save   # le code de Budget d'avant les comptes
 
 _FONTS = Path(__file__).resolve().parents[2] / "system/usr/share/fonts/smoky"
@@ -305,7 +305,7 @@ class FenetreFiche(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         """Les 4 fiches (opération, opération fixe, virement, export) à 3 largeurs × 2 polices, et à 760 × 560 (la
-        plus petite fenêtre : la fiche défile) ; un seul lot, 4 fenêtres à la fois."""
+        plus petite fenêtre : la fiche défile) ; un seul lot, plusieurs fenêtres à la fois."""
         cls.cas = [(q, l, f, None) for q in cls.QUOI for l in cls.LARGEURS for f in ("maquette", "classique")]
         cls.cas += [(q, 760, "maquette", 560) for q in cls.QUOI]
         envs = []

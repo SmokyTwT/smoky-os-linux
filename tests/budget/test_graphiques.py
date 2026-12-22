@@ -13,7 +13,7 @@ UI = next((str(d) for d in (Path(__file__).resolve().parents[2] / "system/usr/li
 sys.path.insert(0, UI)
 from smoky_ui.capture import DEFAUTS          # tronqué, déborde, hors cadre, cible < 44
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from parallele import lancer_tous            # 4 fenêtres de capture à la fois
+from parallele import lancer_tous            # plusieurs fenêtres de capture à la fois
 
 _FONTS = Path(__file__).resolve().parents[2] / "system/usr/share/fonts/smoky"
 POLICES = {"SMOKY_FONTS_DIR": str(_FONTS), "SMOKY_POLICE": "maquette"} if _FONTS.is_dir() else {}
@@ -262,7 +262,7 @@ class FenetreGraphiques(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
-        """Toutes les fenêtres de la classe en un seul lot (4 à la fois) ; chaque test relit les siennes."""
+        """Toutes les fenêtres de la classe en un seul lot (plusieurs à la fois) ; chaque test relit les siennes."""
         envs, cls.shots = [], []
         for largeur, police, periode in cls.RIEN_DE_COUPE:
             d = tempfile.mkdtemp()

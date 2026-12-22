@@ -18,6 +18,42 @@ ApplicationWindow {
     // fiche ouverte par-dessus la page : id d'une opération ou d'un virement, « export », ou "" (aucune)
     property string fiche: ""
     onPageChanged: fiche = ""
+    // Fiche ouverte au clavier : le focus y entre, puis revient ici (la liste, le bouton Exporter) à la fermeture.
+    // null au toucher et à la souris : le focus ne bouge pas.
+    property Item retourClavier: null
+    onFicheChanged: {
+        if (fiche !== "" || retourClavier === null) return
+        const la = retourClavier
+        retourClavier = null
+        if (la.visible) la.forceActiveFocus(Qt.TabFocusReason)
+    }
+    function ouvrirFiche(quoi, depuis) {      // depuis : l'élément à retrouver au clavier, sinon null
+        retourClavier = depuis
+        fiche = quoi
+    }
+
+    // Focus arrivé au clavier (Tab) : ce qui défile autour amène l'élément à l'écran, et une fiche ouverte le garde
+    // (rien d'atteignable derrière le fond assombri). Sans effet au toucher et à la souris.
+    onActiveFocusItemChanged: Qt.callLater(win.suivreLeFocus)
+    function suivreLeFocus() {
+        const it = activeFocusItem
+        if (ficheL.item) ficheL.item.dedans = fiche !== "" && dansLaFiche(it)
+        if (!it) return
+        if (it.visualFocus !== true && it.focusReason !== Qt.TabFocusReason && it.focusReason !== Qt.BacktabFocusReason) return
+        if (fiche !== "" && ficheL.item && !dansLaFiche(it)) { ficheL.item.entrer(); return }
+        for (let f = it.parent; f; f = f.parent) {
+            if (f.flickableDirection === undefined) continue
+            const p = it.mapToItem(f.contentItem, 0, 0), air = 8
+            const y = Math.max(p.y + it.height + air - f.height, Math.min(f.contentY, p.y - air))
+            const x = Math.max(p.x + it.width + air - f.width, Math.min(f.contentX, p.x - air))
+            if (f.contentHeight > f.height) f.contentY = Math.max(f.originY, Math.min(y, f.originY + f.contentHeight - f.height))
+            if (f.contentWidth > f.width) f.contentX = Math.max(f.originX, Math.min(x, f.originX + f.contentWidth - f.width))
+        }
+    }
+    function dansLaFiche(it) {
+        for (let p = it; p; p = p.parent) if (p === ficheL) return true
+        return false
+    }
     readonly property color ink: Theme.ink
     readonly property color dim: Theme.dim
     readonly property color glacier: Theme.glacier
@@ -126,6 +162,37 @@ ApplicationWindow {
         }
     }
 
+    // Page autre que « Mois » : créée à sa première visite, puis gardée (saisie en cours et défilement compris) ; elle
+    // apparaît déjà complète, dans la même image que le changement d'onglet. Au lancement, ces cinq pages et la fiche
+    // coûtaient du temps et de la mémoire sans être vues (v1.17, test tests/budget/test_demarrage.py).
+    component Page: Loader {
+        property string nom: ""
+        readonly property bool affichee: win.page === nom
+        onAfficheeChanged: if (affichee) active = true
+        anchors.fill: parent
+        anchors.margins: 16
+        anchors.leftMargin: win.marge
+        active: false
+        visible: affichee
+    }
+
+    // Liste dont les lignes se touchent, utilisable au clavier : Tab y entre (une seule étape, quelle que soit sa
+    // longueur) sur la ligne courante, ↑ ↓ Début Fin changent de ligne en faisant défiler, Tab en sort. Les lignes
+    // gèrent Entrée et Espace. L'anneau se voit au clavier seulement : toucher ou cliquer une ligne l'efface.
+    component ListeClavier: ListView {
+        property bool anneau: false
+        activeFocusOnTab: count > 0
+        highlightMoveDuration: Theme.fast
+        onActiveFocusChanged: anneau = activeFocus
+        Keys.onPressed: (touche) => {
+            anneau = true
+            if (touche.key === Qt.Key_Home) currentIndex = 0
+            else if (touche.key === Qt.Key_End) currentIndex = count - 1
+            else return
+            touche.accepted = true
+        }
+    }
+
     // Bascule Dépense / Revenu
     component KindSwitch: RowLayout {
         id: ks
@@ -196,7 +263,7 @@ ApplicationWindow {
         NavItem { text: "Épargne"; active: win.page === "epargne"; onClicked: win.page = "epargne"; Layout.fillWidth: true }
         NavItem { text: "Graphiques"; active: win.page === "graphiques"; onClicked: win.page = "graphiques"; Layout.fillWidth: true }
         Item { Layout.fillHeight: true }
-        NavItem { text: "Exporter en CSV"; onClicked: win.fiche = "export"; Layout.fillWidth: true; Accessible.name: "Exporter en CSV" }
+        NavItem { id: exporterNav; text: "Exporter en CSV"; onClicked: win.ouvrirFiche("export", visualFocus ? exporterNav : null); Layout.fillWidth: true; Accessible.name: "Exporter en CSV" }
     }
     readonly property int marge: (navVisible ? Theme.navWidth : 0) + 16
 
@@ -232,11 +299,19 @@ ApplicationWindow {
                     anchors.fill: parent; anchors.margins: 18
                     spacing: 10
                     Caption { text: budget.summary.hasBudget ? "RESTE DANS LE BUDGET" : "RESTE CE MOIS" }
+                    // le chiffre rétrécit pour tenir dans la carte (« −12 345,67 € » à 760 px), jamais d'ellipse
+                    TextMetrics {
+                        id: mesureReste
+                        font.family: grandReste.family; font.weight: grandReste.weight; font.pixelSize: 46; font.features: { "tnum": 1 }
+                        text: budget.summary.remaining
+                    }
                     ChromeText {
+                        id: grandReste
                         objectName: "reste"
                         text: budget.summary.remaining
                         warm: budget.summary.remainingNegative      // dépassement : chrome braise
-                        pixelSize: 46
+                        weight: Font.Light
+                        pixelSize: Math.min(46, Math.floor(46 * bilan.width / (mesureReste.advanceWidth + 4)))
                     }
                     Text {
                         visible: budget.summary.daysLeft > 0
@@ -423,24 +498,37 @@ ApplicationWindow {
                         }
                         // fenêtre étroite : pas de navigation latérale, l'export se trouve ici
                         Chip {
+                            id: exporterPuce
                             visible: !win.navVisible
                             text: "Exporter"
                             Accessible.name: "Exporter en CSV"
-                            onClicked: win.fiche = "export"
+                            onClicked: win.ouvrirFiche("export", visualFocus ? exporterPuce : null)
                         }
                     }
                     Text {
                         visible: budget.operations.length === 0
                         text: "Rien ce mois-ci."; color: win.dim; font.pixelSize: 13
                     }
-                    ListView {
+                    ListeClavier {
                         id: ops
+                        objectName: "listeOperations"
                         Layout.fillWidth: true; Layout.fillHeight: true
                         clip: true
                         model: budget.operations
                         // toucher une ligne ouvre sa fiche (corriger, supprimer) ; plus de suppression d'un double toucher
                         delegate: Item {
+                            id: operation
                             required property var modelData
+                            readonly property bool visualFocus: activeFocus && ops.anneau
+                            Keys.onReturnPressed: win.ouvrirFiche(modelData.id, ops)
+                            Keys.onEnterPressed: win.ouvrirFiche(modelData.id, ops)
+                            Keys.onSpacePressed: win.ouvrirFiche(modelData.id, ops)
+                            Accessible.role: Accessible.Button
+                            Accessible.name: "Modifier : " + modelData.label + ", " + modelData.amount
+                            Accessible.description: modelData.category
+                            Accessible.focusable: true
+                            Accessible.focused: activeFocus
+                            Accessible.onPressAction: win.fiche = modelData.id
                             width: ops.width
                             height: modelData.day !== "" ? 76 : 50
                             Text {
@@ -470,10 +558,10 @@ ApplicationWindow {
                                 MouseArea {
                                     id: rowArea
                                     anchors.fill: parent; hoverEnabled: true
-                                    Accessible.role: Accessible.Button
-                                    Accessible.name: "Modifier : " + modelData.label + ", " + modelData.amount
+                                    onPressed: ops.anneau = false
                                     onClicked: win.fiche = modelData.id
                                 }
+                                FocusRing { control: operation; rayon: Theme.radiusMd }
                             }
                         }
                     }
@@ -483,12 +571,8 @@ ApplicationWindow {
     }
 
     // ================================================================ page « Fixes »
-    RowLayout {
-        anchors.fill: parent
-        anchors.margins: 16
-        anchors.leftMargin: win.marge
+    Page { nom: "fixes"; sourceComponent: Component { RowLayout {
         spacing: 16
-        visible: win.page === "fixes"
 
         Glass {
             Layout.fillWidth: true
@@ -502,14 +586,37 @@ ApplicationWindow {
                     text: "Loyer, abonnements, bourse, APL… comptés automatiquement le jour prévu. Toucher deux fois pour arrêter."
                     color: win.dim; font.pixelSize: 13
                 }
-                ListView {
+                ListeClavier {
                     id: recs
+                    objectName: "listeFixes"
                     Layout.fillWidth: true; Layout.fillHeight: true
                     clip: true; spacing: 6
                     model: budget.recurring
                     property string armed: ""
+                    // premier appui : armé 4 s ; second : arrêtée (le même geste au doigt, à la souris et au clavier)
+                    function arreter(id) {
+                        if (armed === id) { armed = ""; budget.stopRecurring(id) }
+                        else { armed = id; recDisarm.restart() }
+                    }
                     delegate: Rectangle {
+                        id: fixe
                         required property var modelData
+                        readonly property bool visualFocus: activeFocus && recs.anneau
+                        readonly property bool arme: recs.armed === modelData.id
+                        objectName: "ligneFixe"
+                        Keys.onReturnPressed: recs.arreter(modelData.id)
+                        Keys.onEnterPressed: recs.arreter(modelData.id)
+                        Keys.onSpacePressed: recs.arreter(modelData.id)
+                        Keys.onEscapePressed: (touche) => { if (arme) recs.armed = ""; else touche.accepted = false }
+                        onArmeChanged: if (arme && typeof fixe.Accessible.announce === "function")
+                                           fixe.Accessible.announce("Activer encore pour arrêter", Accessible.Assertive)
+                        Accessible.role: Accessible.Button
+                        Accessible.name: arme ? "Activer encore pour arrêter " + modelData.label
+                                              : "Arrêter : " + modelData.label + ", " + modelData.amount + ", le " + modelData.day
+                        Accessible.description: arme ? "Échap pour annuler" : "Action à confirmer : activer deux fois de suite"
+                        Accessible.focusable: true
+                        Accessible.focused: activeFocus
+                        Accessible.onPressAction: recs.arreter(modelData.id)
                         width: recs.width; height: 54; radius: Theme.radiusMd
                         color: recs.armed === modelData.id ? Theme.dangerFill : Theme.raised
                         border.color: Theme.strokeStrong
@@ -530,11 +637,10 @@ ApplicationWindow {
                         }
                         MouseArea {
                             anchors.fill: parent
-                            onClicked: {
-                                if (recs.armed === modelData.id) { recs.armed = ""; budget.stopRecurring(modelData.id) }
-                                else { recs.armed = modelData.id; recDisarm.restart() }
-                            }
+                            onPressed: recs.anneau = false
+                            onClicked: recs.arreter(modelData.id)
                         }
+                        FocusRing { control: fixe; rayon: Theme.radiusMd }
                     }
                     Timer { id: recDisarm; interval: 4000; onTriggered: recs.armed = "" }
                 }
@@ -550,14 +656,14 @@ ApplicationWindow {
                 spacing: 12
                 Caption { text: "NOUVELLE DÉPENSE FIXE" }
                 KindSwitch { id: rkind; Layout.fillWidth: true }
-                Field { id: rlabel; Layout.fillWidth: true; placeholderText: rkind.income ? "Bourse CROUS, APL…" : "Loyer, forfait, Spotify…" }
+                Field { id: rlabel; objectName: "libelleFixe"; Layout.fillWidth: true; placeholderText: rkind.income ? "Bourse CROUS, APL…" : "Loyer, forfait, Spotify…" }
                 RowLayout {
                     Layout.fillWidth: true; spacing: 10
                     Field { id: ramount; Layout.fillWidth: true; placeholderText: "0,00 €"; inputMethodHints: Qt.ImhFormattedNumbersOnly }
                     Text { text: "le"; color: win.dim; font.pixelSize: 14 }
-                    Chip { text: "−"; Layout.preferredWidth: Theme.touch; onClicked: rday.value = Math.max(1, rday.value - 1) }
-                    Text { id: rday; property int value: 5; text: value; color: win.ink; font.pixelSize: 18; font.weight: Font.DemiBold; horizontalAlignment: Text.AlignHCenter; Layout.preferredWidth: 30 }
-                    Chip { text: "+"; Layout.preferredWidth: Theme.touch; onClicked: rday.value = Math.min(28, rday.value + 1) }
+                    Chip { text: "−"; Accessible.name: "Un jour plus tôt"; Accessible.description: rday.Accessible.name; Layout.preferredWidth: Theme.touch; onClicked: rday.value = Math.max(1, rday.value - 1) }
+                    Text { id: rday; objectName: "jourFixe"; property int value: 5; text: value; Accessible.role: Accessible.StaticText; Accessible.name: "Le " + value + " du mois"; color: win.ink; font.pixelSize: 18; font.weight: Font.DemiBold; horizontalAlignment: Text.AlignHCenter; Layout.preferredWidth: 30 }
+                    Chip { text: "+"; Accessible.name: "Un jour plus tard"; Accessible.description: rday.Accessible.name; Layout.preferredWidth: Theme.touch; onClicked: rday.value = Math.min(28, rday.value + 1) }
                 }
                 CategoryPicker {
                     id: rcat
@@ -578,14 +684,11 @@ ApplicationWindow {
                 }
             }
         }
-    }
+    } } }
 
     // ================================================================ page « Budgets »
-    Glass {
-        anchors.fill: parent
-        anchors.margins: 16
-        anchors.leftMargin: win.marge
-        visible: win.page === "budgets"
+    Page { nom: "budgets"; sourceComponent: Component { Glass {
+        objectName: "pageBudgets"
         ColumnLayout {
             anchors.fill: parent; anchors.margins: 18
             spacing: 12
@@ -611,6 +714,7 @@ ApplicationWindow {
                             Layout.preferredWidth: 140
                             text: modelData.value
                             placeholderText: "—"
+                            Accessible.name: "Budget par mois : " + modelData.name
                             horizontalAlignment: Text.AlignRight
                             rightPadding: 30
                             inputMethodHints: Qt.ImhFormattedNumbersOnly
@@ -626,15 +730,11 @@ ApplicationWindow {
                 color: win.ink; font.pixelSize: 15; font.weight: Font.DemiBold
             }
         }
-    }
+    } } }
 
     // ================================================================ page « Comptes »
-    RowLayout {
-        anchors.fill: parent
-        anchors.margins: 16
-        anchors.leftMargin: win.marge
+    Page { nom: "comptes"; sourceComponent: Component { RowLayout {
         spacing: 16
-        visible: win.page === "comptes"
 
         // ---------------- comptes et soldes
         Glass {
@@ -852,15 +952,11 @@ ApplicationWindow {
                 }
             }
         }
-    }
+    } } }
 
     // ================================================================ page « Épargne »
-    RowLayout {
-        anchors.fill: parent
-        anchors.margins: 16
-        anchors.leftMargin: win.marge
+    Page { nom: "epargne"; sourceComponent: Component { RowLayout {
         spacing: 16
-        visible: win.page === "epargne"
 
         // ---------------- objectifs en cours (puis atteints)
         Glass {
@@ -893,6 +989,7 @@ ApplicationWindow {
                 }
                 ListView {
                     id: goals
+                    objectName: "listeObjectifs"
                     Layout.fillWidth: true; Layout.fillHeight: true
                     clip: true; spacing: 10
                     model: budget.goals
@@ -967,11 +1064,13 @@ ApplicationWindow {
                                 Chip {
                                     id: verser
                                     text: "+ Verser"
+                                    Accessible.name: "Verser pour " + carte.modelData.name
                                     active: true; accent: win.mint
                                     onClicked: if (budget.moveGoal(carte.modelData.id, montant.text, false)) montant.text = ""
                                 }
                                 Chip {
                                     text: "− Retirer"
+                                    Accessible.name: "Retirer de " + carte.modelData.name
                                     enabled: carte.modelData.canWithdraw
                                     onClicked: if (budget.moveGoal(carte.modelData.id, montant.text, true)) montant.text = ""
                                 }
@@ -1030,20 +1129,16 @@ ApplicationWindow {
                 }
             }
         }
-    }
+    } } }
 
     // ================================================================ page « Graphiques »
     // Revenus et dépenses mois par mois sur 6 ou 12 mois (jusqu'au mois affiché : les flèches font glisser la
     // période), puis les dépenses de la même période par catégorie. Dessiné en QML pur (rectangles), couleurs de
     // Theme et des catégories seulement ; toucher ou faire glisser le doigt sur une colonne montre ses montants.
     // Lecture seule : aucun fichier touché. Fenêtre basse : la page défile.
-    Flickable {
+    Page { nom: "graphiques"; sourceComponent: Component { Flickable {
         id: graphes
         objectName: "pageGraphiques"
-        anchors.fill: parent
-        anchors.margins: 16
-        anchors.leftMargin: win.marge
-        visible: win.page === "graphiques"
         clip: true
         contentWidth: width
         contentHeight: Math.max(height, colGraphes.implicitHeight)
@@ -1347,26 +1442,45 @@ ApplicationWindow {
                 }
             }
         }
-    }
+    } } }
 
     // ================================================================ fiche (par-dessus la page)
     // Corriger une opération (sens, montant, date, libellé, catégorie, compte) ou un virement (comptes, montant,
     // libellé), la supprimer, ou choisir ce qu'on exporte en CSV. Toucher le fond assombri ferme sans rien changer.
-    Item {
-        id: voile
-        objectName: "fiche"
+    // Créée à la première ouverture puis gardée, comme les pages ; « ouverte » la suit une fois ses champs prêts.
+    Loader {
+        id: ficheL
+        readonly property bool demandee: win.fiche !== ""
+        onDemandeeChanged: if (demandee) active = true
         anchors.fill: parent
         z: 50                                   // sous les messages passagers (Toast, z 100) : les erreurs se voient
-        visible: win.fiche !== ""
-        readonly property bool export_: win.fiche === "export"
-        readonly property var d: win.fiche !== "" && !export_ ? budget.operationDetail(win.fiche) : ({})
+        active: false
+        visible: demandee
+        onLoaded: item.ouverte = Qt.binding(() => win.fiche)
+        sourceComponent: Component { Item {
+        id: voile
+        objectName: "fiche"
+        property string ouverte: ""
+        readonly property bool export_: ouverte === "export"
+        readonly property var d: ouverte !== "" && !export_ ? budget.operationDetail(ouverte) : ({})
         readonly property bool virement: d.transfer === true
         readonly property bool operation: d.transfer === false
+        // Focus clavier : à l'ouverture depuis le clavier il va au premier bouton ; ensuite Tab et Maj+Tab font le
+        // tour de la fiche (deux bornes invisibles, au début et à la fin) sans passer par la page derrière.
+        function entrer() { borneDebut.nextItemInFocusChain(true).forceActiveFocus(Qt.TabFocusReason) }
+        function finir() { borneFin.nextItemInFocusChain(false).forceActiveFocus(Qt.BacktabFocusReason) }
+        onOuverteChanged: if (ouverte !== "" && win.retourClavier !== null) Qt.callLater(entrer)
+        property bool dedans: false             // le focus était déjà dans la fiche (suivreLeFocus) : Maj+Tab au début
+        Item {
+            id: borneDebut
+            activeFocusOnTab: true; Accessible.ignored: true
+            onActiveFocusChanged: if (activeFocus) { if (voile.dedans) voile.finir(); else voile.entrer() }
+        }
         property bool exportTout: false
         property bool exportVirements: false
         onDChanged: {
             if (!d.id) {                        // supprimée entre-temps : rien à montrer
-                if (win.fiche !== "" && !export_) win.fiche = ""
+                if (ouverte !== "" && !export_) win.fiche = ""
                 return
             }
             if (d.transfer) {
@@ -1377,7 +1491,12 @@ ApplicationWindow {
                 fMontant.text = d.amount; fDate.text = d.date; fLibelle.text = d.label; fCompte.current = d.account
             }
         }
-        Shortcut { sequence: "Escape"; enabled: voile.visible; onActivated: win.fiche = "" }
+        // Échap ferme la fiche, sauf sur « Supprimer » armé : il ne fait alors que désarmer (ConfirmButton)
+        Shortcut {
+            sequence: "Escape"
+            enabled: voile.visible && !(win.activeFocusItem && win.activeFocusItem.armed === true)
+            onActivated: win.fiche = ""
+        }
 
         Rectangle { anchors.fill: parent; color: Theme.alpha(Theme.bg, 0.72) }
         MouseArea { anchors.fill: parent; onClicked: win.fiche = ""; Accessible.name: "Fermer la fiche" }
@@ -1572,5 +1691,6 @@ ApplicationWindow {
                 }
             }
         }
-    }
+        Item { id: borneFin; activeFocusOnTab: true; Accessible.ignored: true; onActiveFocusChanged: if (activeFocus) voile.entrer() }
+    } } }
 }

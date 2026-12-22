@@ -13,7 +13,7 @@ sys.path.insert(0, next((str(d) for d in (Path(__file__).resolve().parents[2] / 
                          if (d / "smoky_ui/capture.py").is_file()), str(Path(__file__).resolve().parents[2] / "system/usr/lib/smoky-ui")))
 from smoky_ui.capture import DEFAUTS          # tronqué, déborde, hors cadre, cible < 44 (module partagé, v0.97)
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from parallele import lancer_tous            # 4 fenêtres de capture à la fois
+from parallele import lancer_tous            # plusieurs fenêtres de capture à la fois
 
 # Les vraies polices de SMOKY (Inter, Unbounded) : sans elles, Qt prend une police de secours aux autres
 # largeurs et un texte coupé sur le Z13 peut passer ici (dépôt : system/usr/share/fonts/smoky ; image : en place).
@@ -171,7 +171,7 @@ class Fenetre(unittest.TestCase):
             envs.append({**os.environ, "SMOKY_MULTI_INSTANCE": "1", "SMOKY_BUDGET_DIR": d, "QT_QPA_PLATFORM": "offscreen",
                          "SMOKY_BUDGET_SCREENSHOT": str(Path(d) / "b.png"), "SMOKY_BUDGET_PAGE": page,
                          "SMOKY_BUDGET_WIDTH": str(largeur), "PYTHONPATH": LIB, "HOME": d})
-        for (page, largeur), d, r in zip(cas, dossiers, lancer_tous(envs)):        # 4 fenêtres à la fois
+        for (page, largeur), d, r in zip(cas, dossiers, lancer_tous(envs)):        # plusieurs fenêtres à la fois
             with self.subTest(page=page, largeur=largeur):
                 self.assertEqual(r.returncode, 0, r.stderr)
                 self.assertTrue((Path(d) / "b.png").exists(), r.stderr)
