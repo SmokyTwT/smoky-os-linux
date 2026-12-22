@@ -13,7 +13,9 @@ from PySide6.QtQuick import QQuickView
 from PySide6.QtTest import QTest
 app = QGuiApplication.instance() or QGuiApplication([])
 from PySide6.QtGui import QFontDatabase
-for _f in Path(os.environ.get("SMOKY_FONTS_DIR", "/usr/share/fonts/smoky")).glob("*.ttf"):
+# Inter et Unbounded du dépôt, sinon celles de l'image : sans elles (CI, 22 déc.), DejaVu, plus large, coupait les titres
+_polices = HERE.parents[1] / "system/usr/share/fonts/smoky"
+for _f in Path(os.environ.get("SMOKY_FONTS_DIR") or (_polices if _polices.is_dir() else "/usr/share/fonts/smoky")).glob("*.ttf"):
     QFontDatabase.addApplicationFont(str(_f))
 
 STATE = {"mode": "BEAST", "on_ac": True, "battery": {"percent": 100, "watts": None, "minutes_left": None},
