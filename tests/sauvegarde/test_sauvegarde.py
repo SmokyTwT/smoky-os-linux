@@ -379,6 +379,23 @@ class Restaurer(Bac):
         self.assertEqual(self.photo(), avant)
         self.assertIsNone(restauration.interrompue())
 
+    def test_coupure_pendant_l_annulation(self):
+        """Courant coupé pendant « annuler » : on peut encore revenir aux fichiers d'avant la restauration."""
+        self.modifier()
+        avant = self.photo()
+        restauration.restaurer(self.a)
+        code = ("import os, signal\nfrom smoky_sauvegarde import restauration as r\nvrai, n = r._poser, [0]\n"
+                "def coupe(s, d, m):\n if 'smoky-sauvegarde' not in str(d):\n  n[0] += 1\n"
+                "  if n[0] == 3: os.kill(os.getpid(), signal.SIGKILL)\n return vrai(s, d, m)\nr._poser = coupe\nr.annuler()\n")
+        r = subprocess.run([sys.executable, "-c", code], env={**os.environ, "PYTHONPATH": str(LIBS / "smoky-sauvegarde")})
+        self.assertEqual(r.returncode, -signal.SIGKILL)
+        self.assertTrue(restauration.annulable()["interrompue"])
+        restauration.annuler()                                   # l'annulation coupée est défaite…
+        self.assertIsNone(restauration.interrompue())
+        self.assertIsNotNone(restauration.annulable())           # … et la restauration s'annule toujours
+        restauration.annuler()
+        self.assertEqual(self.photo(), avant)
+
     def test_horloge_qui_recule(self):
         """Horloge en avance d'un an pendant trois restaurations, puis remise à l'heure : la dernière mise de côté reste la
         dernière (elle était effacée aussitôt, et « annuler » défaisait une restauration plus ancienne)."""

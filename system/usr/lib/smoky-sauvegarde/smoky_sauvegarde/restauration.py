@@ -362,6 +362,10 @@ def annuler() -> dict:
                 if not (n / "journal.json").exists():
                     shutil.rmtree(n, ignore_errors=True)
             archive.ecrire_json(d / "journal.json", {**j, "etat": "annule"})
+            if ops and j["etat"] == "en cours" and j.get("annulation"):
+                # une annulation coupée vient d'être défaite : la prochaine « annuler » reprend la restauration elle-même,
+                # pas le mélange laissé par la coupure
+                archive.ecrire_json(n / "journal.json", {**archive.lire_json(n / "journal.json"), "etat": "annule"})
             _ranger()
             return {"annulee": j["archive"], "change": len(ops)}
         except OSError as e:
