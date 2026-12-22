@@ -29,20 +29,26 @@ def archive(membres):
 
 
 class Horizon(unittest.TestCase):
-    def lancer(self, donnees, sha=None, reseau=True, args=("--version",)):
+    def lancer(self, donnees, sha=None, reseau=True, args=("--version",), curl_corps=None, env_sup=None,
+               cwd=None, faux=()):
         d = Path(tempfile.mkdtemp()); b = d / "bin"; b.mkdir()
         (d / "telecharge").write_bytes(donnees)
+        # curl_corps : la fin du faux curl ($out = fichier demandé par -o, {d} = dossier du test)
+        corps = (curl_corps or 'cp {d}/telecharge "$out"').format(d=d)
         (b / "curl").write_text(f'''#!/bin/sh
 echo "$@" >> {d}/curl.log
 [ -n "{'' if reseau else 'x'}" ] && exit 6
 while [ $# -gt 0 ]; do [ "$1" = "-o" ] && out="$2"; shift; done
-cp {d}/telecharge "$out"
+{corps}
 ''')
         (b / "curl").chmod(0o755)
-        (b / "notify-send").write_text("#!/bin/sh\nexit 0\n"); (b / "notify-send").chmod(0o755)
+        (b / "notify-send").write_text(f'#!/bin/sh\necho "$@" >> {d}/notify.log\n'); (b / "notify-send").chmod(0o755)
+        for nom in faux:                          # commandes qui échouent (ex. mv sur un disque plein)
+            (b / nom).write_text("#!/bin/sh\nexit 1\n"); (b / nom).chmod(0o755)
         env = dict(PATH=f"{b}:/usr/bin:/bin", HOME=str(d),
                    SMOKY_HORIZON_SHA256=sha or hashlib.sha256(donnees).hexdigest())
-        r = subprocess.run(["bash", SCRIPT, *args], env=env, capture_output=True, text=True, timeout=30)
+        env.update(env_sup or {})
+        r = subprocess.run(["bash", SCRIPT, *args], env=env, capture_output=True, text=True, timeout=30, cwd=cwd)
         return r, d, d / ".local/share/smoky/horizon"
 
     def test_premier_lancement_installe_le_binaire(self):
@@ -91,6 +97,43 @@ cp {d}/telecharge "$out"
         r = subprocess.run(["bash", SCRIPT, "a", "b c"], env=dict(PATH="/usr/bin:/bin", HOME=str(d)),
                            capture_output=True, text=True, timeout=30)
         self.assertEqual(r.stdout.strip(), "lance a b c")
+
+    # --- revue de sécurité (v1.13) ---
+
+    def test_tls_impose(self):
+        r, d, dossier = self.lancer(archive([("horizon-launcher", FAUX_ELF)]))
+        appel = (d / "curl.log").read_text()
+        self.assertIn("--tlsv1.2", appel)
+        self.assertNotIn("--insecure", appel)
+
+    def test_archive_tronquee_refusee(self):
+        complete = archive([("horizon-launcher", FAUX_ELF + os.urandom(8192))])
+        r, d, dossier = self.lancer(complete, curl_corps='head -c 200 {d}/telecharge > "$out"')
+        self.assertEqual(r.returncode, 1)
+        self.assertEqual(list(dossier.iterdir()), [])
+
+    def test_telechargement_interrompu_ne_laisse_rien(self):
+        r, d, dossier = self.lancer(archive([("horizon-launcher", FAUX_ELF)]),
+                                    curl_corps='head -c 10 {d}/telecharge > "$out"; kill -TERM $PPID; exit 0')
+        self.assertNotEqual(r.returncode, 0)
+        self.assertEqual(list(dossier.iterdir()), [])
+
+    def test_installation_ratee_message_clair(self):
+        # mv qui échoue (disque plein…) : avant, le script continuait et « exec » échouait sans explication
+        r, d, dossier = self.lancer(archive([("horizon-launcher", FAUX_ELF)]), faux=("mv",))
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("Impossible d'installer", (d / "notify.log").read_text())
+        self.assertEqual(list(dossier.iterdir()), [])
+
+    def test_xdg_data_home_relatif_ignore(self):
+        cwd = Path(tempfile.mkdtemp())
+        r, d, dossier = self.lancer(archive([("horizon-launcher", FAUX_ELF)]),
+                                    env_sup={"XDG_DATA_HOME": "relatif"}, cwd=cwd)
+        self.assertTrue((dossier / "horizon-launcher").exists(), r.stderr)
+        self.assertFalse((cwd / "relatif").exists())
+
+    def test_mode_strict(self):
+        self.assertRegex(Path(SCRIPT).read_text(), r"(?m)^set -euo pipefail$")
 
     def test_version_et_somme_epinglees(self):
         s = Path(SCRIPT).read_text()

@@ -8,7 +8,15 @@ script='
 export PATH="$HOME/.local/bin:$PATH"
 if ! command -v claude >/dev/null 2>&1; then
   printf "\n  Installation de Claude Code (installateur officiel d’Anthropic)…\n\n"
-  if ! curl -fsSL https://claude.ai/install.sh | bash; then
+  # installateur enregistré dans un fichier temporaire (mktemp : 0600, nom imprévisible), lancé seulement s’il
+  # est arrivé en entier : avec « curl | bash », une connexion coupée exécutait le début du script.
+  # HTTPS seulement, redirections comprises (claude.ai renvoie vers downloads.claude.ai), TLS 1.2 au moins.
+  inst=$(mktemp) || exit 1
+  if curl -fsSL --proto =https --proto-redir =https --tlsv1.2 --retry 3 --connect-timeout 20 \
+       --max-filesize 10485760 -o "$inst" https://claude.ai/install.sh && bash "$inst"; then
+    rm -f "$inst"
+  else
+    rm -f "$inst"
     printf "\n  Échec de l’installation : vérifie la connexion Internet puis relance Claude Code.\n"
     read -r -p "  Entrée pour fermer " _; exit 1
   fi

@@ -2,7 +2,9 @@
 # Epic Games Launcher dans SMOKY OS : l'AppImage OFFICIELLE d'Epic (launcher.epicgames.com), pas le Flatpak.
 # Au premier lancement, elle est téléchargée pour ton compte dans ~/Applications ; ensuite elle se met
 # à jour toute seule (Epic installe ses mises à jour quand le PC ne fait rien). Fortnite passe par elle.
-set -u
+# Epic ne publie ni version épinglable ni SHA-256 de son AppImage (l'adresse donne toujours la dernière) :
+# l'intégrité repose sur HTTPS de bout en bout (redirections comprises, TLS 1.2 au moins) et l'en-tête ELF.
+set -euo pipefail
 URL="${SMOKY_EPIC_URL:-https://launcher-public-service-prod06.ol.epicgames.com/launcher/api/installer/download/EpicGamesLauncher-x86_64.AppImage}"
 DOSSIER="${SMOKY_EPIC_DIR:-$HOME/Applications}"
 APP="$DOSSIER/EpicGamesLauncher-x86_64.AppImage"
@@ -10,9 +12,16 @@ dire() { command -v notify-send >/dev/null 2>&1 && notify-send -a "Epic Games" -
 
 if [ ! -x "$APP" ]; then
   mkdir -p "$DOSSIER"
+  # fichier temporaire unique (mktemp : 0600, nom imprévisible) dans le même dossier → renommage atomique ;
+  # deux lancements simultanés n'écrivent jamais dans le même fichier
+  tmp=$(mktemp "$DOSSIER/.EpicGamesLauncher.telechargement.XXXXXX")
+  # fermeture de session, Ctrl+C, kill : le fichier partiel est supprimé, jamais laissé dans le dossier
+  trap 'rm -f -- "$tmp"' EXIT
+  trap 'exit 129' HUP; trap 'exit 130' INT; trap 'exit 143' TERM
   dire "Epic Games" "Téléchargement du lanceur officiel d'Epic (première fois, environ 150 Mo)…"
-  tmp="$APP.partiel"
-  if ! curl -fL --retry 3 --connect-timeout 20 -o "$tmp" "$URL"; then
+  # HTTPS seulement (redirections comprises), 1 Go au plus : jamais une page ou un fichier sans fin
+  if ! curl -fL --proto =https --proto-redir =https --tlsv1.2 --retry 3 --connect-timeout 20 \
+       --max-filesize 1073741824 -o "$tmp" "$URL"; then
     rm -f "$tmp"
     dire -u critical "Epic Games" "Téléchargement impossible : vérifie la connexion Internet, puis relance Epic Games."
     exit 1
@@ -23,7 +32,8 @@ if [ ! -x "$APP" ]; then
     dire -u critical "Epic Games" "Le fichier reçu n'est pas le lanceur d'Epic. Réessaie plus tard."
     exit 1
   fi
-  chmod +x "$tmp" && mv -f "$tmp" "$APP"
+  chmod 755 "$tmp" && mv -f "$tmp" "$APP"
+  trap - EXIT HUP INT TERM
 fi
 # Fenêtre noire puis « WebKitWebProcess » planté (rapports du 16 déc.) : bug connu WebKit + rendu DMA-BUF.
 # Contournement donné sur le forum d'Epic : WEBKIT_DISABLE_DMABUF_RENDERER=1 (les pages du lanceur sont

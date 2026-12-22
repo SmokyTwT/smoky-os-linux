@@ -8,20 +8,27 @@
 # vérifiée (v1.03 : SHA256SUMS de launcher-v0.17.0, signature Ed25519 vérifiée avec une clé de
 # release-keys.txt de Horizon). Ensuite le lanceur se met à jour tout seul, en vérifiant lui-même la
 # signature de chaque mise à jour (docs/security.md de Horizon, « Signed updates »).
-set -u
+set -euo pipefail
 VERSION="launcher-v0.17.0"
 SHA256="${SMOKY_HORIZON_SHA256:-693059c7f396026081a1cc8bb0c88eeeaa48c1866a2e58e7823e285b1891ee52}"
 URL="${SMOKY_HORIZON_URL:-https://github.com/horizon-rust/horizon/releases/download/$VERSION/horizon-launcher-linux-x86_64.tar.gz}"
-DOSSIER="${SMOKY_HORIZON_DIR:-${XDG_DATA_HOME:-$HOME/.local/share}/smoky/horizon}"
+# XDG_DATA_HOME relatif = invalide (spécification XDG) : jamais un dossier qui dépend du dossier courant
+case "${XDG_DATA_HOME:-}" in /*) DONNEES="$XDG_DATA_HOME" ;; *) DONNEES="$HOME/.local/share" ;; esac
+DOSSIER="${SMOKY_HORIZON_DIR:-$DONNEES/smoky/horizon}"
 BIN="$DOSSIER/horizon-launcher"
 dire() { command -v notify-send >/dev/null 2>&1 && notify-send -a "Horizon" -i horizon "$@" || echo "$*" >&2; }
 
 installer() {
   mkdir -p "$DOSSIER" && chmod 700 "$DOSSIER" || return 1
+  # restes d'un téléchargement coupé net (extinction, kill -9) : jamais exécutés, retirés après un jour
+  find "$DOSSIER" -maxdepth 1 -name '.telechargement.*' -mmin +1440 -exec rm -rf -- {} + 2>/dev/null || true
   tmp=$(mktemp -d "$DOSSIER/.telechargement.XXXXXX") || return 1
+  # fermeture de session, Ctrl+C, kill : l'archive partielle est supprimée, jamais laissée dans le dossier
+  trap 'rm -rf -- "$tmp"' EXIT
+  trap 'exit 129' HUP; trap 'exit 130' INT; trap 'exit 143' TERM
   dire "Horizon" "Téléchargement du lanceur officiel de Horizon (première fois, environ 13 Mo)…"
   # HTTPS seulement (redirections comprises), 100 Mo au plus : jamais une page ou un fichier sans fin
-  if ! curl -fsSL --proto =https --proto-redir =https --retry 3 --connect-timeout 20 --max-filesize 104857600 \
+  if ! curl -fsSL --proto =https --proto-redir =https --tlsv1.2 --retry 3 --connect-timeout 20 --max-filesize 104857600 \
        -o "$tmp/lanceur.tar.gz" "$URL"; then
     rm -rf "$tmp"
     dire -u critical "Horizon" "Téléchargement impossible : vérifie la connexion Internet, puis relance Horizon."
@@ -40,8 +47,13 @@ installer() {
     dire -u critical "Horizon" "L'archive du lanceur est inattendue : rien n'a été installé."
     return 1
   fi
-  chmod 755 "$tmp/horizon-launcher" && mv -f "$tmp/horizon-launcher" "$BIN"
+  if ! { chmod 755 "$tmp/horizon-launcher" && mv -f "$tmp/horizon-launcher" "$BIN"; }; then
+    rm -rf "$tmp"
+    dire -u critical "Horizon" "Impossible d'installer le lanceur dans $DOSSIER : rien n'a été lancé."
+    return 1
+  fi
   rm -rf "$tmp"
+  trap - EXIT HUP INT TERM
 }
 
 if [ ! -x "$BIN" ]; then

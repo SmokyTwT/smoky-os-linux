@@ -7,20 +7,27 @@
 # ~/.local/share/smoky/ounce2nx, et gardée seulement si son SHA-256 est celui relevé le 20 déc. 2026 (identique
 # au SHA256SUMS publié avec la version). Au démarrage, Ounce2NX range ses outils dans ~/.local/share/ounce2nx.
 # Nouvelle version : changer VERSION et SHA256 (vérifier la somme contre le SHA256SUMS de la version).
-set -u
+set -euo pipefail
 VERSION="v0.1.6.3"
 SHA256="${SMOKY_OUNCE2NX_SHA256:-6af025076c6de05c22ac28a5dd955719425c3b2066c9368eff42caca2758ac9a}"
 URL="${SMOKY_OUNCE2NX_URL:-https://github.com/traumzip/Ounce2NX/releases/download/$VERSION/Ounce2NX-x86_64.AppImage}"
-DOSSIER="${SMOKY_OUNCE2NX_DIR:-${XDG_DATA_HOME:-$HOME/.local/share}/smoky/ounce2nx}"
+# XDG_DATA_HOME relatif = invalide (spécification XDG) : jamais un dossier qui dépend du dossier courant
+case "${XDG_DATA_HOME:-}" in /*) DONNEES="$XDG_DATA_HOME" ;; *) DONNEES="$HOME/.local/share" ;; esac
+DOSSIER="${SMOKY_OUNCE2NX_DIR:-$DONNEES/smoky/ounce2nx}"
 APP="$DOSSIER/Ounce2NX-$VERSION-x86_64.AppImage"
 dire() { command -v notify-send >/dev/null 2>&1 && notify-send -a "Ounce2NX" -i ounce2nx "$@" || echo "$*" >&2; }
 
 installer() {
   mkdir -p "$DOSSIER" && chmod 700 "$DOSSIER" || return 1
+  # restes d'un téléchargement coupé net (extinction, kill -9) : jamais exécutés, retirés après un jour
+  find "$DOSSIER" -maxdepth 1 -name '.telechargement.*' -mmin +1440 -exec rm -rf -- {} + 2>/dev/null || true
   tmp=$(mktemp "$DOSSIER/.telechargement.XXXXXX") || return 1
+  # fermeture de session, Ctrl+C, kill : le fichier partiel est supprimé, jamais laissé dans le dossier
+  trap 'rm -f -- "$tmp"' EXIT
+  trap 'exit 129' HUP; trap 'exit 130' INT; trap 'exit 143' TERM
   dire "Ounce2NX" "Téléchargement de l'AppImage officielle d'Ounce2NX $VERSION (première fois, environ 110 Mo)…"
   # HTTPS seulement (redirections comprises), 300 Mo au plus : jamais une page ou un fichier sans fin
-  if ! curl -fsSL --proto =https --proto-redir =https --retry 3 --connect-timeout 20 --max-filesize 314572800 \
+  if ! curl -fsSL --proto =https --proto-redir =https --tlsv1.2 --retry 3 --connect-timeout 20 --max-filesize 314572800 \
        -o "$tmp" "$URL"; then
     rm -f "$tmp"
     dire -u critical "Ounce2NX" "Téléchargement impossible : vérifie la connexion Internet, puis relance Ounce2NX."
@@ -38,6 +45,7 @@ installer() {
     return 1
   fi
   chmod 755 "$tmp" && mv -f "$tmp" "$APP" || return 1
+  trap - EXIT HUP INT TERM
   # versions épinglées précédentes : plus utiles
   find "$DOSSIER" -maxdepth 1 -type f -name 'Ounce2NX-v*-x86_64.AppImage' ! -name "${APP##*/}" -delete
 }
