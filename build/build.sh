@@ -49,7 +49,7 @@ command -v rclone >/dev/null   # SMOKY NAS n'a pas de sens sans rclone
 OMNIRCM_VERSION=1.1.1
 OMNIRCM_SHA256=66c6a0295db8525e8bee045e9a63467cddca297812cd1539de8b03acfe592d39
 mkdir -p /usr/lib/omnircm
-curl -fL --retry 3 --connect-timeout 30 -o /usr/lib/omnircm/OmniRCM \
+curl -fL --proto =https --proto-redir =https --tlsv1.2 --retry 3 --connect-timeout 30 -o /usr/lib/omnircm/OmniRCM \
   "https://github.com/DefenderOfHyrule/OmniRCM/releases/download/v${OMNIRCM_VERSION}/OmniRCM-linux-x64"
 echo "${OMNIRCM_SHA256}  /usr/lib/omnircm/OmniRCM" | sha256sum -c -
 chmod 0755 /usr/lib/omnircm/OmniRCM
@@ -64,7 +64,7 @@ echo "${OMNIRCM_SHA256}  /usr/lib/omnircm/OmniRCM" > /usr/share/smoky/tiers.sha2
 # en root pendant la construction → empreinte SHA-256 figée (relevée le 19 déc. 2026), vérifiée AVANT dnf.
 PRISM_VERSION=1.3.4
 PRISM_SHA256=238d47da3f0513f08914ebe55afdb8c51789953e68de6b380e9f14a4fcc41387
-curl -fL --retry 3 --connect-timeout 30 -o /tmp/prism.rpm \
+curl -fL --proto =https --proto-redir =https --tlsv1.2 --retry 3 --connect-timeout 30 -o /tmp/prism.rpm \
   "https://github.com/FortoGraphy/prism-download-manager/releases/download/v${PRISM_VERSION}/Prism-${PRISM_VERSION}-1.x86_64.rpm"
 echo "${PRISM_SHA256}  /tmp/prism.rpm" | sha256sum -c -
 dnf5 -y install /tmp/prism.rpm
@@ -121,7 +121,7 @@ systemctl enable smoky-applis.timer      # lance smoky-applis.service 2 min apr�
 #    ID=fedora est gardé exprès : les outils de Fedora en dépendent.
 sed -i \
   -e 's/^NAME=.*/NAME="SMOKY OS"/' \
-  -e "s/^PRETTY_NAME=.*/PRETTY_NAME=\"SMOKY OS 1.13 (Fedora ${FEDORA})\"/" \
+  -e "s/^PRETTY_NAME=.*/PRETTY_NAME=\"SMOKY OS 1.14 (Fedora ${FEDORA})\"/" \
   -e '/^VARIANT=/d' -e '/^VARIANT_ID=/d' \
   /usr/lib/os-release
 {

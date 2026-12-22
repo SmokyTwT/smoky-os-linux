@@ -515,6 +515,15 @@ check "v1.12 : BEAST choisi relâché sur batterie (smokyd) et annoncé (smoky_n
 check "v1.13 : chaque veille mesurée (part S0ix, mode SMOKY) et montrée par le diag" bash -c 'test -x /usr/lib/systemd/system-sleep/smoky-veille && grep -q "smoky-veille" /usr/libexec/smoky/diag'
 check "v1.13 : Budget, page Épargne (objectifs dans epargne.json, à part)" bash -c 'grep -q "def add_goal" /usr/lib/smoky-budget/smoky_budget/model.py && grep -q "epargne.json" /usr/lib/smoky-budget/smoky_budget/model.py && grep -q "\"epargne\"" /usr/lib/smoky-budget/smoky_budget/main.qml'
 check "v1.14 : police à empattements pour les formules de Notes" bash -c 'fc-list : family | grep -qiE "^(Noto Serif|DejaVu Serif|Liberation Serif)" && test -f /usr/lib/smoky-notes/smoky_notes/formule.py'
+check "v1.14 : Budget multi-comptes (comptes.json)" bash -c 'grep -q "comptes.json" /usr/lib/smoky-budget/smoky_budget/model.py'
+check "v1.14 : Notes, formules et dossiers (fichiers à part)" bash -c 'grep -q "formules-" /usr/lib/smoky-notes/smoky_notes/model.py && grep -q "dossiers.json" /usr/lib/smoky-notes/smoky_notes/model.py && test -f /usr/lib/smoky-notes/smoky_notes/dialogue_dossiers.py'
+check "v1.14 : Planner, cours en même temps" bash -c 'grep -q "def disposer" /usr/lib/smoky-planner/smoky_planner/model.py'
+check "v1.14 : Campus, échéances et Tout télécharger" bash -c 'grep -q "def synchroniser" /usr/lib/smoky-campus/smoky_campus/echeances.py && grep -q "def downloadCourse" /usr/lib/smoky-campus/smoky_campus/app.py'
+check "v1.14 : Fichiers, éjection, recherche en fond, annuler la corbeille" bash -c 'grep -q "^def eject" /usr/lib/smoky-fichiers/smoky_fichiers/core.py && grep -q "^def search_iter" /usr/lib/smoky-fichiers/smoky_fichiers/core.py && grep -q "def undoTrash" /usr/lib/smoky-fichiers/smoky_fichiers/app.py'
+check "v1.14 : Moniteur sobre (nvidia-smi espacé) et carte smokyd" bash -c 'grep -q "SMOKY_NVIDIA_SMI" /usr/lib/smoky-moniteur/smoky_moniteur/core.py && grep -q "def smokyd" /usr/lib/smoky-moniteur/smoky_moniteur/core.py'
+check "v1.14 : centre de contrôle, tuile Son" bash -c 'grep -q "muet" /usr/libexec/smoky/centre && grep -q "muet" /usr/share/plasma/plasmoids/org.smoky.centre/contents/ui/main.qml'
+check "v1.14 : Visionneuse, décodage borné (image://photo)" bash -c 'grep -q "image://photo" /usr/lib/smoky-visionneuse/smoky_visionneuse/app.py'
+check "v1.14 : lanceurs tiers en HTTPS strict, sans curl | bash" bash -c 'for f in smoky-epic smoky-ounce2nx smoky-horizon smoky-claude; do grep -q -- "--proto-redir =https" /usr/bin/$f || exit 1; done; ! grep -vE "^[[:space:]]*#" /usr/bin/smoky-claude | grep -qE "curl[^|]*\| *bash"'
 # Informations (ne bloquent pas) : l'unité de bootupd existe-t-elle dans la base, et qui signe le shim de l'image ?
 echo "  info  bootloader-update.service dans la base : $([ -e /usr/lib/systemd/system/bootloader-update.service ] && echo oui || echo 'non (drop-in sans effet)')"
 SMOKY_EFIVARS=/nulle-part /usr/libexec/smoky/unites-connues etat 2>/dev/null | grep "^shim de l'image" | sed 's/^/  info  /'

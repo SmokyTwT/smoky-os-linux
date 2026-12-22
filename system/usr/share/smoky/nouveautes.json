@@ -1,5 +1,20 @@
 [
   {
+    "version": "1.14",
+    "points": [
+      "SMOKY Budget : comptes (courant, livret, espèces…) avec leur solde, virements de l'un à l'autre, et filtre des opérations par compte.",
+      "SMOKY Notes : outil Formule (Σ) en LaTeX simple, net à l'écran et dans le PDF ; dossiers de cahiers ; le lasso duplique, copie/colle et redimensionne.",
+      "SMOKY Planner : les cours en même temps s'affichent côte à côte et sont signalés ; titres coupés aux mots ; un devoir peut être lié à un cours.",
+      "SMOKY Campus : colonne Échéances avec l'état de chaque devoir (rendu, brouillon non envoyé, en retard) ; « Tout télécharger » met un cours hors ligne.",
+      "SMOKY Fichiers : bouton ⏏ pour éjecter clé USB, microSD ou disque externe ; recherche qui ne fige plus l'appli ; « Annuler » après la corbeille.",
+      "SMOKY Moniteur : ne garde plus la RTX éveillée, se met en pause fenêtre cachée, et montre la puissance du processeur, la PL1 et les avis de smokyd.",
+      "Centre de contrôle au doigt : boutons et glissières de 44 px, nouvelle tuile Son (couper/rendre), limite de charge visible dès le toucher.",
+      "SMOKY Visionneuse : photos décodées en fond à la taille de l'écran (50 Mpx : 286 → 96 Mo) ; plus d'écran noir sur une très grande image.",
+      "Sécurité : l'installateur de Claude Code n'est plus exécuté s'il est coupé ; Epic, Ounce2NX et Horizon se téléchargent en HTTPS strict sans laisser de fichier partiel.",
+      "Widgets au doigt : Aujourd'hui s'adapte ou défile avec beaucoup de cours, boutons de 44 px, avis XG et BEAST visibles dans la barre sans survol."
+    ]
+  },
+  {
     "version": "1.13",
     "points": [
       "Chaque mise en veille est mesurée : durée, part de vraie veille matérielle, mode SMOKY. Le rapport de diagnostic les montre (rubrique « Veille »).",
