@@ -104,8 +104,8 @@ class ToutTelecharger(unittest.TestCase):
             self.assertNotIn(fake_moodle.TOKEN, p.name)
         self.assertNotIn(fake_moodle.TOKEN, b.message)
         self.assertFalse(list(self.docs.rglob("*.part")))
-        b.sections                                                            # « hors ligne ✓ » sur chaque fichier
-        self.assertTrue(all(f["local"] for s in b.sections for i in s["items"] for f in i["files"]
+        b.locaux                                                              # « hors ligne ✓ » sur chaque fichier
+        self.assertTrue(all(f["path"] in b.locaux for s in b.sections for i in s["items"] for f in i["files"]
                             if f["name"] != "annexe.pdf"))
 
     def test_reprise_des_fichiers_deja_la(self):

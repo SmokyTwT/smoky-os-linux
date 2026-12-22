@@ -24,6 +24,45 @@ ApplicationWindow {
     readonly property bool narrow: width < 1100
     property bool asgOpen: false
 
+    // Contenu du cours et échéances : la liste n'est refaite que si elle change ; elle reste alors où elle était, et
+    // le bouton qui avait le focus le retrouve (reconnu par sa clé), avec ou sans anneau comme avant.
+    readonly property var locaux: campus.locaux
+    function parmi(racine, test) {
+        for (const x of racine.children) { const r = test(x) ? x : parmi(x, test); if (r) return r }
+        return null
+    }
+    function suivre(liste, neuf, sujet) {
+        const signature = JSON.stringify(neuf)
+        if (signature === liste.signature && sujet === liste.sujet) return
+        const garder = sujet === liste.sujet, it = activeFocusItem
+        const focus = garder && it && it.cle !== undefined && parmi(liste.contentItem, (x) => x === it) ? it : null
+        const cle = focus ? focus.cle : "", raison = focus ? focus.focusReason : Qt.OtherFocusReason
+        let i = -1, ecart = 0
+        if (garder && !liste.atYBeginning) {
+            i = liste.indexAt(1, liste.contentY)
+            if (i < 0) i = liste.indexAt(1, liste.contentY + liste.spacing)      // entre deux blocs
+            if (i >= 0) ecart = liste.contentY - liste.itemAtIndex(i).y
+        }
+        liste.signature = signature; liste.sujet = sujet
+        liste.model = neuf
+        liste.forceLayout()
+        if (i >= 0 && liste.count > 0) {
+            liste.positionViewAtIndex(Math.min(i, liste.count - 1), ListView.Beginning)
+            if (i < liste.count) liste.contentY += ecart
+            liste.returnToBounds()
+        }
+        if (cle === "") return
+        // le même bouton ; grisé ou parti : un autre de la même échéance ou activité, sinon le premier affiché
+        const libre = (x) => x.cle !== undefined && x.enabled && x.visible
+        const but = parmi(liste.contentItem, (x) => libre(x) && x.cle === cle)
+            || parmi(liste.contentItem, (x) => libre(x) && x.cle.split(" ")[0] === cle.split(" ")[0])
+            || parmi(liste.contentItem, libre)
+        if (but) { but.forceActiveFocus(raison); but.focusReason = raison }
+    }
+    function suivreTout() { suivre(secList, campus.sections, campus.course); suivre(asgList, campus.echeances, "") }
+    Component.onCompleted: suivreTout()
+    Connections { target: campus; function onChanged() { win.suivreTout() } }
+
     component Label2: Caption {}          // titres de section de la charte (Unbounded 500, capitales espacées)
 
     // ---------------------------------------------------------------- barre de titre (charte)
@@ -251,8 +290,10 @@ ApplicationWindow {
                     }
                     ListView {
                         id: secList
+                        objectName: "listeContenu"
                         Layout.fillWidth: true; Layout.fillHeight: true; clip: true; spacing: 14
-                        model: campus.sections
+                        property string signature: ""
+                        property var sujet: null       // le cours montré
                         ScrollBar.vertical: ScrollBar { width: 8 }
                         delegate: Column {
                             required property var modelData
@@ -282,21 +323,27 @@ ApplicationWindow {
                                             Text { textFormat: Text.PlainText; text: itemBox.modelData.type; color: win.dim; font.pixelSize: 12 }
                                             Chip {
                                                 visible: itemBox.modelData.url !== "" && itemBox.modelData.files.length === 0
+                                                readonly property string cle: itemBox.modelData.id + " lien"
                                                 text: "Ouvrir"; implicitHeight: Theme.touch
+                                                Accessible.name: "Ouvrir : " + itemBox.modelData.name
                                                 onClicked: campus.openLink(itemBox.modelData.url)
                                             }
                                         }
                                         Repeater {
                                             model: itemBox.modelData.files
                                             delegate: RowLayout {
+                                                id: fichier
                                                 required property var modelData
+                                                readonly property bool local: win.locaux[modelData.path] === true
                                                 Layout.fillWidth: true
                                                 Text { textFormat: Text.PlainText; objectName: "libelleLibre"; text: "▸ " + modelData.name; color: win.dim; font.pixelSize: 13; Layout.fillWidth: true; elide: Text.ElideMiddle }
                                                 Text { text: modelData.size; color: Theme.faint; font.pixelSize: 12 }
-                                                Text { visible: modelData.local; text: "hors ligne ✓"; color: win.glacier; font.pixelSize: 12 }
+                                                Text { visible: fichier.local; text: "hors ligne ✓"; color: win.glacier; font.pixelSize: 12 }
                                                 Chip {
-                                                    text: modelData.local ? "Ouvrir" : "Télécharger"; implicitHeight: Theme.touch
-                                                    active: !modelData.local
+                                                    readonly property string cle: itemBox.modelData.id + " " + modelData.url
+                                                    text: fichier.local ? "Ouvrir" : "Télécharger"; implicitHeight: Theme.touch
+                                                    active: !fichier.local
+                                                    Accessible.name: text + " : " + modelData.name
                                                     onClicked: campus.openFile(modelData.url, modelData.name)
                                                 }
                                             }
@@ -345,7 +392,8 @@ ApplicationWindow {
                         id: asgList
                         objectName: "listeEcheances"
                         Layout.fillWidth: true; Layout.fillHeight: true; clip: true; spacing: 6
-                        model: campus.echeances
+                        property string signature: ""
+                        property var sujet: ""
                         ScrollBar.vertical: ScrollBar { width: 8 }
                         delegate: Column {
                             id: ech
@@ -422,6 +470,7 @@ ApplicationWindow {
                                             visible: ech.modelData.url !== "" || ech.peutPlanifier
                                             Chip {
                                                 id: ouvrirBtn
+                                                readonly property string cle: ech.modelData.genre + ech.modelData.id + " lien"
                                                 visible: ech.modelData.url !== ""
                                                 text: "Ouvrir"; implicitHeight: Theme.touch
                                                 Accessible.name: "Ouvrir dans Moodle : " + ech.modelData.name
@@ -429,6 +478,7 @@ ApplicationWindow {
                                             }
                                             Chip {
                                                 id: plannerBtn
+                                                readonly property string cle: ech.modelData.genre + ech.modelData.id + " planner"
                                                 visible: ech.peutPlanifier
                                                 implicitHeight: Theme.touch
                                                 text: ech.modelData.planned ? "Dans Planner ✓" : "→ Planner"

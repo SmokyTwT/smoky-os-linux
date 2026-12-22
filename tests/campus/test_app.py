@@ -60,9 +60,9 @@ class Bout_en_bout(unittest.TestCase):
         self.assertEqual([c["name"] for c in b.courses], ["Automatique L1", "Allemand"])
         self.assertEqual(b.grades[0]["grade"] + " / " + b.grades[0]["max"], "14,50 / 20")
         f = b.sections[0]["items"][0]["files"][0]
-        self.assertFalse(f["local"])
+        self.assertNotIn(f["path"], b.locaux)
         b.openFile(f["url"], f["name"]); wait(b)
-        self.assertTrue(b.sections[0]["items"][0]["files"][0]["local"])
+        self.assertIn(b.sections[0]["items"][0]["files"][0]["path"], b.locaux)
         # v1.12 : échéances avec l'état de chaque devoir, et le test du calendrier
         self.assertEqual([(x["name"], x["etatTexte"]) for x in b.echeances],
                          [("TD 1 à rendre", "Brouillon non envoyé"), ("Quiz 1", "Test à faire"),

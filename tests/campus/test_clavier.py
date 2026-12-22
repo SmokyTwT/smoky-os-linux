@@ -3,8 +3,10 @@ vraies touches (QTest). Tab n'y fait qu'un arrêt, flèches / Début / Fin pour 
 ouvrir ; le cours désigné reste le même quand la Moodle est mise à jour ; aucun anneau à la souris ni au toucher.
     QT_QPA_PLATFORM=offscreen python3 -m unittest discover -s tests/campus
 """
-import io, os, sys, tempfile, unittest
+import io, os, sys, tempfile, time, unittest
 from pathlib import Path
+from types import SimpleNamespace
+from unittest import mock
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
@@ -26,7 +28,7 @@ from smoky_ui import capture  # noqa: E402
 from test_ergonomie import copie_hors_ligne  # noqa: E402
 
 R = QAccessible.Role
-VARS = ("SMOKY_CAMPUS_DIR", "SMOKY_CAMPUS_FILES", "SMOKY_PLANNER_DIR", "SMOKY_SECRET_TOOL", "SMOKY_CAMPUS_NO_SYNC")
+VARS = ("SMOKY_CAMPUS_DIR", "SMOKY_CAMPUS_FILES", "SMOKY_PLANNER_DIR", "SMOKY_SECRET_TOOL", "SMOKY_CAMPUS_NO_SYNC", "SMOKY_CAMPUS_NO_OPEN")
 
 
 def tous(item):
@@ -41,7 +43,8 @@ class ListeDesCours(unittest.TestCase):
         d = tempfile.mkdtemp()
         self._env = {k: os.environ.get(k) for k in VARS}
         os.environ.update(SMOKY_CAMPUS_DIR=str(copie_hors_ligne(d)), SMOKY_CAMPUS_FILES=d + "/docs",
-                          SMOKY_PLANNER_DIR=d + "/pl", SMOKY_SECRET_TOOL="/nonexistent", SMOKY_CAMPUS_NO_SYNC="1")
+                          SMOKY_PLANNER_DIR=d + "/pl", SMOKY_SECRET_TOOL="/nonexistent", SMOKY_CAMPUS_NO_SYNC="1",
+                          SMOKY_CAMPUS_NO_OPEN="1")
         from smoky_campus import app as A
         self.b = A.Backend()
         self.noms = [c["name"] for c in self.b.courses]
@@ -163,6 +166,83 @@ class ListeDesCours(unittest.TestCase):
         self.assertEqual(self.nom(), "Cours 15")
         it = self.w.activeFocusItem()
         self.assertGreaterEqual(self.liste.property("contentY") + self.liste.height(), it.y() + it.height())
+
+    # ---- contenu du cours : « Télécharger » et « → Planner » refont une partie de la liste
+    def long_cours(self, n=12):
+        self.b.cache.data["contents"][str(self.b._course)] = [
+            {"name": f"Semaine {s}", "modules": [{"id": 1000 + s, "name": f"Chapitre {s}", "modname": "resource", "contents": [
+                {"type": "file", "filename": f"cours-{s}-{k}.pdf", "filesize": 10, "fileurl": f"https://m.example/{s}/{k}"}
+                for k in range(3)]}]} for s in range(n)]
+        self.b.changed.emit()
+        QTest.qWait(40)
+
+    def puce(self, url):
+        return next(x for x in tous(self.w.contentItem()) if x.isVisible() and str(x.property("cle")).endswith(" " + url))
+
+    def telecharger(self, action):
+        def download(_s, url, dest, *a, **k):
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            dest.write_text("x")
+            return dest
+        self.b.token = "jeton"
+        with mock.patch.object(self.b, "_moodle", lambda: SimpleNamespace(download=lambda url, dest: download(None, url, dest))):
+            action()
+            fin = time.monotonic() + 5
+            while "Téléchargé" not in self.b.message and time.monotonic() < fin:
+                QTest.qWait(10)
+        QTest.qWait(40)
+
+    def test_telecharger_garde_le_focus_et_la_position(self):
+        self.long_cours()
+        l = self.w.findChild(QObject, "listeContenu")
+        l.setProperty("contentY", 700.0)
+        QTest.qWait(30)
+        url = "https://m.example/3/1"
+        self.puce(url).forceActiveFocus(Qt.TabFocusReason)
+        QTest.qWait(10)
+        y = l.property("contentY")
+        self.telecharger(lambda: self.touche(Qt.Key_Space))
+        self.assertEqual((self.nom(), self.anneau()), ("Ouvrir : cours-3-1.pdf", 1))
+        self.assertEqual(self.w.activeFocusItem(), self.puce(url))
+        self.assertEqual(l.property("contentY"), y)
+
+    def test_contenu_change_focus_et_position_rendus(self):
+        """La Moodle ajoute un fichier : la liste est vraiment refaite, sans remonter ni lâcher le bouton."""
+        self.long_cours()
+        l = self.w.findChild(QObject, "listeContenu")
+        l.setProperty("contentY", 700.0)
+        QTest.qWait(30)
+        url = "https://m.example/3/1"
+        for raison, anneau in ((Qt.TabFocusReason, 1), (Qt.MouseFocusReason, 0)):
+            it = self.puce(url)
+            it.forceActiveFocus(raison)
+            it.setProperty("focusReason", raison)
+            avant = it.mapToScene(it.boundingRect().center()).y()
+            self.b.cache.data["contents"][str(self.b._course)][-1]["modules"][0]["name"] += " (revu)"
+            self.b.changed.emit()
+            QTest.qWait(40)
+            self.assertEqual((self.nom(), self.anneau()), ("Télécharger : cours-3-1.pdf", anneau))
+            it = self.puce(url)
+            self.assertEqual(self.w.activeFocusItem(), it)
+            self.assertAlmostEqual(it.mapToScene(it.boundingRect().center()).y(), avant, delta=1)
+        self.b.openCourse(12)                                      # autre cours : rien à garder
+        self.b.openCourse(11)
+        QTest.qWait(40)
+        self.assertEqual(l.property("contentY"), 0)
+
+    def test_dans_planner_le_focus_reste_sur_l_echeance(self):
+        """« → Planner » se grise une fois l'ajout fait : le focus va au bouton « Ouvrir » du même devoir."""
+        it = next(x for x in tous(self.w.contentItem()) if x.isVisible() and x.property("text") == "→ Planner")
+        cle = it.property("cle").split(" ")[0]
+        it.forceActiveFocus(Qt.TabFocusReason)
+        titres = []
+        a = next(a for a in self.b.cache.data["assignments"] if cle == f"devoir{a['id']}")
+        with mock.patch.object(self.b, "_planner_titles", lambda: titres):
+            titres.append(a["name"])
+            self.b.changed.emit()
+            QTest.qWait(40)
+            f = self.w.activeFocusItem()
+            self.assertEqual((f.property("cle"), self.nom(), self.anneau()), (cle + " lien", "Ouvrir dans Moodle : " + a["name"], 1))
 
     def test_roles_et_defauts(self):
         v = QAccessible.queryAccessibleInterface(self.liste)

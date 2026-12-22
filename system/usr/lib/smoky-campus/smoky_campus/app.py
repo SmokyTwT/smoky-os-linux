@@ -192,11 +192,17 @@ class Backend(QObject):
                 for f in files:
                     local = store.local_path(cname, f.get("filename", "fichier"))
                     item["files"].append({"name": store.sans_inversion(f.get("filename", "")), "size": human_size(int(f.get("filesize") or 0)),
-                                          "url": f.get("fileurl", ""), "local": local.exists(), "path": str(local)})
+                                          "url": f.get("fileurl", ""), "path": str(local)})
                 items.append(item)
             if items or sec.get("summary"):
                 out.append({"name": sec.get("name", ""), "items": items})
         return out
+
+    @Property("QVariantMap", notify=changed)
+    def locaux(self):
+        """Fichiers du cours déjà hors ligne : {chemin: vrai}. À part de `sections` : un téléchargement ne refait pas
+        toute la liste (elle remontait en haut et le bouton touché perdait le focus, à chaque fichier)."""
+        return {f["path"]: True for s in self.sections for m in s["items"] for f in m["files"] if os.path.exists(f["path"])}
 
     # ------------------------------------------------------------ cours hors ligne (« Tout télécharger »)
     def _fichiers_du_cours(self, cid):
