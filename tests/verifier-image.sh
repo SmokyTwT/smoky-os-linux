@@ -510,6 +510,7 @@ check "v1.08 : smokyd suit la veille de la RTX (limite 40 W rendue à chaque ré
 check "v1.09 : Ounce2NX (AppImage officielle épinglée, entrée de menu, icône du thème, kdialog, FUSE)" bash -c 'test -x /usr/bin/smoky-ounce2nx && grep -Eq "SMOKY_OUNCE2NX_SHA256:-[0-9a-f]{64}" /usr/bin/smoky-ounce2nx && grep -q "^Exec=smoky-ounce2nx$" /usr/share/applications/ounce2nx.desktop && grep -q "#EDEDF0" /usr/share/icons/Smoky/apps/scalable/ounce2nx.svg && command -v kdialog >/dev/null && command -v fusermount >/dev/null'
 check "v1.10 : carte au repos réinterrogée au plus toutes les 30 s (elle peut se rendormir)" grep -q "max_age_repos=30" /usr/libexec/smoky/stats
 check "v1.11 : smokyd relit la limite de la RTX et note le refus du pilote (diag)" bash -c 'grep -aq "rtx_refusee" /usr/bin/smokyd && grep -aq "not supported" /usr/bin/smokyd && grep -q "rtx_refusee" /usr/libexec/smoky/diag'
+check "v1.12 : BEAST choisi relâché sur batterie (smokyd) et annoncé (smoky_notify)" bash -c 'grep -aq "beast_released" /usr/bin/smokyd && grep -q "def avis_beast_relache" /usr/libexec/smoky-helper/smoky_notify.py'
 # Informations (ne bloquent pas) : l'unité de bootupd existe-t-elle dans la base, et qui signe le shim de l'image ?
 echo "  info  bootloader-update.service dans la base : $([ -e /usr/lib/systemd/system/bootloader-update.service ] && echo oui || echo 'non (drop-in sans effet)')"
 SMOKY_EFIVARS=/nulle-part /usr/libexec/smoky/unites-connues etat 2>/dev/null | grep "^shim de l'image" | sed 's/^/  info  /'

@@ -393,6 +393,15 @@ def sync_indexation(on_ac):
     return "reprise" if on_ac else "pause"
 
 
+def avis_beast_relache(hint, last_hint, st):
+    """v1.12 : smokyd a arrêté un BEAST choisi parce que le chargeur a été débranché (ou démarrage sur batterie) :
+    le dire une fois, avec le moyen de le reprendre. Renvoie (titre, texte) ou None."""
+    if hint != "beast_released" or last_hint == "beast_released":
+        return None
+    return ("Mode automatique sur batterie",
+            st.get("hint_message") or "BEAST arrêté pour l'autonomie : mode SILENT.")
+
+
 def main():
     last_hint = None
     last_mode = None
@@ -425,6 +434,10 @@ def main():
                     asking.clear()
 
             threading.Thread(target=ask, daemon=True).start()
+
+        avis = avis_beast_relache(hint, last_hint, st)
+        if avis:
+            notify(*avis)
 
         if mode == "BEAST" and last_mode not in (None, "BEAST") or (last_mode is None and mode == "BEAST" and st.get("egpu_enabled")):
             notify("Mode BEAST", "XG Mobile RTX 3080 actif · profil performances")

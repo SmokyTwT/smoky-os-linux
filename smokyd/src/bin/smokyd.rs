@@ -441,6 +441,8 @@ fn main() {
     // aucun appel à nvidia-smi qui garderait la carte éveillée pour rien.
     let refus_path = dir.join("rtx_refusee");
     let mut rtx_refusee = refus_path.exists();
+    let mut ac_prec: Option<bool> = None;
+    let mut beast_relache = false;
 
     loop {
         let mut snap = sys.snapshot();
@@ -452,10 +454,30 @@ fn main() {
             }
             rapl_prec = Some((uj, t));
         }
+        // v1.12 : un BEAST choisi ne suit pas sur batterie (mesuré : 24 %, 28 W, ≈ 31 min restantes, PL1 60 W).
+        {
+            let mut g = shared.lock().unwrap();
+            if conf.apply_profiles && !once && smokyd::relacher_beast(g.settings.profile, &snap, ac_prec) {
+                g.settings.profile = None;
+                if let Err(e) = g.settings.save(&settings_path()) {
+                    log(&format!("enregistrement de {} impossible : {}", settings_path().display(), e));
+                }
+                log(&format!("BEAST choisi mais {} sans XG Mobile : retour au mode automatique pour l'autonomie",
+                             if ac_prec.is_none() { "démarrage sur batterie" } else { "chargeur débranché" }));
+                beast_relache = true;
+            }
+            if snap.on_ac || g.settings.profile.is_some() {
+                beast_relache = false; // rebranché, ou un mode choisi ensuite : l'avis n'a plus lieu d'être
+            }
+        }
+        ac_prec = Some(snap.on_ac);
         let settings = shared.lock().unwrap().settings.clone();
         let mode = settings.profile.unwrap_or_else(|| decide(&snap));
         let forced = settings.profile.is_some();
-        let h = hint(&snap);
+        let h = match hint(&snap) {
+            Hint::Rien if beast_relache => Hint::BeastRelache,
+            autre => autre,
+        };
 
         let mode_changed = last_mode != Some(mode);
         if mode_changed {

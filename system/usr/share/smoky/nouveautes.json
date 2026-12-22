@@ -1,5 +1,12 @@
 [
   {
+    "version": "1.12",
+    "points": [
+      "BEAST ne suit plus sur batterie : au débranchement du chargeur (ou au démarrage sur batterie), SMOKY repasse en automatique (SILENT) et te prévient.",
+      "Tu veux BEAST sur batterie quand même ? Choisis-le de nouveau (pastille, Helper ou « smokyctl profil beast ») : il tient jusqu'au prochain débranchement."
+    ]
+  },
+  {
     "version": "1.11",
     "points": [
       "RTX 3050 Ti : en mode GPU Standard, le pilote NVIDIA refuse de passer à 40 W (vérifié sur ton Z13). smokyd relit la limite et ne prétend plus l'avoir changée.",

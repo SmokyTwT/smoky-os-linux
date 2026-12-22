@@ -31,6 +31,7 @@ PlasmoidItem {
         var t = st.on_ac ? "Sur secteur" : "Sur batterie"
         if (st.egpu_enabled) t += "\nXG Mobile RTX 3080 actif"
         else if (st.hint === "xg_detected") t += "\nXG Mobile branché : choisis BEAST"
+        else if (st.hint === "beast_released") t += "\nBEAST arrêté sur batterie (autonomie)"
         return t + "\nClic : SMOKY Helper"
     }
 

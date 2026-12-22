@@ -69,6 +69,9 @@ pub enum Hint {
     XgDetecte,
     /// L'eGPU est activé alors que le XG Mobile n'est plus là : situation à corriger.
     XgAbsentMaisActive,
+    /// v1.12 : BEAST choisi, puis chargeur débranché (ou démarrage sur batterie) sans XG Mobile : SMOKY est repassé
+    /// en automatique (SILENT) pour l'autonomie.
+    BeastRelache,
 }
 
 impl Hint {
@@ -77,6 +80,7 @@ impl Hint {
             Hint::Rien => "none",
             Hint::XgDetecte => "xg_detected",
             Hint::XgAbsentMaisActive => "xg_enabled_but_absent",
+            Hint::BeastRelache => "beast_released",
         }
     }
     pub fn message(self) -> &'static str {
@@ -85,6 +89,9 @@ impl Hint {
             Hint::XgDetecte => "XG Mobile détecté : lance « smokyctl beast » pour passer en BEAST",
             Hint::XgAbsentMaisActive => {
                 "eGPU activé mais XG Mobile absent : lance « smokyctl eco » puis redémarre la session"
+            }
+            Hint::BeastRelache => {
+                "Sur batterie, BEAST est arrêté pour l'autonomie : mode automatique (SILENT). Pour le reprendre : « smokyctl profil beast »"
             }
         }
     }
@@ -287,6 +294,15 @@ pub fn decide(s: &Snapshot) -> Mode {
     } else {
         Mode::Silent
     }
+}
+
+/// v1.12 : faut-il relâcher un BEAST choisi ? Mesuré sur le Z13 le 21 déc. : BEAST choisi sur secteur, resté actif
+/// sur batterie (24 %, 28 W, ≈ 31 min, PL1 60 W). Un BEAST choisi ne suit donc pas sur batterie : au débranchement
+/// du chargeur, ou au démarrage de smokyd sur batterie (`ac_prec` = None), SMOKY repasse en automatique. Jamais avec
+/// le XG Mobile actif. Un BEAST choisi ensuite sur batterie est respecté jusqu'au prochain débranchement.
+pub fn relacher_beast(profil: Option<Mode>, s: &Snapshot, ac_prec: Option<bool>) -> bool {
+    let xg_actif = s.egpu_enabled == Some(true) && s.egpu_connected != Some(false);
+    profil == Some(Mode::Beast) && !s.on_ac && ac_prec != Some(false) && !xg_actif
 }
 
 pub fn hint(s: &Snapshot) -> Hint {
@@ -665,6 +681,27 @@ mod tests {
         let s = f.sys().snapshot();
         assert_eq!(decide(&s), Mode::Silent);
         assert_eq!(hint(&s), Hint::XgAbsentMaisActive);
+    }
+
+    #[test]
+    fn beast_choisi_ne_suit_pas_sur_batterie() {
+        let f = FakeSys::new("relache");
+        f.z13_on_battery();
+        let batterie = f.sys().snapshot();
+        let beast = Some(Mode::Beast);
+        assert!(relacher_beast(beast, &batterie, Some(true))); // chargeur débranché
+        assert!(relacher_beast(beast, &batterie, None)); // démarrage de smokyd sur batterie
+        assert!(!relacher_beast(beast, &batterie, Some(false))); // choisi sur batterie : respecté
+        assert!(!relacher_beast(Some(Mode::Silent), &batterie, Some(true)));
+        assert!(!relacher_beast(None, &batterie, Some(true)));
+        f.put("sys/class/power_supply/AC0/online", "1");
+        assert!(!relacher_beast(beast, &f.sys().snapshot(), Some(true))); // sur secteur : jamais
+        f.put("sys/class/power_supply/AC0/online", "0");
+        f.put("sys/devices/platform/asus-nb-wmi/egpu_connected", "1");
+        f.put("sys/devices/platform/asus-nb-wmi/egpu_enable", "1");
+        assert!(!relacher_beast(beast, &f.sys().snapshot(), Some(true))); // XG Mobile actif : jamais
+        assert_eq!(Hint::BeastRelache.code(), "beast_released");
+        assert!(Hint::BeastRelache.message().contains("smokyctl profil beast"));
     }
 
     #[test]
