@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 import sys
+import threading
 from datetime import date, datetime, timedelta
 from pathlib import Path
 
@@ -29,6 +30,7 @@ def hm(minutes: int) -> str:
 class Backend(QObject):
     changed = Signal()
     messageChanged = Signal()
+    _telecharge = Signal(object)            # résultat d'un téléchargement .ics, émis depuis le fil de fond
 
     def __init__(self, planner: m.Planner):
         super().__init__()
@@ -43,6 +45,13 @@ class Backend(QObject):
         self._stamp = self.p.stamp()
         self._watch = QFileSystemWatcher([str(self.p.path.parent)], self)
         self._watch.directoryChanged.connect(self._external_change)
+        # Emplois du temps en ligne : téléchargés et lus dans un fil de fond (v1.16 ; avant, la fenêtre se figeait
+        # jusqu'à 20 s sur un réseau lent). Un seul fil à la fois, qui vide la file d'attente.
+        self._verrou = threading.Lock()
+        self._attente = []                   # [(adresse, nom)] pas encore téléchargées
+        self._fil = None
+        self._arret = threading.Event()
+        self._telecharge.connect(self._appliquer)
 
     def _external_change(self, *_):
         st = self.p.stamp()
@@ -486,21 +495,71 @@ class Backend(QObject):
 
     @Slot(str, str)
     def importUrl(self, url, name):
-        from . import ics
-        url = url.strip()
-        try:
-            text = ics.fetch(url)
-        except Exception as e:
-            self.say(f"Téléchargement impossible : {e}")
-            return
-        src = next((s for s in self.p.sources if s.url == url), None) or self.p.new_source(name.strip() or "Emploi du temps", url)
-        self._import(text, src)
+        """Télécharge un emploi du temps en fond ; les cours arrivent quand il est lu (_appliquer)."""
+        self._telecharger([(url.strip(), name.strip())])
 
     @Slot()
     def refreshSources(self):
-        for s in list(self.p.sources):
-            if s.url:
-                self.importUrl(s.url, s.name)
+        self._telecharger([(s.url, s.name) for s in self.p.sources if s.url])
+
+    def _telecharger(self, demandes):
+        """Ajoute des adresses à la file ; lance le fil de fond s'il ne tourne pas déjà (une seule actualisation à
+        la fois : une adresse déjà en attente n'est pas redemandée)."""
+        with self._verrou:
+            if self._arret.is_set():
+                return
+            for d in demandes:
+                if d[0] and all(d[0] != a for a, _ in self._attente):
+                    self._attente.append(d)
+            if not self._attente or (self._fil is not None and self._fil.is_alive()):
+                return
+            self._fil = threading.Thread(target=self._fond, name="smoky-planner-ics", daemon=True)
+            self._fil.start()
+
+    def _fond(self):
+        """Fil de fond : téléchargement et lecture (ics.fetch garde sa limite de taille et ses adresses https/http).
+        Rien n'est modifié ici : le résultat part vers le fil principal (signal), qui seul touche aux cours."""
+        from . import ics
+        while not self._arret.is_set():
+            with self._verrou:
+                if not self._attente:
+                    self._fil = None
+                    return
+                url, nom = self._attente.pop(0)
+            try:
+                res = {"url": url, "nom": nom, "events": ics.parse(ics.fetch(url))}
+            except Exception as e:           # réseau, adresse refusée, calendrier illisible : rien n'est perdu
+                res = {"url": url, "nom": nom, "erreur": str(e)}
+            with self._verrou:
+                if self._arret.is_set():
+                    return
+                self._telecharge.emit(res)
+
+    @Slot(object)
+    def _appliquer(self, res):
+        """Fil principal : pose les cours d'une source téléchargée sur l'état ACTUEL (devoirs, cours ajoutés ou
+        modifiés pendant le téléchargement gardés ; seules les séances de cette source sont remplacées)."""
+        if self._arret.is_set():
+            return
+        if "erreur" in res:
+            self.say(f"Téléchargement impossible : {res['erreur']}")
+            return
+        self._external_change()              # le widget « Aujourd'hui » a pu écrire pendant le téléchargement
+        url = res["url"]
+        src = next((s for s in self.p.sources if s.url == url), None) or self.p.new_source(res["nom"] or "Emploi du temps", url)
+        n = self.p.import_events(src, res["events"])
+        self._commit(f"{n} séance{'s' if n > 1 else ''} importée{'s' if n > 1 else ''} depuis « {src.name} »")
+
+    @Slot()
+    def arreter(self, attente=1.0):
+        """Fermeture : plus rien n'est appliqué ; on attend le fil de fond au plus `attente` s (un téléchargement
+        bloqué sur le réseau ne retient pas la fermeture : le fil est « daemon »)."""
+        with self._verrou:
+            self._arret.set()
+            self._attente.clear()
+            fil = self._fil
+        if fil is not None:
+            fil.join(attente)
 
 
 
@@ -654,6 +713,7 @@ def main():
                 app.quit()
 
         QTimer.singleShot(int(os.environ.get("SMOKY_PLANNER_SHOT_DELAY", "900")), capture)
+    app.aboutToQuit.connect(backend.arreter)       # téléchargement en cours : rien d'appliqué après la fermeture
     code = app.exec()
     del engine
     return code
