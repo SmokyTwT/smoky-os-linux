@@ -22,7 +22,7 @@ export QML_IMPORT_PATH=/usr/lib/smoky-ui/qml      # build.sh met le module Smoky
 cd "$travail"                                      # jamais dans le dépôt : un chemin relatif y trouverait system/
 entete='set -uo pipefail; echec=0; ok() { echo "  ok    $1"; }; ko() { echo "  ÉCHEC $1"; echec=1; }'
 if [[ ${1:-} = --controles ]]; then
-  { echo "$entete"; grep '^check() ' "$script"; grep "^check \"$2 " "$script"; echo 'exit $echec'; } > controles.sh
+  { echo "$entete"; grep '^check() ' "$script"; awk -v v="check \"$2 " 'index($0, v) == 1 {p=1} !index($0, v) && /^(check |if [[][[]|#|$)/ {p=0} p' "$script"; echo 'exit $echec'; } > controles.sh
   exec_code=0; bash controles.sh || exec_code=$?; exit "$exec_code"
 fi
 suites=("$@"); [[ ${#suites[@]} -gt 0 ]] || mapfile -t suites < <(grep -oP "^if \[\[ -d $travail/tests/\K[a-z]+" "$script" | sort -u)

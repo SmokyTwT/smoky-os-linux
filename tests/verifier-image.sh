@@ -530,6 +530,17 @@ check "v1.15 : rétroéclairage du clavier (smokyd, Helper)" bash -c 'grep -aq "
 check "v1.15 : anneau de focus au clavier (module Smoky)" bash -c 'grep -q "FocusRing" /usr/lib/smoky-ui/qml/Smoky/qmldir && test -f /usr/lib/smoky-ui/qml/Smoky/FocusRing.qml'
 check "v1.15 : connexion, clavier de secours" test -s /usr/share/sddm/themes/smoky/KeyboardSecours.qml
 check "v1.15 : synchro NAS sautée sans configuration" bash -c 'grep -q "^ConditionPathExists=%E/smoky/nas.json" /usr/lib/systemd/user/smoky-nas-sync.service'
+check "v1.16 : Python des applis précompilé (sans date)" python3 -c '
+import glob, sys, importlib.util
+src = [p for p in glob.glob("/usr/lib/smoky-*/**/*.py", recursive=True)]
+manque = []
+for p in src:
+    try: tete = open(importlib.util.cache_from_source(p), "rb").read(8)
+    except OSError: manque.append(p); continue
+    if tete[:4] != importlib.util.MAGIC_NUMBER or int.from_bytes(tete[4:8], "little") != 1: manque.append(p)
+print(len(src), "fichiers, sans .pyc valable :", manque); sys.exit(not src or bool(manque))'
+check "v1.16 : Planner, délai de rappel et notes du cours" grep -q "boutonRappel" /usr/lib/smoky-planner/smoky_planner/main.qml
+check "v1.16 : Helper, Nouveautés repliées" grep -q "boutonToutVoir" /usr/libexec/smoky-helper/main.qml
 # Informations (ne bloquent pas) : l'unité de bootupd existe-t-elle dans la base, et qui signe le shim de l'image ?
 echo "  info  bootloader-update.service dans la base : $([ -e /usr/lib/systemd/system/bootloader-update.service ] && echo oui || echo 'non (drop-in sans effet)')"
 SMOKY_EFIVARS=/nulle-part /usr/libexec/smoky/unites-connues etat 2>/dev/null | grep "^shim de l'image" | sed 's/^/  info  /'

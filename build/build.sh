@@ -121,7 +121,7 @@ systemctl enable smoky-applis.timer      # lance smoky-applis.service 2 min apr�
 #    ID=fedora est gardé exprès : les outils de Fedora en dépendent.
 sed -i \
   -e 's/^NAME=.*/NAME="SMOKY OS"/' \
-  -e "s/^PRETTY_NAME=.*/PRETTY_NAME=\"SMOKY OS 1.15 (Fedora ${FEDORA})\"/" \
+  -e "s/^PRETTY_NAME=.*/PRETTY_NAME=\"SMOKY OS 1.16 (Fedora ${FEDORA})\"/" \
   -e '/^VARIANT=/d' -e '/^VARIANT_ID=/d' \
   /usr/lib/os-release
 {
@@ -201,6 +201,10 @@ update-desktop-database /usr/share/applications 2>/dev/null || true
 
 # 6 ter. Icônes de la barre (Wi-Fi, son, batterie…) : celles de Breeze sombre, blanches et unies comme sur
 # la maquette.
+
+# 6 quater. Python des applis SMOKY précompilé : /usr est en lecture seule, donc Python ne peut pas garder ses .pyc et
+# recompilait tout à chaque ouverture. « unchecked-hash » : ostree remet les dates à zéro, un .pyc daté serait refusé.
+python3 -m compileall -q -f --invalidation-mode unchecked-hash /usr/lib/smoky-* /usr/libexec/smoky-helper
 
 # 7. Ménage
 dnf5 clean all
