@@ -42,16 +42,29 @@ ApplicationWindow {
         }
     }
 
-    RowLayout {
+    // La page défile quand la fenêtre est trop basse (jusqu'à 520 px, ou clavier tactile ouvert) : la liste des
+    // synchros n'avait plus de hauteur, « Parcourir » et « Oublier ce NAS » sortaient de la fenêtre.
+    Flickable {
+        id: page
+        objectName: "page"
         anchors.fill: parent
         anchors.margins: Theme.space6
+        clip: true
+        contentWidth: width
+        contentHeight: Math.max(height, colonnes.implicitHeight)
+        boundsBehavior: Flickable.StopAtBounds
+    RowLayout {
+        id: colonnes
+        width: page.width; height: page.contentHeight
         spacing: Theme.space6
 
         // ============================================================ connexion
         Glass {
             Layout.preferredWidth: win.narrow ? 300 : 340
             Layout.fillHeight: true
+            implicitHeight: connexion.implicitHeight + 2 * Theme.space6
             ColumnLayout {
+                id: connexion
                 anchors.fill: parent; anchors.margins: Theme.space6
                 spacing: Theme.space3
                 Caption { text: nas.connecte ? "MON NAS" : "SE CONNECTER AU NAS" }
@@ -201,6 +214,7 @@ ApplicationWindow {
                 objectName: "listeSynchros"
                 Layout.fillWidth: true
                 Layout.fillHeight: true
+                Layout.minimumHeight: 120                // au moins une synchro
                 spacing: 10
                 clip: true
                 model: nas.paires
@@ -254,7 +268,7 @@ ApplicationWindow {
                 }
             }
         }
-    }
+    } }
 
     FolderDialog {
         id: dossier

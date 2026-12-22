@@ -20,7 +20,7 @@ MINI = int(re.search(r"minimumWidth:\s*(\d+)", (Path(LIB) / "smoky_nas/main.qml"
 
 
 class Ergonomie(unittest.TestCase):
-    def ouvrir(self, largeur, police):
+    def ouvrir(self, largeur, police, hauteur=720):
         d = Path(tempfile.mkdtemp())
         docs = d / "Documents"; docs.mkdir()
         photos = d / "Images" / "Photos du téléphone et captures d'écran"; photos.mkdir(parents=True)
@@ -40,7 +40,7 @@ class Ergonomie(unittest.TestCase):
         shot = d / "n.png"
         env = dict(os.environ, QT_QPA_PLATFORM="offscreen", PYTHONPATH=LIB, HOME=str(d), XDG_CONFIG_HOME=str(d / "cfg"),
                    XDG_STATE_HOME=str(d / "state"), SMOKY_RCLONE="/bin/false", SMOKY_SECRET_TOOL="/bin/false",
-                   SMOKY_NAS_SCREENSHOT=str(shot), SMOKY_NAS_WIDTH=str(largeur), SMOKY_POLICE=police, **FONTS)
+                   SMOKY_NAS_SCREENSHOT=str(shot), SMOKY_NAS_WIDTH=str(largeur), SMOKY_NAS_HEIGHT=str(hauteur), SMOKY_POLICE=police, **FONTS)
         r = subprocess.run([sys.executable, "-m", "smoky_nas.app"], env=env, capture_output=True, text=True, timeout=60)
         self.assertTrue(shot.is_file(), r.stderr[-1500:])
         return [l for l in r.stderr.splitlines() if l.startswith(DEFAUTS)]
@@ -50,6 +50,14 @@ class Ergonomie(unittest.TestCase):
             for police in ("maquette", "classique"):
                 with self.subTest(largeur=largeur, police=police):
                     self.assertEqual(self.ouvrir(largeur, police), [])
+
+    def test_fenetre_la_plus_basse(self):
+        # v1.15 : à 520 px de haut (clavier tactile ouvert), la liste des synchros n'avait plus de hauteur, « Parcourir »
+        # et « Oublier ce NAS » sortaient de la fenêtre sans pouvoir être atteints
+        for largeur in (MINI, 1180):
+            for police in ("maquette", "classique"):
+                with self.subTest(largeur=largeur, police=police):
+                    self.assertEqual(self.ouvrir(largeur, police, hauteur=520), [])
 
 
 if __name__ == "__main__":
