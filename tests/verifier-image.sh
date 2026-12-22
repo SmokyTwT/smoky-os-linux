@@ -543,6 +543,21 @@ check "v1.16 : Planner, délai de rappel et notes du cours" grep -q "boutonRappe
 check "v1.16 : Visionneuse, diaporama (QtDBus garde l'écran allumé)" bash -c 'grep -q "ScreenSaver" /usr/lib/smoky-visionneuse/smoky_visionneuse/app.py && python3 -c "import PySide6.QtDBus"'
 check "v1.16 : Budget, fiche d'une opération et export" grep -q "def csv(self, key.*transfers" /usr/lib/smoky-budget/smoky_budget/model.py
 check "v1.16 : Helper, Nouveautés repliées" grep -q "boutonToutVoir" /usr/libexec/smoky-helper/main.qml
+# v1.17 : sauvegarde locale (Notes, Budget, Planner, Campus, réglages) : aller-retour, pannes, archives piégées, secrets
+tmp=$(mktemp -d)
+if [[ -d /tests/sauvegarde ]]; then
+  if (cd "$tmp" && HOME="$tmp" SMOKY_HELPER_DIR=/usr/libexec/smoky-helper QT_QPA_PLATFORM=offscreen PYTHONDONTWRITEBYTECODE=1 \
+        timeout 240 python3 -m unittest discover -s /tests/sauvegarde) >"$tmp/log" 2>&1; then
+    ok "sauvegarde locale : $(grep -o 'Ran [0-9]* tests' "$tmp/log")"
+  else
+    ko "sauvegarde locale : tests"; tail -30 "$tmp/log"
+  fi
+fi
+rm -rf "$tmp"
+check "v1.17 : smoky-sauvegarde installé, minuteur désactivé par défaut" bash -c 'test -x /usr/bin/smoky-sauvegarde && HOME=$(mktemp -d) smoky-sauvegarde etat >/dev/null && test -s /usr/lib/systemd/user/smoky-sauvegarde.service && ! systemctl --global is-enabled --quiet smoky-sauvegarde.timer'
+check "v1.17 : Notes, vue des pages et recherche" bash -c 'grep -rq "class VuePages\|vue des pages\|Vue des pages" /usr/lib/smoky-notes/smoky_notes/'
+check "v1.17 : Fichiers, Ouvrir avec sans shell" bash -c 'test -s /usr/lib/smoky-fichiers/smoky_fichiers/applis.py && ! grep -q "shell=True" /usr/lib/smoky-fichiers/smoky_fichiers/applis.py'
+check "v1.17 : smoky-notify démarre avec la bibliothèque standard seule" bash -c 'cd /usr/libexec/smoky-helper && python3 -S -c "import smoky_notify"'
 # Informations (ne bloquent pas) : l'unité de bootupd existe-t-elle dans la base, et qui signe le shim de l'image ?
 echo "  info  bootloader-update.service dans la base : $([ -e /usr/lib/systemd/system/bootloader-update.service ] && echo oui || echo 'non (drop-in sans effet)')"
 SMOKY_EFIVARS=/nulle-part /usr/libexec/smoky/unites-connues etat 2>/dev/null | grep "^shim de l'image" | sed 's/^/  info  /'
