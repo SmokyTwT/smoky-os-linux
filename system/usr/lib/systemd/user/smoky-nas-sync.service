@@ -1,6 +1,11 @@
 [Unit]
 Description=SMOKY NAS : synchronisation des dossiers avec le NAS
 After=network-online.target
+# Autonomie : tant que SMOKY NAS n'est pas configuré (pas de ~/.config/smoky/nas.json, NAS en pause), systemd
+# saute la synchro sans lancer Python (avant : un python3 toutes les 15 min, pour rien, aussi sur batterie).
+# %E = $XDG_CONFIG_HOME du compte (~/.config par défaut), le même dossier que smoky_nas.core.config_path().
+# Le fichier est créé par l'appli SMOKY NAS à la connexion : la synchro reprend toute seule au passage suivant.
+ConditionPathExists=%E/smoky/nas.json
 
 [Service]
 Type=oneshot

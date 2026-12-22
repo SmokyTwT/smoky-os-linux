@@ -238,6 +238,68 @@ class Batterie(Base):
         self.assertTrue(self.core.sur_secteur())
 
 
+# Dans l'image construite, les tests sont lancés sans system/ à côté : prendre les unités installées.
+UNITES = next((d for d in (ROOT / "system/usr/lib/systemd/user", Path("/usr/lib/systemd/user"))
+               if (d / "smoky-nas-sync.service").is_file()), ROOT / "system/usr/lib/systemd/user")
+
+
+def cles(fichier: Path) -> dict:
+    """Unité systemd → {(section, clé): [valeurs]} (commentaires ignorés)."""
+    out, sec = {}, None
+    for ln in fichier.read_text().splitlines():
+        ln = ln.strip()
+        if not ln or ln.startswith("#"):
+            continue
+        if ln.startswith("["):
+            sec = ln.strip("[]")
+        elif "=" in ln:
+            k, v = ln.split("=", 1)
+            out.setdefault((sec, k.strip()), []).append(v.strip())
+    return out
+
+
+class Minuteur(Base):
+    """Autonomie : NAS en pause (pas configuré) → systemd saute la synchro sans lancer Python."""
+    def test_synchro_sautee_sans_configuration(self):
+        u = cles(UNITES / "smoky-nas-sync.service")
+        self.assertEqual(u[("Unit", "ConditionPathExists")], ["%E/smoky/nas.json"])
+        self.assertEqual(u[("Service", "ExecStart")], ["/usr/bin/smoky-nas sync"])
+        self.assertEqual(u[("Service", "Type")], ["oneshot"])
+
+    def test_meme_fichier_que_l_appli(self):
+        """%E = $XDG_CONFIG_HOME du compte : la condition regarde le fichier que l'appli écrit à la connexion."""
+        self.assertEqual(self.core.config_path(), Path(os.environ["XDG_CONFIG_HOME"]) / "smoky/nas.json")
+        self.connect()
+        self.assertTrue((Path(os.environ["XDG_CONFIG_HOME"]) / "smoky/nas.json").is_file())
+
+    def test_minuteur_groupe_ses_reveils(self):
+        t = cles(UNITES / "smoky-nas-sync.timer")
+        self.assertEqual(t[("Timer", "OnUnitActiveSec")], ["15min"])
+        self.assertEqual(t[("Timer", "AccuracySec")], ["5min"])
+        self.assertEqual(t[("Install", "WantedBy")], ["timers.target"])
+
+    def test_condition_avec_systemd(self):
+        """Évaluée par systemd lui-même (gestionnaire utilisateur) quand systemd-analyze est là."""
+        import shutil
+        if not shutil.which("systemd-analyze"):
+            self.skipTest("systemd-analyze absent")
+        run = self.d / "run"; run.mkdir(mode=0o700)
+        env = dict(os.environ, XDG_RUNTIME_DIR=str(run))
+        cond = "ConditionPathExists=%E/smoky/nas.json"
+
+        def evalue():
+            return subprocess.run(["systemd-analyze", "--user", "condition", cond], env=env,
+                                  capture_output=True, text=True, timeout=30)
+        r = evalue()
+        if "Conditions" not in r.stdout + r.stderr:
+            self.skipTest("gestionnaire utilisateur indisponible ici : " + (r.stderr.strip()[-200:]))
+        self.assertNotEqual(r.returncode, 0, r.stdout + r.stderr)          # pas configuré : sautée
+        self.assertIn(str(self.d / "cfg/smoky/nas.json"), r.stdout + r.stderr)
+        self.connect()
+        r = evalue()
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)             # configuré : la synchro tourne
+
+
 class Fenetre(Base):
     def test_commande_sync_sans_synchro_ne_fait_rien(self):
         env = dict(os.environ, PYTHONPATH=LIB)
