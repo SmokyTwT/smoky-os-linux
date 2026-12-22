@@ -12,6 +12,7 @@ Un programme (fichier exécutable, AppImage, script, .desktop, .exe, .jar) n'est
 from __future__ import annotations
 
 import os
+import re
 import stat
 from pathlib import Path
 from urllib.parse import quote
@@ -118,13 +119,27 @@ def adresse(chemin: str) -> str:
     return "file://" + quote(os.fsencode(chemin))
 
 
+SHELLS = ("sh", "bash", "dash", "zsh", "ksh", "fish")
+
+
+def _code_de_shell(modele: list[str]) -> bool:
+    """Le nom du fichier finirait-il dans le code d'un shell ? Où que soit le shell (« nice sh », « --command=sh ») et
+    même si ses options sont regroupées (« bash -lc »). Donné en paramètre à part, après le code, il est sans danger."""
+    for i, a in enumerate(modele):
+        if os.path.basename(a.rpartition("=")[2]) not in SHELLS:
+            continue
+        for k in range(i + 1, len(modele)):
+            if re.fullmatch(r"-[A-Za-z]*c[A-Za-z]*", modele[k]):
+                return any((len(x) > 2 or j == k + 1) and any(f"%{c}" in x for c in "fFuU") for j, x in enumerate(modele))
+    return False
+
+
 def commandes(appli: dict, chemins: list[str]) -> list[list[str]]:
     """Commandes à lancer pour ouvrir `chemins` : une seule si l'appli en accepte plusieurs (%F, %U), sinon une par
     fichier. Sans code de fichier dans Exec, le fichier est ajouté à la fin (comme Plasma)."""
     chemins = [os.path.abspath(c) for c in chemins]
     modele = decouper_exec(appli["exec"])
-    if os.path.basename(modele[0]) in ("sh", "bash", "dash", "zsh", "ksh", "fish", "env") and "-c" in modele and any(
-            len(a) > 2 and any(f"%{c}" in a for c in "fFuU") for a in modele):
+    if _code_de_shell(modele):
         # « sh -c "outil %f" » (interdit par la spécification) : le nom du fichier deviendrait du code pour ce shell
         raise LancementImpossible("Cette appli passe le nom du fichier à un shell : refusé par sécurité")
     codes = {a[i + 1] for a in modele for i in range(len(a) - 1) if a[i] == "%" and (i == 0 or a[i - 1] != "%")}

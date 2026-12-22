@@ -78,7 +78,8 @@ class Decoupage(unittest.TestCase):
         self.assertEqual(P.commandes(a("x -o %u"), []), [["x", "-o"]])
 
     def test_exec_qui_passe_par_un_shell_refuse(self):
-        for e in ('sh -c "cat %f"', '/usr/bin/bash -c "x \'%F\'"', 'env bash -c "x %u"'):
+        for e in ('sh -c "cat %f"', '/usr/bin/bash -c "x \'%F\'"', 'env bash -c "x %u"', 'bash -lc "cat %f"', "sh -c %f",
+                  'sh -e -c "cat %f"', 'flatpak run --command=sh org.x -c "cat %f"', 'nice /bin/sh -c "cat %f"'):
             with self.assertRaises(P.LancementImpossible, msg=e):
                 P.commandes({"exec": e, "name": "x"}, ["/d/a"])
         # le nom arrive ici comme paramètre, pas comme code : sans danger
@@ -107,6 +108,15 @@ class OuvrirAvec(Base):
             self.assertEqual(os.fsdecode(unquote_to_bytes(uri[0].removeprefix("file://"))), str(f))
         self.assertEqual(sorted(p.name for p in self.docs.iterdir()), sorted(HOSTILES), "rien n'a été exécuté")
         self.assertEqual(self.notes()[0][1], str(self.docs))
+
+    def test_nom_de_fichier_jamais_execute_par_une_appli_a_shell(self):
+        self.appli("connexion", 'bash -lc "cat %f"')            # options regroupées : le nom devenait du code
+        f = self.docs / "x;touch PIEGE"
+        f.write_text("x")
+        with self.assertRaises(P.LancementImpossible):
+            P.ouvrir_avec("connexion.desktop", [str(f)])
+        time.sleep(0.5)
+        self.assertFalse((self.docs / "PIEGE").exists())
 
     def test_jamais_de_shell(self):
         self.appli("note")
