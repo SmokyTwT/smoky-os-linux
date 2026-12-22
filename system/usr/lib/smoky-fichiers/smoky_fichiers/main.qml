@@ -1,7 +1,8 @@
 // SMOKY FICHIERS — gestionnaire de fichiers tactile (charte « Chrome liquide sombre », module Smoky)
 // Toucher = ouvrir ; appui long (ou clic droit, Ctrl+clic) = sélectionner ; barre d'actions en bas.
-// Clavier : flèches, Début/Fin, Page haut/bas = se déplacer ; Entrée = ouvrir ; Espace = sélectionner ;
-// Suppr = corbeille (annulable, comme à la souris). L'anneau de focus n'apparaît qu'au clavier.
+// Clavier : flèches, Début/Fin, Page haut/bas = se déplacer (avec Maj : étendre la sélection) ; taper le début d'un
+// nom = y aller ; Entrée = ouvrir ; Espace = sélectionner ; Suppr = corbeille (annulable, comme à la souris).
+// L'anneau de focus n'apparaît qu'au clavier.
 import QtQuick
 import QtQuick.Controls.Basic
 import QtQuick.Layouts
@@ -28,7 +29,7 @@ ApplicationWindow {
         if (s[path]) delete s[path]; else s[path] = true
         selected = s
     }
-    function clearSel() { selected = ({}) }
+    function clearSel() { selected = ({}); ancre = "" }
     function selectionner(chemins) {
         var s = {}
         for (var i = 0; i < chemins.length; i++) s[chemins[i]] = true
@@ -72,7 +73,7 @@ ApplicationWindow {
         if (ici !== lieu) {
             if (i < 0) i = m.indexContenant(courant !== "" ? courant : dossier)
             const debut = i < 0
-            lieu = ici; dossier = files.path
+            lieu = ici; dossier = files.path; ancre = ""; tape = ""
             poser(Math.max(0, i))
             if (debut || !clavier || !v.activeFocus) v.positionViewAtBeginning()
         } else if (i >= 0) poser(i)
@@ -101,6 +102,43 @@ ApplicationWindow {
         poser(i)
         if (!search.activeFocus && v.currentItem) viser(v.currentItem, Qt.MouseFocusReason)
     }
+    // Maj+clic, Maj+flèches : tout ce qui va de l'ancre (l'élément courant au premier Maj) à l'élément n° i, ajouté à
+    // ce qui était déjà sélectionné ; revenir vers l'ancre retire donc seulement ce que Maj avait ajouté.
+    property string ancre: ""
+    property var dejaLa: ({})
+    function etendre(i) {
+        const m = files.modele
+        let a = ancre !== "" ? m.indexDe(ancre) : -1
+        if (a < 0) { a = courant !== "" ? m.indexDe(courant) : -1; if (a < 0) a = i; ancre = m.cheminDe(a); dejaLa = selected }
+        selectionner(m.presents(Object.keys(dejaLa)).concat(m.entre(a, i)))
+    }
+    function cliquer(i, entry, mouse) {
+        if (mouse.button === Qt.LeftButton && (mouse.modifiers & Qt.ShiftModifier)) { etendre(i); pointer(i); return }
+        ancre = ""
+        pointer(i)
+        if (mouse.button === Qt.RightButton) { if (!selected[entry.path]) toggle(entry.path) }
+        else activate(entry, mouse)
+    }
+    // Lettres tapées dans les fichiers : le premier nom qui commence ainsi, après l'élément courant ; la même lettre
+    // répétée passe au suivant. Une seconde sans rien taper, et on recommence un mot. (Aucun raccourci d'une seule lettre.)
+    property string tape: ""
+    Timer { id: finFrappe; interval: 1000; onTriggered: win.tape = "" }
+    function lettre(e) {
+        if (e.text.length === 0 || e.text < " " || e.text === "\u007f") return
+        e.accepted = true
+        const v = vue(), repete = tape !== "" && tape === e.text.toLowerCase().repeat(tape.length)
+        tape += e.text.toLowerCase()
+        finFrappe.restart()
+        const i = Math.max(0, v.currentIndex)
+        // d'abord le mot entier (« aa » peut exister), en restant sur place s'il convient encore
+        let but = files.modele.commencantPar(tape, tape.length > 1 ? i : i + 1)
+        if (but < 0 && repete) but = files.modele.commencantPar(e.text, i + 1)
+        if (but < 0) return
+        ancre = ""
+        clavier = true
+        poser(but)
+        v.positionViewAtIndex(but, ItemView.Contain)
+    }
     // l'anneau est-il à l'écran ? (focus au clavier, et élément pas parti en défilant)
     function designe(v) {
         const it = v.currentItem
@@ -112,7 +150,8 @@ ApplicationWindow {
         const colonnes = grille ? Math.max(1, Math.floor(v.width / v.cellWidth)) : 1
         const page = colonnes * Math.max(1, Math.floor(v.height / (grille ? v.cellHeight : 54)))
         const i = Math.max(0, v.currentIndex), dernier = v.count - 1
-        let but = i
+        const maj = (e.modifiers & Qt.ShiftModifier) !== 0
+        let but = i, agir = false
         switch (e.key) {
         case Qt.Key_Left: if (!grille) return; but = Math.max(0, i - 1); break
         case Qt.Key_Right: if (!grille) return; but = Math.min(dernier, i + 1); break
@@ -123,17 +162,22 @@ ApplicationWindow {
         case Qt.Key_PageDown: but = Math.min(dernier, i + page); break
         case Qt.Key_Home: but = 0; break
         case Qt.Key_End: but = dernier; break
-        case Qt.Key_Return: case Qt.Key_Enter: case Qt.Key_Space: case Qt.Key_Delete: break
-        default: return
+        case Qt.Key_Return: case Qt.Key_Enter: case Qt.Key_Space: agir = true; break
+        case Qt.Key_Delete: if (maj) return; agir = true; break      // Maj+Suppr n'est pas « Corbeille » ailleurs
+        default: lettre(e); return
         }
         e.accepted = true
         // pas d'anneau à l'écran (focus venu de la souris, retour dans la fenêtre, liste défilée) : la première touche
         // le montre seulement, pour ne jamais ouvrir ni jeter un fichier qu'on ne voit pas désigné
         if (!designe(v)) { clavier = true; poser(i); v.positionViewAtIndex(i, ItemView.Contain); return }
-        if (but !== i) { poser(but); return }
+        if (!agir) {
+            if (maj) etendre(but); else ancre = ""
+            if (but !== i) poser(but)
+            return
+        }
         if (e.isAutoRepeat) return             // touche gardée enfoncée : une seule ouverture, une seule corbeille
         if (e.key === Qt.Key_Return || e.key === Qt.Key_Enter) files.open(courant)
-        else if (e.key === Qt.Key_Space) toggle(courant)
+        else if (e.key === Qt.Key_Space) { ancre = ""; toggle(courant) }
         // avec une sélection, c'est le raccourci Suppr qui agit ; dans la corbeille, rien (« Vider » se confirme)
         else if (e.key === Qt.Key_Delete && !files.inTrash && !selecting) files.trash([courant])
     }
@@ -195,7 +239,7 @@ ApplicationWindow {
         ListView {
             id: crumbs
             Layout.fillWidth: true
-            Layout.preferredHeight: 40
+            Layout.preferredHeight: Theme.touch       // la hauteur de ses puces (40 px les rognait en bas)
             orientation: ListView.Horizontal
             spacing: 4
             clip: true
@@ -538,12 +582,8 @@ ApplicationWindow {
                             hoverEnabled: true
                             acceptedButtons: Qt.LeftButton | Qt.RightButton
                             pressAndHoldInterval: 450
-                            onClicked: (mouse) => {
-                                win.pointer(index)
-                                if (mouse.button === Qt.RightButton) { if (!sel) win.toggle(modelData.path) }
-                                else win.activate(modelData, mouse)
-                            }
-                            onPressAndHold: { win.pointer(index); win.toggle(modelData.path) }
+                            onClicked: (mouse) => win.cliquer(index, modelData, mouse)
+                            onPressAndHold: { win.ancre = ""; win.pointer(index); win.toggle(modelData.path) }
                         }
                         Accessible.role: Accessible.ListItem
                         Accessible.name: modelData.name
@@ -618,12 +658,8 @@ ApplicationWindow {
                                 hoverEnabled: true
                                 acceptedButtons: Qt.LeftButton | Qt.RightButton
                                 pressAndHoldInterval: 450
-                                onClicked: (mouse) => {
-                                    win.pointer(index)
-                                    if (mouse.button === Qt.RightButton) { if (!sel) win.toggle(modelData.path) }
-                                    else win.activate(modelData, mouse)
-                                }
-                                onPressAndHold: { win.pointer(index); win.toggle(modelData.path) }
+                                onClicked: (mouse) => win.cliquer(index, modelData, mouse)
+                                onPressAndHold: { win.ancre = ""; win.pointer(index); win.toggle(modelData.path) }
                             }
                             FocusRing { control: ligneFichier; rayon: Theme.radiusMd }
                         }

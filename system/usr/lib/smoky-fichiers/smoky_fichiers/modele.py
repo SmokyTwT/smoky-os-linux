@@ -8,6 +8,8 @@ lignes affichées.
 """
 from __future__ import annotations
 
+import unicodedata
+
 from PySide6.QtCore import QAbstractListModel, QModelIndex, Qt, Slot
 
 MORCEAUX_MAX = 100        # au-delà, repartir de zéro coûte moins cher que d'annoncer chaque morceau
@@ -22,6 +24,12 @@ def _suites(rangs) -> list[tuple[int, int]]:
         else:
             out.append((r, r))
     return out
+
+
+def simplifier(texte: str) -> str:
+    """« Éléments » → « elements » : ni accents ni majuscules, pour trouver un nom en tapant ses premières lettres."""
+    t = unicodedata.normalize("NFKD", texte.casefold().replace("œ", "oe").replace("æ", "ae"))
+    return "".join(c for c in t if not unicodedata.combining(c))
 
 
 class Modele(QAbstractListModel):
@@ -96,6 +104,20 @@ class Modele(QAbstractListModel):
     @Slot(result="QVariantList")
     def chemins(self):
         return [e.path for e in self._lignes]
+
+    @Slot(int, int, result="QVariantList")
+    def entre(self, a, b):
+        """Chemins du rang a au rang b compris, dans n'importe quel sens."""
+        return [e.path for e in self._lignes[max(0, min(a, b)):max(a, b) + 1]]
+
+    @Slot(str, int, result=int)
+    def commencantPar(self, debut, depuis):
+        """Premier rang, à partir de `depuis` puis en repartant du haut, dont le nom commence par `debut` ; sinon -1."""
+        debut, n = simplifier(debut), len(self._lignes)
+        if not debut:
+            return -1
+        return next((i % n for i in range(depuis, depuis + n)
+                     if simplifier(self._lignes[i % n].name).startswith(debut)), -1)
 
     @Slot("QVariantList", result="QVariantList")
     def presents(self, chemins):

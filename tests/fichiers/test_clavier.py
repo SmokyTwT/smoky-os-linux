@@ -111,9 +111,8 @@ class Fenetre(unittest.TestCase):
         return [a for a in tous(self.w.contentItem()) if a.objectName() == "anneauFocus" and a.isVisible()]
 
     def tuile(self, nom):
-        return next(x for x in tous(self.w.contentItem()) if x.isVisible() and x.property("modelData") is not None
-                    and isinstance(self.donnees(x), dict) and self.donnees(x).get("name") == nom
-                    and "path" in self.donnees(x) and x.metaObject().indexOfProperty("sel") >= 0)
+        return next(x for x in tous(self.w.contentItem()) if x.isVisible() and x.property("sel") is not None
+                    and self.donnees(x).get("name") == nom)
 
     @staticmethod
     def donnees(x):
@@ -218,6 +217,79 @@ class Grille(Fenetre):
         self.assertEqual(self.nom(), "f03.txt")
         self.touche(Qt.Key_Escape)
         self.assertEqual(self.selection(), [])
+
+    def test_maj_fleches_etend_la_selection(self):
+        self.aller("f02.txt")
+        self.touche(Qt.Key_Space)                              # déjà sélectionné : on n'y touche pas
+        self.aller("f05.txt")
+        self.touche(Qt.Key_Right, Qt.Key_Right, mod=Qt.ShiftModifier)
+        self.assertEqual(self.selection(), ["f02.txt", "f05.txt", "f06.txt", "f07.txt"])
+        self.assertEqual((self.nom(), len(self.anneau())), ("f07.txt", 1))
+        self.touche(Qt.Key_Left, mod=Qt.ShiftModifier)          # revenir retire ce que Maj avait ajouté
+        self.assertEqual(self.selection(), ["f02.txt", "f05.txt", "f06.txt"])
+        self.touche(Qt.Key_Left, Qt.Key_Left, mod=Qt.ShiftModifier)
+        self.assertEqual(self.selection(), ["f02.txt", "f04.txt", "f05.txt"])
+        self.files.refresh()
+        self.touche(Qt.Key_End, mod=Qt.ShiftModifier)
+        self.assertEqual(self.selection(), ["f02.txt"] + [f"f{i:02d}.txt" for i in range(5, 20)])
+        self.touche(Qt.Key_Home)                               # sans Maj : la sélection reste, l'ancre repart d'ici
+        self.touche(Qt.Key_Right, mod=Qt.ShiftModifier)
+        self.assertEqual(self.selection(), ["Cours", "f00.txt", "f02.txt"] + [f"f{i:02d}.txt" for i in range(5, 20)])
+        self.touche(Qt.Key_Escape)
+        self.assertEqual(self.selection(), [])
+
+    def test_maj_suppr_ne_fait_rien_sans_selection(self):
+        self.aller("f05.txt")
+        self.touche(Qt.Key_Delete, mod=Qt.ShiftModifier)
+        self.assertTrue((self.docs / "f05.txt").exists())
+
+    def test_maj_clic_etend_la_selection(self):
+        self.cliquer(self.tuile("f03.txt"), mod=Qt.ControlModifier)
+        self.cliquer(self.tuile("f06.txt"), mod=Qt.ShiftModifier)
+        self.assertEqual(self.selection(), [f"f{i:02d}.txt" for i in range(3, 7)])
+        self.cliquer(self.tuile("f01.txt"), mod=Qt.ShiftModifier)    # même ancre, de l'autre côté
+        self.assertEqual(self.selection(), ["f01.txt", "f02.txt", "f03.txt"])
+        self.assertEqual(self.anneau(), [])
+        self.cliquer(self.tuile("f09.txt"), mod=Qt.ControlModifier)
+        self.cliquer(self.tuile("f10.txt"), mod=Qt.ShiftModifier)
+        self.assertEqual(self.selection(), ["f01.txt", "f02.txt", "f03.txt", "f09.txt", "f10.txt"])
+
+    def test_taper_le_debut_d_un_nom(self):
+        for n in ("Été.txt", "etat.txt", "œuvre.txt", "zoo.txt"):
+            (self.docs / n).write_text("x")
+        self.files.refresh()
+        self.touche(Qt.Key_Z)                                  # même sans anneau : une lettre ne casse rien
+        self.assertEqual((self.nom(), len(self.anneau())), ("zoo.txt", 1))
+        QTest.qWait(1050)
+        self.touche(Qt.Key_E)
+        premier = self.nom()
+        self.touche(Qt.Key_E)                                  # même lettre : le suivant
+        self.assertEqual({premier, self.nom()}, {"Été.txt", "etat.txt"})
+        QTest.qWait(1050)
+        self.touche(Qt.Key_F, Qt.Key_1, Qt.Key_2)
+        self.assertEqual(self.nom(), "f12.txt")
+        QTest.qWait(1050)
+        self.touche(Qt.Key_O, Qt.Key_E, Qt.Key_U)
+        self.assertEqual(self.nom(), "œuvre.txt")
+        self.touche(Qt.Key_X)                                  # rien : on reste
+        self.assertEqual(self.nom(), "œuvre.txt")
+        self.assertEqual(self.selection(), [])
+        self.touche(Qt.Key_F, mod=Qt.ControlModifier)          # Ctrl+F reste la recherche…
+        self.assertEqual(self.nom(), "Rechercher ici…")
+        self.touche(Qt.Key_Z)                                  # … et ce qu'on y tape y reste
+        self.assertEqual(self.focus().property("text"), "z")
+
+    def test_fil_d_ariane_pas_rogne(self):
+        puces = [x for x in tous(self.w.contentItem()) if x.isVisible() and x.property("text") in ("Accueil", "Docs")
+                 and x.property("libre")]
+        self.assertEqual(len(puces), 2)
+        for p in puces:
+            cadre = p.parentItem()
+            while not cadre.clip():
+                cadre = cadre.parentItem()
+            r = p.mapRectToItem(cadre, p.boundingRect())
+            self.assertGreaterEqual(r.top(), 0)
+            self.assertLessEqual(r.bottom(), cadre.height())
 
     def test_suppr_corbeille_annulable(self):
         self.aller("f05.txt")
@@ -508,7 +580,7 @@ class GrosDossier(Fenetre):
     N = 5000
 
     def compter(self):
-        return sum(1 for x in tous(self.w.contentItem()) if x.metaObject().indexOfProperty("sel") >= 0)
+        return sum(1 for x in tous(self.w.contentItem()) if x.property("sel") is not None)
 
     def test_5000_fichiers(self):
         self.assertEqual(self.files.count, self.N + 1)
