@@ -330,10 +330,13 @@ def commande_de(chemin: str) -> tuple[list[str], str, str]:
     return [chemin], os.path.dirname(chemin), os.path.basename(chemin)
 
 
-def lancer(chemin: str, popen=None) -> str:
-    """Lance un programme ou un raccourci, APRÈS confirmation (main.qml, boîte « Lancer ce programme ? »)."""
+def lancer(chemin: str, popen=None, montree: list[str] | None = None) -> str:
+    """Lance un programme ou un raccourci, APRÈS confirmation (main.qml, boîte « Lancer ce programme ? »).
+    `montree` : la commande lue dans cette boîte ; si le raccourci a changé depuis, rien n'est lancé."""
     if nature(chemin) not in ("programme", "raccourci"):
         raise LancementImpossible("Ce fichier n'est pas un programme de SMOKY OS")
     cmd, dossier, nom = commande_de(chemin)
+    if montree is not None and cmd != montree:
+        raise LancementImpossible("Ce raccourci vient de changer : rien n'a été lancé")
     _demarrer(cmd, dossier, popen)
     return nom

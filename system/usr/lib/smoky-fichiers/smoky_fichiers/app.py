@@ -557,11 +557,12 @@ class Files(QObject):
             action, texte = (lambda: applis.ouvrir_avec(appli["id"], [path])), texte + f" {appli['name']} peut l'exécuter."
         elif genre in ("programme", "raccourci"):
             try:
-                detail = shlex.join(applis.commande_de(path)[0]) if genre == "raccourci" else ""
+                montree = applis.commande_de(path)[0]
+                detail = shlex.join(montree) if genre == "raccourci" else ""
             except applis.LancementImpossible as e:
                 self.say(str(e))
                 return
-            action = lambda: applis.lancer(path)
+            action = lambda: applis.lancer(path, montree=montree)
         else:
             action = lambda: self._ouvrir_document(path)
         self._a_confirmer = action

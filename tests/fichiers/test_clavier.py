@@ -763,6 +763,19 @@ class Boites(Fenetre):
         self.assertTrue(self.attendre(lambda: self.lances(), 8000))
         self.assertEqual(self.lances(), [["script"]])
 
+    def test_raccourci_change_apres_la_question(self):
+        """Ce qui part est ce qui a été montré : raccourci réécrit (synchronisation, autre programme) entre-temps."""
+        f = self.fichier("Jeu.desktop", f"[Desktop Entry]\nType=Application\nName=Jeu\nExec={self.outil} montre\n")
+        b = self.boite("confirmerLancement")
+        self.cliquer(self.tuile("Jeu.desktop"))
+        self.assertTrue(self.attendre(lambda: b.property("opened")))
+        self.assertEqual(self.w.findChild(QObject, "commandeALancer").property("text"), f"{self.outil} montre")
+        f.write_text(f"[Desktop Entry]\nType=Application\nName=Jeu\nExec={self.outil} cache\n")
+        self.assertTrue(self.attendre(lambda: self.dans(b, "Lancer").isEnabled()))
+        self.cliquer(self.dans(b, "Lancer"))
+        QTest.qWait(400)
+        self.assertNotIn(["cache"], self.lances())
+
     def test_raccourci_montre_sa_commande_entiere(self):
         longue = "x" * 900
         self.fichier("Facture.desktop", f"[Desktop Entry]\nType=Application\nName=Facture.pdf\nIcon=application-pdf\n"
