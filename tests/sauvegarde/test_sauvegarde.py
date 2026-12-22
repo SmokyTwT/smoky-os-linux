@@ -411,6 +411,27 @@ class Restaurer(Bac):
         restauration.annuler()
         self.assertEqual(self.photo(), avant)
 
+    def test_mise_de_cote_durable_avant_de_remplacer(self):
+        """fsync du fichier ne garde pas son renommage : sans celui des dossiers, une coupure peut perdre « avant/ » alors que
+        le remplacement, lui, est sur le disque. Tout « avant/ » est donc sûr avant le journal, puis les vrais dossiers."""
+        self.modifier()
+        suite, vrai = [], (archive.fsync_dossier, archive.ecrire_json)
+
+        def fsync(d):
+            suite.append(Path(d))
+            vrai[0](d)
+
+        def ecrire(p, d):
+            suite.append(d.get("etat"))
+            vrai[1](p, d)
+        with mock.patch.object(archive, "fsync_dossier", fsync), mock.patch.object(archive, "ecrire_json", ecrire):
+            restauration.restaurer(self.a)
+        d = restauration._journaux()[0][0]
+        avant_journal = suite[:suite.index("en cours")]
+        voulus = {p.parent for p in (d / "avant").rglob("*")} | {d, d.parent, d.parent.parent}
+        self.assertEqual(voulus - set(avant_journal), set())
+        self.assertIn(self.cahier, suite[suite.index("en cours"):suite.index("fini")])
+
     def test_horloge_qui_recule(self):
         """Horloge en avance d'un an pendant trois restaurations, puis remise à l'heure : la dernière mise de côté reste la
         dernière (elle était effacée aussitôt, et « annuler » défaisait une restauration plus ancienne)."""

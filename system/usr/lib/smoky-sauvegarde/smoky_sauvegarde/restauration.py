@@ -244,6 +244,11 @@ def _appliquer(d: Path, ops: list[dict], origine: str, annulation=False) -> None
         j = {"format": 1, "quand": datetime.now().astimezone().isoformat(timespec="seconds"), "archive": origine,
              "annulation": annulation, "etat": "en cours", "ops": ops}
         fermer()
+        # une copie n'est à l'abri que si son nom l'est aussi : sinon une coupure garde le remplacement et perd « avant/ »
+        for p, _, _ in os.walk(d / "avant", topdown=False):
+            archive.fsync_dossier(Path(p))
+        for p in (d, d.parent, d.parent.parent, d.parent.parent.parent):
+            archive.fsync_dossier(p)
         with _sans_interruption():
             archive.ecrire_json(d / "journal.json", j)
             try:
@@ -273,6 +278,9 @@ def _remettre(d: Path, ops):
     for o in ops:
         _poser(d / "avant" / o["appli"] / o["rel"] if o["avant"] else None, destination_sure(o["appli"], o["rel"]),
                o.get("mtime_avant", 0))
+    for p in {destination_sure(o["appli"], o["rel"]).parent for o in ops}:
+        if p.is_dir():
+            archive.fsync_dossier(p)
 
 
 def _nouveau_dossier() -> Path:
