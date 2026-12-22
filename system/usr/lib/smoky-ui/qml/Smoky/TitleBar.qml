@@ -1,5 +1,6 @@
 // Barre de titre des applis SMOKY (charte, planches « Applis ») : 44 px, nom de l'appli en Unbounded 500,
 // contexte en Inter 12 à droite du nom, actions à droite (mettre les Chip/Button comme enfants).
+// Accessibilité : le nom est un titre (Heading) pour Orca, le contexte un texte ; l'ordre de tabulation suit les actions.
 import QtQuick
 import QtQuick.Layouts
 
@@ -23,10 +24,13 @@ Rectangle {
             text: barre.title
             color: Theme.ink
             font.family: Theme.display; font.weight: Font.Medium; font.pixelSize: Theme.sizeAppName
+            Accessible.role: Accessible.Heading
             Accessible.name: barre.title
         }
         Text {
             text: barre.context; visible: text !== ""
+            Accessible.role: Accessible.StaticText
+            Accessible.name: barre.context
             color: Theme.dim; font.family: Theme.text; font.pixelSize: Theme.sizeCaption
             font.features: { "tnum": 1 }
             elide: Text.ElideRight

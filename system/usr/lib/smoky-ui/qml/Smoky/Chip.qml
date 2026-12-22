@@ -1,4 +1,6 @@
 // Puce / bouton tactile : neutre, ou « active » teintée de son accent.
+// Accessibilité : rôle bouton (état coché = active), nom en toutes lettres pour un signe seul (« ‹ » → Précédent,
+// Theme.nomAccessible), Tab pour l'atteindre, Espace ou Entrée pour l'activer, anneau de focus au clavier seulement.
 import QtQuick
 import QtQuick.Controls.Basic
 
@@ -13,14 +15,21 @@ Button {
     leftPadding: 14; rightPadding: 14
     focusPolicy: Qt.StrongFocus
     Accessible.role: Accessible.Button
-    Accessible.checked: active
+    Accessible.name: Theme.nomAccessible(chip.text)
+    // état « coché » lu par Orca : un bouton Qt impose son propre checked à Accessible.checked, on le suit donc
+    // (sans checkable, un clic ne le bascule pas : c'est toujours l'appli qui décide de active)
+    checked: active
+    // Espace active déjà un bouton Qt ; Entrée aussi, comme dans les applis KDE
+    Keys.onReturnPressed: chip.click()
+    Keys.onEnterPressed: chip.click()
     background: Rectangle {
         radius: Theme.radiusMd
         color: chip.active ? Theme.alpha(chip.accent, 0.16) : (chip.down ? Theme.strokeStrong : (chip.hovered ? Theme.hover : Theme.raised))
-        border.color: chip.visualFocus ? Theme.ink : (chip.active ? chip.accent : Theme.strokeStrong)
-        border.width: chip.active || chip.visualFocus ? 1.5 : 1
+        border.color: chip.active ? chip.accent : Theme.strokeStrong
+        border.width: chip.active ? 1.5 : 1
         opacity: chip.enabled ? 1 : 0.45
         Behavior on color { ColorAnimation { duration: Theme.fast } }
+        FocusRing { control: chip; rayon: Theme.radiusMd }
     }
     contentItem: Text {
         objectName: chip.libre ? "libelleLibre" : ""

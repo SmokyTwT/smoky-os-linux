@@ -10,4 +10,6 @@ Text {
     font.letterSpacing: 1.6
     font.weight: Font.Medium
     font.capitalization: Font.AllUppercase
+    Accessible.role: Accessible.Heading   // lecteur d'écran : titre de section, lu dans sa casse d'origine
+    Accessible.name: text
 }

@@ -1,4 +1,6 @@
 // Entrée de la navigation latérale : 44 px, active = fond clair + trait glacier à gauche (charte).
+// Accessibilité : onglet de page (sélectionné = active), nom avec le compteur (« Échéances, 3 »), Tab ou flèches
+// haut/bas pour passer d'une entrée à l'autre, Espace ou Entrée pour ouvrir, anneau de focus au clavier seulement.
 import QtQuick
 import QtQuick.Controls.Basic
 
@@ -11,11 +13,31 @@ Button {
     leftPadding: 14; rightPadding: 12
     focusPolicy: Qt.StrongFocus
     Accessible.role: Accessible.PageTab
-    Accessible.checked: active
+    Accessible.name: badge !== "" ? nav.text + ", " + badge : nav.text
+    Accessible.selected: active
+    checked: active                       // état coché lu par Orca (un bouton Qt impose son checked à Accessible)
+    Keys.onReturnPressed: nav.click()
+    Keys.onEnterPressed: nav.click()
+    Keys.onUpPressed: (evenement) => { evenement.accepted = nav.voisin(-1) }
+    Keys.onDownPressed: (evenement) => { evenement.accepted = nav.voisin(1) }
+
+    // Donne le focus clavier à l'entrée voisine (pas = -1 : au-dessus, 1 : au-dessous) ; faux s'il n'y en a pas
+    // (la flèche reste alors à la liste qui défile, s'il y en a une).
+    function voisin(pas) {
+        const freres = nav.parent ? nav.parent.children : []
+        let i = -1
+        for (let k = 0; k < freres.length; k++) if (freres[k] === nav) i = k
+        for (let k = i + pas; i >= 0 && k >= 0 && k < freres.length; k += pas) {
+            const f = freres[k]
+            if (f.activeFocusOnTab && f.visible && f.enabled) { f.forceActiveFocus(Qt.TabFocusReason); return true }
+        }
+        return false
+    }
+
     background: Rectangle {
         radius: Theme.radiusSm
         color: nav.active ? Qt.rgba(1, 1, 1, 0.08) : (nav.down ? Theme.raised : (nav.hovered ? Qt.rgba(1, 1, 1, 0.04) : "transparent"))
-        border.color: nav.visualFocus ? Theme.ink : "transparent"
+        border.color: "transparent"
         Behavior on color { ColorAnimation { duration: Theme.fast } }
         Rectangle {
             visible: nav.active
@@ -23,6 +45,7 @@ Button {
             width: 3; height: parent.height - 16; radius: 1.5
             color: nav.accent
         }
+        FocusRing { control: nav; rayon: Theme.radiusSm }
     }
     contentItem: Item {
         implicitHeight: libelle.implicitHeight

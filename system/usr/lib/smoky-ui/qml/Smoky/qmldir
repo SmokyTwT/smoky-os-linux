@@ -12,3 +12,4 @@ SideNav 1.0 SideNav.qml
 StatTile 1.0 StatTile.qml
 Meter 1.0 Meter.qml
 Toast 1.0 Toast.qml
+FocusRing 1.0 FocusRing.qml

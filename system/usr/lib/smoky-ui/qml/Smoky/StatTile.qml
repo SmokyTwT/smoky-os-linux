@@ -19,9 +19,10 @@ Rectangle {
         id: col
         anchors { left: parent.left; right: parent.right; verticalCenter: parent.verticalCenter; leftMargin: 14; rightMargin: 14 }
         spacing: 2
-        Text { text: tuile.label; color: Theme.dim; font.family: Theme.text; font.pixelSize: Theme.sizeCaption; elide: Text.ElideRight; Layout.fillWidth: true }
+        Text { Accessible.ignored: true; text: tuile.label; color: Theme.dim; font.family: Theme.text; font.pixelSize: Theme.sizeCaption; elide: Text.ElideRight; Layout.fillWidth: true }
         Text {
             objectName: "valeur"
+            Accessible.ignored: true      // déjà lu dans le nom de la tuile (« CPU : 46 °C »)
             text: tuile.value
             color: tuile.valueColor
             font.family: tuile.large ? Theme.display : Theme.text

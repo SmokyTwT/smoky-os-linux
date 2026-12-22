@@ -67,4 +67,16 @@ QtObject {
     readonly property int confirmDelay: 4000       // délai avant qu'une action « à confirmer » se désarme
 
     function alpha(c, a) { return Qt.rgba(c.r, c.g, c.b, a) }
+
+    // ---- accessibilité (lecteur d'écran Orca) : un bouton qui n'affiche qu'un signe (« ‹ », « + ») est lu par son
+    //      nom en toutes lettres. L'appli peut toujours donner un nom plus précis (Accessible.name: "Mois suivant").
+    readonly property var symboles: ({
+        "‹": "Précédent", "›": "Suivant", "←": "Précédent", "→": "Suivant", "↑": "Monter", "↓": "Descendre",
+        "−": "Moins", "-": "Moins", "+": "Plus", "×": "Supprimer", "✕": "Fermer", "↻": "Actualiser",
+        "⋯": "Plus d'actions", "…": "Plus d'actions", "☰": "Menu", "✓": "Valider"
+    })
+    function nomAccessible(t) {
+        const s = (t || "").trim()
+        return symboles[s] !== undefined ? symboles[s] : (t || "")
+    }
 }

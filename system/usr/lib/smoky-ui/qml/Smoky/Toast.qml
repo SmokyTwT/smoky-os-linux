@@ -2,6 +2,7 @@
 // contenu sans jamais le pousser (v1.02 : remplace les pieds de fenêtre de 30 px, souvent vides, de Budget et
 // Fichiers, qui coupaient la navigation latérale). Visible 3,5 s ; « garder » la laisse affichée (copie en cours).
 // Usage : Toast { text: appli.message }  et, pour remontrer un message identique, appeler montrer().
+// Accessibilité : rôle d'alerte, et chaque message montré est annoncé (poli) par le lecteur d'écran.
 import QtQuick
 
 Rectangle {
@@ -14,6 +15,8 @@ Rectangle {
         if (toast.text === "") return
         toast.opacity = 1
         minuteur.restart()
+        // lecteur d'écran : le message est lu sans voler le focus (Qt 6.8 et plus ; sans effet sans lecteur)
+        if (typeof toast.Accessible.announce === "function") toast.Accessible.announce(toast.text, Accessible.Polite)
     }
 
     anchors.horizontalCenter: parent ? parent.horizontalCenter : undefined
