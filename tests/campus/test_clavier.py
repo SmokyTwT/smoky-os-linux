@@ -1,0 +1,182 @@
+"""SMOKY CAMPUS au clavier et au lecteur d'écran : liste « Mes cours » dans la vraie fenêtre (main.qml), avec de
+vraies touches (QTest). Tab n'y fait qu'un arrêt, flèches / Début / Fin pour se déplacer, Entrée ou Espace pour
+ouvrir ; le cours désigné reste le même quand la Moodle est mise à jour ; aucun anneau à la souris ni au toucher.
+    QT_QPA_PLATFORM=offscreen python3 -m unittest discover -s tests/campus
+"""
+import io, os, sys, tempfile, unittest
+from pathlib import Path
+HERE = Path(__file__).resolve().parent
+ROOT = HERE.parents[1]
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+LIB = Path(os.environ.get("SMOKY_CAMPUS_LIB", str(ROOT / "system/usr/lib/smoky-campus")))
+# dépôt : system/usr/lib/smoky-ui ; dans l'image (verifier-image.sh) : /usr/lib/smoky-ui
+UI = next((d for d in (ROOT / "system/usr/lib/smoky-ui", Path("/usr/lib/smoky-ui"))
+           if (d / "smoky_ui/capture.py").is_file()), ROOT / "system/usr/lib/smoky-ui")
+sys.path[:0] = [str(HERE), str(LIB), str(UI)]
+
+from PySide6.QtCore import QCoreApplication, QObject, Qt, QtMsgType, QUrl, qInstallMessageHandler  # noqa: E402
+from PySide6.QtGui import QAccessible, QGuiApplication  # noqa: E402
+from PySide6.QtQml import QQmlApplicationEngine  # noqa: E402
+from PySide6.QtQuick import QQuickItem  # noqa: E402,F401 (type de activeFocusItem)
+from PySide6.QtTest import QTest  # noqa: E402
+
+qapp = QGuiApplication.instance() or QGuiApplication(sys.argv[:1])
+from smoky_ui import capture  # noqa: E402
+from test_ergonomie import copie_hors_ligne  # noqa: E402
+
+R = QAccessible.Role
+VARS = ("SMOKY_CAMPUS_DIR", "SMOKY_CAMPUS_FILES", "SMOKY_PLANNER_DIR", "SMOKY_SECRET_TOOL", "SMOKY_CAMPUS_NO_SYNC")
+
+
+def tous(item):
+    for c in item.childItems():
+        yield c
+        yield from tous(c)
+
+
+class ListeDesCours(unittest.TestCase):
+    def setUp(self):
+        QAccessible.setActive(True)
+        d = tempfile.mkdtemp()
+        self._env = {k: os.environ.get(k) for k in VARS}
+        os.environ.update(SMOKY_CAMPUS_DIR=str(copie_hors_ligne(d)), SMOKY_CAMPUS_FILES=d + "/docs",
+                          SMOKY_PLANNER_DIR=d + "/pl", SMOKY_SECRET_TOOL="/nonexistent", SMOKY_CAMPUS_NO_SYNC="1")
+        from smoky_campus import app as A
+        self.b = A.Backend()
+        self.noms = [c["name"] for c in self.b.courses]
+        self.avis = []
+        self._ancien = qInstallMessageHandler(
+            lambda t, c, m: self.avis.append(m) if t != QtMsgType.QtDebugMsg and "main.qml" in m + str(c.file) else None)
+        self.engine = QQmlApplicationEngine()
+        self.engine.addImportPath(str(UI / "qml"))
+        self.engine.rootContext().setContextProperty("campus", self.b)
+        self.engine.rootContext().setContextProperty("logoUrl", "")
+        self.engine.load(QUrl.fromLocalFile(str(LIB / "smoky_campus/main.qml")))
+        self.w = self.engine.rootObjects()[0]
+        self.liste = self.w.findChild(QObject, "listeCours")
+        self.w.requestActivate()
+        QTest.qWait(80)
+
+    def tearDown(self):
+        self.assertEqual(self.avis, [], "avertissements QML")
+        qInstallMessageHandler(self._ancien)
+        self.w.close()
+        self.engine.deleteLater()
+        QCoreApplication.sendPostedEvents(None, 52)            # DeferredDelete : la fenêtre part avant « campus »
+        for k, v in self._env.items():
+            os.environ.pop(k, None) if v is None else os.environ.__setitem__(k, v)
+
+    def touche(self, *touches):
+        for t in touches:
+            QTest.keyClick(self.w, t)
+        QTest.qWait(15)
+
+    def nom(self):
+        it = self.w.activeFocusItem()
+        i = QAccessible.queryAccessibleInterface(it) if it is not None else None
+        return i.text(QAccessible.Name) if i is not None and i.state().focused else None
+
+    def anneau(self):
+        return sum(1 for a in tous(self.w.contentItem()) if a.objectName() == "anneauFocus" and a.isVisible())
+
+    def lignes(self):
+        return {i.text(QAccessible.Name): i for i in map(QAccessible.queryAccessibleInterface, tous(self.liste))
+                if i is not None and i.role() == R.PageTab}
+
+    def entrer(self, sens=Qt.Key_Tab):
+        for _ in range(40):
+            self.touche(sens)
+            if self.nom() in self.noms:
+                return
+        self.fail("liste des cours jamais atteinte par Tab")
+
+    def test_fleches_et_ouverture(self):
+        self.entrer()
+        self.assertEqual((self.nom(), self.anneau()), (self.noms[0], 1))
+        self.touche(Qt.Key_Down, Qt.Key_Down)
+        self.assertEqual((self.nom(), self.anneau()), (self.noms[2], 1))
+        self.assertEqual(self.b.courseName, self.noms[0])      # se déplacer n'ouvre rien
+        self.touche(Qt.Key_Return)
+        self.assertEqual(self.b.courseName, self.noms[2])
+        self.assertEqual((self.nom(), self.anneau()), (self.noms[2], 1))
+        self.touche(Qt.Key_End, Qt.Key_Down, Qt.Key_Space)     # au bout : on y reste
+        self.assertEqual(self.b.courseName, self.noms[-1])
+        self.touche(Qt.Key_Home, Qt.Key_Up)
+        self.assertEqual((self.nom(), self.anneau()), (self.noms[0], 1))
+
+    def test_un_seul_arret_et_retour_sur_le_cours_ouvert(self):
+        self.entrer()
+        self.touche(Qt.Key_Down, Qt.Key_Return, Qt.Key_Down, Qt.Key_Tab)
+        self.assertNotIn(self.nom(), self.noms)
+        self.assertIsNotNone(self.nom())
+        self.b.openCourse(13)
+        QTest.qWait(20)
+        self.touche(Qt.Key_Backtab)
+        self.assertEqual(self.nom(), next(c["name"] for c in self.b.courses if c["id"] == 13))
+        self.touche(Qt.Key_Backtab)
+        self.assertNotIn(self.nom(), self.noms)
+
+    def test_focus_garde_quand_la_moodle_est_mise_a_jour(self):
+        self.entrer()
+        self.touche(Qt.Key_Down, Qt.Key_Down)
+        voulu, it = self.noms[2], self.w.activeFocusItem()
+        self.b.changed.emit()                                  # rien de neuf : la ligne n'est pas refaite
+        QTest.qWait(20)
+        self.assertEqual(self.w.activeFocusItem(), it)
+        self.b.cache.data["courses"].insert(0, {"id": 99, "fullname": "Nouveau cours", "shortname": "NEW"})
+        self.b.changed.emit()
+        QTest.qWait(20)
+        self.assertEqual((self.nom(), self.anneau()), (voulu, 1))
+        self.b.cache.data["courses"] = [c for c in self.b.cache.data["courses"] if c["fullname"] != voulu]
+        self.b.changed.emit()                                  # cours retiré : le cours ouvert prend le focus
+        QTest.qWait(20)
+        self.assertEqual((self.nom(), self.anneau()), (self.noms[0], 1))
+
+    def test_souris_et_toucher_sans_anneau(self):
+        it = next(x for x in tous(self.liste) if x.property("ouvert") is False)
+        nom = QAccessible.queryAccessibleInterface(it).text(QAccessible.Name)
+        p = it.mapToScene(it.boundingRect().center()).toPoint()
+        QTest.mouseClick(self.w, Qt.LeftButton, Qt.NoModifier, p)
+        QTest.qWait(20)
+        self.assertEqual((self.b.courseName, self.anneau()), (nom, 0))
+        self.b.openCourse(11)
+        ecran = QTest.createTouchDevice()
+        QTest.touchEvent(self.w, ecran).press(0, p, self.w).commit()
+        QTest.qWait(10)
+        QTest.touchEvent(self.w, ecran).release(0, p, self.w).commit()
+        QTest.qWait(20)
+        self.assertEqual((self.b.courseName, self.anneau()), (nom, 0))
+
+    def test_liste_defilee_gardee_a_l_ouverture(self):
+        """Ouvrir un cours en bas d'une longue liste ne la ramène plus en haut."""
+        self.b.cache.data["courses"] += [{"id": 200 + i, "fullname": f"Cours {i}", "shortname": "C"} for i in range(30)]
+        self.b.changed.emit()
+        self.liste.setProperty("contentY", 900.0)
+        QTest.qWait(20)
+        self.b.openCourse(215)
+        QTest.qWait(20)
+        self.assertEqual(self.liste.property("contentY"), 900.0)
+        self.liste.setProperty("contentY", 0.0)
+        self.noms.append("Cours 15")
+        self.entrer()                                          # Tab : sur le cours ouvert, ramené à l'écran
+        self.assertEqual(self.nom(), "Cours 15")
+        it = self.w.activeFocusItem()
+        self.assertGreaterEqual(self.liste.property("contentY") + self.liste.height(), it.y() + it.height())
+
+    def test_roles_et_defauts(self):
+        v = QAccessible.queryAccessibleInterface(self.liste)
+        self.assertEqual((v.role(), v.text(QAccessible.Name)), (R.PageTabList, "Mes cours"))
+        self.entrer()
+        self.touche(Qt.Key_Down)
+        l = self.lignes()
+        self.assertEqual(sorted(l), sorted(self.noms))
+        self.assertTrue(all(i.state().focusable for i in l.values()))
+        self.assertEqual([n for n, i in l.items() if i.state().selected], [self.noms[0]])      # le cours ouvert
+        self.assertEqual(l[self.noms[1]].text(QAccessible.Description), "INFO-POO")
+        self.assertEqual(capture.defauts_qml(self.w, io.StringIO()), [])
+        if os.environ.get("SMOKY_CAMPUS_CAPTURE_CLAVIER"):
+            self.w.grabWindow().save(os.environ["SMOKY_CAMPUS_CAPTURE_CLAVIER"])
+
+
+if __name__ == "__main__":
+    unittest.main()

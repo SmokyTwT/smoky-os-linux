@@ -157,8 +157,14 @@ class Backend(QObject):
 
     @Property("QVariantList", notify=changed)
     def courses(self):
-        return [{"id": c["id"], "name": c.get("fullname", ""), "short": c.get("shortname", ""),
-                 "current": c["id"] == self._course} for c in self.cache.data.get("courses", [])]
+        return [{"id": c["id"], "name": c.get("fullname", ""), "short": c.get("shortname", "")}
+                for c in self.cache.data.get("courses", [])]
+
+    @Property("QVariant", notify=changed)
+    def course(self):
+        """Numéro du cours ouvert : à part de la liste, qui n'est donc pas refaite (ni ramenée en haut, ni privée du
+        focus) chaque fois qu'on ouvre un cours."""
+        return self._course
 
     def _course_name(self, cid):
         return next((c.get("fullname", "") for c in self.cache.data.get("courses", []) if c["id"] == cid), "")

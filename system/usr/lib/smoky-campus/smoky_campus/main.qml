@@ -129,20 +129,89 @@ ApplicationWindow {
                         id: courseList
                         Layout.fillWidth: true; Layout.fillHeight: true; clip: true; spacing: 4
                         model: campus.courses
-                        delegate: Rectangle {        // comme une entrée de navigation de la charte
-                            required property var modelData
-                            width: courseList.width; height: 58; radius: Theme.radiusSm
-                            // blanc à 8 % / 4 % comme avant, mais par les jetons : Theme.highlight est le blanc du reflet du verre
-                            color: modelData.current ? Theme.alpha(Theme.highlight, 0.08) : (ma.containsMouse ? Theme.alpha(Theme.highlight, 0.04) : "transparent")
-                            Accessible.role: Accessible.PageTab; Accessible.name: modelData.name; Accessible.checked: modelData.current
-                            Rectangle { visible: modelData.current; width: 3; height: parent.height - 18; radius: 1.5; color: Theme.glacier; anchors.verticalCenter: parent.verticalCenter }
-                            Column {
-                                anchors.verticalCenter: parent.verticalCenter; x: 12; width: parent.width - 24; spacing: 2
-                                // noms des cours : données de la Moodle, ils peuvent s'élider (nom complet au survol du titre)
-                                Text { objectName: "libelleLibre"; width: parent.width; text: modelData.name; color: modelData.current ? win.ink : Theme.silver; font.pixelSize: 14; font.weight: modelData.current ? Font.DemiBold : Font.Normal; elide: Text.ElideRight }
-                                Text { objectName: "libelleLibre"; width: parent.width; text: modelData.short; color: win.dim; font.pixelSize: 12; elide: Text.ElideRight }
+                        objectName: "listeCours"
+                        // Clavier : Tab entre sur un seul cours (celui qui est ouvert au départ), flèches, Début et
+                        // Fin pour se déplacer, Entrée ou Espace pour ouvrir. Le cours désigné est retenu par son
+                        // numéro : une mise à jour de la Moodle ne le fait pas perdre.
+                        activeFocusOnTab: count > 0
+                        keyNavigationEnabled: false
+                        highlightFollowsCurrentItem: false
+                        Accessible.role: Accessible.PageTabList
+                        Accessible.name: "Mes cours"
+                        property var vise: null
+                        property bool clavier: false
+                        function recaler() {
+                            const ids = campus.courses.map((c) => c.id)
+                            const i = ids.indexOf(vise)
+                            aller(i >= 0 ? i : Math.max(0, ids.indexOf(campus.course)))
+                        }
+                        function aller(i) {
+                            const l = campus.courses
+                            if (l.length === 0) return
+                            i = Math.max(0, Math.min(i, l.length - 1))
+                            currentIndex = i
+                            if (!activeFocus) return
+                            vise = l[i].id
+                            positionViewAtIndex(i, ItemView.Contain)
+                            const origine = clavier ? Qt.TabFocusReason : Qt.OtherFocusReason
+                            currentItem.forceActiveFocus(origine)
+                            currentItem.focusReason = origine
+                        }
+                        Component.onCompleted: recaler()
+                        onModelChanged: recaler()
+                        onActiveFocusChanged: if (!activeFocus) vise = null      // le prochain Tab repart du cours ouvert
+                        Connections {
+                            target: campus
+                            function onChanged() { if (!courseList.activeFocus) courseList.recaler() }
+                        }
+                        Keys.onPressed: (e) => {
+                            let but = currentIndex
+                            switch (e.key) {
+                            case Qt.Key_Up: but--; break
+                            case Qt.Key_Down: but++; break
+                            case Qt.Key_Home: but = 0; break
+                            case Qt.Key_End: but = count - 1; break
+                            case Qt.Key_Return: case Qt.Key_Enter: case Qt.Key_Space: break
+                            default: return
                             }
-                            MouseArea { id: ma; anchors.fill: parent; hoverEnabled: true; onClicked: campus.openCourse(modelData.id) }
+                            e.accepted = true
+                            clavier = true
+                            // anneau pas encore visible (retour dans la fenêtre) : la première touche le montre seulement
+                            if (!currentItem || !currentItem.visualFocus) aller(currentIndex)
+                            else if (but !== currentIndex) aller(but)
+                            else if (!e.isAutoRepeat && e.key !== Qt.Key_Up && e.key !== Qt.Key_Down
+                                     && e.key !== Qt.Key_Home && e.key !== Qt.Key_End) campus.openCourse(campus.courses[but].id)
+                        }
+                        delegate: Control {
+                            id: cours
+                            required property var modelData
+                            required property int index
+                            readonly property bool ouvert: modelData.id === campus.course
+                            width: courseList.width; height: 58
+                            focusPolicy: Qt.NoFocus          // Tab s'arrête à la liste, pas à chaque cours
+                            hoverEnabled: false
+                            onVisualFocusChanged: if (visualFocus) {
+                                courseList.clavier = true
+                                courseList.positionViewAtIndex(index, ItemView.Contain)
+                            }
+                            Accessible.role: Accessible.PageTab; Accessible.name: modelData.name; Accessible.description: modelData.short
+                            Accessible.focusable: true; Accessible.selected: ouvert; Accessible.checked: ouvert
+                            Accessible.onPressAction: campus.openCourse(modelData.id)
+                            Rectangle {                      // comme une entrée de navigation de la charte
+                                anchors.fill: parent
+                                radius: Theme.radiusSm
+                                // blanc à 8 % / 4 % comme avant, mais par les jetons : Theme.highlight est le blanc du reflet du verre
+                                color: cours.ouvert ? Theme.alpha(Theme.highlight, 0.08) : (ma.containsMouse ? Theme.alpha(Theme.highlight, 0.04) : "transparent")
+                                Rectangle { visible: cours.ouvert; width: 3; height: parent.height - 18; radius: 1.5; color: Theme.glacier; anchors.verticalCenter: parent.verticalCenter }
+                                Column {
+                                    anchors.verticalCenter: parent.verticalCenter; x: 12; width: parent.width - 24; spacing: 2
+                                    // noms des cours : données de la Moodle, ils peuvent s'élider (nom complet au survol du titre)
+                                    Text { objectName: "libelleLibre"; width: parent.width; text: cours.modelData.name; color: cours.ouvert ? win.ink : Theme.silver; font.pixelSize: 14; font.weight: cours.ouvert ? Font.DemiBold : Font.Normal; elide: Text.ElideRight }
+                                    Text { objectName: "libelleLibre"; width: parent.width; text: cours.modelData.short; color: win.dim; font.pixelSize: 12; elide: Text.ElideRight }
+                                }
+                                FocusRing { control: cours; rayon: Theme.radiusSm }
+                            }
+                            MouseArea { id: ma; anchors.fill: parent; hoverEnabled: true; onClicked: campus.openCourse(cours.modelData.id) }
                         }
                     }
                 }
