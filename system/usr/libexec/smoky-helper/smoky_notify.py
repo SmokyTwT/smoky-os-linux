@@ -34,6 +34,7 @@ from pathlib import Path
 RUN_DIR = Path(os.environ.get("SMOKY_RUN_DIR", "/run/smoky"))
 POLL = float(os.environ.get("SMOKY_NOTIFY_POLL", "3"))
 REPOS = float(os.environ.get("SMOKY_NOTIFY_REPOS", "30"))   # s sans la cause avant qu'un avis puisse revenir
+ENCORE = float(os.environ.get("SMOKY_NOTIFY_ENCORE", "20"))  # s avant de renvoyer un avis que Plasma n'a pas pris
 SECOURS = 30.0      # s : relecture de sûreté si aucune écriture n'est vue (smokyd arrêté)
 APP = ["-a", "SMOKY OS", "-i", "smoky-helper"]
 
@@ -150,17 +151,23 @@ def send(command):
         return f"err {e}"
 
 
-def notify(title, body, actions=None, urgency="normal", wait=600):
-    """Affiche une notification ; renvoie la clé du bouton choisi (ou "")."""
+def notify(title, body, actions=None, urgency="normal", wait=600, essais=1):
+    """Affiche une notification ; renvoie la clé du bouton choisi (ou ""). `essais` : pour un avis dit une seule fois,
+    envoyé d'un fil à part ; Plasma peut ne pas être prêt à l'ouverture de la session."""
     cmd = ["notify-send", *APP, "-u", urgency]
     for key, label in (actions or []):
         cmd.append(f"--action={key}={label}")
     cmd += [title, body]
-    try:
-        r = subprocess.run(cmd, capture_output=True, text=True, timeout=wait if actions else 10)
-        return r.stdout.strip()
-    except (OSError, subprocess.SubprocessError):
-        return ""
+    for essai in range(essais):
+        if essai:
+            time.sleep(ENCORE)
+        try:
+            r = subprocess.run(cmd, capture_output=True, text=True, timeout=wait if actions else 10)
+        except (OSError, subprocess.SubprocessError):
+            return ""
+        if r.returncode == 0:
+            return r.stdout.strip()
+    return ""
 
 
 def read_update():
@@ -171,7 +178,7 @@ def propose_reboot_update():
     if notify(
         "Mise à jour de SMOKY OS prête",
         "Elle s'installera au prochain redémarrage. L'ancienne version reste disponible dans le menu de démarrage.",
-        actions=[("reboot", "Redémarrer maintenant"), ("plus-tard", "Plus tard")],
+        actions=[("reboot", "Redémarrer maintenant"), ("plus-tard", "Plus tard")], essais=6,
     ) == "reboot":
         subprocess.Popen(["systemctl", "reboot"])
 
@@ -185,7 +192,7 @@ def tell_rollback():
         "Retour à la version précédente",
         "La dernière mise à jour de SMOKY OS n'a pas démarré. Tes fichiers ne sont pas touchés : "
         "ouvre SMOKY Helper pour la garder de côté ou la réessayer.",
-        actions=[("helper", "Ouvrir SMOKY Helper")],
+        actions=[("helper", "Ouvrir SMOKY Helper")], essais=6,
     ) == "helper":
         subprocess.Popen(["smoky-helper"])
 
@@ -214,7 +221,7 @@ def propose_beast():
         "XG Mobile RTX 3080 détecté",
         "Passer en BEAST ? La RTX 3080 sera activée au prochain redémarrage.",
         actions=[("beast", "Passer en BEAST"), ("plus-tard", "Plus tard")],
-        urgency="critical",
+        urgency="critical", essais=6,
     )
     if choice != "beast":
         return

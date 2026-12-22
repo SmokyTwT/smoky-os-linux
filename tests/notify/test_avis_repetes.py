@@ -192,6 +192,16 @@ class Repetitions(unittest.TestCase):
         self.assertEqual(len(s.avis("Retour à la version")), 1)
         self.assertEqual(len(s.avis("Mode BEAST")), 1)
 
+    def test_avis_important_redit_si_plasma_n_a_rien_affiche(self):
+        """Ouverture de session : le service des notifications n'est pas encore là. Retour arrière et mise à jour ne se
+        disent qu'une fois : un envoi raté ne compte pas comme dit."""
+        s = self.scene(SMOKY_NOTIFY_ENCORE="0.1")
+        s.faux("notify-send", f'n=$(grep -c "^notify-send" {s.d}/log); [ "$n" -gt 2 ] && echo "vu $*" >> {s.d}/log || exit 1')
+        s.ecrire("sante.json", {"state": "retour", "rate": "sha256:raté"})
+        s.etat(); s.demarrer()
+        s.attendre(lambda: s.appels("vu"), 3); s.calme()
+        self.assertEqual(len([l for l in s.appels("vu") if "Retour à la version" in l]), 1)
+
     def test_nouvelle_mise_a_jour_annoncee(self):
         s = self.scene()
         s.etat(); s.demarrer()
