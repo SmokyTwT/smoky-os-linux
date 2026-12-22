@@ -181,6 +181,40 @@ def parse_month(text: str) -> str | None:
     return f"{y:04d}-{mth:02d}"
 
 
+def percentages(values: list) -> list:
+    """Parts entières en pour cent, dont la somme fait exactement 100 (méthode du plus fort reste) : une répartition
+    affichée « 33 % · 33 % · 33 % » ne fait pas 99 %. Liste vide ou total nul → des zéros."""
+    total = sum(values)
+    if total <= 0:
+        return [0] * len(values)
+    exacts = [v * 100 / total for v in values]
+    parts = [int(e) for e in exacts]
+    for i in sorted(range(len(values)), key=lambda i: (-(exacts[i] - parts[i]), i))[:100 - sum(parts)]:
+        parts[i] += 1
+    return parts
+
+
+def nice_scale(top: int, steps: int = 4) -> tuple:
+    """Échelle d'un graphique en centimes : (haut, pas), le pas étant 1, 2, 2,5 ou 5 × 10ⁿ euros et le haut un
+    multiple du pas au moins égal à « top ». Au plus « steps » graduations ; jamais moins de 10 € de haut."""
+    top = max(int(top), 1000)
+    brut = top / steps
+    puissance = 100
+    while puissance * 10 <= brut:
+        puissance *= 10
+    for m in (1, 2, 2.5, 5, 10):
+        pas = int(m * puissance)
+        if pas * steps >= top:
+            break
+    return -(-top // pas) * pas, pas
+
+
+def euros_ronds(cents: int) -> str:
+    """Graduation d'axe : 150000 → « 1 500 € », 25050 → « 250,50 € » (centimes seulement s'il y en a)."""
+    texte = euros(cents)
+    return texte.replace(",00 €", " €")
+
+
 def months_between(start: str, end: str) -> int:
     """Nombre de mois de « start » à « end », les deux compris (0 si « end » est avant « start »)."""
     y1, m1 = map(int, start.split("-"))
@@ -579,6 +613,34 @@ class Budget:
         return {"saved": sum(s["saved"] for s in st), "count": len(st),
                 "reached": sum(1 for s in st if s["reached"]),
                 "per_month": sum(s["per_month"] for s in st if not s["overdue"])}
+
+    # ---------------------------------------------------------------- graphiques (lecture seule)
+    def monthly_totals(self, end: str, n: int) -> list:
+        """Revenus et dépenses des « n » mois qui finissent en « end » (le plus ancien d'abord), tous comptes
+        confondus. Les virements n'y sont pas : ni dépense ni revenu (comme le bilan du mois)."""
+        keys = [shift_month(end, i - n + 1) for i in range(n)]
+        totals = {k: [0, 0] for k in keys}
+        for o in self.operations:
+            t = totals.get(o.date[:7])
+            if t is not None:
+                t[0 if o.kind == INCOME else 1] += o.amount
+        return [{"key": k, "income": totals[k][0], "expense": totals[k][1], "balance": totals[k][0] - totals[k][1]}
+                for k in keys]
+
+    def category_breakdown(self, end: str, n: int) -> list:
+        """Dépenses par catégorie sur les « n » mois qui finissent en « end » : la plus grosse d'abord, avec sa part
+        en pour cent (entiers dont la somme fait exactement 100). Une catégorie inconnue (fichier d'une autre version)
+        est gardée, couleur de « Autre » : la somme des parts reste celle des dépenses."""
+        debut = shift_month(end, 1 - n)
+        totals = {}
+        for o in self.operations:
+            if o.kind == EXPENSE and debut <= o.date[:7] <= end:
+                totals[o.category] = totals.get(o.category, 0) + o.amount
+        ordre = {name: i for i, (name, _) in enumerate(EXPENSE_CATEGORIES)}
+        cats = sorted(totals.items(), key=lambda kv: (-kv[1], ordre.get(kv[0], len(ordre)), kv[0]))
+        parts = percentages([v for _, v in cats])
+        return [{"name": name, "color": COLORS.get(name, COLORS["Autre"]), "total": v, "percent": p,
+                 "share": v / cats[0][1]} for (name, v), p in zip(cats, parts)]
 
     # ---------------------------------------------------------------- export
     def csv(self, key: str) -> str:

@@ -16,6 +16,7 @@ from . import model as m
 HERE = Path(__file__).resolve().parent
 LOGO = Path(os.environ.get("SMOKY_LOGO", "/usr/share/plymouth/themes/smoky/logo.png"))
 JOURS = ["lun.", "mar.", "mer.", "jeu.", "ven.", "sam.", "dim."]
+PERIODES = (6, 12)                    # page Graphiques : nombre de mois montrés
 
 
 class Backend(QObject):
@@ -28,6 +29,7 @@ class Backend(QObject):
         self._month = m.month_key(m.today())
         self._message = ""
         self._filter = ""             # compte affiché dans la liste des opérations du mois ("" : tous)
+        self._periode = PERIODES[0]   # page Graphiques : 6 ou 12 mois (choix d'affichage, jamais enregistré)
         if self.b.apply_recurring():
             self.b.save()
 
@@ -283,6 +285,50 @@ class Backend(QObject):
         return {"saved": m.euros(s["saved"]), "perMonth": m.euros(s["per_month"]), "count": s["count"],
                 "reached": s["reached"]}
 
+    # ------------------------------------------------------------ graphiques (période qui finit au mois affiché)
+    @Property(int, notify=changed)
+    def periode(self):
+        return self._periode
+
+    @Slot(int)
+    def setPeriode(self, n):
+        self._periode = n if n in PERIODES else PERIODES[0]
+        self.changed.emit()
+
+    def _plage(self):
+        return f"{m.month_short(m.shift_month(self._month, 1 - self._periode))} – {m.month_short(self._month)}"
+
+    @Property("QVariantMap", notify=changed)
+    def evolution(self):
+        """Revenus et dépenses mois par mois (barres), graduations de l'axe, et le détail de chaque mois (toucher
+        une colonne l'affiche). Hauteurs en fraction du haut de l'échelle : QML n'a qu'à multiplier."""
+        mois = self.b.monthly_totals(self._month, self._periode)
+        haut, pas = m.nice_scale(max(max(x["income"], x["expense"]) for x in mois))
+        colonnes = []
+        for i, x in enumerate(mois):
+            annee, numero = map(int, x["key"].split("-"))
+            nom = m.month_label(x["key"])
+            colonnes.append({
+                "key": x["key"], "label": m.MOIS_COURTS[numero - 1],
+                "year": str(annee) if i == 0 or numero == 1 else "",       # l'année sous le 1er mois et sous janvier
+                "long": nom[0].upper() + nom[1:],
+                "incomeRatio": x["income"] / haut, "expenseRatio": x["expense"] / haut,
+                "income": m.euros(x["income"]), "expense": m.euros(x["expense"]),
+                "balance": m.euros(x["balance"], sign=True), "balanceNegative": x["balance"] < 0})
+        return {"months": colonnes, "range": self._plage(),
+                "ticks": [{"ratio": v / haut, "label": m.euros_ronds(v)} for v in range(0, haut + 1, pas)],
+                "empty": not any(x["income"] or x["expense"] for x in mois)}
+
+    @Property("QVariantMap", notify=changed)
+    def repartition(self):
+        """Dépenses de la période par catégorie : part en pour cent, montant, et fraction pour la barre empilée."""
+        cats = self.b.category_breakdown(self._month, self._periode)
+        total = sum(c["total"] for c in cats)
+        return {"categories": [{"name": c["name"], "color": c["color"], "amount": m.euros(c["total"]),
+                                "percent": f"{c['percent']}\u00a0%", "fraction": c["total"] / total} for c in cats],
+                "empty": not cats, "range": self._plage(), "total": m.euros(total),
+                "average": m.euros(total // self._periode)}
+
     @Property(str, constant=True)
     def todayIso(self):
         return m.today().isoformat()
@@ -459,6 +505,23 @@ def _smoky_ui():
     return capture
 
 
+def moteur(backend) -> QQmlApplicationEngine:
+    """Charge la fenêtre (main.qml) avec le module QML « Smoky » partagé et le Backend donné. Les tests de la page
+    Graphiques s'en servent aussi pour toucher une colonne comme le ferait un doigt."""
+    engine = QQmlApplicationEngine()
+    # Système de design SMOKY partagé (module QML « Smoky » : jetons + composants)
+    for _d in (os.environ.get("SMOKY_QML_DIR"), "/usr/lib/smoky-ui/qml",
+               str(Path(__file__).resolve().parents[2] / "smoky-ui/qml"),
+               str(Path(__file__).resolve().parents[2] / "lib/smoky-ui/qml")):
+        if _d and Path(_d, "Smoky/qmldir").exists():
+            engine.addImportPath(_d)
+            break
+    engine.rootContext().setContextProperty("budget", backend)
+    engine.rootContext().setContextProperty("logoUrl", QUrl.fromLocalFile(str(LOGO)) if LOGO.exists() else "")
+    engine.load(QUrl.fromLocalFile(str(HERE / "main.qml")))
+    return engine
+
+
 def main():
     app = QGuiApplication(sys.argv)
     _server = single_instance("smoky-budget")
@@ -478,17 +541,7 @@ def main():
     app.setDesktopFileName("smoky-budget")
     app.setWindowIcon(QIcon.fromTheme("smoky-budget"))
     backend = Backend(m.Budget.load())
-    engine = QQmlApplicationEngine()
-    # Système de design SMOKY partagé (module QML « Smoky » : jetons + composants)
-    for _d in (os.environ.get("SMOKY_QML_DIR"), "/usr/lib/smoky-ui/qml",
-               str(Path(__file__).resolve().parents[2] / "smoky-ui/qml"),
-               str(Path(__file__).resolve().parents[2] / "lib/smoky-ui/qml")):
-        if _d and Path(_d, "Smoky/qmldir").exists():
-            engine.addImportPath(_d)
-            break
-    engine.rootContext().setContextProperty("budget", backend)
-    engine.rootContext().setContextProperty("logoUrl", QUrl.fromLocalFile(str(LOGO)) if LOGO.exists() else "")
-    engine.load(QUrl.fromLocalFile(str(HERE / "main.qml")))
+    engine = moteur(backend)
     if not engine.rootObjects():
         return 1
     wake_on(_server, lambda: engine.rootObjects()[0])
@@ -511,6 +564,8 @@ def main():
             if mois:
                 backend._month = mois
                 backend.changed.emit()
+            if os.environ.get("SMOKY_BUDGET_PERIODE"):    # tests : page Graphiques sur 12 mois
+                backend.setPeriode(int(os.environ["SMOKY_BUDGET_PERIODE"]))
             page = os.environ.get("SMOKY_BUDGET_PAGE")
             if page:
                 root.setProperty("page", page)

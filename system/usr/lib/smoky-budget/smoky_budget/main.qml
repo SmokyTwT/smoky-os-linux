@@ -137,9 +137,10 @@ ApplicationWindow {
     header: TitleBar {
         id: titre
         title: "Budget"
-        // fenêtre étroite sur un autre mois : « Ce mois » devient « ↺ » et le mois s'abrège, sinon il serait coupé
+        // fenêtre étroite : le mois s'abrège (« déc. 2026 ») et, sur un autre mois, « Ce mois » devient « ↺ » ;
+        // les onglets ont des marges de 8 px : avec l'onglet Graphiques, « mars 2026 » aurait été coupé à 770 px
         readonly property bool serre: !win.navVisible && !budget.isCurrentMonth
-        context: win.parMois ? (serre ? budget.monthShort : budget.monthLabel) : ""
+        context: win.parMois ? (!win.navVisible ? budget.monthShort : budget.monthLabel) : ""
         Chip { text: "‹"; visible: win.parMois; Layout.preferredWidth: 44; onClicked: budget.prevMonth(); Accessible.name: "Mois précédent" }
         Chip { text: "›"; visible: win.parMois; Layout.preferredWidth: 44; onClicked: budget.nextMonth(); Accessible.name: "Mois suivant" }
         Chip {
@@ -148,11 +149,36 @@ ApplicationWindow {
             onClicked: budget.thisMonth()
             Accessible.name: "Revenir au mois en cours"
         }
-        Chip { text: "Mois"; visible: !win.navVisible; active: win.page === "mois"; onClicked: win.page = "mois" }
-        Chip { text: "Comptes"; visible: !win.navVisible; active: win.page === "comptes"; onClicked: win.page = "comptes" }
-        Chip { text: "Fixes"; visible: !win.navVisible; active: win.page === "fixes"; onClicked: win.page = "fixes" }
-        Chip { text: "Budgets"; visible: !win.navVisible; active: win.page === "budgets"; onClicked: win.page = "budgets" }
-        Chip { text: "Épargne"; visible: !win.navVisible; active: win.page === "epargne"; onClicked: win.page = "epargne" }
+        Chip { text: "Mois"; visible: !win.navVisible; active: win.page === "mois"; onClicked: win.page = "mois"; leftPadding: 8; rightPadding: 8 }
+        Chip { text: "Comptes"; visible: !win.navVisible; active: win.page === "comptes"; onClicked: win.page = "comptes"; leftPadding: 8; rightPadding: 8 }
+        Chip { text: "Fixes"; visible: !win.navVisible; active: win.page === "fixes"; onClicked: win.page = "fixes"; leftPadding: 8; rightPadding: 8 }
+        Chip { text: "Budgets"; visible: !win.navVisible; active: win.page === "budgets"; onClicked: win.page = "budgets"; leftPadding: 8; rightPadding: 8 }
+        Chip { text: "Épargne"; visible: !win.navVisible; active: win.page === "epargne"; onClicked: win.page = "epargne"; leftPadding: 8; rightPadding: 8 }
+        // « Graphiques » en pictogramme (trois barres, nommé pour le lecteur d'écran) : le mot ne tenait pas à 770 px
+        Chip {
+            id: ongletGraphiques
+            visible: !win.navVisible
+            active: win.page === "graphiques"
+            onClicked: win.page = "graphiques"
+            Accessible.name: "Graphiques"
+            leftPadding: 13; rightPadding: 13
+            contentItem: Item {
+                implicitWidth: 18; implicitHeight: 16
+                Row {
+                    anchors.centerIn: parent
+                    spacing: 3
+                    Repeater {
+                        model: [8, 16, 11]
+                        delegate: Rectangle {
+                            required property int modelData
+                            anchors.bottom: parent.bottom
+                            width: 4; height: modelData; radius: 1
+                            color: ongletGraphiques.active ? Theme.glacier : Theme.ink
+                        }
+                    }
+                }
+            }
+        }
     }
 
     // ---------------------------------------------------------------- navigation latérale (charte)
@@ -165,6 +191,7 @@ ApplicationWindow {
         NavItem { text: "Fixes"; active: win.page === "fixes"; onClicked: win.page = "fixes"; Layout.fillWidth: true }
         NavItem { text: "Budgets"; active: win.page === "budgets"; onClicked: win.page = "budgets"; Layout.fillWidth: true }
         NavItem { text: "Épargne"; active: win.page === "epargne"; onClicked: win.page = "epargne"; Layout.fillWidth: true }
+        NavItem { text: "Graphiques"; active: win.page === "graphiques"; onClicked: win.page = "graphiques"; Layout.fillWidth: true }
         Item { Layout.fillHeight: true }
         NavItem { text: "Exporter en CSV"; onClicked: budget.exportCsv(); Layout.fillWidth: true; Accessible.name: "Exporter le mois en CSV" }
     }
@@ -988,6 +1015,321 @@ ApplicationWindow {
                     onClicked: {
                         if (budget.addGoal(gname.text, gtarget.text, gdeadline.text, ginitial.text)) {
                             gname.text = ""; gtarget.text = ""; gdeadline.text = ""; ginitial.text = ""
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // ================================================================ page « Graphiques »
+    // Revenus et dépenses mois par mois sur 6 ou 12 mois (jusqu'au mois affiché : les flèches font glisser la
+    // période), puis les dépenses de la même période par catégorie. Dessiné en QML pur (rectangles), couleurs de
+    // Theme et des catégories seulement ; toucher ou faire glisser le doigt sur une colonne montre ses montants.
+    // Lecture seule : aucun fichier touché. Fenêtre basse : la page défile.
+    Flickable {
+        id: graphes
+        objectName: "pageGraphiques"
+        anchors.fill: parent
+        anchors.margins: 16
+        anchors.leftMargin: win.marge
+        visible: win.page === "graphiques"
+        clip: true
+        contentWidth: width
+        contentHeight: Math.max(height, colGraphes.implicitHeight)
+        boundsBehavior: Flickable.StopAtBounds
+        property int choisi: -1                    // colonne touchée ; -1 : la dernière (le mois affiché)
+        readonly property var mois: budget.evolution.months
+        readonly property int sel: choisi >= 0 && choisi < mois.length ? choisi : mois.length - 1
+        readonly property var detail: mois.length ? mois[sel]
+                                                  : ({ long: "", income: "", expense: "", balance: "", balanceNegative: false })
+        function toucher(i) { choisi = Math.max(0, Math.min(mois.length - 1, i)) }
+        // autre mois, autre période, nouvelle opération : on revient au mois affiché
+        Connections { target: budget; function onChanged() { graphes.choisi = -1 } }
+
+        ColumnLayout {
+            id: colGraphes
+            width: graphes.width
+            height: graphes.contentHeight
+            spacing: 16
+
+            // ---------------- revenus et dépenses, mois par mois
+            Glass {
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                implicitHeight: evoCol.implicitHeight + 36
+                Layout.minimumHeight: implicitHeight
+                ColumnLayout {
+                    id: evoCol
+                    anchors.fill: parent; anchors.margins: 18
+                    spacing: 10
+                    RowLayout {
+                        Layout.fillWidth: true
+                        spacing: 8
+                        Caption { text: "REVENUS ET DÉPENSES"; Layout.fillWidth: true }
+                        Chip { text: "6 mois"; active: budget.periode === 6; onClicked: budget.setPeriode(6); Accessible.name: "Montrer 6 mois" }
+                        Chip { text: "12 mois"; active: budget.periode === 12; onClicked: budget.setPeriode(12); Accessible.name: "Montrer 12 mois" }
+                    }
+                    RowLayout {
+                        Layout.fillWidth: true
+                        spacing: 16
+                        Repeater {
+                            model: [{ nom: "Revenus", couleur: win.mint }, { nom: "Dépenses", couleur: Theme.silver }]
+                            delegate: RowLayout {
+                                required property var modelData
+                                spacing: 6
+                                Rectangle { width: 10; height: 10; radius: 3; color: modelData.couleur }
+                                Text { text: modelData.nom; color: win.dim; font.pixelSize: Theme.sizeCaption }
+                            }
+                        }
+                        Item { Layout.fillWidth: true }
+                        Text {
+                            objectName: "plageGraphique"
+                            text: budget.evolution.range
+                            color: win.dim; font.pixelSize: Theme.sizeCaption; font.features: { "tnum": 1 }
+                        }
+                    }
+
+                    Item {
+                        id: zone
+                        objectName: "zoneGraphique"
+                        visible: !budget.evolution.empty
+                        Layout.fillWidth: true
+                        Layout.fillHeight: true
+                        implicitHeight: 200
+                        Layout.minimumHeight: 200
+                        // graduations à gauche (largeur de la plus longue, chiffres tabulaires), mois et année dessous
+                        readonly property real gouttiere: mesure.advanceWidth + 16
+                        readonly property real basBarres: height - 42
+                        readonly property real hBarres: basBarres - 8           // la graduation du haut garde son texte
+                        readonly property real largeurCol: (width - gouttiere) / Math.max(1, graphes.mois.length)
+                        TextMetrics {
+                            id: mesure
+                            font.family: Theme.text; font.pixelSize: Theme.sizeCaption; font.features: { "tnum": 1 }
+                            text: budget.evolution.ticks.reduce((a, t) => t.label.length > a.length ? t.label : a, "")
+                        }
+                        activeFocusOnTab: true
+                        Keys.onLeftPressed: graphes.toucher(graphes.sel - 1)
+                        Keys.onRightPressed: graphes.toucher(graphes.sel + 1)
+                        Accessible.role: Accessible.Chart
+                        Accessible.name: "Revenus et dépenses, " + graphes.detail.long + " : revenus " + graphes.detail.income
+                                         + ", dépenses " + graphes.detail.expense + ", solde " + graphes.detail.balance
+
+                        Repeater {
+                            model: budget.evolution.ticks
+                            delegate: Item {
+                                required property var modelData
+                                required property int index
+                                y: zone.basBarres - modelData.ratio * zone.hBarres
+                                width: zone.width; height: 1
+                                Rectangle {
+                                    x: zone.gouttiere; width: parent.width - zone.gouttiere; height: 1
+                                    color: index === 0 ? Theme.strokeStrong : Theme.stroke
+                                }
+                                Text {
+                                    width: zone.gouttiere - 10
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    horizontalAlignment: Text.AlignRight
+                                    text: modelData.label; color: Theme.faint
+                                    font.pixelSize: Theme.sizeCaption; font.features: { "tnum": 1 }
+                                }
+                            }
+                        }
+
+                        Repeater {
+                            model: graphes.mois
+                            delegate: Item {
+                                id: colonne
+                                required property var modelData
+                                required property int index
+                                readonly property bool choisie: index === graphes.sel
+                                readonly property real barre: Math.max(4, Math.min(22, (width - 16) / 2))
+                                x: zone.gouttiere + index * zone.largeurCol
+                                width: zone.largeurCol; height: zone.height
+                                Rectangle {                            // fond de la colonne touchée
+                                    x: 2; width: parent.width - 4; height: zone.basBarres + 2
+                                    radius: Theme.radiusSm
+                                    color: colonne.choisie ? Theme.alpha(Theme.ink, 0.06) : "transparent"
+                                }
+                                Repeater {
+                                    model: [{ ratio: colonne.modelData.incomeRatio, couleur: win.mint, dx: -colonne.barre - 1 },
+                                            { ratio: colonne.modelData.expenseRatio, couleur: Theme.silver, dx: 1 }]
+                                    // coins arrondis en haut seulement : le rectangle arrondi dépasse sous l'axe et
+                                    // y est coupé (un seul rectangle : l'opacité ne fait pas de bande plus claire)
+                                    delegate: Item {
+                                        required property var modelData
+                                        objectName: "barre"
+                                        x: colonne.width / 2 + modelData.dx
+                                        width: colonne.barre
+                                        height: modelData.ratio > 0 ? Math.max(2, modelData.ratio * zone.hBarres) : 0
+                                        y: zone.basBarres - height
+                                        clip: true
+                                        Behavior on height {
+                                            NumberAnimation { duration: Theme.base; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.easing }
+                                        }
+                                        Rectangle {
+                                            width: parent.width; height: parent.height + radius
+                                            radius: Math.min(4, width / 2)
+                                            color: modelData.couleur
+                                            opacity: colonne.choisie ? 1 : 0.55
+                                        }
+                                    }
+                                }
+                                Text {
+                                    y: zone.basBarres + 8
+                                    width: parent.width; horizontalAlignment: Text.AlignHCenter
+                                    text: colonne.modelData.label
+                                    color: colonne.choisie ? win.ink : win.dim
+                                    font.pixelSize: Theme.sizeCaption; font.weight: colonne.choisie ? Font.DemiBold : Font.Normal
+                                }
+                                Text {
+                                    y: zone.basBarres + 24
+                                    visible: text !== ""
+                                    width: parent.width; horizontalAlignment: Text.AlignHCenter
+                                    text: colonne.modelData.year
+                                    color: Theme.faint; font.pixelSize: Theme.sizeCaption; font.features: { "tnum": 1 }
+                                }
+                            }
+                        }
+
+                        // une seule zone tactile sur toutes les colonnes : toucher choisit le mois, glisser le doigt
+                        // fait défiler les mois (une colonne de 12 mois peut être plus étroite que 44 px)
+                        MouseArea {
+                            x: zone.gouttiere; width: zone.width - zone.gouttiere; height: zone.height
+                            onPressed: (souris) => { zone.forceActiveFocus(); graphes.toucher(Math.floor(souris.x / zone.largeurCol)) }
+                            onPositionChanged: (souris) => graphes.toucher(Math.floor(souris.x / zone.largeurCol))
+                        }
+                        Rectangle {                                    // focus clavier (Tab, puis ← →)
+                            anchors.fill: parent; anchors.margins: -4
+                            visible: zone.activeFocus
+                            color: "transparent"; radius: Theme.radiusSm
+                            border.color: Theme.ink; border.width: 1
+                        }
+                    }
+                    Text {
+                        visible: budget.evolution.empty
+                        Layout.fillWidth: true; Layout.fillHeight: true
+                        wrapMode: Text.WordWrap; verticalAlignment: Text.AlignVCenter
+                        text: "Aucun revenu ni aucune dépense de " + budget.evolution.range
+                              + ". Les graphiques se remplissent avec ce que tu ajoutes dans l'onglet Mois."
+                        color: win.dim; font.pixelSize: 13
+                    }
+
+                    // ---------------- le mois touché
+                    RowLayout {
+                        visible: !budget.evolution.empty
+                        Layout.fillWidth: true
+                        spacing: 12
+                        Text {
+                            objectName: "detailMois"
+                            text: graphes.detail.long
+                            color: win.ink; font.pixelSize: Theme.sizeTitle; font.weight: Font.DemiBold
+                        }
+                        Text {
+                            Layout.fillWidth: true; wrapMode: Text.WordWrap
+                            horizontalAlignment: Text.AlignRight
+                            text: "Touche une colonne pour voir un autre mois"
+                            color: Theme.faint; font.pixelSize: Theme.sizeCaption
+                        }
+                    }
+                    RowLayout {
+                        visible: !budget.evolution.empty
+                        Layout.fillWidth: true
+                        spacing: 10
+                        StatTile {
+                            objectName: "detailRevenus"
+                            Layout.fillWidth: true; Layout.preferredWidth: 10
+                            label: "Revenus"; value: graphes.detail.income; valueColor: win.mint
+                        }
+                        StatTile {
+                            objectName: "detailDepenses"
+                            Layout.fillWidth: true; Layout.preferredWidth: 10
+                            label: "Dépenses"; value: graphes.detail.expense
+                        }
+                        StatTile {
+                            objectName: "detailSolde"
+                            Layout.fillWidth: true; Layout.preferredWidth: 10
+                            label: "Solde"; value: graphes.detail.balance
+                            valueColor: graphes.detail.balanceNegative ? win.ember : win.ink
+                        }
+                    }
+                }
+            }
+
+            // ---------------- dépenses de la période par catégorie
+            Glass {
+                Layout.fillWidth: true
+                Layout.preferredHeight: repCol.implicitHeight + 36
+                ColumnLayout {
+                    id: repCol
+                    anchors { left: parent.left; right: parent.right; top: parent.top; margins: 18 }
+                    spacing: 12
+                    Caption { text: "DÉPENSES PAR CATÉGORIE" }
+                    Text {
+                        objectName: "totalRepartition"
+                        Layout.fillWidth: true; wrapMode: Text.WordWrap
+                        text: budget.repartition.empty ? "Aucune dépense de " + budget.repartition.range + "."
+                              : budget.repartition.range + " : " + budget.repartition.total + " en tout, ≈ "
+                                + budget.repartition.average + " par mois"
+                        color: win.dim; font.pixelSize: 13; font.features: { "tnum": 1 }
+                    }
+                    // une seule barre, une part par catégorie, dans l'ordre de la légende
+                    Row {
+                        id: empile
+                        visible: !budget.repartition.empty
+                        Layout.fillWidth: true
+                        Layout.preferredHeight: 12
+                        spacing: 2
+                        readonly property int n: budget.repartition.categories.length
+                        Repeater {
+                            model: budget.repartition.categories
+                            delegate: Rectangle {
+                                required property var modelData
+                                width: (empile.width - empile.spacing * (empile.n - 1)) * modelData.fraction
+                                height: 12; radius: 3
+                                color: modelData.color
+                            }
+                        }
+                    }
+                    TextMetrics { id: mesurePart; font.pixelSize: Theme.sizeBody; font.features: { "tnum": 1 }; text: "100\u00a0%" }
+                    TextMetrics {
+                        id: mesureMontant
+                        font.pixelSize: Theme.sizeBody; font.weight: Font.DemiBold; font.features: { "tnum": 1 }
+                        text: budget.repartition.categories.length ? budget.repartition.categories[0].amount : ""
+                    }
+                    GridLayout {
+                        visible: !budget.repartition.empty
+                        Layout.fillWidth: true
+                        columns: repCol.width >= 620 ? 2 : 1
+                        columnSpacing: 28; rowSpacing: 2
+                        Repeater {
+                            model: budget.repartition.categories
+                            delegate: RowLayout {
+                                required property var modelData
+                                objectName: "categorieRepartition"
+                                Layout.fillWidth: true; Layout.preferredWidth: 10       // colonnes égales
+                                Layout.preferredHeight: 32
+                                spacing: 10
+                                Accessible.role: Accessible.StaticText
+                                Accessible.name: modelData.name + " : " + modelData.amount + ", " + modelData.percent
+                                Rectangle { width: 10; height: 10; radius: 5; color: modelData.color }
+                                Text {
+                                    text: modelData.name; color: win.ink; font.pixelSize: Theme.sizeBody
+                                    Layout.fillWidth: true; elide: Text.ElideRight
+                                }
+                                Text {
+                                    text: modelData.percent; color: win.dim
+                                    font.pixelSize: Theme.sizeBody; font.features: { "tnum": 1 }
+                                    horizontalAlignment: Text.AlignRight
+                                    Layout.preferredWidth: mesurePart.advanceWidth + 6
+                                }
+                                Text {
+                                    text: modelData.amount; color: win.ink
+                                    font.pixelSize: Theme.sizeBody; font.weight: Font.DemiBold; font.features: { "tnum": 1 }
+                                    horizontalAlignment: Text.AlignRight
+                                    Layout.preferredWidth: mesureMontant.advanceWidth + 6
+                                }
+                            }
                         }
                     }
                 }
