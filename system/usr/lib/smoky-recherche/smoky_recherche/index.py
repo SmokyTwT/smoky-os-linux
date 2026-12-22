@@ -102,6 +102,11 @@ def lire_date(texte) -> datetime:
     return d.astimezone().replace(tzinfo=None) if d.tzinfo else d
 
 
+def rang(d: datetime) -> float:
+    """Ordre dans le temps. Pas timestamp() : il lève une erreur aux dates extrêmes d'un fichier abîmé."""
+    return (d - datetime(1970, 1, 1)).total_seconds()
+
+
 def maintenant() -> datetime:
     faux = os.environ.get("SMOKY_RECHERCHE_NOW")        # tests
     return datetime.fromisoformat(faux) if faux else datetime.now()
@@ -399,7 +404,7 @@ class Planner:
             Resultat("cours:" + s.ident, s.titre,
                      ("" if s.genre == "Autre" else s.genre,
                       f"en cours jusqu'à {e:%H:%M}" if b <= now else quand(b, now), s.salle, s.prof),
-                     "Planner", v, b.timestamp())
+                     "Planner", v, rang(b))
             for v, (b, e), s in cours.values())
         devoirs = []
         for ident, titre, matiere, limite, precise, cle, tout in self.devoirs:
@@ -408,7 +413,7 @@ class Planner:
                 echeance = ("sans date" if limite is None
                             else ("en retard, " if limite < now else "pour ") + quand(limite, now, precise))
                 devoirs.append(Resultat("devoir:" + ident, titre, ("Devoir", matiere, echeance), "Planner", v,
-                                        limite.timestamp() if limite else 1 << 40))
+                                        rang(limite) if limite else 1 << 40))
         return out + meilleurs(devoirs)
 
 

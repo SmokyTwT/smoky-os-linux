@@ -172,6 +172,12 @@ class Abime(Base):
             f.write_bytes(bon)
         self.assertTrue(self.textes("ondes"))
 
+    def test_devoir_a_la_date_impossible_n_emporte_pas_planner(self):
+        for due in ("0001-01-01", "9999-12-31T23:59"):
+            c.ecrire(self.d.planner / "planner.json", {"homework": [
+                {"id": "a", "title": "Chimie un", "due": due}, {"id": "b", "title": "Chimie deux", "due": "2026-12-30"}]})
+            self.assertEqual(sorted(self.textes("chimie")), ["Chimie deux", "Chimie un"], due)
+
     def test_copie_de_secours(self):
         for f in self.fichiers():
             f.with_name(f.name + ".bak").write_bytes(f.read_bytes())
