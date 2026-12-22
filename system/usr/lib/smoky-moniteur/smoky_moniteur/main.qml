@@ -24,18 +24,30 @@ ApplicationWindow {
     function chiffre(v, dec) { return v === undefined || v === null ? "—" : Number(v).toFixed(dec || 0).replace(".", ",") }
     function watts(v, dec) { return v === undefined || v === null ? "—" : chiffre(v, dec) + " W" }
     function couleurChaleur(t) { return t >= 90 ? Theme.ember : (t >= 75 ? Theme.amber : Theme.mint) }
+    // v1.16 : les listes (cartes, capteurs, programmes) ont pour modèle leur NOMBRE de lignes, pas le tableau relu
+    // chaque seconde : les lignes restent créées et seuls leurs textes changent (avant : toutes recréées chaque seconde).
+    function ligneDe(tableau, i) { return (tableau || [])[i] || ({}) }
 
     // ---------------------------------------------------------------- courbe sur 2 minutes
+    // v1.16 : redessinée seulement si les points changent (historique plein et constant : watts à 0 sur secteur…)
     component Courbe: Canvas {
         id: cb
         property var valeurs: []
         property real maxi: 100
         property color teinte: win.accent
-        onValeursChanged: requestPaint()
+        property var dessines: []
+        onValeursChanged: {
+            const v = valeurs || [], a = dessines
+            if (v.length === a.length && v.every((x, i) => x === a[i])) return
+            dessines = v
+            requestPaint()
+        }
+        onMaxiChanged: requestPaint()
+        onTeinteChanged: requestPaint()
         onPaint: {
             const c = getContext("2d")
             c.reset()
-            const v = valeurs || []
+            const v = dessines || []
             if (v.length < 2) return
             const m = Math.max(maxi, Math.max.apply(null, v))
             const pas = width / 119
@@ -169,24 +181,26 @@ ApplicationWindow {
                         spacing: Theme.space2
                         Caption { text: "CARTES GRAPHIQUES" }
                         Repeater {
-                            model: d.cartes || []
+                            model: (d.cartes || []).length
                             RowLayout {
                                 objectName: "carte"
+                                readonly property var ligne: win.ligneDe(d.cartes, index)
                                 Layout.fillWidth: true; spacing: 10
                                 Rectangle {
                                     width: 10; height: 10; radius: 5
-                                    color: modelData.eveillee ? (modelData.nom.indexOf("RTX") >= 0 ? Theme.ember : Theme.mint) : Theme.faint
+                                    color: ligne.eveillee ? (ligne.nom.indexOf("RTX") >= 0 ? Theme.ember : Theme.mint) : Theme.faint
                                 }
-                                Text { textFormat: Text.PlainText; text: modelData.nom; color: Theme.ink; font.family: Theme.text; font.pixelSize: Theme.sizeBody; Layout.fillWidth: true }
+                                Text { textFormat: Text.PlainText; text: ligne.nom; color: Theme.ink; font.family: Theme.text; font.pixelSize: Theme.sizeBody; Layout.fillWidth: true }
                                 Text {
+                                    textFormat: Text.PlainText
                                     objectName: "detailCarte"
                                     color: Theme.dim; font.family: Theme.text; font.pixelSize: Theme.sizeSmall
                                     font.features: { "tnum": 1 }
-                                    text: !modelData.eveillee ? "endormie · 0 W"
-                                          : modelData.charge !== undefined && modelData.charge !== null ? modelData.charge + " %"
-                                            + (modelData.degres ? " · " + modelData.degres + " °C" : "")
-                                            + (modelData.watts !== undefined && modelData.watts !== null ? " · " + chiffre(modelData.watts, 1) + " W" : "")
-                                          : modelData.mhz ? modelData.mhz + " MHz" : "active"
+                                    text: !ligne.eveillee ? "endormie · 0 W"
+                                          : ligne.charge !== undefined && ligne.charge !== null ? ligne.charge + " %"
+                                            + (ligne.degres ? " · " + ligne.degres + " °C" : "")
+                                            + (ligne.watts !== undefined && ligne.watts !== null ? " · " + chiffre(ligne.watts, 1) + " W" : "")
+                                          : ligne.mhz ? ligne.mhz + " MHz" : "active"
                                 }
                             }
                         }
@@ -216,19 +230,21 @@ ApplicationWindow {
                         spacing: Theme.space2
                         Caption { text: "CAPTEURS" }
                         Repeater {
-                            model: d.capteurs ? d.capteurs.temperatures : []
+                            model: d.capteurs ? d.capteurs.temperatures.length : 0
                             RowLayout {
                                 Layout.fillWidth: true
-                                Text { textFormat: Text.PlainText; text: modelData.nom; color: Theme.ink; font.family: Theme.text; font.pixelSize: Theme.sizeBody; Layout.fillWidth: true }
-                                Text { text: modelData.degres + " °C"; color: couleurChaleur(modelData.degres); font.family: Theme.display; font.pixelSize: Theme.sizeBody; font.features: ({ "tnum": 1 }) }
+                                readonly property var ligne: win.ligneDe(d.capteurs.temperatures, index)
+                                Text { textFormat: Text.PlainText; text: ligne.nom; color: Theme.ink; font.family: Theme.text; font.pixelSize: Theme.sizeBody; Layout.fillWidth: true }
+                                Text { textFormat: Text.PlainText; text: ligne.degres + " °C"; color: couleurChaleur(ligne.degres); font.family: Theme.display; font.pixelSize: Theme.sizeBody; font.features: ({ "tnum": 1 }) }
                             }
                         }
                         Repeater {
-                            model: d.capteurs ? d.capteurs.ventilateurs : []
+                            model: d.capteurs ? d.capteurs.ventilateurs.length : 0
                             RowLayout {
                                 Layout.fillWidth: true
-                                Text { textFormat: Text.PlainText; text: modelData.nom; color: Theme.ink; font.family: Theme.text; font.pixelSize: Theme.sizeBody; Layout.fillWidth: true }
-                                Text { text: modelData.trmin > 0 ? modelData.trmin + " tr/min" : "à l'arrêt"; color: Theme.dim; font.family: Theme.display; font.pixelSize: Theme.sizeBody; font.features: ({ "tnum": 1 }) }
+                                readonly property var ligne: win.ligneDe(d.capteurs.ventilateurs, index)
+                                Text { textFormat: Text.PlainText; text: ligne.nom; color: Theme.ink; font.family: Theme.text; font.pixelSize: Theme.sizeBody; Layout.fillWidth: true }
+                                Text { textFormat: Text.PlainText; text: ligne.trmin > 0 ? ligne.trmin + " tr/min" : "à l'arrêt"; color: Theme.dim; font.family: Theme.display; font.pixelSize: Theme.sizeBody; font.features: ({ "tnum": 1 }) }
                             }
                         }
                         Rectangle { Layout.fillWidth: true; height: 1; color: Theme.stroke }
@@ -271,20 +287,22 @@ ApplicationWindow {
                         anchors.fill: parent; anchors.margins: Theme.space4
                         spacing: Theme.space2
                         Caption { text: "PILOTAGE · SMOKYD"; Layout.fillWidth: true; wrapMode: Text.WordWrap }
+                        readonly property var lignesSd: [
+                            { nom: "Mode", valeur: !carteSd.sd.present ? "—"
+                                  : (carteSd.sd.mode || "—") + (carteSd.sd.choisi === true ? " · choisi dans Helper"
+                                  : carteSd.sd.choisi === false ? " · automatique" : "") },
+                            { nom: "Puissance du processeur", valeur: win.watts(carteSd.sd.cpu_watts, 1) },
+                            { nom: "Limite longue (PL1)", valeur: win.watts(carteSd.sd.cpu_pl1_w, 0) }
+                        ]
                         Repeater {
-                            model: [
-                                { nom: "Mode", valeur: !carteSd.sd.present ? "—"
-                                      : (carteSd.sd.mode || "—") + (carteSd.sd.choisi === true ? " · choisi dans Helper"
-                                      : carteSd.sd.choisi === false ? " · automatique" : "") },
-                                { nom: "Puissance du processeur", valeur: win.watts(carteSd.sd.cpu_watts, 1) },
-                                { nom: "Limite longue (PL1)", valeur: win.watts(carteSd.sd.cpu_pl1_w, 0) }
-                            ]
+                            model: 3
                             RowLayout {
                                 objectName: "ligneSmokyd"
+                                readonly property var ligne: sdCol.lignesSd[index]
                                 Layout.fillWidth: true
                                 spacing: Theme.space3
-                                Text { textFormat: Text.PlainText; text: modelData.nom; color: Theme.ink; font.family: Theme.text; font.pixelSize: Theme.sizeBody; wrapMode: Text.WordWrap; Layout.fillWidth: true }
-                                Text { textFormat: Text.PlainText; text: modelData.valeur; color: Theme.dim; font.family: Theme.display; font.pixelSize: Theme.sizeBody; font.features: ({ "tnum": 1 }); horizontalAlignment: Text.AlignRight }
+                                Text { textFormat: Text.PlainText; text: ligne.nom; color: Theme.ink; font.family: Theme.text; font.pixelSize: Theme.sizeBody; wrapMode: Text.WordWrap; Layout.fillWidth: true }
+                                Text { textFormat: Text.PlainText; text: ligne.valeur; color: Theme.dim; font.family: Theme.display; font.pixelSize: Theme.sizeBody; font.features: ({ "tnum": 1 }); horizontalAlignment: Text.AlignRight }
                             }
                         }
                         Text {
@@ -342,6 +360,8 @@ ApplicationWindow {
                             Text { text: "Processeur"; color: Theme.dim; font.family: Theme.text; font.pixelSize: Theme.sizeSmall; Layout.preferredWidth: 110; horizontalAlignment: Text.AlignRight }
                             Text { text: "Mémoire"; color: Theme.dim; font.family: Theme.text; font.pixelSize: Theme.sizeSmall; Layout.preferredWidth: 90; horizontalAlignment: Text.AlignRight }
                         }
+                        // liste sans aucune ligne visible (fenêtre trop basse) : programmes relus toutes les 3 s seulement
+                        Binding { target: moniteur; property: "processusVus"; value: liste.height >= 40 }
                         ListView {
                             id: liste
                             objectName: "listeProcessus"
@@ -349,22 +369,22 @@ ApplicationWindow {
                             Layout.fillHeight: true
                             clip: true
                             interactive: false
-                            model: d.processus || []
+                            model: (d.processus || []).length
                             delegate: Item {
                                 width: liste.width
                                 height: 40
+                                readonly property var ligne: win.ligneDe(d.processus, index)
                                 Rectangle {
                                     anchors.left: parent.left; anchors.verticalCenter: parent.verticalCenter
                                     height: 30; radius: 10
-                                    width: Math.max(0, parent.width - 200) * Math.min(1, modelData.cpu / 100)
+                                    width: Math.max(0, parent.width - 200) * Math.min(1, ligne.cpu / 100)
                                     color: Theme.alpha(win.accent, 0.10)
-                                    Behavior on width { NumberAnimation { duration: Theme.base } }
                                 }
                                 RowLayout {
                                     anchors.fill: parent; anchors.leftMargin: 10
-                                    Text { textFormat: Text.PlainText; objectName: "libelleLibre"; text: modelData.nom; color: Theme.ink; font.family: Theme.text; font.pixelSize: Theme.sizeBody; elide: Text.ElideRight; Layout.fillWidth: true }
-                                    Text { text: chiffre(modelData.cpu, 1) + " %"; color: modelData.cpu >= 50 ? Theme.amber : Theme.dim; font.family: Theme.display; font.pixelSize: Theme.sizeBody; font.features: ({ "tnum": 1 }); Layout.preferredWidth: 110; horizontalAlignment: Text.AlignRight }
-                                    Text { text: modelData.memoire >= 1073741824 ? go(modelData.memoire) : Math.round(modelData.memoire / 1048576) + " Mo"; color: Theme.dim; font.family: Theme.display; font.pixelSize: Theme.sizeBody; font.features: ({ "tnum": 1 }); Layout.preferredWidth: 90; horizontalAlignment: Text.AlignRight }
+                                    Text { textFormat: Text.PlainText; objectName: "libelleLibre"; text: ligne.nom; color: Theme.ink; font.family: Theme.text; font.pixelSize: Theme.sizeBody; elide: Text.ElideRight; Layout.fillWidth: true }
+                                    Text { text: chiffre(ligne.cpu, 1) + " %"; color: ligne.cpu >= 50 ? Theme.amber : Theme.dim; font.family: Theme.display; font.pixelSize: Theme.sizeBody; font.features: ({ "tnum": 1 }); Layout.preferredWidth: 110; horizontalAlignment: Text.AlignRight }
+                                    Text { text: ligne.memoire >= 1073741824 ? go(ligne.memoire) : Math.round(ligne.memoire / 1048576) + " Mo"; color: Theme.dim; font.family: Theme.display; font.pixelSize: Theme.sizeBody; font.features: ({ "tnum": 1 }); Layout.preferredWidth: 90; horizontalAlignment: Text.AlignRight }
                                 }
                             }
                         }

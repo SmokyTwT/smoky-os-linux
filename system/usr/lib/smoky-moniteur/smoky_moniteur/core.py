@@ -265,21 +265,28 @@ def mode() -> str:
 
 # ------------------------------------------------------------------ processus
 def _processus() -> dict[int, tuple[str, int, int]]:
-    """pid → (nom, temps CPU en ticks, mémoire résidente en octets)."""
+    """pid → (nom, temps CPU en ticks, mémoire résidente en octets).
+    os.scandir et open() directs (v1.16) : Path.glob et Path.read_text coûtaient ≈ 13 ms par relevé avec 400
+    processus, le plus gros du processeur pris par la fenêtre ouverte."""
     page = os.sysconf("SC_PAGE_SIZE") if hasattr(os, "sysconf") else 4096
+    proc = str(_p("/proc"))
     out = {}
-    for d in _p("/proc").glob("[0-9]*"):
-        stat = _lire(d / "stat")
-        if not stat:
-            continue
+    try:
+        pids = [e.name for e in os.scandir(proc) if e.name.isdigit()]
+    except OSError:
+        return out
+    for pid in pids:
         try:
-            nom = stat[stat.index("(") + 1:stat.rindex(")")]
-            champs = stat[stat.rindex(")") + 2:].split()
+            with open(f"{proc}/{pid}/stat", "rb") as f:
+                stat = f.read().decode("utf-8", "replace")
+            fin = stat.rindex(")")
+            nom = stat[stat.index("(") + 1:fin]
+            champs = stat[fin + 2:].split()
             ticks = int(champs[11]) + int(champs[12])           # utime + stime
             rss = int(champs[21]) * page
-        except (ValueError, IndexError):
+        except (OSError, ValueError, IndexError):           # processus fini entre-temps, ligne inattendue
             continue
-        out[int(d.name)] = (nom, ticks, rss)
+        out[int(pid)] = (nom, ticks, rss)
     return out
 
 
@@ -312,10 +319,12 @@ class Moniteur:
         self._cpu_avant = _cpu_temps()
         self._proc_avant = _processus()
         self._t_avant = self.horloge()
+        self._top = None
 
-    def releve(self) -> dict:
+    def releve(self, processus: bool = True) -> dict:
+        """processus=False : liste des programmes du relevé précédent gardée, /proc/<pid> pas relu (la fenêtre ne
+        la montre pas) ; le relevé suivant qui la relit calcule leurs écarts sur tout l'intervalle."""
         maintenant = self.horloge()
-        dt = max(1e-3, maintenant - self._t_avant)
         cpu = _cpu_temps()
         coeurs = []
         for (o1, t1), (o0, t0) in zip(cpu, self._cpu_avant):
@@ -323,15 +332,18 @@ class Moniteur:
         self._cpu_avant = cpu
         total_cpu = coeurs[0] if coeurs else 0
 
-        procs = _processus()
-        top = []
-        for pid, (nom, ticks, rss) in procs.items():
-            avant = self._proc_avant.get(pid)
-            if avant and avant[0] == nom:
-                pc = 100 * (ticks - avant[1]) / self.hz / dt / self.ncpu
-                top.append({"nom": nom, "pid": pid, "cpu": round(pc, 1), "memoire": rss})
-        top.sort(key=lambda p: (-p["cpu"], -p["memoire"]))
-        self._proc_avant, self._t_avant = procs, maintenant
+        if processus or self._top is None:
+            dt = max(1e-3, maintenant - self._t_avant)
+            procs = _processus()
+            top = []
+            for pid, (nom, ticks, rss) in procs.items():
+                avant = self._proc_avant.get(pid)
+                if avant and avant[0] == nom:
+                    pc = 100 * (ticks - avant[1]) / self.hz / dt / self.ncpu
+                    top.append({"nom": nom, "pid": pid, "cpu": round(pc, 1), "memoire": rss})
+            top.sort(key=lambda p: (-p["cpu"], -p["memoire"]))
+            self._proc_avant, self._t_avant = procs, maintenant
+            self._top = top[:8]
 
         mem = memoire()
         sd = smokyd()
@@ -361,7 +373,7 @@ class Moniteur:
             "cpu": {"total": total_cpu, "coeurs": coeurs[1:], "mhz": _cpu_freq_mhz()},
             "memoire": mem, "batterie": bat, "secteur": sur_secteur,
             "capteurs": cap, "chaleur": chaud, "cartes": cartes_graphiques(self._rtx, maintenant),
-            "disque": disque(), "mode": sd["mode"], "smokyd": sd, "processus": top[:8],
+            "disque": disque(), "mode": sd["mode"], "smokyd": sd, "processus": self._top,
             "histo": {k: list(v) for k, v in self.histo.items()},
         }
 

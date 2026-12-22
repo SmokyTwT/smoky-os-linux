@@ -25,11 +25,15 @@ def build_backend():
         conformément à « jamais de perte d'autonomie pour un simple effet visuel »."""
         changed = Signal()
         actifChanged = Signal()
+        processusVusChanged = Signal()
+        TOURS_PROCESSUS = 3        # liste des programmes cachée : relue une période sur 3 (v1.16)
 
         def __init__(self, periode_ms=1000, coeur=None):
             super().__init__()
             self._m = coeur if coeur is not None else core.Moniteur()
             self._d = self._m.releve()
+            self._vus = True           # la fenêtre montre-t-elle au moins une ligne de la liste des programmes ?
+            self._tour = 0
             self._actif = True
             self._fenetre = None
             self._pause = 0.0
@@ -38,8 +42,17 @@ def build_backend():
             self._timer.start(periode_ms)
 
         def actualiser(self):
-            self._d = self._m.releve()
+            self._tour = (self._tour + 1) % self.TOURS_PROCESSUS
+            self._d = self._m.releve() if self._vus or self._tour == 0 else self._m.releve(processus=False)
             self.changed.emit()
+
+        def _get_vus(self):
+            return self._vus
+
+        def _set_vus(self, vus):
+            if bool(vus) != self._vus:
+                self._vus = bool(vus)
+                self.processusVusChanged.emit()
 
         def suivre(self, fenetre):
             """Relever seulement quand `fenetre` est vue : visibilité (cachée, réduite) et exposition (Expose)."""
@@ -78,6 +91,7 @@ def build_backend():
 
         donnees = Property("QVariantMap", _get, notify=changed)
         actif = Property(bool, _get_actif, notify=actifChanged)
+        processusVus = Property(bool, _get_vus, _set_vus, notify=processusVusChanged)
 
     return Moniteur
 
