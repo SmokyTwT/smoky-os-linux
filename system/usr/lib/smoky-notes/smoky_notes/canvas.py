@@ -6,6 +6,10 @@ Entrées :
 - doigt : fait défiler et zoomer (le reste de la main peut se poser sur l'écran sans tracer),
   sauf si « Dessiner au doigt » est activé.
 
+Lasso (v1.13) : au-dessus de la sélection, une barre flottante (Dupliquer, Copier, Supprimer, cibles de 44 px)
+et une poignée de 44 px au coin bas-droit pour agrandir / réduire ; un simple appui du lasso, quand quelque chose
+a été copié, propose « Coller ici ». Ces boutons répondent aussi au doigt.
+
 Outil « Formule » : un appui sur la page demande une formule (signal formula_requested) ; un appui sur une
 formule existante la modifie, la glisser la déplace. Le lasso sélectionne traits et formules ensemble.
 
@@ -42,6 +46,10 @@ class ToolState:
         self.finger_draws = False
         self.eraser_radius = 9.0
         self.formula_size = 28.0       # taille de la dernière formule tapée (Petit / Moyen / Grand)
+        self.clipboard = None          # (traits, formules, x0, y0) copiés au lasso, collables sur toute page
+        # jetons de la charte et icônes, fournis par la fenêtre (valeurs de secours pour les tests du canevas)
+        self.jetons = {"raised": "#1A1C22", "strokeStrong": "#33363E", "ink": "#F2F2F4", "glacier": "#9FB8FF"}
+        self.icones = {}
 
 
 def is_light_page(page: m.Page, dark_theme: bool) -> bool:
@@ -153,6 +161,10 @@ def draw_paper(p: QPainter, page: m.Page, rect: QRectF, scale: float, dark_theme
 class PageWidget(QWidget):
     changed = Signal(object)      # la page a été modifiée (sauvegarde automatique)
     formula_requested = Signal(object, float, float, int)   # (page, x, y, indice de la formule ou -1)
+    notice = Signal(str)          # court message pour la barre d'état (« Sélection copiée »…)
+
+    CIBLE = 44                    # px écran : boutons flottants et poignée, comme le reste de SMOKY
+    DECALAGE_DOUBLE = 24.0        # unités page : un double apparaît décalé, jamais pile sur l'original
 
     def __init__(self, notebook: m.Notebook, page: m.Page, tools: ToolState, history: m.History,
                  pdf_cache, dark_theme=True, parent=None):
@@ -168,6 +180,8 @@ class PageWidget(QWidget):
         self._selection = []            # indices des traits sélectionnés
         self._sel_formulas = []         # indices des formules sélectionnées (lasso, ou formule saisie)
         self._formula_press = None      # (indice ou -1, x, y) : appui de l'outil Formule
+        self._scale = None              # (ancre x, ancre y, boîte de départ, facteur, point saisi) : poignée tirée
+        self._paste_at = None           # (x, y) : bulle « Coller ici »
         self._drag_from = None
         self._drag = (0.0, 0.0)
         self._pen_until = 0.0
@@ -200,8 +214,9 @@ class PageWidget(QWidget):
         img.fill(Qt.transparent)
         p = QPainter(img)
         p.setRenderHint(QPainter.Antialiasing)
-        moving = set(self._selection) if self._drag_from is not None else set()
-        moving_f = set(self._sel_formulas) if self._drag_from is not None else set()
+        actif = self._drag_from is not None or self._scale is not None
+        moving = set(self._selection) if actif else set()
+        moving_f = set(self._sel_formulas) if actif else set()
         # Surligneur d'abord : il reste sous l'encre ; les formules entre les deux (on peut les annoter).
         for i, s in enumerate(self.page.strokes):
             if s.tool == "surligneur" and i not in moving:
@@ -228,14 +243,11 @@ class PageWidget(QWidget):
         if self._cache is None:
             self._build_cache()
         p.drawImage(0, 0, self._cache)
-        if self._drag_from is not None:
-            dx, dy = self._drag
-            for i in self._selection:
-                if i < len(self.page.strokes):
-                    draw_stroke(p, self.page.strokes[i], self.zoom, self.light, dx, dy)
-            for i in self._sel_formulas:
-                if i < len(self.page.formulas):
-                    draw_formula(p, self.page.formulas[i], self.zoom, self.light, dx, dy)
+        if self._drag_from is not None or self._scale is not None:
+            for s in self._preview_strokes():
+                draw_stroke(p, s, self.zoom, self.light)
+            for f in self._preview_formulas():
+                draw_formula(p, f, self.zoom, self.light)
         if self._live and len(self._live) >= 1:
             draw_stroke(p, self._current_stroke(), self.zoom, self.light)
         if self._lasso and len(self._lasso) > 1:
@@ -246,12 +258,124 @@ class PageWidget(QWidget):
         if self._selection or self._sel_formulas:
             r = self._selection_rect()
             if r is not None:
-                dx, dy = self._drag
-                r = r.translated(dx * self.zoom, dy * self.zoom)
-                p.setPen(QPen(QColor("#9FB8FF"), 1.5, Qt.DashLine))
-                p.setBrush(QColor(200, 210, 232, 18))
+                glacier = QColor(self.tools.jetons["glacier"])
+                p.setPen(QPen(glacier, 1.5, Qt.DashLine))
+                voile = QColor(glacier)
+                voile.setAlpha(18)
+                p.setBrush(voile)
                 p.drawRoundedRect(r, 8, 8)
+                if self.tools.tool == "lasso" and self._drag_from is None:
+                    self._paint_overlay(p)
+        elif self._paste_at is not None:
+            self._paint_overlay(p)
         p.end()
+
+    # ------------------------------------------------------------ barre flottante du lasso
+    def _overlay_rects(self):
+        """{nom: QRectF écran} des boutons flottants visibles (et de la poignée)."""
+        c = self.CIBLE
+        if self._paste_at is not None and not (self._selection or self._sel_formulas):
+            x, y = self._paste_at[0] * self.zoom, self._paste_at[1] * self.zoom
+            r = QRectF(x - 60, y - c - 12, 120, c)
+            r.moveLeft(max(4.0, min(r.left(), self.width() - r.width() - 4)))
+            r.moveTop(max(4.0, r.top()))
+            return {"coller": r}
+        r = self._selection_rect()
+        if r is None or self.tools.tool != "lasso":
+            return {}
+        noms = ("dupliquer", "copier", "suppr")
+        larg = len(noms) * c + (len(noms) - 1) * 4 + 8
+        haut = c + 8
+        bx = max(4.0, min(r.right() - larg, self.width() - larg - 4))
+        by = r.top() - haut - 8
+        if by < 4:
+            by = r.bottom() + 8 + c / 2            # pas de place au-dessus : en dessous, après la poignée
+        out = {"barre": QRectF(bx, by, larg, haut)}
+        for k, nom in enumerate(noms):
+            out[nom] = QRectF(bx + 4 + k * (c + 4), by + 4, c, c)
+        out["poignee"] = QRectF(r.right() - c / 2, r.bottom() - c / 2, c, c)
+        return out
+
+    def _paint_overlay(self, p):
+        j = self.tools.jetons
+        rects = self._overlay_rects()
+        p.save()
+        fond, bord, encre = QColor(j["raised"]), QColor(j["strokeStrong"]), QColor(j["ink"])
+        if "coller" in rects:
+            r = rects["coller"]
+            p.setPen(QPen(bord, 1))
+            p.setBrush(fond)
+            p.drawRoundedRect(r, 12, 12)
+            ic = self.tools.icones.get("coller")
+            if ic is not None:
+                ic.paint(p, QRectF(r.left() + 12, r.top() + 11, 22, 22).toRect())
+            p.setPen(encre)
+            p.drawText(r.adjusted(40, 0, -8, 0), Qt.AlignVCenter | Qt.AlignLeft, "Coller ici")
+            p.restore()
+            return
+        p.setPen(QPen(bord, 1))
+        p.setBrush(fond)
+        p.drawRoundedRect(rects["barre"], 14, 14)
+        for nom in ("dupliquer", "copier", "suppr"):
+            ic = self.tools.icones.get(nom)
+            if ic is not None:
+                ic.paint(p, rects[nom].adjusted(11, 11, -11, -11).toRect())
+        h = rects["poignee"]
+        p.setPen(QPen(QColor(j["glacier"]), 2))
+        p.setBrush(fond)
+        p.drawEllipse(h.center(), 9, 9)
+        p.restore()
+
+    def _overlay_hit(self, pos):
+        for nom, r in self._overlay_rects().items():
+            if nom != "barre" and r.contains(pos):
+                return nom
+        return None
+
+    def _overlay_action(self, nom, pos):
+        if nom == "dupliquer":
+            self.duplicate_selection()
+        elif nom == "copier":
+            self.copy_selection()
+        elif nom == "suppr":
+            self.delete_selection()
+        elif nom == "coller":
+            x, y = self._paste_at
+            self.paste(x, y)
+
+    # ------------------------------------------------------------ aperçu pendant un geste
+    def _selection_bbox(self):
+        boxes = [self.page.strokes[i].bbox() for i in self._selection if i < len(self.page.strokes)]
+        boxes += [formula_box(self.page.formulas[i]) for i in self._sel_formulas if i < len(self.page.formulas)]
+        if not boxes:
+            return None
+        return (min(b[0] for b in boxes), min(b[1] for b in boxes), max(b[2] for b in boxes), max(b[3] for b in boxes))
+
+    def _preview_strokes(self):
+        out = []
+        for i in self._selection:
+            if i < len(self.page.strokes):
+                s = self.page.strokes[i]
+                if self._scale is not None:
+                    ax, ay, _b, k, _p = self._scale
+                    s = m.scaled_stroke(s, ax, ay, k)
+                else:
+                    s = s.moved(*self._drag)
+                out.append(s)
+        return out
+
+    def _preview_formulas(self):
+        out = []
+        for i in self._sel_formulas:
+            if i < len(self.page.formulas):
+                f = self.page.formulas[i]
+                if self._scale is not None:
+                    ax, ay, _b, k, _p = self._scale
+                    f = m.scaled_formula(f, ax, ay, k)
+                else:
+                    f = f.moved(*self._drag)
+                out.append(f)
+        return out
 
     def _current_stroke(self, tool=None):
         t = tool or self._live_tool
@@ -260,13 +384,18 @@ class PageWidget(QWidget):
         return m.Stroke("stylo", self.tools.color, self.tools.width, self._live)
 
     def _selection_rect(self):
-        boxes = [self.page.strokes[i].bbox() for i in self._selection if i < len(self.page.strokes)]
-        boxes += [formula_box(self.page.formulas[i]) for i in self._sel_formulas if i < len(self.page.formulas)]
-        if not boxes:
+        """Cadre écran de la sélection, à sa place pendant un déplacement ou un redimensionnement."""
+        b = self._selection_bbox()
+        if b is None:
             return None
+        x0, y0, x1, y1 = b
+        if self._scale is not None:
+            ax, ay, _b, k, _p = self._scale
+            x0, y0, x1, y1 = ax + (x0 - ax) * k, ay + (y0 - ay) * k, ax + (x1 - ax) * k, ay + (y1 - ay) * k
+        elif self._drag_from is not None:
+            dx, dy = self._drag
+            x0, y0, x1, y1 = x0 + dx, y0 + dy, x1 + dx, y1 + dy
         z = self.zoom
-        x0 = min(b[0] for b in boxes); y0 = min(b[1] for b in boxes)
-        x1 = max(b[2] for b in boxes); y1 = max(b[3] for b in boxes)
         return QRectF(x0 * z - 6, y0 * z - 6, (x1 - x0) * z + 12, (y1 - y0) * z + 12)
 
     # ------------------------------------------------------------ entrées unifiées
@@ -299,6 +428,17 @@ class PageWidget(QWidget):
                 self.invalidate()
             self._live_tool = "formule"
         elif tool == "lasso":
+            hit = self._overlay_hit(pos)
+            if hit == "poignee":
+                b = self._selection_bbox()
+                self._scale = (b[0], b[1], b, 1.0, (x, y))  # ancre : coin haut-gauche de la sélection
+                self._live_tool = "lasso"
+                self.invalidate()
+                return
+            if hit is not None:
+                self._overlay_action(hit, pos)
+                return
+            self._paste_at = None
             r = self._selection_rect()
             if (self._selection or self._sel_formulas) and r is not None and r.contains(pos):
                 self._drag_from = (x, y)
@@ -322,7 +462,16 @@ class PageWidget(QWidget):
         if t == "gomme":
             self._erase(x, y)
         elif t in ("lasso", "formule"):
-            if self._drag_from is not None:
+            if self._scale is not None:
+                ax, ay, (x0, y0, x1, y1), _k, (px, py) = self._scale
+                w, h = max(1.0, x1 - x0), max(1.0, y1 - y0)
+                # projection sur la diagonale, rapportée au point saisi : proportions gardées, aucun saut à l'appui
+                depart = max(1.0, (px - ax) * w + (py - ay) * h)
+                k = ((x - ax) * w + (y - ay) * h) / depart
+                k = max(8.0 / max(w, h), 0.2, min(5.0, k))
+                self._scale = (ax, ay, (x0, y0, x1, y1), k, (px, py))
+                self.update()
+            elif self._drag_from is not None:
                 self._drag = (x - self._drag_from[0], y - self._drag_from[1])
                 self.update()
             elif self._lasso is not None:
@@ -360,7 +509,18 @@ class PageWidget(QWidget):
             self._sel_formulas = []
             self.invalidate()
         elif t == "lasso":
-            if self._drag_from is not None:
+            if self._scale is not None:
+                k = self._scale[3]
+                if abs(k - 1.0) > 0.01:
+                    strokes = [(i, self.page.strokes[i], s) for i, s in zip(self._selection, self._preview_strokes())]
+                    formulas = [(i, self.page.formulas[i], f) for i, f in zip(self._sel_formulas, self._preview_formulas())]
+                    action = ("remplace", self.page, strokes, formulas)
+                    m.History._apply(action, False)
+                    self.history.push(action)
+                    self.changed.emit(self.page)
+                self._scale = None
+                self.invalidate()
+            elif self._drag_from is not None:
                 dx, dy = self._drag
                 if abs(dx) + abs(dy) > 0.5:
                     action = ("deplace", self.page, list(self._selection), dx, dy, list(self._sel_formulas))
@@ -370,8 +530,13 @@ class PageWidget(QWidget):
                 self._drag_from, self._drag = None, (0.0, 0.0)
                 self.invalidate()
             elif self._lasso is not None:
-                self._selection = m.lasso_select(self.page.strokes, self._lasso)
-                self._sel_formulas = m.boxes_in_lasso([formula_box(f) for f in self.page.formulas], self._lasso)
+                xs, ys = [p[0] for p in self._lasso], [p[1] for p in self._lasso]
+                if self.tools.clipboard and max(xs) - min(xs) < 8 and max(ys) - min(ys) < 8:
+                    self._paste_at = self._lasso[0]   # simple appui : proposer de coller ici
+                    self._selection, self._sel_formulas = [], []
+                else:
+                    self._selection = m.lasso_select(self.page.strokes, self._lasso)
+                    self._sel_formulas = m.boxes_in_lasso([formula_box(f) for f in self.page.formulas], self._lasso)
                 self._lasso = None
                 self.update()
         elif self._live:
@@ -399,10 +564,52 @@ class PageWidget(QWidget):
             self.invalidate()
 
     def clear_selection(self):
-        if self._selection or self._sel_formulas:
+        if self._selection or self._sel_formulas or self._paste_at is not None:
             self._selection = []
             self._sel_formulas = []
+            self._paste_at = None
             self.update()
+
+    # ------------------------------------------------------------ copier, coller, dupliquer
+    def copy_selection(self):
+        b = self._selection_bbox()
+        if b is None:
+            return False
+        self.tools.clipboard = ([self.page.strokes[i] for i in sorted(self._selection)],
+                                [self.page.formulas[i] for i in sorted(self._sel_formulas)], b[0], b[1])
+        self.notice.emit("Sélection copiée : avec le lasso, touchez une page pour la coller")
+        return True
+
+    def _add_items(self, strokes, formulas):
+        """Ajoute des traits / formules (une seule action à annuler) et les sélectionne."""
+        actions = [("ajout", self.page, s) for s in strokes] + [("ajout_f", self.page, f) for f in formulas]
+        if not actions:
+            return False
+        action = ("groupe", self.page, actions)
+        m.History._apply(action, False)
+        self.history.push(action)
+        n, nf = len(self.page.strokes), len(self.page.formulas)
+        self._selection = list(range(n - len(strokes), n))
+        self._sel_formulas = list(range(nf - len(formulas), nf))
+        self._paste_at = None
+        self.invalidate()
+        self.changed.emit(self.page)
+        return True
+
+    def duplicate_selection(self):
+        d = self.DECALAGE_DOUBLE
+        return self._add_items([self.page.strokes[i].moved(d, d) for i in sorted(self._selection)],
+                               [self.page.formulas[i].moved(d, d) for i in sorted(self._sel_formulas)])
+
+    def paste(self, x, y):
+        """Colle le presse-papiers avec son coin haut-gauche en (x, y) (unités page)."""
+        if not self.tools.clipboard:
+            return False
+        strokes, formulas, x0, y0 = self.tools.clipboard
+        dx, dy = x - x0, y - y0
+        if abs(dx) < 1 and abs(dy) < 1:
+            dx = dy = self.DECALAGE_DOUBLE          # coller pile sur l'original : décalé, pour qu'on le voie
+        return self._add_items([s.moved(dx, dy) for s in strokes], [f.moved(dx, dy) for f in formulas])
 
     def delete_selection(self):
         if not self._selection and not self._sel_formulas:
@@ -443,6 +650,11 @@ class PageWidget(QWidget):
         return self.tools.finger_draws or not synthetic
 
     def mousePressEvent(self, e):
+        if (e.button() == Qt.LeftButton and time.monotonic() >= self._pen_until and self.tools.tool == "lasso"
+                and self._overlay_hit(e.position()) not in (None, "poignee")):
+            # boutons flottants (Dupliquer, Copier, Supprimer, Coller ici) : le doigt aussi
+            self._overlay_action(self._overlay_hit(e.position()), e.position())
+            return
         if e.button() != Qt.LeftButton or not self._mouse_ok(e):
             e.ignore()
             return

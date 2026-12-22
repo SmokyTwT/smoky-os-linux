@@ -18,6 +18,7 @@ from PySide6.QtWidgets import (QApplication, QButtonGroup, QFileDialog, QFrame, 
 from . import formule as fm
 from . import model as m
 from .canvas import PageWidget, ToolState, draw_formula, draw_paper, draw_stroke
+from .dialogue_dossiers import DialogueDossiers
 from .dialogue_formule import DialogueFormule
 
 try:
@@ -46,6 +47,12 @@ _ICONS = {
     "zoomin": '<path d="M10 4a6 6 0 1 1 0 12 6 6 0 0 1 0-12zM15 15l5 5M7.5 10h5M10 7.5v5"/>',
     "zoomout": '<path d="M10 4a6 6 0 1 1 0 12 6 6 0 0 1 0-12zM15 15l5 5M7.5 10h5"/>',
     "suppr": '<path d="M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13"/>',
+    "dossier": '<path d="M3 7.5V18a1.5 1.5 0 0 0 1.5 1.5h15A1.5 1.5 0 0 0 21 18V9a1.5 1.5 0 0 0-1.5-1.5H12L10 5H4.5A1.5 1.5 0 0 0 3 6.5z"/>',
+    "ouvert": '<path d="M7 10l5 5 5-5"/>',
+    "ferme": '<path d="M10 7l5 5-5 5"/>',
+    "dupliquer": '<path d="M9 9h10v10H9zM5 15V5h10"/>',
+    "copier": '<path d="M8 4h8v3H8zM6 6H5v14h14V6h-1M9 12h6M9 16h4"/>',
+    "coller": '<path d="M8 4h8v3H8zM6 6H5v14h14V6h-1M12 10v7M9 14l3 3 3-3"/>',
 }
 
 
@@ -161,7 +168,7 @@ QScrollBar::handle:horizontal {{ background: {t['strokeStrong']}; border-radius:
 QScrollBar::add-line, QScrollBar::sub-line {{ height: 0; width: 0; }}
 QScrollBar::add-page, QScrollBar::sub-page {{ background: transparent; }}
 QMenu {{ background: {t['raised']}; border: 1px solid {t['strokeStrong']}; border-radius: 16px; padding: 6px; }}
-QMenu::item {{ padding: 8px 18px; border-radius: 8px; }}
+QMenu::item {{ padding: 12px 18px; min-height: 20px; border-radius: 8px; }}
 QMenu::item:selected {{ background: {t['hover']}; }}
 QDialog#dialogueFormule {{ background: {t['surface']}; }}
 QLabel#aide {{ color: {t['dim']}; }}
@@ -174,6 +181,11 @@ QToolButton#palette:hover {{ background: {t['hover']}; }}
 QToolButton#principal {{ background: {sel}; border: 1px solid {sel_line}; font-weight: 600; padding: 6px 16px; }}
 QToolButton#principal:disabled {{ background: transparent; border: 1px solid {t['stroke']}; color: {t['faint']}; }}
 QToolButton#danger {{ color: {t.get('emberSoft', t['ink'])}; padding: 6px 16px; }}
+QDialog#dialogueDossiers, QWidget#listeDossiers {{ background: {t['surface']}; }}
+QToolButton#confirmer, QToolButton#ranger {{ background: {t['raised']}; border: 1px solid {t['strokeStrong']}; padding: 6px 12px; }}
+QToolButton#confirmer[arme="true"] {{ background: {t.get('dangerFill', t['raised'])}; border: 1.5px solid {t.get('ember', t['ink'])};
+                                     color: {t.get('emberSoft', t['ink'])}; }}
+QToolButton#ranger:checked {{ background: {sel}; border: 1px solid {sel_line}; color: {t['ink']}; }}
 """
 
 
@@ -254,6 +266,8 @@ class NotesWindow(QMainWindow):
         self.setWindowIcon(QIcon.fromTheme("smoky-notes"))
         self.resize(1180, 820)
         self.tools = ToolState()
+        self.tools.jetons = theme_tokens()
+        self.tools.icones = {n: icon(n) for n in ("dupliquer", "copier", "coller", "suppr")}
         self.history = m.History()
         self.pdf_cache = PdfCache()
         self.nb = None
@@ -289,12 +303,18 @@ class NotesWindow(QMainWindow):
         lab = QLabel("CAHIERS", objectName="sous")
         lab.setContentsMargins(5, 0, 0, 6)
         sl.addWidget(lab)
+        self.folders = m.Folders.load()
         self.list = QListWidget()
-        self.list.itemClicked.connect(lambda it: self.open_notebook(Path(it.data(Qt.UserRole))))
+        self.list.setIconSize(QSize(self.ICONE_LISTE, self.ICONE_LISTE))
+        self.list.itemClicked.connect(self.list_clicked)
         self.list.setContextMenuPolicy(Qt.CustomContextMenu)
         self.list.customContextMenuRequested.connect(self.notebook_menu)
+        # au doigt : appui long = même menu que le clic droit (renommer, ranger dans un dossier)
+        self.list.viewport().grabGesture(Qt.TapAndHoldGesture)
+        self.list.viewport().installEventFilter(self)
         sl.addWidget(self.list, 1)
         for text, ic, slot in (("Nouveau cahier", "plus", self.new_notebook),
+                               ("Dossiers", "dossier", self.manage_folders),
                                ("Importer un PDF", "pdf", self.import_pdf)):
             b = QToolButton(text=text, icon=icon(ic))
             b.setToolButtonStyle(Qt.ToolButtonTextBesideIcon)
@@ -333,8 +353,14 @@ class NotesWindow(QMainWindow):
                           (QKeySequence("Ctrl+Shift+Z"), self.redo), (QKeySequence.Delete, self.delete_selection),
                           (QKeySequence.ZoomIn, lambda: self.set_zoom(self.zoom * 1.15, False)),
                           (QKeySequence.ZoomOut, lambda: self.set_zoom(self.zoom / 1.15, False)),
-                          (QKeySequence("Ctrl+E"), self.export)):
+                          (QKeySequence("Ctrl+E"), self.export), (QKeySequence.Copy, self.copy_selection),
+                          (QKeySequence.Paste, self.paste), (QKeySequence("Ctrl+D"), self.duplicate_selection)):
             QShortcut(seq, self, activated=slot)
+
+        # barre d'état seulement le temps d'un message (sinon elle mange 20 px de page en permanence)
+        etat = self.statusBar()
+        etat.hide()
+        etat.messageChanged.connect(lambda texte: etat.setVisible(bool(texte)))
 
         self._adapter()
         self.refresh_list()
@@ -380,11 +406,13 @@ class NotesWindow(QMainWindow):
         lay.setContentsMargins(0, 0, 0, 0)
         lay.setSpacing(4)
         self.tool_group = QButtonGroup(self)
+        self.tool_buttons = {}
         for name, tip in (("stylo", "Stylo"), ("surligneur", "Surligneur"), ("gomme", "Gomme"),
                           ("lasso", "Sélection (lasso) : entourer puis déplacer")):
             b = self._btn(name, tip, checkable=True)
             b.clicked.connect(lambda _=False, n=name: self.set_tool(n))
             self.tool_group.addButton(b)
+            self.tool_buttons[name] = b
             lay.addWidget(b)
             if name == "stylo":
                 b.setChecked(True)
@@ -435,6 +463,7 @@ class NotesWindow(QMainWindow):
                        checkable=True)
         fb.clicked.connect(lambda _=False: self.set_tool("formule"))
         self.tool_group.addButton(fb)
+        self.tool_buttons["formule"] = fb
         self.formula_btn = fb
         lay.addWidget(fb)
         pb = self._btn("page", "Ajouter une page")
@@ -537,6 +566,8 @@ class NotesWindow(QMainWindow):
     # ------------------------------------------------------------ actions des outils
     def set_tool(self, name):
         self.tools.tool = name
+        if name in self.tool_buttons:
+            self.tool_buttons[name].setChecked(True)         # la barre montre toujours l'outil actif
         if name != "lasso":
             for w in self.pages:
                 w.clear_selection()
@@ -575,34 +606,140 @@ class NotesWindow(QMainWindow):
             if w.delete_selection():
                 return
 
+    def copy_selection(self):
+        for w in self.pages:
+            if w.copy_selection():
+                return
+
+    def duplicate_selection(self):
+        for w in self.pages:
+            if (w._selection or w._sel_formulas) and w.duplicate_selection():
+                return
+
+    def paste(self):
+        """Ctrl+V : sur la page où « Coller ici » est proposé, sinon au milieu de ce qu'on voit."""
+        if not self.tools.clipboard or not self.pages:
+            return
+        for w in self.pages:
+            if w._paste_at is not None:
+                w.paste(*w._paste_at)
+                return
+        vp = self.scroll.viewport()
+        centre = vp.rect().center()
+        for w in self.pages:
+            pos = w.mapFrom(vp, centre)
+            if w.rect().contains(pos):
+                x, y = w._to_page(QPointF(pos))
+                w.paste(x - 60, y - 40)
+                return
+        self.pages[0].paste(40, 40)
+
     # ------------------------------------------------------------ cahiers
     def _set_title(self):
         self.title.setFullText(self.nb.name)
         self.title.updateGeometry()
 
+    ICONE_LISTE = 18          # chevron des dossiers, et retrait des cahiers rangés dedans
+    ROLE_DOSSIER = Qt.UserRole + 1
+
     def refresh_list(self):
         self.list.clear()
         # nom élidé « … » à la largeur du volet (Qt le coupait net, sans « … ») ; nom complet en bulle et pour
-        # le lecteur d'écran. Volet de largeur fixe : marges du volet 20, de l'élément 30 + 8, barre de défilement 12
+        # le lecteur d'écran. Volet de largeur fixe : marges du volet 20, de l'élément 30 + 8, barre de défilement 12 ;
+        # une ligne avec icône (dossier, ou cahier rangé : retrait) perd encore l'icône et son espacement.
         place = self.VOLET - 20 - 38 - 12
+        place_icone = place - self.ICONE_LISTE - 8
         fm = self.list.fontMetrics()
-        for path, name, n, _ in m.list_notebooks():
-            pages = f"{n} page{'s' if n > 1 else ''}"
-            it = QListWidgetItem(f"{fm.elidedText(name, Qt.ElideRight, place)}\n{pages}")
-            it.setToolTip(name)
-            it.setData(Qt.AccessibleTextRole, f"{name}, {pages}")
-            it.setData(Qt.UserRole, str(path))
-            self.list.addItem(it)
-            if self.nb and Path(path) == self.nb.path:
-                it.setSelected(True)
+        retrait = QPixmap(self.ICONE_LISTE, self.ICONE_LISTE)
+        retrait.fill(Qt.transparent)
+        for folder, books in self.folders.tree(m.list_notebooks()):
+            if folder is not None:
+                n = len(books)
+                compte = f"{n} cahier{'s' if n > 1 else ''}"
+                ouvert = folder["ouvert"]
+                it = QListWidgetItem(icon("ouvert" if ouvert else "ferme"),
+                                     f"{fm.elidedText(folder['nom'], Qt.ElideRight, place_icone)}\n{compte}")
+                it.setToolTip(folder["nom"])
+                it.setData(Qt.AccessibleTextRole,
+                           f"Dossier {folder['nom']}, {compte}, {'ouvert' if ouvert else 'replié'}")
+                it.setData(self.ROLE_DOSSIER, folder["id"])
+                self.list.addItem(it)
+                if not ouvert:
+                    continue
+            for path, name, n, _ in books:
+                pages = f"{n} page{'s' if n > 1 else ''}"
+                largeur = place if folder is None else place_icone
+                it = QListWidgetItem(f"{fm.elidedText(name, Qt.ElideRight, largeur)}\n{pages}")
+                if folder is not None:
+                    it.setIcon(QIcon(retrait))
+                it.setToolTip(name)
+                it.setData(Qt.AccessibleTextRole, f"{name}, {pages}")
+                it.setData(Qt.UserRole, str(path))
+                self.list.addItem(it)
+                if self.nb and Path(path) == self.nb.path:
+                    it.setSelected(True)
+
+    def list_clicked(self, it):
+        fid = it.data(self.ROLE_DOSSIER)
+        if fid:
+            d = self.folders.get(fid)
+            if d is not None:
+                self.folders.set_open(fid, not d["ouvert"])     # un appui replie / déplie le dossier
+                self.save_folders()
+            return
+        self.open_notebook(Path(it.data(Qt.UserRole)))
+
+    def save_folders(self):
+        try:
+            self.folders.save()
+        except OSError as e:
+            self.statusBar().showMessage(f"Enregistrement des dossiers impossible : {e}", 8000)
+        self.refresh_list()
+
+    def manage_folders(self):
+        dlg = DialogueDossiers(self.folders, self.nb.path if self.nb else None, self.nb.name if self.nb else "",
+                               self.refresh_list, self)
+        dlg.exec()
+        self.refresh_list()
+
+    def build_item_menu(self, it):
+        """Menu d'un élément du volet (clic droit ou appui long)."""
+        menu = QMenu(self)
+        fid = it.data(self.ROLE_DOSSIER)
+        if fid:
+            menu.addAction("Gérer les dossiers…", self.manage_folders)
+            return menu
+        path = Path(it.data(Qt.UserRole))
+        menu.addAction("Renommer", lambda: self.rename_notebook(path))
+        ranger = menu.addMenu(icon("dossier"), "Ranger dans")
+        actuel = self.folders.folder_of(path)
+        a = ranger.addAction("Sans dossier", lambda: self.place_notebook(path, None))
+        a.setCheckable(True)
+        a.setChecked(actuel is None)
+        for d in self.folders.folders:
+            a = ranger.addAction(d["nom"], lambda f=d["id"]: self.place_notebook(path, f))
+            a.setCheckable(True)
+            a.setChecked(actuel == d["id"])
+        ranger.addSeparator()
+        ranger.addAction("Nouveau dossier…", lambda: self.place_in_new_folder(path))
+        return menu
+
+    def place_notebook(self, path, folder_id):
+        self.folders.place(path, folder_id)
+        if folder_id is not None:
+            self.folders.set_open(folder_id, True)         # on voit où le cahier est parti
+        self.save_folders()
+
+    def place_in_new_folder(self, path):
+        name, ok = QInputDialog.getText(self, "Nouveau dossier", "Nom du dossier :", text="Nouveau dossier")
+        if ok and name.strip():
+            self.place_notebook(path, self.folders.create(name))
 
     def notebook_menu(self, pos):
         it = self.list.itemAt(pos)
         if not it:
             return
-        menu = QMenu(self)
-        menu.addAction("Renommer", lambda: self.rename_notebook(Path(it.data(Qt.UserRole))))
-        menu.exec(self.list.mapToGlobal(pos))
+        self.build_item_menu(it).exec(self.list.mapToGlobal(pos))
 
     def rename_notebook(self, path):
         nb = self.nb if self.nb and self.nb.path == path else m.Notebook.open(path)
@@ -640,6 +777,7 @@ class NotesWindow(QMainWindow):
     def _add_widget(self, page, index=None):
         w = PageWidget(self.nb, page, self.tools, self.history, self.pdf_cache)
         w.changed.connect(lambda _p: self.schedule_save())
+        w.notice.connect(lambda texte: self.statusBar().showMessage(texte, 4000))
         # en différé : la fenêtre de saisie ne s'ouvre pas au milieu de l'événement du stylet
         w.formula_requested.connect(self.edit_formula, Qt.QueuedConnection)
         w.set_zoom(self.zoom)
@@ -754,6 +892,13 @@ class NotesWindow(QMainWindow):
         QTimer.singleShot(0, self._fit)
 
     def eventFilter(self, obj, ev):
+        if obj is self.list.viewport() and ev.type() == QEvent.Gesture:
+            hold = ev.gesture(Qt.TapAndHoldGesture)
+            if hold is not None and hold.state() == Qt.GestureFinished:
+                self.notebook_menu(self.list.viewport().mapFromGlobal(hold.position().toPoint()))
+            return hold is not None
+        if obj is self.list.viewport():
+            return super().eventFilter(obj, ev)
         if ev.type() == QEvent.Gesture:
             pinch = ev.gesture(Qt.PinchGesture)
             if pinch is not None:

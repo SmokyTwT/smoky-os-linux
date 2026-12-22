@@ -26,7 +26,11 @@ class Ergonomie(unittest.TestCase):
         prep = ("import sys; from pathlib import Path; sys.path.insert(0, sys.argv[1]); from smoky_notes import model as m\n"
                 "for n in sys.argv[3:]:\n    nb = m.Notebook.create(n, Path(sys.argv[2])); nb.add_page()\n"
                 "    nb.pages[0].formulas.append(m.Formula(r'\\sum_{k=1}^{n} \\frac{1}{k^2} \\to \\frac{\\pi^2}{6}', 120, 200))\n"
-                "    nb.pages[0].dirty = True; nb.save()")
+                "    nb.pages[0].dirty = True; nb.save()\n"
+                # v1.13 : volet avec dossiers (nom long élidé, cahier rangé en retrait, dossier vide replié)
+                "fo = m.Folders.load(Path(sys.argv[2])); f = fo.create('Semestre 1 – Analyse, algèbre linéaire et probabilités')\n"
+                "v = fo.create('Archives'); fo.set_open(v, False)\n"
+                "fo.place(sorted(m.list_notebooks(Path(sys.argv[2])))[0][0], f); fo.save()")
         subprocess.run([sys.executable, "-c", prep, LIB, str(d / "notes"), *CAHIERS], check=True, timeout=60)
         shot = d / "n.png"
         env = dict(os.environ, QT_QPA_PLATFORM="offscreen", PYTHONPATH=LIB, HOME=str(d), SMOKY_MULTI_INSTANCE="1",

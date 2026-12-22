@@ -8,8 +8,11 @@ from pathlib import Path
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 LIB = os.environ.get("SMOKY_NOTES_LIB", str(Path(__file__).resolve().parents[2] / "system/usr/lib/smoky-notes"))
 sys.path.insert(0, LIB)
+_ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, next((str(d) for d in (_ROOT / "system/usr/lib/smoky-ui", Path("/usr/lib/smoky-ui"))
+                         if (d / "smoky_ui/capture.py").is_file()), str(_ROOT / "system/usr/lib/smoky-ui")))
 
-from PySide6.QtCore import QPointF, Qt
+from PySide6.QtCore import QPointF, QRectF, Qt
 from PySide6.QtGui import QInputDevice, QPointingDevice, QTabletEvent
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
@@ -49,6 +52,15 @@ def pen_line(w, a, b, n=20, pressure=lambda t: 0.3 + 0.6 * t, device=PEN):
         t = i / (n - 1)
         pos = QPointF(a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t)
         tablet(w, "press" if i == 0 else ("release" if i == n - 1 else "move"), pos, pressure(t), device)
+
+
+def lasso(w, pts):
+    """Entoure à la souris (unités page)."""
+    z = w.zoom
+    QTest.mousePress(w, Qt.LeftButton, Qt.NoModifier, QPointF(pts[0][0] * z, pts[0][1] * z).toPoint())
+    for x, y in pts[1:]:
+        QTest.mouseMove(w, QPointF(x * z, y * z).toPoint())
+    QTest.mouseRelease(w, Qt.LeftButton, Qt.NoModifier, QPointF(pts[-1][0] * z, pts[-1][1] * z).toPoint())
 
 
 class Interface(unittest.TestCase):
@@ -219,6 +231,195 @@ class Interface(unittest.TestCase):
         self.assertIn("sin", texte)
         self.assertIn("lim", texte)
         del self.win.ask_formula
+
+    def test_5c_lasso_dupliquer_copier_redimensionner(self):
+        # v1.13 : barre flottante de la sélection (Dupliquer, Copier, Supprimer) et poignée de 44 px
+        w = self.page()
+        z = w.zoom
+        self.win.set_tool("stylo")
+        pen_line(w, (560 * z, 210 * z), (680 * z, 270 * z))
+        s = w.page.strokes[-1]
+        n = len(w.page.strokes)
+        self.win.set_tool("lasso")
+        QTest.qWait(700)
+        lasso(w, [(540, 190), (700, 190), (700, 290), (540, 290), (540, 192)])
+        self.assertEqual(w._selection, [n - 1])
+        rects = w._overlay_rects()
+        for nom in ("dupliquer", "copier", "suppr", "poignee"):
+            self.assertEqual((rects[nom].width(), rects[nom].height()), (44, 44), nom)
+        self.assertTrue(QRectF(w.rect()).contains(rects["barre"]))
+        QTest.mouseClick(w, Qt.LeftButton, Qt.NoModifier, rects["dupliquer"].center().toPoint())
+        self.assertEqual(len(w.page.strokes), n + 1)
+        double = w.page.strokes[-1]
+        self.assertAlmostEqual(double.points[0][0], s.points[0][0] + 24, delta=0.01)
+        self.assertEqual(w._selection, [n])                       # le double est sélectionné
+        shot = os.environ.get("SMOKY_NOTES_CAPTURE_LASSO")
+        if shot:
+            QTest.qWait(50)
+            self.win.scroll.verticalScrollBar().setValue(0)
+            QTest.qWait(50)
+            self.win.grab().save(shot)
+        self.win.undo()
+        self.assertEqual(len(w.page.strokes), n)
+        self.assertIs(w.page.strokes[-1], s)
+        self.win.redo()
+        # agrandir le double de 30 % à la poignée (souris), puis annuler : l'objet d'origine revient
+        # lasso fin le long du double : l'original, décalé de ≈ 10,7 unités en travers, reste dehors
+        (ax, ay), (bx, by) = double.points[0][:2], double.points[-1][:2]
+        lg = ((bx - ax) ** 2 + (by - ay) ** 2) ** 0.5
+        dx, dy = (bx - ax) / lg, (by - ay) / lg
+        nx, ny = -dy * 5, dx * 5
+        a0, b0 = (ax - 6 * dx, ay - 6 * dy), (bx + 6 * dx, by + 6 * dy)
+        lasso(w, [(a0[0] + nx, a0[1] + ny), (b0[0] + nx, b0[1] + ny), (b0[0] - nx, b0[1] - ny),
+                  (a0[0] - nx, a0[1] - ny), (a0[0] + nx, a0[1] + ny)])
+        self.assertEqual(w._selection, [n])
+        avant = w.page.strokes[n]
+        b = w._selection_bbox()
+        h = w._overlay_rects()["poignee"].center()
+        ancre = QPointF(b[0] * z, b[1] * z)
+        cible = ancre + (h - ancre) * 1.3                       # la poignée tirée de 1.3 × sa distance à l'ancre
+        QTest.mousePress(w, Qt.LeftButton, Qt.NoModifier, h.toPoint())
+        QTest.mouseMove(w, ((h + cible) / 2).toPoint())
+        QTest.mouseMove(w, cible.toPoint())
+        QTest.mouseRelease(w, Qt.LeftButton, Qt.NoModifier, cible.toPoint())
+        nb = w._selection_bbox()
+        self.assertAlmostEqual((nb[2] - nb[0]) / (b[2] - b[0]), 1.3, delta=0.05)
+        self.assertAlmostEqual(w.page.strokes[n].width, avant.width * 1.3, delta=0.1)
+        self.win.undo()
+        self.assertIs(w.page.strokes[n], avant)
+        self.win.redo()
+        # copier, puis « Coller ici » sur la 2e page (simple appui du lasso)
+        lasso(w, [(570, 220), (760, 220), (760, 340), (570, 340), (570, 222)])
+        copies = len(w._selection)
+        self.assertGreaterEqual(copies, 1)
+        QTest.mouseClick(w, Qt.LeftButton, Qt.NoModifier, w._overlay_rects()["copier"].center().toPoint())
+        self.assertIsNotNone(self.win.tools.clipboard)
+        p2 = self.win.pages[1]
+        n2 = len(p2.page.strokes)
+        QTest.mouseClick(p2, Qt.LeftButton, Qt.NoModifier, QPointF(200 * z, 300 * z).toPoint())
+        self.assertIsNotNone(p2._paste_at)
+        rc = p2._overlay_rects()["coller"]
+        self.assertGreaterEqual(min(rc.width(), rc.height()), 44)
+        QTest.mouseClick(p2, Qt.LeftButton, Qt.NoModifier, rc.center().toPoint())
+        self.assertEqual(len(p2.page.strokes), n2 + copies)
+        self.assertAlmostEqual(p2._selection_bbox()[0], 200, delta=1.5)
+        # au doigt : « Supprimer » de la barre flottante répond (événement imité par le système)
+        from PySide6.QtGui import QMouseEvent
+        from PySide6.QtCore import QEvent
+        pos = p2._overlay_rects()["suppr"].center()
+        for kind in (QEvent.MouseButtonPress, QEvent.MouseButtonRelease):
+            ev = QMouseEvent(kind, pos, pos, QPointF(p2.mapToGlobal(pos.toPoint())), Qt.LeftButton,
+                             Qt.LeftButton if kind == QEvent.MouseButtonPress else Qt.NoButton, Qt.NoModifier,
+                             Qt.MouseEventSource.MouseEventSynthesizedBySystem)
+            QApplication.sendEvent(p2, ev)
+        self.assertEqual(len(p2.page.strokes), n2)
+        self.win.undo()
+        self.assertEqual(len(p2.page.strokes), n2 + copies)
+        # une formule se redimensionne avec la sélection (taille du texte comprise)
+        from smoky_notes.canvas import formula_box
+        f = w.page.formulas[0]
+        x0, y0, x1, y1 = formula_box(f)
+        lasso(w, [(x0 - 8, y0 - 8), (x1 + 8, y0 - 8), (x1 + 8, y1 + 8), (x0 - 8, y1 + 8), (x0 - 8, y0 - 6)])
+        self.assertEqual((w._selection, w._sel_formulas), ([], [0]))
+        b = w._selection_bbox()
+        h = w._overlay_rects()["poignee"].center()
+        ancre = QPointF(b[0] * z, b[1] * z)
+        cible = ancre + (h - ancre) * 0.75                       # la poignée tirée de 0.75 × sa distance à l'ancre
+        QTest.mousePress(w, Qt.LeftButton, Qt.NoModifier, h.toPoint())
+        QTest.mouseMove(w, cible.toPoint())
+        QTest.mouseRelease(w, Qt.LeftButton, Qt.NoModifier, cible.toPoint())
+        self.assertAlmostEqual(w.page.formulas[0].size, f.size * 0.75, delta=0.6)
+        self.win.undo()
+        self.assertIs(w.page.formulas[0], f)
+        # Ctrl+C / Ctrl+D au clavier
+        lasso(w, [(x0 - 8, y0 - 8), (x1 + 8, y0 - 8), (x1 + 8, y1 + 8), (x0 - 8, y1 + 8), (x0 - 8, y0 - 6)])
+        nf = len(w.page.formulas)
+        self.win.duplicate_selection()
+        self.assertEqual(len(w.page.formulas), nf + 1)
+        self.win.undo()
+        self.assertEqual(len(w.page.formulas), nf)
+        self.win.set_tool("stylo")
+
+    def test_5d_dossiers(self):
+        from smoky_ui.capture import LISTE_MARGES, defauts_widgets
+        from smoky_notes.dialogue_dossiers import BoutonConfirmation, DialogueDossiers
+        import io
+        win = self.win
+        root = Path(_tmp.name)
+        fid = win.folders.create("Semestre 1 – Analyse, algèbre linéaire et probabilités")
+        win.place_notebook(win.nb.path, fid)
+        self.assertEqual(m.Folders.load(root).folder_of(win.nb.path), fid)      # enregistré tout de suite
+        items = [win.list.item(i) for i in range(win.list.count())]
+        self.assertEqual(items[0].data(win.ROLE_DOSSIER), fid)
+        self.assertIn("…", items[0].text().split("\n")[0])                      # nom long élidé, pas coupé net
+        self.assertEqual(items[1].data(Qt.UserRole), str(win.nb.path))
+        self.assertFalse(items[1].icon().isNull())                              # cahier rangé : en retrait
+        fm = win.list.fontMetrics()
+        for it in items:
+            r = win.list.visualItemRect(it)
+            place = (min(r.right(), win.list.viewport().width()) - max(r.left(), 0) - LISTE_MARGES
+                     - (0 if it.icon().isNull() else win.ICONE_LISTE + 6))
+            for ligne in it.text().split("\n"):
+                self.assertLessEqual(fm.horizontalAdvance(ligne), place, ligne)
+        self.assertEqual(defauts_widgets(win, sortie=io.StringIO()), [])
+        # un appui sur le dossier le replie (et c'est retenu), un autre le rouvre
+        n = win.list.count()
+        win.list_clicked(items[0])
+        self.assertEqual(win.list.count(), n - 1)
+        self.assertFalse(m.Folders.load(root).get(fid)["ouvert"])
+        win.list_clicked(win.list.item(0))
+        self.assertEqual(win.list.count(), n)
+        # menu d'un cahier (clic droit ou appui long) : Renommer, Ranger dans ▸
+        item = next(win.list.item(i) for i in range(win.list.count()) if win.list.item(i).data(Qt.UserRole))
+        menu = win.build_item_menu(item)
+        self.assertEqual(menu.actions()[0].text(), "Renommer")
+        sous = next(a.menu() for a in menu.actions() if a.menu())
+        noms = [a.text() for a in sous.actions()]
+        self.assertIn("Sans dossier", noms)
+        self.assertIn("Semestre 1 – Analyse, algèbre linéaire et probabilités", noms)
+        next(a for a in sous.actions() if a.text() == "Sans dossier").trigger()
+        self.assertIsNone(win.folders.folder_of(win.nb.path))
+        # fenêtre « Dossiers » : créer, renommer, ranger, supprimer (deux appuis), deux polices, aucun défaut
+        from PySide6.QtGui import QFont
+        for police in ("Nunito", "Inter"):
+            ancienne = app.font()
+            app.setFont(QFont(police))
+            dlg = DialogueDossiers(win.folders, win.nb.path, win.nb.name, win.refresh_list, win)
+            dlg.show()
+            QTest.qWait(30)
+            fid2 = dlg.nouveau()
+            champ = dlg.champs[fid2]
+            champ.setText("Archives")
+            champ.editingFinished.emit()
+            self.assertEqual(m.Folders.load(root).get(fid2)["nom"], "Archives")
+            from PySide6.QtWidgets import QToolButton
+            ranger = next(b for b in champ.parentWidget().findChildren(QToolButton) if b.objectName() == "ranger")
+            ranger.click()
+            self.assertEqual(win.folders.folder_of(win.nb.path), fid2)
+            dlg.show()
+            QTest.qWait(30)
+            self.assertEqual(defauts_widgets(dlg, sortie=io.StringIO()), [], police)
+            shot = os.environ.get("SMOKY_NOTES_CAPTURE_DOSSIERS")
+            suppr = dlg.champs[fid2].parentWidget().findChild(BoutonConfirmation)
+            suppr.click()                                        # 1er appui : armé, rien n'est supprimé
+            self.assertTrue(suppr.armed)
+            self.assertIsNotNone(win.folders.get(fid2))
+            self.assertEqual(suppr.text(), "Toucher pour confirmer")
+            self.assertEqual(defauts_widgets(dlg, sortie=io.StringIO()), [], police)   # texte armé : pas tronqué
+            if shot and police == "Inter":
+                dlg.grab().save(shot)
+            suppr.click()                                        # 2e appui : supprimé, le cahier revient
+            self.assertIsNone(win.folders.get(fid2))
+            self.assertIsNone(m.Folders.load(root).folder_of(win.nb.path))
+            self.assertIn("Son cahier est dans « Sans dossier »", dlg.message.text())
+            self.assertIn(str(win.nb.path), [win.list.item(i).data(Qt.UserRole) for i in range(win.list.count())])
+            dlg.close()
+            app.setFont(ancienne)
+        # pour la capture : le cahier rangé dans « Semestre 1 », plus un dossier replié
+        win.place_notebook(win.nb.path, fid)
+        vide = win.folders.create("Archives 2025")
+        win.folders.set_open(vide, False)
+        win.save_folders()
 
     def test_6_capture(self):
         import math

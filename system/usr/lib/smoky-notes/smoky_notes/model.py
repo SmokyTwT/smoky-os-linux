@@ -1,5 +1,9 @@
 """SMOKY NOTES — données : cahiers, pages, traits. Aucune dépendance graphique ici.
 
+Rangement (v1.13) : ~/Documents/SMOKY Notes/dossiers.json dit dans quel dossier est chaque cahier. Les cahiers
+ne bougent jamais sur le disque : une version plus ancienne de Notes (retour arrière ostree) les liste et les
+ouvre tous, simplement sans dossiers.
+
 Un cahier est un dossier dans ~/Documents/SMOKY Notes/ :
     notebook.json        nom, liste des pages (id + fond)
     page-<id>.json       traits de la page
@@ -300,6 +304,91 @@ class Notebook:
         return new
 
 
+class Folders:
+    """Dossiers de cahiers : {"dossiers": [{"id", "nom", "ouvert"}], "rangement": {nom du répertoire du cahier: id}}.
+    Un cahier dont le dossier n'existe plus revient à la racine : aucun cahier n'est jamais caché ni perdu."""
+    FILE = "dossiers.json"
+
+    def __init__(self, root: Path):
+        self.root = Path(root)
+        self.folders: list[dict] = []
+        self.places: dict[str, str] = {}
+
+    @staticmethod
+    def load(root: Path | None = None) -> "Folders":
+        fo = Folders(root or notes_root())
+        f = fo.root / Folders.FILE
+        for candidate in (f, f.with_suffix(".json.bak")):
+            if not candidate.exists():
+                continue
+            try:
+                data = json.loads(candidate.read_text())
+                folders = [{"id": str(d["id"]), "nom": str(d.get("nom") or "Dossier"), "ouvert": bool(d.get("ouvert", True))}
+                           for d in data.get("dossiers", []) if isinstance(d, dict) and d.get("id")]
+                places = {str(k): str(v) for k, v in dict(data.get("rangement", {})).items()}
+            except (ValueError, TypeError, KeyError, AttributeError):
+                continue          # fichier abîmé : on essaie la copie de sécurité
+            fo.folders, fo.places = folders, places
+            break
+        return fo
+
+    def save(self):
+        self.root.mkdir(parents=True, exist_ok=True)
+        ids = {d["id"] for d in self.folders}
+        # on oublie les cahiers disparus et les dossiers supprimés (jamais l'inverse : aucun cahier n'est touché)
+        Notebook._write(self.root / self.FILE, {
+            "format": FORMAT, "dossiers": self.folders,
+            "rangement": {k: v for k, v in sorted(self.places.items())
+                          if v in ids and (self.root / k / "notebook.json").exists()}})
+
+    def get(self, folder_id):
+        return next((d for d in self.folders if d["id"] == folder_id), None)
+
+    def create(self, name: str) -> str:
+        fid = uuid.uuid4().hex[:8]
+        self.folders.append({"id": fid, "nom": name.strip() or "Dossier", "ouvert": True})
+        return fid
+
+    def rename(self, folder_id, name: str):
+        d = self.get(folder_id)
+        if d is not None and name.strip():
+            d["nom"] = name.strip()
+
+    def delete(self, folder_id) -> list[str]:
+        """Supprime le dossier ; ses cahiers reviennent à la racine (jamais effacés). Renvoie leurs répertoires."""
+        moved = [k for k, v in self.places.items() if v == folder_id]
+        for k in moved:
+            del self.places[k]
+        self.folders = [d for d in self.folders if d["id"] != folder_id]
+        return moved
+
+    def place(self, notebook_path: Path, folder_id):
+        key = Path(notebook_path).name
+        if folder_id is None or self.get(folder_id) is None:
+            self.places.pop(key, None)
+        else:
+            self.places[key] = folder_id
+
+    def folder_of(self, notebook_path: Path):
+        fid = self.places.get(Path(notebook_path).name)
+        return fid if self.get(fid) is not None else None
+
+    def set_open(self, folder_id, opened: bool):
+        d = self.get(folder_id)
+        if d is not None:
+            d["ouvert"] = bool(opened)
+
+    def tree(self, books):
+        """[(dossier ou None, [cahiers…])] : les dossiers (ordre de création, vides compris), puis les cahiers
+        sans dossier. `books` = résultat de list_notebooks()."""
+        groups = {d["id"]: [] for d in self.folders}
+        loose = []
+        for b in books:
+            fid = self.folder_of(b[0])
+            (groups[fid] if fid else loose).append(b)
+        return [(d, groups[d["id"]]) for d in self.folders] + [(None, loose)]
+
+
 def list_notebooks(root: Path | None = None):
     root = root or notes_root()
     if not root.exists():
@@ -321,7 +410,8 @@ def list_notebooks(root: Path | None = None):
 class History:
     """Pile d'actions : ("ajout", page, trait) · ("suppr", page, [(index, trait)]) ·
     ("deplace", page, idx, dx, dy[, idx_formules]) · ("groupe", page, [actions…]) pour un seul geste de gomme ·
-    formules : ("ajout_f", page, formule) · ("suppr_f", page, [(index, formule)]) · ("modif_f", page, i, avant, après)."""
+    formules : ("ajout_f", page, formule) · ("suppr_f", page, [(index, formule)]) · ("modif_f", page, i, avant, après) ·
+    redimensionnement : ("remplace", page, [(i, trait avant, après)], [(i, formule avant, après)])."""
 
     def __init__(self, limit=300):
         self.undo_stack, self.redo_stack, self.limit = [], [], limit
@@ -340,7 +430,7 @@ class History:
             return page
         if kind == "ajout":
             if reverse:
-                page.strokes.remove(action[2])
+                _remove_same(page.strokes, action[2])
             else:
                 page.strokes.append(action[2])
         elif kind == "suppr":
@@ -360,7 +450,7 @@ class History:
                 page.formulas[i] = page.formulas[i].moved(dx, dy)
         elif kind == "ajout_f":
             if reverse:
-                page.formulas.remove(action[2])
+                _remove_same(page.formulas, action[2])
             else:
                 page.formulas.append(action[2])
         elif kind == "suppr_f":
@@ -372,6 +462,12 @@ class History:
                     del page.formulas[i]
         elif kind == "modif_f":
             page.formulas[action[2]] = action[3] if reverse else action[4]
+        elif kind == "remplace":
+            # redimensionnement au lasso : on garde les objets d'avant et d'après (aucune dérive de calcul)
+            for i, old, new in action[2]:
+                page.strokes[i] = old if reverse else new
+            for i, old, new in action[3]:
+                page.formulas[i] = old if reverse else new
         page.dirty = True
         return page
 
@@ -388,6 +484,23 @@ class History:
         a = self.redo_stack.pop()
         self.undo_stack.append(a)
         return self._apply(a, False)
+
+
+def _remove_same(items, obj):
+    for i in range(len(items) - 1, -1, -1):
+        if items[i] is obj:
+            del items[i]
+            return
+    items.remove(obj)
+
+
+def scaled_stroke(s: Stroke, x0, y0, k) -> Stroke:
+    """Trait agrandi / réduit de k autour du point (x0, y0) ; la pression ne change pas."""
+    return Stroke(s.tool, s.color, s.width * k, [(x0 + (x - x0) * k, y0 + (y - y0) * k, p) for x, y, p in s.points])
+
+
+def scaled_formula(f: Formula, x0, y0, k) -> Formula:
+    return Formula(f.source, x0 + (f.x - x0) * k, y0 + (f.y - y0) * k, f.size * k, f.color)
 
 
 def erase_at(page: Page, x, y, radius):

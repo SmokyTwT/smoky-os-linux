@@ -164,8 +164,10 @@ class DialogueFormule(QDialog):
         bas.addWidget(self.valider_btn)
         lay.addLayout(bas)
 
-        self.taille = min((v for v, _ in fm.TAILLES), key=lambda v: abs(v - taille))
-        self.boutons_taille[self.taille].setChecked(True)
+        # taille exacte gardée (une formule agrandie au lasso n'est pas ramenée à Petit / Moyen / Grand) ;
+        # le bouton le plus proche est seulement mis en évidence
+        self.taille = float(taille)
+        self.boutons_taille[min((v for v, _ in fm.TAILLES), key=lambda v: abs(v - taille))].setChecked(True)
         self.champ.textChanged.connect(self.actualiser)
         self.champ.returnPressed.connect(self.valider)
         self.actualiser()
