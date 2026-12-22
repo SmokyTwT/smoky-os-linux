@@ -333,6 +333,21 @@ class Restaurer(Bac):
         self.assertEqual(list(restauration.dossier_avant().iterdir()), [])
         self.assertEqual(sources.applis_ouvertes([("campus", "cache.json"), ("reglages", "smoky/nas.json")]), ["Campus", "NAS"])
 
+    def test_appli_ouverte_pendant_le_remplacement(self):
+        """Notes ouvert juste après le contrôle : il réécrirait ses anciennes pages. Tout est remis, et c'est dit."""
+        self.modifier()
+        avant, vrai = self.photo(), restauration._poser
+
+        def poser(source, dest, mtime):
+            if "smoky-sauvegarde" not in str(dest) and not (self.d / "proc/4242").exists():
+                self.appli_ouverte("/usr/bin/python3", "-m", "smoky_notes.main")
+            return vrai(source, dest, mtime)
+        with mock.patch.object(restauration, "_poser", poser), \
+                self.assertRaisesRegex(Erreur, "Notes.*tout a été remis comme avant"):
+            restauration.restaurer(self.a)
+        self.assertEqual(self.photo(), avant)
+        self.assertIsNone(restauration.interrompue())
+
     def test_vrai_processus_vu(self):
         """Reconnu dans le vrai /proc, tel que le lance /usr/bin/smoky-notes."""
         (self.d / "smoky_notes").mkdir()

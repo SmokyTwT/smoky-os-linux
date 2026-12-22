@@ -250,6 +250,8 @@ def _appliquer(d: Path, ops: list[dict], origine: str, annulation=False) -> None
                 for o in ops:
                     dest = destination_sure(o["appli"], o["rel"])
                     _poser(d / "nouveau" / o["appli"] / o["rel"] if o["apres"] else None, dest, o["mtime"])
+                if ouvertes := sources.applis_ouvertes(chemins):      # elle a pu lire les anciens fichiers et les réécrirait
+                    raise Erreur(f"{' et '.join(ouvertes)} : ouvert entre-temps, à fermer d'abord")
                 for p in {destination_sure(o["appli"], o["rel"]).parent for o in ops}:
                     if p.is_dir():
                         archive.fsync_dossier(p)
