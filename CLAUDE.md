@@ -262,6 +262,10 @@ Source de vérité : `system/usr/lib/smoky-ui/qml/Smoky/Theme.qml` (Notes la rel
   SECTEUR, `fan1_input` et `pwm1_enable` (courbe perdue par l'EC ?) ; PL1 en SILENT après SECTEUR → débranché.
   Texte externe : tout `Text` QML porte `textFormat: Text.PlainText` (test `tests/securite`). Dans les tests PySide, pas de
   `obj.metaObject()` en boucle (échecs aléatoires) ; `SMOKY_MULTI_INSTANCE=1` pour lancer une appli.
+- v1.17 (pas encore vue sur le Z13) : `smoky-sauvegarde` (`/usr/lib/smoky-sauvegarde`, jamais de secret, minuteur utilisateur
+  désactivé par défaut), Notes vue des pages, Fichiers « Ouvrir avec » (liste d'arguments, jamais de shell). La tuile Écran
+  du centre ne touche plus `~/.config/smoky/hz-auto` (choix provisoire dans `$XDG_RUNTIME_DIR/smoky-notify/hz`) ; si ce
+  fichier dit « non » sur le Z13, l'ancienne tuile a pu le couper : remettre « Auto » dans Helper → Écran.
 - **`sudo tools/simuler-image.sh [suites]`** (et `--controles v1.N`, ou `v` pour tous) : lance ici les suites de `verifier-image.sh` comme dans
   l'image. À passer avant de pousser. La CI n'a que DejaVu : un test qui mesure du texte charge les polices du dépôt.
 - **Règle des données (retour arrière ostree)** : une ancienne appli réécrit son fichier sans les clés qu'elle ne connaît
