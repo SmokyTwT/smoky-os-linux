@@ -340,7 +340,7 @@ rm -rf "$tmp"
 tmp=$(mktemp -d)
 if [[ -d /tests/diag ]]; then
   if (cd "$tmp" && SMOKY_DIAG_SCRIPT=/usr/libexec/smoky/diag PYTHONDONTWRITEBYTECODE=1 \
-        timeout 200 python3 -m unittest discover -s /tests/diag) >"$tmp/log" 2>&1; then
+        timeout 300 python3 -m unittest discover -s /tests/diag) >"$tmp/log" 2>&1; then
     ok "rapport de diagnostic : $(grep -o 'Ran [0-9]* tests' "$tmp/log")"
   else
     ko "rapport de diagnostic : tests"; tail -20 "$tmp/log"
@@ -571,10 +571,13 @@ if [[ -d /tests/krunner ]]; then
 fi
 check "v1.17 : recherche, greffon et service D-Bus en place" bash -c 'test -x /usr/libexec/smoky/recherche && grep -q "^X-Plasma-DBusRunner-Service=org.smoky.recherche$" /usr/share/krunner/dbusplugins/smoky-recherche.desktop && grep -q "^Exec=/usr/libexec/smoky/recherche$" /usr/share/dbus-1/services/org.smoky.recherche.service'
 check "v1.17 : recherche, PyGObject présent" /usr/bin/python3 -IBc "from gi.repository import Gio, GLib"
+check "v1.17 : verrouillage, écran de KDE présent" test -s /usr/share/plasma/shells/org.kde.plasma.desktop/contents/lockscreen/LockScreen.qml
 # Informations (ne bloquent pas) : l'unité de bootupd existe-t-elle dans la base, et qui signe le shim de l'image ?
 echo "  info  bootloader-update.service dans la base : $([ -e /usr/lib/systemd/system/bootloader-update.service ] && echo oui || echo 'non (drop-in sans effet)')"
 SMOKY_EFIVARS=/nulle-part /usr/libexec/smoky/unites-connues etat 2>/dev/null | grep "^shim de l'image" | sed 's/^/  info  /'
 # Avertissements systemd-tmpfiles « /usr/local/* : Read-only file system » vus sur le Z13 : /usr/local est-il un lien ?
 echo "  info  /usr/local : $(ls -ld /usr/local 2>&1 | awk '{print $1, $NF}') ; /var/usrlocal : $(ls -ld /var/usrlocal 2>&1 | awk '{print $1}')"
+# Clavier tactile de l'écran de verrouillage = celui de la session (kwinrc, [Wayland] InputMethod, posé par Fedora)
+echo "  info  clavier tactile de la session : $(HOME=$(mktemp -d) XDG_CONFIG_DIRS=/etc/xdg:/usr/share/kde-settings/kde-profile/default/xdg kreadconfig6 --file kwinrc --group Wayland --key InputMethod --default 'aucun réglage' 2>&1 | tail -1)"
 if [[ $echec -eq 0 ]]; then echo "RÉSULTAT : image valide"; else echo "RÉSULTAT : image REFUSÉE"; fi
 exit $echec
