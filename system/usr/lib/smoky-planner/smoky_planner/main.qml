@@ -196,29 +196,36 @@ ApplicationWindow {
                         Accessible.role: Accessible.Button
                         Accessible.name: modelData.title + (modelData.conflict ? ", en même temps qu'un autre cours" : "")
                         Rectangle { visible: !ev.serre; width: 4; height: parent.height - 16; radius: 2; x: 6; anchors.verticalCenter: parent.verticalCenter; color: modelData.color }
-                        // Pastille braise : ce cours en chevauche un autre (la fiche dit lequel)
+                        // Pastille braise : ce cours en chevauche un autre (la fiche dit lequel). Couloir étroit : posée
+                        // sur le coin, comme un badge, pour laisser toute la largeur au titre.
                         Rectangle {
                             visible: ev.modelData.conflict
                             width: 8; height: 8; radius: 4; color: Theme.ember
-                            x: parent.width - (ev.serre ? 11 : 14); y: 8
+                            border.color: Theme.bg; border.width: ev.serre ? 1 : 0
+                            x: parent.width - (ev.serre ? 7 : 14); y: ev.serre ? -1 : 8
                         }
                         Column {
                             x: ev.serre ? 6 : 16; y: 6
-                            width: parent.width - x - (ev.modelData.conflict ? (ev.serre ? 13 : 18) : 6)
+                            width: parent.width - x - (ev.serre ? 4 : 6)
                             spacing: 2
                             clip: true
-                            // Intitulé, salle, enseignant : textes de l'emploi du temps (importé ou saisi), ils peuvent
-                            // s'élider (« libelleLibre ») ; l'horaire, jamais (v0.97 : « 09:45 – 11:15 · D1… ») : s'il ne
-                            // tient pas dans un couloir étroit, il n'est pas affiché (il est dans la fiche).
+                            // Salle et enseignant : textes de l'emploi du temps, ils peuvent s'élider (« libelleLibre ») ;
+                            // l'horaire, jamais (v0.97 : « 09:45 – 11:15 · D1… ») : s'il ne tient pas dans un couloir
+                            // étroit, il n'est pas affiché (il est dans la fiche). L'intitulé est coupé par win.couperTitre :
+                            // aux limites de mots seulement, élidé « … » s'il ne tient pas (jamais « Révisio/ns »).
                             Text {
-                                objectName: "libelleLibre"
-                                width: parent.width; text: ev.modelData.title; color: win.ink
-                                font.pixelSize: ev.serre ? 12 : 13; font.weight: Font.DemiBold; elide: Text.ElideRight
-                                // couloir étroit : le titre descend sur toute la hauteur du cours, coupé entre les mots
-                                // si possible
-                                maximumLineCount: ev.serre ? Math.max(1, Math.floor((ev.height - 12) / 16))
-                                                           : (ev.height > 70 ? 2 : 1)
-                                wrapMode: ev.serre ? Text.Wrap : Text.WordWrap
+                                id: titreCours
+                                objectName: "titreCours"
+                                width: parent.width; color: win.ink
+                                font.pixelSize: ev.serre ? 12 : 13; font.weight: Font.DemiBold
+                                wrapMode: Text.NoWrap; textFormat: Text.PlainText
+                                // couloir étroit : le titre descend sur toute la hauteur du cours
+                                readonly property int lignesMax: ev.serre ? Math.max(1, Math.floor((ev.height - 12) / mesure.height))
+                                                                          : (ev.height > 70 ? 2 : 1)
+                                // la pastille braise (en haut à droite) ne gêne que la première ligne
+                                text: win.couperTitre(mesure, ev.modelData.title, width - 1, lignesMax,
+                                                      width - 1 - (ev.modelData.conflict && !ev.serre ? 12 : 0))
+                                FontMetrics { id: mesure; font: titreCours.font }
                             }
                             Row {
                                 width: parent.width; visible: ev.height > 44 && !ev.serre && horaire.implicitWidth <= width
@@ -386,6 +393,7 @@ ApplicationWindow {
                         model: planner.homework
                         delegate: Rectangle {
                             required property var modelData
+                            property alias suppression: supprimer
                             width: hwList.width; height: 56; radius: Theme.radiusMd
                             color: Theme.raised
                             RowLayout {
@@ -427,11 +435,15 @@ ApplicationWindow {
                                         }
                                     }
                                 }
-                                ToolButton {
-                                    text: "×"; implicitWidth: Theme.touch; implicitHeight: Theme.touch
-                                    onClicked: planner.deleteHomework(modelData.id)
-                                    contentItem: Text { text: "×"; color: Theme.faint; font.pixelSize: 20; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter }
-                                    background: Item {}
+                                // Supprimer : un toucher arme (« Supprimer ? »), un second dans les 4 s supprime (v1.12 :
+                                // le « × » supprimait au premier toucher, sans retour possible)
+                                ConfirmButton {
+                                    id: supprimer
+                                    objectName: "supprimerDevoir"
+                                    text: "×"; confirmText: "Supprimer ?"
+                                    implicitWidth: Math.max(Theme.touch, implicitContentWidth + 24)
+                                    Layout.alignment: Qt.AlignVCenter
+                                    onConfirmed: planner.deleteHomework(modelData.id)
                                     Accessible.name: "Supprimer le devoir"
                                 }
                             }
@@ -442,6 +454,18 @@ ApplicationWindow {
                         }
                     }
                     Field { id: hwTitle; Layout.fillWidth: true; placeholderText: "Nouveau devoir…"; onAccepted: hwAdd.clicked() }
+                    // Cours du devoir (facultatif) : choisi dans l'emploi du temps (v1.12)
+                    Chip {
+                        id: hwCours
+                        objectName: "coursDevoir"
+                        property string cours: ""
+                        Layout.fillWidth: true
+                        libre: cours !== ""
+                        text: cours !== "" ? cours : "Cours : aucun (facultatif)"
+                        active: cours !== ""
+                        onClicked: choixCours.open()
+                        Accessible.name: "Cours du devoir"
+                    }
                     RowLayout {
                         Layout.fillWidth: true
                         spacing: 6
@@ -452,12 +476,57 @@ ApplicationWindow {
                         Chip { text: "+"; Layout.preferredWidth: Theme.touch; onClicked: dueRow.dueDays += 1 }
                         Chip {
                             id: hwAdd; text: "Ajouter"; active: true
-                            onClicked: { planner.addHomework(hwTitle.text, "", planner.dueIn(dueRow.dueDays)); hwTitle.text = "" }
+                            onClicked: {
+                                if (hwTitle.text.trim() === "") return
+                                planner.addHomework(hwTitle.text, hwCours.cours, planner.dueIn(dueRow.dueDays))
+                                hwTitle.text = ""; hwCours.cours = ""
+                            }
                         }
                     }
                 }
             }
         }
+    }
+
+    // Coupe un intitulé en lignes aux limites de mots seulement (règle « aucun texte coupé ») : un mot plus large que
+    // la colonne est élidé « … », et quand tout ne tient pas en `maxLignes`, la dernière ligne garde des mots entiers
+    // suivis de « … » (un seul mot trop long : début du mot puis « … »). fm : FontMetrics de la police affichée.
+    // `premiere` : largeur de la première ligne si elle est plus courte (pastille), sinon `largeur`.
+    function couperTitre(fm, texte, largeur, maxLignes, premiere) {
+        const mots = String(texte).split(/\s+/).filter(m => m.length > 0)
+        const place = n => (n === 0 && premiere !== undefined) ? Math.min(premiere, largeur) : largeur
+        if (place(0) <= 0 || mots.length === 0) return ""
+        const lignes = []
+        let i = 0
+        while (i < mots.length && lignes.length < maxLignes) {
+            const l = place(lignes.length)
+            let ligne = mots[i++]
+            if (fm.advanceWidth(ligne) > l) {
+                lignes.push(fm.elidedText(ligne, Qt.ElideRight, l))
+                continue
+            }
+            while (i < mots.length && fm.advanceWidth(ligne + " " + mots[i]) <= l)
+                ligne += " " + mots[i++]
+            lignes.push(ligne)
+        }
+        if (i < mots.length) {
+            const n = lignes.length - 1, l = place(n)
+            if (!lignes[n].endsWith("…")) {
+                const morceaux = lignes[n].split(" ")
+                while (morceaux.length > 1 && fm.advanceWidth(morceaux.join(" ") + "…") > l)
+                    morceaux.pop()
+                const fin = morceaux.join(" ") + "…"
+                lignes[n] = fm.advanceWidth(fin) <= l ? fin
+                    : fm.elidedText(morceaux[0] + " " + mots.slice(i).join(" "), Qt.ElideRight, l)
+            }
+        }
+        return lignes.join("\n")
+    }
+
+    // Mode capture des tests : premier devoir prêt à être supprimé (« Supprimer ? »)
+    function armerSuppression() {
+        const d = hwList.itemAtIndex(0)
+        if (d) d.suppression.armed = true
     }
 
     // Mode capture des tests : fiche du premier cours qui en chevauche d'autres
@@ -631,7 +700,7 @@ ApplicationWindow {
                 Text {
                     Layout.preferredWidth: 220; horizontalAlignment: Text.AlignHCenter
                     text: editor.weeks === 0 ? "une seule fois"
-                          : "chaque semaine jusqu'au " + planner.untilLabel(planner.days.length > 0 ? planner.days[0].iso : "2026-01-05", editor.weeks)
+                          : "chaque semaine jusqu'au " + planner.untilFor(editor.sid, editor.dayIdx, editor.weeks)
                     color: win.ink; font.pixelSize: 14
                 }
                 Chip { text: "+"; Layout.preferredWidth: 44; onClicked: editor.weeks += 1 }
@@ -643,15 +712,68 @@ ApplicationWindow {
                 Chip {
                     text: "Enregistrer"; active: true
                     onClicked: {
-                        const base = planner.days.length > 0 ? planner.days[0].iso : ""
-                        const d = new Date(base + "T12:00:00"); d.setDate(d.getDate() + editor.dayIdx)
-                        const iso = d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0")
+                        // cours existant : semaine de sa première séance, pas la semaine affichée (v1.12)
+                        const iso = planner.dateFor(editor.sid, editor.dayIdx)
                         if (planner.saveSession({ id: editor.sid, title: titleF.text, kind: editor.kind, date: iso,
                                                   start: startT.minutes, end: endT.minutes, room: roomF.text,
                                                   teacher: teacherF.text, weeks: editor.weeks }))
                             editor.close()
                     }
                 }
+            }
+        }
+    }
+
+    // ---------------------------------------------------------------- cours d'un devoir
+    Popup {
+        id: choixCours
+        objectName: "choixCours"
+        anchors.centerIn: Overlay.overlay
+        width: Math.min(460, win.width - 40)
+        height: Math.min(implicitHeight, win.height - 80)
+        modal: true
+        padding: 22
+        background: Glass { border.color: Theme.strokeStrong }
+        Overlay.modal: Rectangle { color: "#AA000000" }
+        contentItem: ColumnLayout {
+            spacing: 10
+            Text { text: "Cours du devoir"; color: win.ink; font.pixelSize: 20; font.weight: Font.DemiBold }
+            Text {
+                Layout.fillWidth: true; wrapMode: Text.WordWrap; color: win.dim; font.pixelSize: 13
+                text: planner.courses.length > 0 ? "Les cours des 30 prochains jours d'abord."
+                                                 : "Aucun cours dans l'emploi du temps : ajoute ou importe tes cours."
+            }
+            ListView {
+                id: listeCours
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                implicitHeight: contentHeight
+                clip: true
+                spacing: 6
+                model: [""].concat(planner.courses)
+                ScrollBar.vertical: ScrollBar { width: 8 }
+                delegate: Rectangle {
+                    objectName: "coursPropose"
+                    required property var modelData
+                    width: listeCours.width; height: Theme.touch
+                    radius: Theme.radiusSm
+                    color: hwCours.cours === modelData ? Theme.alpha(Theme.glacier, 0.16) : Theme.raised
+                    border.color: hwCours.cours === modelData ? Theme.glacier : Theme.stroke
+                    Accessible.role: Accessible.Button
+                    Accessible.name: modelData !== "" ? modelData : "Aucun cours"
+                    Text {
+                        objectName: "libelleLibre"
+                        anchors { fill: parent; leftMargin: 14; rightMargin: 14 }
+                        verticalAlignment: Text.AlignVCenter; elide: Text.ElideRight
+                        text: modelData !== "" ? modelData : "Aucun cours"
+                        color: modelData !== "" ? win.ink : win.dim; font.pixelSize: 14
+                    }
+                    TapHandler { onTapped: { hwCours.cours = modelData; choixCours.close() } }
+                }
+            }
+            RowLayout {
+                Item { Layout.fillWidth: true }
+                Chip { text: "Fermer"; onClicked: choixCours.close() }
             }
         }
     }

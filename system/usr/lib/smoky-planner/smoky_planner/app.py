@@ -218,6 +218,19 @@ class Backend(QObject):
         return out
 
     @Property("QVariantList", notify=changed)
+    def courses(self):
+        """Cours proposés pour un devoir : ceux des 30 prochains jours d'abord (le plus proche en tête), puis les
+        autres par ordre alphabétique ; un même intitulé n'apparaît qu'une fois."""
+        n = m.now()
+        vus, out = set(), []
+        for b, e, s in self.p.occurrences(n.date(), n.date() + timedelta(days=30)):
+            if e > n and s.title not in vus:
+                vus.add(s.title)
+                out.append(s.title)
+        out += sorted({s.title for s in self.p.sessions} - vus, key=str.casefold)
+        return out
+
+    @Property("QVariantList", notify=changed)
     def sources(self):
         return [{"id": s.id, "name": s.name, "url": s.url, "last": s.last_import.replace("T", " à ")}
                 for s in self.p.sources]
@@ -304,8 +317,10 @@ class Backend(QObject):
             s = self.p.add_session(**fields)
             msg = f"« {title} » ajouté"
         else:
-            if s.weekly_until and not fields["weekly_until"]:
-                fields["weekly_until"] = ""
+            # Changer de jour déplace toute la série : les jours sans cours (vacances) suivent du même écart.
+            ecart = day - s.start_dt.date()
+            if ecart and s.exdates:
+                s.exdates = [(date.fromisoformat(x) + ecart).isoformat() for x in s.exdates]
             for k, v in fields.items():
                 setattr(s, k, v)
             msg = f"« {title} » modifié"
@@ -331,6 +346,20 @@ class Backend(QObject):
             self.p.delete_session(sid, day if only_this else None)
             self._commit(f"« {s.title} » supprimé" + (" pour ce jour" if only_this and s.weekly_until else ""))
 
+    @Slot(str, int, result=str)
+    def dateFor(self, sid, day_idx):
+        """Date d'un cours dans l'éditeur : jour `day_idx` (0 = lundi) de la semaine de sa PREMIÈRE séance pour un
+        cours existant (le modifier depuis une semaine plus tardive ne recale plus la série, v1.12), de la semaine
+        affichée pour un nouveau cours."""
+        s = self.p.get(sid) if sid else None
+        base = m.week_start(s.start_dt.date()) if s else self._week
+        return (base + timedelta(days=day_idx)).isoformat()
+
+    @Slot(str, int, int, result=str)
+    def untilFor(self, sid, day_idx, weeks):
+        """Dernière séance d'un cours répété `weeks` semaines (« chaque semaine jusqu'au … »)."""
+        return self.untilLabel(self.dateFor(sid, day_idx), weeks)
+
     @Slot(str, result="QVariantMap")
     def sessionInfo(self, sid):
         s = self.p.get(sid)
@@ -347,7 +376,7 @@ class Backend(QObject):
     def addHomework(self, title, course, due_iso):
         if title.strip():
             self.p.add_homework(title.strip(), course.strip(), due_iso)
-            self._commit("Devoir ajouté")
+            self._commit(f"Devoir ajouté · {course.strip()}" if course.strip() else "Devoir ajouté")
 
     @Slot(str)
     def toggleHomework(self, hid):
@@ -358,8 +387,12 @@ class Backend(QObject):
 
     @Slot(str)
     def deleteHomework(self, hid):
-        self.p.homework = [h for h in self.p.homework if h.id != hid]
-        self._commit()
+        """Appelé après confirmation (ConfirmButton : deux touchers)."""
+        h = next((h for h in self.p.homework if h.id == hid), None)
+        if h is None:
+            return
+        self.p.homework.remove(h)
+        self._commit(f"« {h.title} » supprimé")
 
     @Slot(int, result=str)
     def dueIn(self, days):
@@ -518,6 +551,14 @@ def main():
             backend.goTo(os.environ["SMOKY_PLANNER_VUE"])
         if os.environ.get("SMOKY_PLANNER_FICHE"):          # fiche du premier cours qui en chevauche d'autres
             QTimer.singleShot(300, lambda: QMetaObject.invokeMethod(engine.rootObjects()[0], "ficheConflit"))
+        if os.environ.get("SMOKY_PLANNER_COURS"):          # cours choisi pour le devoir + liste des cours ouverte
+            def choisir():
+                root = engine.rootObjects()[0]
+                root.findChild(QQuickItem, "coursDevoir").setProperty("cours", os.environ["SMOKY_PLANNER_COURS"])
+                QMetaObject.invokeMethod(root.findChild(QObject, "choixCours"), "open")
+            QTimer.singleShot(300, choisir)
+        if os.environ.get("SMOKY_PLANNER_ARMER"):          # premier « × » des devoirs armé (« Supprimer ? »)
+            QTimer.singleShot(300, lambda: QMetaObject.invokeMethod(engine.rootObjects()[0], "armerSuppression"))
 
         def capture():
             try:
@@ -536,6 +577,14 @@ def main():
                         ev = it.property("modelData")
                         print(f"seance : {ev['date']} {ev['time']} x={it.x():.0f} largeur={it.width():.0f} "
                               f"visible={it.isVisible()} caches={it.property('caches')} | {ev['title']}", file=sys.stderr)
+                    elif nom == "titreCours" and it.isVisible():
+                        lignes = (it.property("text") or "").replace("\n", " ⏎ ")
+                        print(f"titre : largeur={it.width():.1f} contenu={it.property('contentWidth'):.1f} | {lignes}"
+                              f" | {it.parentItem().parentItem().property('modelData')['title']}", file=sys.stderr)
+                    elif nom == "coursPropose" and it.isVisible():
+                        print(f"cours propose : {it.property('modelData') or '(aucun)'}", file=sys.stderr)
+                    elif nom == "supprimerDevoir" and it.property("armed"):
+                        print(f"devoir arme : largeur={it.width():.0f}", file=sys.stderr)
                     elif nom == "autreCours" and it.isVisible():
                         print(f"fiche : {it.property('modelData')['title']}", file=sys.stderr)
                 capture_ui.capturer(root, shot)        # défauts (tronqué, déborde, hors cadre, cible < 44) puis image

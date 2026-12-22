@@ -91,7 +91,45 @@ class Ergonomie(unittest.TestCase):
             for police in ("maquette", "classique"):
                 for volet in (False, True):
                     with self.subTest(largeur=largeur, police=police, volet=volet):
-                        self.assertEqual(self.ouvrir(largeur, police, volet), [])
+                        defauts, err = self.ouvrir(largeur, police, volet, sortie=True)
+                        self.assertEqual(defauts, [])
+                        self.verifier_titres(err, attendus=0 if volet and largeur < 980 else 12)
+
+    def verifier_titres(self, stderr, attendus):
+        """Intitulés des cours dans la grille (v1.12) : jamais coupés au milieu d'un mot (« Révisio/ns »). Chaque
+        ligne est faite de mots entiers du titre ; seule une ligne qui finit par « … » peut finir par un début de
+        mot (élision). Aucune ligne ne dépasse la largeur du cours."""
+        titres = []
+        for l in stderr.splitlines():
+            m = re.match(r"titre : largeur=([\d.]+) contenu=([\d.]+) \| (.*) \| (.+)$", l)
+            if m:
+                titres.append((float(m[1]), float(m[2]), m[3].split(" ⏎ "), m[4]))
+        self.assertGreaterEqual(len(titres), attendus, stderr[-1500:])
+        for largeur, contenu, lignes, titre in titres:
+            mots = titre.split()
+            self.assertLessEqual(contenu, largeur + 0.5, titre)
+            self.assertTrue(lignes and lignes[0], titre)
+            for ligne in lignes:
+                elidee = ligne.endswith("…")
+                jetons = (ligne[:-1] if elidee else ligne).split()
+                entiers = jetons[:-1] if elidee else jetons
+                for j in entiers:
+                    self.assertIn(j, mots, f"« {ligne} » coupe un mot de « {titre} »")
+                if elidee and jetons:
+                    self.assertTrue(any(w.startswith(jetons[-1]) for w in mots), f"« {ligne} » / « {titre} »")
+            # dans l'ordre du titre, sans mot sauté : chaque ligne reprend au mot suivant
+            i = 0
+            for ligne in lignes:
+                elidee = ligne.endswith("…")
+                for k, j in enumerate((ligne[:-1] if elidee else ligne).split()):
+                    self.assertLess(i, len(mots), titre)
+                    if elidee and k == len(ligne[:-1].split()) - 1:
+                        self.assertTrue(mots[i].startswith(j), f"« {ligne} » / « {titre} »")
+                    else:
+                        self.assertEqual(j, mots[i], f"« {ligne} » / « {titre} »")
+                    i += 1
+            if not any(l.endswith("…") for l in lignes):
+                self.assertEqual(" ".join(lignes), " ".join(mots), titre)    # rien de perdu sans « … »
 
     # ------------------------------------------------------------ cours en même temps (v1.12)
     @staticmethod
@@ -132,6 +170,7 @@ class Ergonomie(unittest.TestCase):
                     seances = self.seances(err)
                     self.assertEqual(len(seances), 7, err[-1500:])
                     self.verifier_couloirs(seances)
+                    self.verifier_titres(err, attendus=6)      # le TP de mercredi est derrière « +1 »
                     # les deux cours de jeudi tiennent côte à côte à toutes les largeurs
                     self.assertTrue(all(s[5] for s in seances if s[0] == "2026-12-17"))
                     # lundi : 8 h – 10 h puis 10 h – 12 h, pas de chevauchement → pleine largeur, pas de pastille
@@ -163,6 +202,23 @@ class Ergonomie(unittest.TestCase):
         self.assertTrue(all(s[5] for s in mercredi))        # la vue Jour a la place pour les trois
         self.assertEqual(sum(s[6] for s in mercredi), 0)
         self.verifier_couloirs(self.seances(err), semaine=False)
+        self.verifier_titres(err, attendus=3)
+
+    # ------------------------------------------------------------ devoirs : cours choisi, suppression confirmée (v1.12)
+    def test_devoirs_cours_et_suppression(self):
+        for largeur in (MINI, 1180):
+            for police in ("maquette", "classique"):
+                with self.subTest(largeur=largeur, police=police, etat="Supprimer ?"):
+                    defauts, err = self.ouvrir(largeur, police, volet=True, sortie=True, SMOKY_PLANNER_ARMER="1")
+                    self.assertEqual(defauts, [])
+                    self.assertIn("devoir arme : largeur=", err)
+                with self.subTest(largeur=largeur, police=police, etat="liste des cours"):
+                    defauts, err = self.ouvrir(largeur, police, volet=True, sortie=True,
+                                               SMOKY_PLANNER_COURS="TP Programmation orientée objet (Java)")
+                    self.assertEqual(defauts, [])
+                    proposes = [l[len("cours propose : "):] for l in err.splitlines() if l.startswith("cours propose : ")]
+                    self.assertIn("(aucun)", proposes)
+                    self.assertIn("TD Anglais scientifique", proposes)
 
     def test_largeur_minimale_tient_dans_le_demi_ecran(self):
         self.assertLessEqual(MINI, 768)          # demi-écran du Z13 à 125 %
