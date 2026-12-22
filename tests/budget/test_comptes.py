@@ -13,6 +13,8 @@ from smoky_budget import model as m
 sys.path.insert(0, next((str(d) for d in (Path(__file__).resolve().parents[2] / "system/usr/lib/smoky-ui", Path("/usr/lib/smoky-ui"))
                          if (d / "smoky_ui/capture.py").is_file()), str(Path(__file__).resolve().parents[2] / "system/usr/lib/smoky-ui")))
 from smoky_ui.capture import DEFAUTS          # tronqué, déborde, hors cadre, cible < 44
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from parallele import lancer_tous            # 4 fenêtres de capture à la fois
 
 _FONTS = Path(__file__).resolve().parents[2] / "system/usr/share/fonts/smoky"
 POLICES = {"SMOKY_FONTS_DIR": str(_FONTS), "SMOKY_POLICE": "maquette"} if _FONTS.is_dir() else {}
@@ -445,12 +447,11 @@ class LienQml(unittest.TestCase):
 
 
 class FenetreComptes(unittest.TestCase):
-    def lancer(self, d, page, largeur, police, shot=None, mois=""):
-        env = {**os.environ, "SMOKY_MULTI_INSTANCE": "1", "SMOKY_BUDGET_DIR": d, "QT_QPA_PLATFORM": "offscreen",
-               "SMOKY_BUDGET_SCREENSHOT": shot or str(Path(d) / "b.png"), "SMOKY_BUDGET_PAGE": page,
-               "SMOKY_BUDGET_WIDTH": str(largeur), "PYTHONPATH": LIB, "HOME": d, **POLICES,
-               **({"SMOKY_POLICE": police} if POLICES else {}), **({"SMOKY_BUDGET_MONTH": mois} if mois else {})}
-        return subprocess.run([sys.executable, "-m", "smoky_budget.app"], env=env, capture_output=True, text=True, timeout=90)
+    def env(self, d, page, largeur, police, shot=None, mois=""):
+        return {**os.environ, "SMOKY_MULTI_INSTANCE": "1", "SMOKY_BUDGET_DIR": d, "QT_QPA_PLATFORM": "offscreen",
+                "SMOKY_BUDGET_SCREENSHOT": shot or str(Path(d) / "b.png"), "SMOKY_BUDGET_PAGE": page,
+                "SMOKY_BUDGET_WIDTH": str(largeur), "PYTHONPATH": LIB, "HOME": d, **POLICES,
+                **({"SMOKY_POLICE": police} if POLICES else {}), **({"SMOKY_BUDGET_MONTH": mois} if mois else {})}
 
     def test_rien_de_coupe_avec_trois_comptes(self):
         # Largeurs du Z13 à 125 % (770 : tablette, onglets en haut ; 960 ; 1180), deux polices ; pages Comptes et
@@ -459,31 +460,32 @@ class FenetreComptes(unittest.TestCase):
         cas = [(p, l, f, "") for p in ("comptes", "mois") for l in (770, 960, 1180) for f in ("maquette", "classique")]
         cas += [("fixes", 770, f, "") for f in ("maquette", "classique")]
         cas += [("mois", 770, f, "2026-09") for f in ("maquette", "classique")]
+        envs, shots = [], []
         for page, largeur, police, mois in cas:
+            d = tempfile.mkdtemp()
+            b, _, _ = jeu_de_comptes(m.Budget.load(Path(d) / "budget.json"))
+            b.save()
+            shot = (os.environ.get("SMOKY_BUDGET_COMPTES_CAPTURE")
+                    if (page, largeur, police, mois) == ("comptes", 1180, "maquette", "") else None)
+            shots.append(shot or str(Path(d) / "b.png"))
+            envs.append(self.env(d, page, largeur, police, shot, mois))
+        for (page, largeur, police, mois), shot, r in zip(cas, shots, lancer_tous(envs)):
             with self.subTest(page=page, largeur=largeur, police=police, mois=mois):
-                d = tempfile.mkdtemp()
-                b, _, _ = jeu_de_comptes(m.Budget.load(Path(d) / "budget.json"))
-                b.save()
-                shot = (os.environ.get("SMOKY_BUDGET_COMPTES_CAPTURE")
-                        if (page, largeur, police, mois) == ("comptes", 1180, "maquette", "") else None)
-                r = self.lancer(d, page, largeur, police, shot, mois)
                 log = "\n".join(l for l in r.stderr.splitlines() if "propagateSizeHints" not in l)
                 self.assertEqual(r.returncode, 0, log)
                 self.assertNotRegex(log, r"qml.*(Error|Unable)|TypeError|ReferenceError|Invalid", log)
-                self.assertTrue(Path(shot or Path(d) / "b.png").is_file(), log[-1500:])
+                self.assertTrue(Path(shot).is_file(), log[-1500:])
                 coupes = [l for l in r.stderr.splitlines() if l.startswith(DEFAUTS)]
                 self.assertEqual(coupes, [], f"défauts à {largeur} px sur la page {page} ({police}, {mois or 'ce mois'})")
 
     def test_page_comptes_avec_le_seul_compte_principal(self):
         # ce que tout le monde voit d'abord (anciens fichiers compris) : un compte, pas de virement possible
-        for largeur in (770, 1180):
+        largeurs = (770, 1180)
+        for largeur, r in zip(largeurs, lancer_tous([self.env(tempfile.mkdtemp(), "comptes", l, "maquette") for l in largeurs])):
             with self.subTest(largeur=largeur):
-                d = tempfile.mkdtemp()
-                r = self.lancer(d, "comptes", largeur, "maquette")
                 self.assertEqual(r.returncode, 0, r.stderr)
                 coupes = [l for l in r.stderr.splitlines() if l.startswith(DEFAUTS)]
                 self.assertEqual(coupes, [], f"défauts à {largeur} px sur la page Comptes d'un seul compte")
-
 
 if __name__ == "__main__":
     unittest.main()

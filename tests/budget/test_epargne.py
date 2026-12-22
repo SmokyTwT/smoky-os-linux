@@ -11,6 +11,8 @@ from smoky_budget import model as m
 sys.path.insert(0, next((str(d) for d in (Path(__file__).resolve().parents[2] / "system/usr/lib/smoky-ui", Path("/usr/lib/smoky-ui"))
                          if (d / "smoky_ui/capture.py").is_file()), str(Path(__file__).resolve().parents[2] / "system/usr/lib/smoky-ui")))
 from smoky_ui.capture import DEFAUTS          # tronqué, déborde, hors cadre, cible < 44
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from parallele import lancer_tous            # 4 fenêtres de capture à la fois
 
 _FONTS = Path(__file__).resolve().parents[2] / "system/usr/share/fonts/smoky"
 POLICES = {"SMOKY_FONTS_DIR": str(_FONTS), "SMOKY_POLICE": "maquette"} if _FONTS.is_dir() else {}
@@ -291,38 +293,39 @@ class LienQml(unittest.TestCase):
 
 
 class FenetreEpargne(unittest.TestCase):
-    def lancer(self, d, page, largeur, police, shot=None):
-        env = {**os.environ, "SMOKY_MULTI_INSTANCE": "1", "SMOKY_BUDGET_DIR": d, "QT_QPA_PLATFORM": "offscreen",
-               "SMOKY_BUDGET_SCREENSHOT": shot or str(Path(d) / "b.png"), "SMOKY_BUDGET_PAGE": page,
-               "SMOKY_BUDGET_WIDTH": str(largeur), "PYTHONPATH": LIB, "HOME": d, **POLICES,
-               **({"SMOKY_POLICE": police} if POLICES else {})}
-        return subprocess.run([sys.executable, "-m", "smoky_budget.app"], env=env, capture_output=True, text=True, timeout=90)
+    def env(self, d, page, largeur, police, shot=None):
+        return {**os.environ, "SMOKY_MULTI_INSTANCE": "1", "SMOKY_BUDGET_DIR": d, "QT_QPA_PLATFORM": "offscreen",
+                "SMOKY_BUDGET_SCREENSHOT": shot or str(Path(d) / "b.png"), "SMOKY_BUDGET_PAGE": page,
+                "SMOKY_BUDGET_WIDTH": str(largeur), "PYTHONPATH": LIB, "HOME": d, **POLICES,
+                **({"SMOKY_POLICE": police} if POLICES else {})}
 
     def test_rien_de_coupe_avec_des_objectifs(self):
         # Largeurs du Z13 à 125 % (770 : tablette, onglets en haut ; 960 ; 1180) et les deux polices
-        for largeur, police in [(l, f) for l in (770, 960, 1180) for f in ("maquette", "classique")]:
+        cas = [(l, f) for l in (770, 960, 1180) for f in ("maquette", "classique")]
+        envs, shots = [], []
+        for largeur, police in cas:
+            d = tempfile.mkdtemp()
+            b = jeu_d_objectifs(m.Budget.load(Path(d) / "budget.json"))
+            b.save()
+            shot = os.environ.get("SMOKY_BUDGET_EPARGNE_CAPTURE") if (largeur, police) == (1180, "maquette") else None
+            shots.append(shot or str(Path(d) / "b.png"))
+            envs.append(self.env(d, "epargne", largeur, police, shot))
+        for (largeur, police), shot, r in zip(cas, shots, lancer_tous(envs)):
             with self.subTest(largeur=largeur, police=police):
-                d = tempfile.mkdtemp()
-                b = jeu_d_objectifs(m.Budget.load(Path(d) / "budget.json"))
-                b.save()
-                shot = os.environ.get("SMOKY_BUDGET_EPARGNE_CAPTURE") if (largeur, police) == (1180, "maquette") else None
-                r = self.lancer(d, "epargne", largeur, police, shot)
                 log = "\n".join(l for l in r.stderr.splitlines() if "propagateSizeHints" not in l)
                 self.assertEqual(r.returncode, 0, log)
                 self.assertNotRegex(log, r"qml.*(Error|Unable)|TypeError|ReferenceError", log)
-                self.assertTrue(Path(shot or Path(d) / "b.png").is_file(), log[-1500:])
+                self.assertTrue(Path(shot).is_file(), log[-1500:])
                 coupes = [l for l in r.stderr.splitlines() if l.startswith(DEFAUTS)]
                 self.assertEqual(coupes, [], f"défauts à {largeur} px sur la page Épargne ({police})")
 
     def test_page_vide(self):
-        for largeur in (770, 1180):
+        largeurs = (770, 1180)
+        for largeur, r in zip(largeurs, lancer_tous([self.env(tempfile.mkdtemp(), "epargne", l, "maquette") for l in largeurs])):
             with self.subTest(largeur=largeur):
-                d = tempfile.mkdtemp()
-                r = self.lancer(d, "epargne", largeur, "maquette")
                 self.assertEqual(r.returncode, 0, r.stderr)
                 coupes = [l for l in r.stderr.splitlines() if l.startswith(DEFAUTS)]
                 self.assertEqual(coupes, [], f"défauts à {largeur} px sur la page Épargne vide")
-
 
 if __name__ == "__main__":
     unittest.main()

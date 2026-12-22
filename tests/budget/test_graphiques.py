@@ -12,6 +12,8 @@ UI = next((str(d) for d in (Path(__file__).resolve().parents[2] / "system/usr/li
            if (d / "smoky_ui/capture.py").is_file()), str(Path(__file__).resolve().parents[2] / "system/usr/lib/smoky-ui"))
 sys.path.insert(0, UI)
 from smoky_ui.capture import DEFAUTS          # tronqué, déborde, hors cadre, cible < 44
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from parallele import lancer_tous            # 4 fenêtres de capture à la fois
 
 _FONTS = Path(__file__).resolve().parents[2] / "system/usr/share/fonts/smoky"
 POLICES = {"SMOKY_FONTS_DIR": str(_FONTS), "SMOKY_POLICE": "maquette"} if _FONTS.is_dir() else {}
@@ -242,48 +244,63 @@ TOUCHER = textwrap.dedent('''
 
 
 class FenetreGraphiques(unittest.TestCase):
-    def lancer(self, d, largeur, police, periode, shot=None, page="graphiques", mois=""):
-        env = {**os.environ, "SMOKY_MULTI_INSTANCE": "1", "SMOKY_BUDGET_DIR": d, "QT_QPA_PLATFORM": "offscreen",
-               "SMOKY_BUDGET_SCREENSHOT": shot or str(Path(d) / "b.png"), "SMOKY_BUDGET_PAGE": page,
-               **({"SMOKY_BUDGET_MONTH": mois} if mois else {}),
-               "SMOKY_BUDGET_WIDTH": str(largeur), "SMOKY_BUDGET_PERIODE": str(periode), "PYTHONPATH": LIB, "HOME": d,
-               **POLICES, **({"SMOKY_POLICE": police} if POLICES else {})}
-        return subprocess.run([sys.executable, "-m", "smoky_budget.app"], env=env, capture_output=True, text=True, timeout=90)
+    # largeurs du Z13 à 125 % (770 : tablette, onglets en haut ; 960 ; 1180), deux polices, 6 et 12 mois
+    RIEN_DE_COUPE = [(l, f, p) for l in (770, 960, 1180) for f in ("maquette", "classique")
+                     for p in ((12,) if l == 770 else (6, 12) if f == "maquette" else (6,))]
+    # 770 px sur un autre mois : « ↺ », 5 onglets, le pictogramme Graphiques et le mois le plus large en Inter
+    # (« mars 2026 ») tiennent dans la barre de titre, sur la page Graphiques comme sur la page Mois
+    BARRE = ("graphiques", "mois")
+    VIDE = (770, 1180)
+
+    @staticmethod
+    def env(d, largeur, police, periode, shot=None, page="graphiques", mois=""):
+        return {**os.environ, "SMOKY_MULTI_INSTANCE": "1", "SMOKY_BUDGET_DIR": d, "QT_QPA_PLATFORM": "offscreen",
+                "SMOKY_BUDGET_SCREENSHOT": shot or str(Path(d) / "b.png"), "SMOKY_BUDGET_PAGE": page,
+                **({"SMOKY_BUDGET_MONTH": mois} if mois else {}),
+                "SMOKY_BUDGET_WIDTH": str(largeur), "SMOKY_BUDGET_PERIODE": str(periode), "PYTHONPATH": LIB, "HOME": d,
+                **POLICES, **({"SMOKY_POLICE": police} if POLICES else {})}
+
+    @classmethod
+    def setUpClass(cls):
+        """Toutes les fenêtres de la classe en un seul lot (4 à la fois) ; chaque test relit les siennes."""
+        envs, cls.shots = [], []
+        for largeur, police, periode in cls.RIEN_DE_COUPE:
+            d = tempfile.mkdtemp()
+            une_annee(m.Budget.load(Path(d) / "budget.json")).save()
+            shot = (os.environ.get("SMOKY_BUDGET_GRAPHIQUES_CAPTURE")
+                    if (largeur, police, periode) == (1180, "maquette", 12) else None)
+            cls.shots.append(shot or str(Path(d) / "b.png"))
+            envs.append(cls.env(d, largeur, police, periode, shot))
+        for page in cls.BARRE:
+            d = tempfile.mkdtemp()
+            une_annee(m.Budget.load(Path(d) / "budget.json")).save()
+            envs.append(cls.env(d, 770, "maquette", 6, page=page, mois="2026-03"))
+        for largeur in cls.VIDE:
+            envs.append(cls.env(tempfile.mkdtemp(), largeur, "maquette", 6))
+        res = lancer_tous(envs)
+        n, b = len(cls.RIEN_DE_COUPE), len(cls.BARRE)
+        cls.r_coupe, cls.r_barre, cls.r_vide = res[:n], res[n:n + b], res[n + b:]
 
     def test_rien_de_coupe(self):
-        # largeurs du Z13 à 125 % (770 : tablette, onglets en haut ; 960 ; 1180), deux polices, 6 et 12 mois
-        for largeur, police, periode in [(l, f, p) for l in (770, 960, 1180) for f in ("maquette", "classique")
-                                         for p in ((12,) if l == 770 else (6, 12) if f == "maquette" else (6,))]:
+        for (largeur, police, periode), shot, r in zip(self.RIEN_DE_COUPE, self.shots, self.r_coupe):
             with self.subTest(largeur=largeur, police=police, periode=periode):
-                d = tempfile.mkdtemp()
-                une_annee(m.Budget.load(Path(d) / "budget.json")).save()
-                shot = (os.environ.get("SMOKY_BUDGET_GRAPHIQUES_CAPTURE")
-                        if (largeur, police, periode) == (1180, "maquette", 12) else None)
-                r = self.lancer(d, largeur, police, periode, shot)
                 log = "\n".join(l for l in r.stderr.splitlines() if "propagateSizeHints" not in l)
                 self.assertEqual(r.returncode, 0, log)
                 self.assertNotRegex(log, r"qml.*(Error|Unable)|TypeError|ReferenceError|Invalid|Cannot", log)
-                self.assertTrue(Path(shot or Path(d) / "b.png").is_file(), log[-1500:])
+                self.assertTrue(Path(shot).is_file(), log[-1500:])
                 coupes = [l for l in r.stderr.splitlines() if l.startswith(DEFAUTS)]
                 self.assertEqual(coupes, [], f"défauts à {largeur} px ({police}, {periode} mois)")
 
     def test_barre_de_titre_etroite(self):
-        # 770 px sur un autre mois : « ↺ », 5 onglets, le pictogramme Graphiques et le mois le plus large en Inter
-        # (« mars 2026 ») tiennent dans la barre de titre, sur la page Graphiques comme sur la page Mois
-        for page in ("graphiques", "mois"):
+        for page, r in zip(self.BARRE, self.r_barre):
             with self.subTest(page=page):
-                d = tempfile.mkdtemp()
-                une_annee(m.Budget.load(Path(d) / "budget.json")).save()
-                r = self.lancer(d, 770, "maquette", 6, page=page, mois="2026-03")
                 self.assertEqual(r.returncode, 0, r.stderr)
                 coupes = [l for l in r.stderr.splitlines() if l.startswith(DEFAUTS)]
                 self.assertEqual(coupes, [], f"défauts à 770 px sur la page {page} (mars 2026)")
 
     def test_page_vide(self):
-        for largeur in (770, 1180):
+        for largeur, r in zip(self.VIDE, self.r_vide):
             with self.subTest(largeur=largeur):
-                d = tempfile.mkdtemp()
-                r = self.lancer(d, largeur, "maquette", 6)
                 self.assertEqual(r.returncode, 0, r.stderr)
                 coupes = [l for l in r.stderr.splitlines() if l.startswith(DEFAUTS)]
                 self.assertEqual(coupes, [], f"défauts à {largeur} px sur la page Graphiques vide")
