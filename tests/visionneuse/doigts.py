@@ -118,11 +118,12 @@ class Fenetre(unittest.TestCase):
         self.lever(x1, y1)
 
     def bouton(self, texte):
-        """Le bouton visible de la barre qui porte ce texte."""
+        """Le bouton visible de la barre qui porte ce texte. Pas de metaObject() ici : PySide rend parfois un
+        QMetaObject à la place d'un élément quand son objet temporaire vient d'être libéré (vu une fois sur deux)."""
         def tous(i):
             for c in i.childItems():
                 yield c; yield from tous(c)
-        return next((i for i in tous(self.w.contentItem()) if i.metaObject().indexOfProperty("pressed") >= 0
+        return next((i for i in tous(self.w.contentItem()) if i.property("pressed") is not None
                      and i.isVisible() and i.property("text") == texte), None)
 
     def toucher_bouton(self, texte):
@@ -147,6 +148,6 @@ class Fenetre(unittest.TestCase):
 
     def en_marche(self):
         """Minuteurs et animations QML qui tournent : doit être vide au repos."""
-        return [o.metaObject().className() + ":" + o.objectName() for o in self.w.findChildren(QObject)
-                if o.metaObject().className() in ("QQmlTimer", "QQuickNumberAnimation", "QQuickParallelAnimation",
-                                                  "QQuickRotationAnimation") and o.property("running")]
+        sortes = ("QQmlTimer", "QQuickNumberAnimation", "QQuickParallelAnimation", "QQuickRotationAnimation")
+        return [f"{k}:{o.objectName()}" for o in self.w.findChildren(QObject) for k in sortes
+                if o.inherits(k) and o.property("running")]

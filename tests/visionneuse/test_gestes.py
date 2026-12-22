@@ -189,7 +189,7 @@ class Clavier(Fenetre):
 
     def test_pdf_ni_impasse_ni_muet(self):
         self.ouvrir("c.pdf")
-        pages = next(o for o in self.w.findChildren(QObject) if "ListView" in o.metaObject().className())
+        pages = next(o for o in self.w.findChildren(QObject) if o.inherits("QQuickListView"))
         y = pages.property("contentY")
         self.touche(Qt.Key_Down); self.assertAlmostEqual(pages.property("contentY"), y + 80, delta=1)
         self.touche(Qt.Key_PageDown); self.assertGreater(pages.property("contentY"), y + 600)

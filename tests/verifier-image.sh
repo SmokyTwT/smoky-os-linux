@@ -540,6 +540,8 @@ for p in src:
     if tete[:4] != importlib.util.MAGIC_NUMBER or int.from_bytes(tete[4:8], "little") != 1: manque.append(p)
 print(len(src), "fichiers, sans .pyc valable :", manque); sys.exit(not src or bool(manque))'
 check "v1.16 : Planner, délai de rappel et notes du cours" grep -q "boutonRappel" /usr/lib/smoky-planner/smoky_planner/main.qml
+check "v1.16 : Visionneuse, diaporama (QtDBus garde l'écran allumé)" bash -c 'grep -q "ScreenSaver" /usr/lib/smoky-visionneuse/smoky_visionneuse/app.py && python3 -c "import PySide6.QtDBus"'
+check "v1.16 : Budget, fiche d'une opération et export" grep -q "def csv(self, key.*transfers" /usr/lib/smoky-budget/smoky_budget/model.py
 check "v1.16 : Helper, Nouveautés repliées" grep -q "boutonToutVoir" /usr/libexec/smoky-helper/main.qml
 # Informations (ne bloquent pas) : l'unité de bootupd existe-t-elle dans la base, et qui signe le shim de l'image ?
 echo "  info  bootloader-update.service dans la base : $([ -e /usr/lib/systemd/system/bootloader-update.service ] && echo oui || echo 'non (drop-in sans effet)')"
