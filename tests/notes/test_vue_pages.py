@@ -2,7 +2,7 @@
 arrière vers une ancienne version, coupure pendant l'enregistrement), vignettes à la demande sur 200 pages.
     QT_QPA_PLATFORM=offscreen python3 -m unittest discover -s tests/notes
 """
-import importlib.util, io, json, math, os, sys, tempfile, time, unittest
+import importlib.util, io, json, math, os, shutil, sys, tempfile, time, unittest
 from pathlib import Path
 from unittest import mock
 
@@ -12,10 +12,10 @@ sys.path.insert(0, os.environ.get("SMOKY_NOTES_LIB", str(ROOT / "system/usr/lib/
 sys.path.insert(0, next((str(d) for d in (ROOT / "system/usr/lib/smoky-ui", Path("/usr/lib/smoky-ui"))
                          if (d / "smoky_ui/capture.py").is_file()), str(ROOT / "system/usr/lib/smoky-ui")))
 
-from PySide6.QtCore import QMarginsF, QPoint, QSize, Qt
+from PySide6.QtCore import QMarginsF, QPoint, QSize, Qt, QTimer
 from PySide6.QtGui import QPageSize, QPainter, QPdfWriter
 from PySide6.QtTest import QTest
-from PySide6.QtWidgets import QApplication
+from PySide6.QtWidgets import QApplication, QMessageBox
 
 app = QApplication.instance() or QApplication([])
 from smoky_notes import model as m
@@ -395,6 +395,56 @@ class Fenetre(unittest.TestCase):
         self.assertFalse(f.exists())
         self.assertEqual(win.vue.compte.text(), "Page 1 sur 1")   # la vue suit le nouveau cahier
         self.assertEqual(len(m.Notebook.open(chemin).pages), 4)
+
+    def repondre(self, choix):
+        """À la prochaine question : une touche, ou le bouton de ce nom."""
+        self.questions = []
+
+        def agir():
+            q = app.activeModalWidget()
+            if not isinstance(q, QMessageBox):
+                return
+            minuterie.stop()
+            self.questions.append(sorted(b.text() for b in q.buttons()))
+            if isinstance(choix, str):
+                next(b for b in q.buttons() if b.text() == choix).click()
+            else:
+                QTest.keyClick(q, choix)
+        minuterie = QTimer(self.win, interval=20, timeout=agir)
+        minuterie.start()
+
+    def test_disque_plein_changer_de_cahier_puis_fermer_ne_perd_rien(self):
+        win = self.ouvrir()
+        autre, chemin = m.Notebook.create("Autre"), win.nb.path
+        win.nb.pages[0].strokes.append(trait(700))
+        win.nb.pages[0].dirty = True
+        attendu = contenu(win.nb)
+        self.repondre(Qt.Key_Return)                               # Entrée : le choix sans perte
+        with mock.patch.object(m.Notebook, "_write", side_effect=OSError("disque plein")):
+            win.open_notebook(autre.path)
+            self.assertEqual(win.nb.path, chemin)                  # les traits non écrits sont encore à l'écran
+            win.close()
+            self.assertTrue(win.isVisible())
+            self.assertEqual(self.questions, [["Fermer sans enregistrer", "Rester"]])
+        self.assertEqual(contenu(win.nb), attendu)
+        win.open_notebook(autre.path)                              # de la place revenue : tout est écrit
+        self.assertEqual(win.nb.path, autre.path)
+        self.assertEqual(contenu(m.Notebook.open(chemin)), attendu)
+
+    def test_disque_plein_fermer_quand_meme(self):
+        win = self.ouvrir()
+        win.nb.pages[0].dirty = True
+        self.repondre("Fermer sans enregistrer")
+        with mock.patch.object(m.Notebook, "_write", side_effect=OSError("disque plein")):
+            win.close()
+        self.assertFalse(win.isVisible())
+
+    def test_cahier_efface_ailleurs_n_empeche_pas_d_en_ouvrir_un_autre(self):
+        win = self.ouvrir()
+        autre = m.Notebook.create("Autre")
+        shutil.rmtree(win.nb.path)
+        win.open_notebook(autre.path)
+        self.assertEqual(win.nb.path, autre.path)
 
     def test_meme_ligne_apres_rotation(self):
         # fenêtre en demi-écran ou tablette tournée : le zoom change, on reste au même endroit du cours

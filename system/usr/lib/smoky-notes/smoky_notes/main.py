@@ -233,6 +233,10 @@ QMenu {{ background: {t['raised']}; border: 1px solid {t['strokeStrong']}; borde
 QMenu::item {{ padding: 12px 18px; min-height: 20px; border-radius: 8px; }}
 QMenu::item:selected {{ background: {t['hover']}; }}
 QDialog#dialogueFormule {{ background: {t['surface']}; }}
+QMessageBox {{ background: {t['surface']}; }}
+QMessageBox QPushButton {{ background: {t['raised']}; border: 1px solid {t['strokeStrong']}; border-radius: 12px;
+                          padding: 0 16px; min-height: 44px; }}
+QMessageBox QPushButton:default, QMessageBox QPushButton:focus {{ border: 1px solid {sel_line}; }}
 QLabel#aide {{ color: {t['dim']}; }}
 QLabel#alerte {{ color: {t.get('emberSoft', t['ink'])}; }}
 QLineEdit {{ background: {t['raised']}; border: 1px solid {t['strokeStrong']}; border-radius: 12px; padding: 6px 12px;
@@ -953,7 +957,7 @@ class NotesWindow(QMainWindow):
         path, rang = Path(it.data(Qt.UserRole)), it.data(self.ROLE_PAGE)      # lus avant : la liste va être refaite
         if self.nb is None or path != self.nb.path or rang is None:
             self.open_notebook(path)
-        if rang is not None and rang < len(self.pages):
+        if rang is not None and self.nb.path == path and rang < len(self.pages):
             self.aller_page(rang)
 
     def save_folders(self):
@@ -1030,7 +1034,10 @@ class NotesWindow(QMainWindow):
             self.open_notebook(nb.path)
 
     def open_notebook(self, path: Path):
-        if self.save() and self.nb is not None:
+        enregistre = self.save()
+        if not enregistre and self.nb.path.is_dir():
+            return                                  # disque plein : les traits non écrits restent à l'écran, avec le message
+        if enregistre and self.nb is not None:
             self.nb.purger()                        # l'historique est oublié : une page supprimée ne reviendra plus
         self.nb = m.Notebook.open(path)
         self.history = m.History()
@@ -1383,9 +1390,24 @@ class NotesWindow(QMainWindow):
                 return False
         return True
 
+    def _perdre_les_traits(self) -> bool:
+        """Fermeture alors que l'enregistrement a échoué : vrai seulement si on choisit de fermer quand même."""
+        q = QMessageBox(QMessageBox.Warning, APP_NAME, "Le cahier n'a pas pu être enregistré : ce qui vient d'être écrit "
+                        "serait perdu.\nLibère de la place sur le disque, puis ferme à nouveau.", QMessageBox.NoButton, self)
+        fermer = q.addButton("Fermer sans enregistrer", QMessageBox.DestructiveRole)
+        rester = q.addButton("Rester", QMessageBox.RejectRole)
+        q.setDefaultButton(rester)
+        q.setEscapeButton(rester)
+        q.exec()
+        return q.clickedButton() is fermer
+
     def closeEvent(self, e):
-        if self.save() and self.nb is not None:
-            self.nb.purger()
+        if self.save():
+            if self.nb is not None:
+                self.nb.purger()
+        elif not self._perdre_les_traits():
+            e.ignore()
+            return
         super().closeEvent(e)
 
 
