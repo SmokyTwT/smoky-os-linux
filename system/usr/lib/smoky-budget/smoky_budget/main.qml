@@ -176,6 +176,16 @@ ApplicationWindow {
         visible: affichee
     }
 
+    // Page à hauteur fixe qui défile seulement quand la fenêtre est trop basse pour elle (jusqu'à 560 px de haut, ou
+    // clavier tactile ouvert) : sans ça, les opérations, « + Ajouter » ou le total sortaient de la fenêtre.
+    component PageBasse: Flickable {
+        property real besoin: 0               // hauteur sous laquelle le contenu ne tient plus
+        clip: true
+        contentWidth: width
+        contentHeight: Math.max(height, besoin)
+        boundsBehavior: Flickable.StopAtBounds
+    }
+
     // Liste dont les lignes se touchent, utilisable au clavier : Tab y entre (une seule étape, quelle que soit sa
     // longueur) sur la ligne courante, ↑ ↓ Début Fin changent de ligne en faisant défiler, Tab en sort. Les lignes
     // gèrent Entrée et Espace. L'anneau se voit au clavier seulement : toucher ou cliquer une ligne l'efface.
@@ -276,12 +286,18 @@ ApplicationWindow {
     }
 
     // ================================================================ page « Mois »
-    RowLayout {
+    PageBasse {
+        id: mois
+        objectName: "pageMois"
         anchors.fill: parent
         anchors.margins: 16
         anchors.leftMargin: win.marge
-        spacing: 16
         visible: win.page === "mois"
+        besoin: moisCol.implicitHeight
+    RowLayout {
+        id: moisCol
+        width: mois.width; height: mois.contentHeight
+        spacing: 16
 
         // ---------------- colonne gauche : bilan + catégories
         ColumnLayout {
@@ -357,6 +373,7 @@ ApplicationWindow {
             Glass {
                 Layout.fillWidth: true
                 Layout.fillHeight: true
+                Layout.minimumHeight: 140             // au moins deux catégories
                 ColumnLayout {
                     anchors.fill: parent; anchors.margins: 18
                     spacing: 12
@@ -463,6 +480,7 @@ ApplicationWindow {
             Glass {
                 Layout.fillWidth: true
                 Layout.fillHeight: true
+                Layout.minimumHeight: 220             // le titre et au moins deux opérations
                 ColumnLayout {
                     anchors.fill: parent; anchors.margins: 18
                     spacing: 6
@@ -568,10 +586,12 @@ ApplicationWindow {
                 }
             }
         }
-    }
+    } }
 
     // ================================================================ page « Fixes »
-    Page { nom: "fixes"; sourceComponent: Component { RowLayout {
+    Page { nom: "fixes"; sourceComponent: Component { PageBasse { id: fixes; besoin: fixesCol.implicitHeight; RowLayout {
+        id: fixesCol
+        width: fixes.width; height: fixes.contentHeight
         spacing: 16
 
         Glass {
@@ -652,7 +672,9 @@ ApplicationWindow {
         Glass {
             Layout.preferredWidth: win.narrow ? 340 : 420          // 770 px : la liste des fixes garde ≈ 380 px (audit v0.93)
             Layout.fillHeight: true
+            implicitHeight: nouvelleFixe.implicitHeight + 36
             ColumnLayout {
+                id: nouvelleFixe
                 anchors.fill: parent; anchors.margins: 18
                 spacing: 12
                 Caption { text: "NOUVELLE DÉPENSE FIXE" }
@@ -685,12 +707,14 @@ ApplicationWindow {
                 }
             }
         }
-    } } }
+    } } } }
 
     // ================================================================ page « Budgets »
-    Page { nom: "budgets"; sourceComponent: Component { Glass {
+    Page { nom: "budgets"; sourceComponent: Component { PageBasse { id: budgets; besoin: plafonds.implicitHeight + 36; Glass {
         objectName: "pageBudgets"
+        width: budgets.width; height: budgets.contentHeight
         ColumnLayout {
+            id: plafonds
             anchors.fill: parent; anchors.margins: 18
             spacing: 12
             Caption { text: "BUDGET PAR MOIS" }
@@ -731,7 +755,7 @@ ApplicationWindow {
                 color: win.ink; font.pixelSize: 15; font.weight: Font.DemiBold
             }
         }
-    } } }
+    } } } }
 
     // ================================================================ page « Comptes »
     Page { nom: "comptes"; sourceComponent: Component { RowLayout {

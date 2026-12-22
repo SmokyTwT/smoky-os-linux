@@ -30,6 +30,9 @@ Rectangle {
             font.weight: tuile.large ? Font.Light : Font.DemiBold
             font.pixelSize: tuile.large ? 28 : Theme.sizeTitle
             font.features: { "tnum": 1 }
+            // un montant ne s'élide pas : le chiffre rétrécit pour tenir (« 1 234 567,89 € » à deux tuiles de front),
+            // jusqu'à la taille d'une légende ; l'ellipse n'est que le dernier recours, signalé par les tests
+            fontSizeMode: Text.HorizontalFit; minimumPixelSize: Theme.sizeCaption; verticalAlignment: Text.AlignVCenter
             elide: Text.ElideRight; Layout.fillWidth: true
         }
     }
