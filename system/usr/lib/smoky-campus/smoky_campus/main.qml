@@ -132,7 +132,8 @@ ApplicationWindow {
                         delegate: Rectangle {        // comme une entrée de navigation de la charte
                             required property var modelData
                             width: courseList.width; height: 58; radius: Theme.radiusSm
-                            color: modelData.current ? Qt.rgba(1, 1, 1, 0.08) : (ma.containsMouse ? Qt.rgba(1, 1, 1, 0.04) : "transparent")
+                            // blanc à 8 % / 4 % comme avant, mais par les jetons : Theme.highlight est le blanc du reflet du verre
+                            color: modelData.current ? Theme.alpha(Theme.highlight, 0.08) : (ma.containsMouse ? Theme.alpha(Theme.highlight, 0.04) : "transparent")
                             Accessible.role: Accessible.PageTab; Accessible.name: modelData.name; Accessible.checked: modelData.current
                             Rectangle { visible: modelData.current; width: 3; height: parent.height - 18; radius: 1.5; color: Theme.glacier; anchors.verticalCenter: parent.verticalCenter }
                             Column {
@@ -154,10 +155,29 @@ ApplicationWindow {
                 Layout.fillWidth: true; Layout.fillHeight: true; Layout.preferredWidth: 600
                 ColumnLayout {
                     anchors.fill: parent; anchors.margins: 18; spacing: 10
-                    Text {
-                        objectName: "libelleLibre"              // nom donné par la Moodle : 2 lignes, puis « … »
-                        text: campus.courseName; color: win.ink; font.pixelSize: 20; font.weight: Font.DemiBold
-                        Layout.fillWidth: true; wrapMode: Text.WordWrap; maximumLineCount: 2; elide: Text.ElideRight
+                    RowLayout {
+                        Layout.fillWidth: true; spacing: 12
+                        Text {
+                            objectName: "libelleLibre"              // nom donné par la Moodle : 2 lignes, puis « … »
+                            text: campus.courseName; color: win.ink; font.pixelSize: 20; font.weight: Font.DemiBold
+                            Layout.fillWidth: true; wrapMode: Text.WordWrap; maximumLineCount: 2; elide: Text.ElideRight
+                        }
+                        // v1.12 : tout le cours hors ligne (2 fichiers à la fois, reprise, annulable) ;
+                        // pendant le téléchargement, la puce montre la progression et sert à annuler
+                        Chip {
+                            objectName: "toutTelecharger"
+                            Layout.alignment: Qt.AlignTop
+                            visible: campus.dlActive || campus.offlineTotal > 0
+                            readonly property bool complet: campus.offlineLocal >= campus.offlineTotal
+                            text: campus.dlActive ? "Annuler · " + campus.dlText
+                                : (complet ? "Hors ligne ✓" : "Tout télécharger")
+                            active: campus.dlActive || !complet
+                            accent: campus.dlActive ? Theme.amber : Theme.glacier
+                            enabled: campus.dlActive || !complet
+                            Accessible.name: campus.dlActive ? "Annuler le téléchargement du cours (" + campus.dlText + ")"
+                                : (complet ? "Tous les fichiers du cours sont hors ligne" : "Télécharger tous les fichiers du cours")
+                            onClicked: campus.dlActive ? campus.cancelDownload() : campus.downloadCourse()
+                        }
                     }
                     ListView {
                         id: secList

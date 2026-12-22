@@ -20,7 +20,13 @@ def server_state(base):
                      "fileurl": base + "/webservice/pluginfile.php/11/mod_resource/content/0/chapitre1.pdf?forcedownload=1"}]},
                 {"id": 12, "name": "TD 1 à rendre", "modname": "assign"},
                 {"id": 13, "name": "Site du labo", "modname": "url", "contents": [{"type": "url", "fileurl": "https://example.org"}]}]},
-            {"id": 2, "name": "Semaine 2", "modules": []}],
+            {"id": 2, "name": "Semaine 2", "modules": [
+                # v1.12 « Tout télécharger » : un dossier de deux fichiers, et un fichier hors de la Moodle (refusé)
+                {"id": 14, "name": "TD de la semaine 2", "modname": "folder", "contents": [
+                    {"type": "file", "filename": f"td{i}.pdf", "filesize": len(PDF), "timemodified": now,
+                     "fileurl": base + f"/webservice/pluginfile.php/14/mod_folder/content/0/td{i}.pdf"} for i in (1, 2)]},
+                {"id": 15, "name": "Annexe", "modname": "resource", "contents": [
+                    {"type": "file", "filename": "annexe.pdf", "filesize": 10, "fileurl": "https://ailleurs.example/annexe.pdf"}]}]}],
         "core_course_get_contents:9": [{"id": 3, "name": "Généralités", "modules": [
             {"id": 21, "name": "Vocabulaire", "modname": "page"}]}],
         "mod_assign_get_assignments": {"courses": [
@@ -114,11 +120,24 @@ class Handler(BaseHTTPRequestHandler):
             q = dict(urllib.parse.parse_qsl(urllib.parse.urlparse(self.path).query))
             if q.get("token") != TOKEN:
                 return self._json({"error": "Invalid token", "errorcode": "invalidtoken"})
+            nom = self.path.split("?")[0].rsplit("/", 1)[-1]
+            with self.server.verrou:
+                self.server.telecharges.append(nom)
+                self.server.en_cours += 1
+                self.server.max_en_cours = max(self.server.max_en_cours, self.server.en_cours)
+            try:
+                time.sleep(self.server.lenteur.get(nom, 0))
+            finally:
+                with self.server.verrou:
+                    self.server.en_cours -= 1
             self.send_response(200)
             self.send_header("Content-Type", "application/pdf")
             self.send_header("Content-Length", str(len(PDF)))
             self.end_headers()
-            self.wfile.write(PDF)
+            try:
+                self.wfile.write(PDF)
+            except (BrokenPipeError, ConnectionResetError):
+                pass                       # téléchargement annulé, ou appli fermée pendant l'envoi
             return
         self.send_response(404); self.end_headers()
 
@@ -129,5 +148,9 @@ def start(typeoflogin=1):
     srv.appels = []          # fonctions appelées, dans l'ordre
     srv.refus = set()        # fonctions refusées (« accessexception »)
     srv.pannes = set()       # fonctions en erreur côté serveur
+    srv.lenteur = {}         # nom de fichier → secondes d'attente avant de l'envoyer
+    srv.telecharges = []     # fichiers demandés, dans l'ordre
+    srv.en_cours = srv.max_en_cours = 0
+    srv.verrou = threading.Lock()
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     return srv, f"http://127.0.0.1:{srv.server_port}"

@@ -19,8 +19,6 @@ Jamais de jeton dans ce fichier : seulement des états, des dates, des noms et d
 
 from __future__ import annotations
 
-import json
-import os
 import re
 import time
 from concurrent.futures import ThreadPoolExecutor
@@ -67,44 +65,15 @@ class Echeances:
                 and isinstance(d.get("autres", []), list))
 
     def _lire(self) -> dict:
-        for f in (self.path, self.bak):
-            try:
-                d = json.loads(f.read_text())
-            except (OSError, ValueError):
-                continue
-            if self._valide(d):
-                return d
-        return {}
+        return store.lire_sur(self.path, self._valide) or {}
 
     def save(self):
-        self.path.parent.mkdir(parents=True, exist_ok=True)
         self.data["version"] = max(VERSION, int(self.data.get("version") or 0))
-        tmp = self.path.with_name(self.path.name + ".tmp")
-        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-        with os.fdopen(fd, "w", encoding="utf-8") as f:
-            json.dump(self.data, f, ensure_ascii=False)
-            f.flush()
-            os.fsync(f.fileno())
-        if self.path.exists():
-            # la version précédente devient le .bak (copie atomique elle aussi), seulement si elle est lisible
-            try:
-                ancien = json.loads(self.path.read_text())
-            except (OSError, ValueError):
-                ancien = None
-            if self._valide(ancien):
-                tb = self.bak.with_name(self.bak.name + ".tmp")
-                fd = os.open(tb, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-                with os.fdopen(fd, "w", encoding="utf-8") as f:
-                    json.dump(ancien, f, ensure_ascii=False)
-                    f.flush()
-                    os.fsync(f.fileno())
-                os.replace(tb, self.bak)
-        os.replace(tmp, self.path)
+        store.ecrire_sur(self.path, self.data, self._valide)
 
     def clear(self):
         self.data = {}
-        for f in (self.path, self.bak, self.path.with_name(self.path.name + ".tmp")):
-            f.unlink(missing_ok=True)
+        store.effacer_sur(self.path)
 
     def pour(self, site: str) -> dict:
         """Les données seulement si elles viennent de cette Moodle (autre compte : rien)."""

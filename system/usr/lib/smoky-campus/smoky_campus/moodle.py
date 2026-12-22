@@ -175,8 +175,9 @@ class Moodle:
         base = s.path.rstrip("/")
         return u.path == base or u.path.startswith(base + "/")
 
-    def download(self, fileurl: str, dest: Path) -> Path:
-        """Télécharge un fichier de cours (jeton ajouté à l'adresse), écrit à côté puis renommé."""
+    def download(self, fileurl: str, dest: Path, stop=None) -> Path:
+        """Télécharge un fichier de cours (jeton ajouté à l'adresse), écrit à côté puis renommé.
+        `stop` (threading.Event, facultatif) : annulation entre deux morceaux ; le .part est alors effacé."""
         if not self.meme_site(fileurl):
             raise MoodleError("fichier hors de la Moodle : refusé")
         sep = "&" if "?" in fileurl else "?"
@@ -191,6 +192,8 @@ class Moodle:
                     raise MoodleError(json.loads(head + r.read()).get("error", "téléchargement refusé"))
                 f.write(head)
                 while chunk := r.read(1 << 16):
+                    if stop is not None and stop.is_set():
+                        raise MoodleError("téléchargement annulé")
                     f.write(chunk)
         except MoodleError:
             tmp.unlink(missing_ok=True)

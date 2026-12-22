@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import queue
 import secrets
 import sys
 import threading
@@ -24,6 +25,8 @@ LOGO = Path(os.environ.get("SMOKY_LOGO", "/usr/share/plymouth/themes/smoky/logo.
 PLANNER_LIB = os.environ.get("SMOKY_PLANNER_LIB", "/usr/lib/smoky-planner")
 JOURS = ["lun.", "mar.", "mer.", "jeu.", "ven.", "sam.", "dim."]
 MOIS = ["janv.", "févr.", "mars", "avr.", "mai", "juin", "juil.", "août", "sept.", "oct.", "nov.", "déc."]
+MARGE_DISQUE = 200 * 1024 * 1024        # « Tout télécharger » laisse toujours 200 Mo libres
+PARALLELE = 2                           # fichiers téléchargés en même temps (ménage la Moodle et le Wi-Fi)
 TYPES = {"resource": "Fichier", "folder": "Dossier", "url": "Lien", "page": "Page", "assign": "Devoir",
          "quiz": "Test", "forum": "Forum", "label": "", "book": "Livre", "lesson": "Leçon", "h5pactivity": "Activité"}
 
@@ -75,6 +78,7 @@ class Backend(QObject):
         self._message = ""
         self._course = None
         self._login_mode = "password"
+        self._dl = None                         # « Tout télécharger » en cours (un seul à la fois)
         self._finished.connect(lambda fn, res: fn(res))
         if self.cache.site:
             self.token = self.keyring.lookup(self.cache.site)
@@ -187,6 +191,155 @@ class Backend(QObject):
             if items or sec.get("summary"):
                 out.append({"name": sec.get("name", ""), "items": items})
         return out
+
+    # ------------------------------------------------------------ cours hors ligne (« Tout télécharger »)
+    def _fichiers_du_cours(self, cid):
+        """Fichiers d'un cours (une seule fois par chemin local, comme les boutons « Télécharger »)."""
+        cname = self._course_name(cid)
+        vus, out = set(), []
+        for sec in self.cache.data.get("contents", {}).get(str(cid), []):
+            for mod in sec.get("modules", []):
+                for f in mod.get("contents", []):
+                    if f.get("type") != "file" or not f.get("fileurl"):
+                        continue
+                    dest = store.local_path(cname, f.get("filename") or "fichier")
+                    if dest in vus:
+                        continue
+                    vus.add(dest)
+                    out.append({"url": f["fileurl"], "dest": dest, "name": f.get("filename") or "fichier",
+                                "size": int(f.get("filesize") or 0)})
+        return out
+
+    @staticmethod
+    def _present(f):
+        """Reprise : un fichier déjà là, de la bonne taille, n'est pas retéléchargé."""
+        try:
+            taille = f["dest"].stat().st_size
+        except OSError:
+            return False
+        return f["size"] <= 0 or taille == f["size"]
+
+    @Property(int, notify=changed)
+    def offlineTotal(self):
+        return len(self._fichiers_du_cours(self._course)) if self._course is not None else 0
+
+    @Property(int, notify=changed)
+    def offlineLocal(self):
+        if self._course is None:
+            return 0
+        return sum(1 for f in self._fichiers_du_cours(self._course) if self._present(f))
+
+    @Property(bool, notify=changed)
+    def dlActive(self):
+        return self._dl is not None
+
+    @Property(str, notify=changed)
+    def dlText(self):
+        """Progression : « 3 / 12 » (fichiers traités, réussis ou non, sur fichiers à télécharger)."""
+        d = self._dl
+        return f"{d['faits'] + d['erreurs']} / {d['total']}" if d else ""
+
+    @Slot()
+    def downloadCourse(self):
+        """Télécharge tous les fichiers du cours affiché pour le travail hors ligne."""
+        if self._dl is not None:
+            self.say("Un téléchargement de cours est déjà en cours")
+            return
+        if self._course is None:
+            return
+        cname = self._course_name(self._course)
+        fichiers = self._fichiers_du_cours(self._course)
+        todo = [f for f in fichiers if not self._present(f)]
+        if not fichiers:
+            self.say("Ce cours n'a aucun fichier à télécharger")
+            return
+        if not todo:
+            self.say("Tout ce cours est déjà disponible hors ligne")
+            return
+        if not self.token:
+            self.say("Hors ligne : reconnecte-toi pour télécharger ce cours")
+            return
+        besoin = sum(f["size"] for f in todo)
+        try:
+            libre = store.espace_libre(store.files_dir())
+        except OSError:
+            libre = 0
+        if libre < besoin + MARGE_DISQUE:
+            self.say(f"Espace disque insuffisant : {human_size(besoin)} à télécharger, "
+                     f"{human_size(max(0, libre - MARGE_DISQUE))} disponibles")
+            return
+        stop = threading.Event()
+        self._dl = d = {"course": self._course, "name": cname, "total": len(todo), "faits": 0, "erreurs": 0,
+                        "stop": stop, "premiere": "", "dests": {f["dest"] for f in todo}}
+        m = self._moodle()
+
+        def un(f):
+            if stop.is_set():
+                return "annule"
+            try:
+                m.download(f["url"], f["dest"], stop)
+                res = True
+            except (MoodleError, OSError) as e:
+                res = "annule" if stop.is_set() else f"{f['name']} : {e}"
+            self._finished.emit(self._dl_un, res)
+            return res
+
+        file = queue.SimpleQueue()
+        for f in todo:
+            file.put(f)
+
+        def ouvrier():
+            while not stop.is_set():
+                try:
+                    f = file.get_nowait()
+                except queue.Empty:
+                    return
+                un(f)
+
+        def target():
+            # fils « daemon » : fermer la fenêtre n'attend pas la fin d'un gros fichier (le .part restant est
+            # ignoré et réécrit au prochain essai)
+            ouvriers = [threading.Thread(target=ouvrier, daemon=True) for _ in range(min(PARALLELE, len(todo)))]
+            try:
+                for t in ouvriers:
+                    t.start()
+                for t in ouvriers:
+                    t.join()
+            finally:
+                self._finished.emit(self._dl_fin, d)
+
+        threading.Thread(target=target, daemon=True).start()
+        self.say(f"Téléchargement de {len(todo)} fichier{'s' if len(todo) > 1 else ''} pour le hors ligne…")
+        self.changed.emit()
+
+    def _dl_un(self, res):
+        d = self._dl
+        if d is None:
+            return
+        if res is True:
+            d["faits"] += 1
+        elif res != "annule":
+            d["erreurs"] += 1
+            # jamais de jeton dans un message (il n'y est pas, mais on s'en assure)
+            d["premiere"] = d["premiere"] or (res.replace(self.token, "…") if self.token else res)
+        self.changed.emit()
+
+    def _dl_fin(self, d):
+        self._dl = None
+        if d["stop"].is_set():
+            self.say(f"Téléchargement annulé : {d['faits']} / {d['total']} fichiers")
+        elif d["erreurs"]:
+            self.say(f"{d['faits']} / {d['total']} fichiers téléchargés, {d['erreurs']} en erreur ({d['premiere']})")
+        else:
+            self.say(f"Cours disponible hors ligne : {d['total']} fichier{'s' if d['total'] > 1 else ''} téléchargé"
+                     f"{'s' if d['total'] > 1 else ''}")
+        self.changed.emit()
+
+    @Slot()
+    def cancelDownload(self):
+        if self._dl is not None:
+            self._dl["stop"].set()
+            self.say("Annulation du téléchargement…")
 
     @Property("QVariantList", notify=changed)
     def assignments(self):
@@ -303,6 +456,7 @@ class Backend(QObject):
 
     @Slot()
     def logout(self):
+        self.cancelDownload()
         if self.cache.site:
             self.keyring.clear(self.cache.site)
         self.token = None
@@ -356,6 +510,10 @@ class Backend(QObject):
             return
         if not self.token:
             self.say("Hors ligne : ce fichier n'a pas encore été téléchargé")
+            return
+        if self._dl is not None and dest in self._dl["dests"]:
+            # déjà dans la file de « Tout télécharger » : deux écritures du même .part le gâcheraient
+            self.say("Ce fichier arrive avec le téléchargement du cours en cours")
             return
         m = self._moodle()
 
@@ -479,6 +637,8 @@ def main():
         capture_ui.tailles(engine.rootObjects()[0], "CAMPUS")
         if os.environ.get("SMOKY_CAMPUS_PANEL"):          # fenêtre étroite : colonne « À rendre » ouverte
             engine.rootObjects()[0].setProperty("asgOpen", True)
+        if os.environ.get("SMOKY_CAMPUS_TOUT_TELECHARGER"):   # capture pendant « Tout télécharger »
+            backend.downloadCourse()
 
         def capture():
             try:
@@ -487,6 +647,7 @@ def main():
                 app.quit()
         QTimer.singleShot(int(os.environ.get("SMOKY_CAMPUS_SHOT_DELAY", "900")), capture)
     code = app.exec()
+    backend.cancelDownload()                    # fenêtre fermée : on n'entame plus de nouveau fichier
     del engine
     return code
 

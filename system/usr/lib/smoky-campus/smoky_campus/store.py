@@ -67,26 +67,72 @@ class Keyring:
             subprocess.run([self.tool, "clear", "service", "smoky-campus", "site", site], capture_output=True, timeout=15)
 
 
+# ---------------------------------------------------------------- écriture sûre (cache.json, echeances.json)
+
+def _ecrire(path: Path, data):
+    """Écrit `data` (JSON) dans `path` en entier ou pas du tout : fichier .tmp à côté (droits 0600), fsync,
+    puis renommage atomique."""
+    tmp = path.with_name(path.name + ".tmp")
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            json.dump(data, f, ensure_ascii=False)
+            f.flush()
+            os.fsync(f.fileno())
+    except BaseException:
+        tmp.unlink(missing_ok=True)
+        raise
+    os.replace(tmp, path)
+
+
+def lire_sur(path: Path, valide=lambda d: isinstance(d, dict)):
+    """Contenu JSON de `path`, ou de sa copie `path.bak` si le fichier est absent ou abîmé ; None sinon."""
+    for f in (path, path.with_name(path.name + ".bak")):
+        try:
+            d = json.loads(f.read_text())
+        except (OSError, ValueError):
+            continue
+        if valide(d):
+            return d
+    return None
+
+
+def ecrire_sur(path: Path, data, valide=lambda d: isinstance(d, dict)):
+    """Écriture atomique de `data` ; la version précédente, si elle est lisible, devient `path.bak`
+    (une coupure de courant n'emporte jamais les deux)."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    if path.exists():
+        try:
+            ancien = json.loads(path.read_text())
+        except (OSError, ValueError):
+            ancien = None
+        if ancien is not None and valide(ancien):
+            _ecrire(path.with_name(path.name + ".bak"), ancien)
+    _ecrire(path, data)
+
+
+def effacer_sur(path: Path):
+    for f in (path, path.with_name(path.name + ".bak"), path.with_name(path.name + ".tmp")):
+        f.unlink(missing_ok=True)
+
+
 # ---------------------------------------------------------------- copie hors ligne
 
 class Cache:
+    """cache.json : même format qu'en v1.11 (un objet JSON), pour qu'un retour arrière ostree le relise.
+    v1.12 : écriture sûre (fsync, 0600, copie .bak relue si le fichier est abîmé)."""
+
     def __init__(self, path: Path | None = None):
         self.path = path or data_dir() / "cache.json"
-        self.data = {}
-        try:
-            self.data = json.loads(self.path.read_text())
-        except (OSError, ValueError):
-            self.data = {}
+        self.data = lire_sur(self.path) or {}
 
     def save(self):
-        self.path.parent.mkdir(parents=True, exist_ok=True)
-        tmp = self.path.with_suffix(".tmp")
-        tmp.write_text(json.dumps(self.data, ensure_ascii=False))
-        tmp.replace(self.path)
+        ecrire_sur(self.path, self.data)
 
     def clear(self):
         self.data = {}
-        self.path.unlink(missing_ok=True)
+        effacer_sur(self.path)
+        self.path.with_suffix(".tmp").unlink(missing_ok=True)       # fichier temporaire de la v1.11
 
     @property
     def site(self):
@@ -133,6 +179,14 @@ def sync(m: Moodle, cache: Cache, log=lambda s: None):
                   "assignments": sorted(assigns, key=lambda a: a["due"] or 1 << 40)}
     cache.save()
     return cache
+
+
+def espace_libre(path: Path) -> int:
+    """Octets libres sur le disque qui recevra `path` (premier dossier existant en remontant)."""
+    p = Path(path)
+    while not p.exists() and p != p.parent:
+        p = p.parent
+    return shutil.disk_usage(p).free
 
 
 def local_path(course_name: str, filename: str) -> Path:
