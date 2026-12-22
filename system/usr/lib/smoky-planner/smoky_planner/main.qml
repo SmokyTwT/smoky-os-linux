@@ -28,8 +28,8 @@ ApplicationWindow {
     readonly property bool showPanel: !narrow || panelOpen
     // Une fiche est ouverte : ce qui est derrière ne réagit plus au toucher. À la souris ou au pavé tactile, un clic
     // dans une liste ou un texte défilant de la fiche traversait jusqu'à la grille et ouvrait « Nouveau cours » (v1.15).
-    readonly property bool fiche: details.visible || editor.visible || importer.visible || choixCours.visible
-                                  || editeurDevoir.visible || choixRappel.visible
+    readonly property bool fiche: ouverte(detailsL) || ouverte(editorL) || ouverte(importerL) || ouverte(choixCoursL)
+                                  || ouverte(editeurDevoirL) || ouverte(choixRappelL)
 
     // ---------------------------------------------------------------- petites briques
     component TimeStepper: RowLayout {
@@ -63,8 +63,8 @@ ApplicationWindow {
             text: "Devoirs"; visible: win.narrow; active: win.panelOpen
             onClicked: win.panelOpen = !win.panelOpen
         }
-        Chip { text: "+ Cours"; accent: win.glacier; active: true; onClicked: editor.openNew(planner.todayIndex >= 0 ? planner.todayIndex : 0, 8 * 60) }
-        Chip { text: "Importer"; onClicked: importer.open() }
+        Chip { text: "+ Cours"; accent: win.glacier; active: true; onClicked: win.surgir(editorL).openNew(planner.todayIndex >= 0 ? planner.todayIndex : 0, 8 * 60) }
+        Chip { text: "Importer"; onClicked: win.surgir(importerL).open() }
     }
 
     RowLayout {
@@ -177,7 +177,7 @@ ApplicationWindow {
                         const col = Math.floor((p.x - 56) / grid.colW)
                         const dayIdx = planner.view === "jour" ? planner.dayIndex : col
                         const mins = Math.round(((p.y) / win.hourH + grid.firstHour) * 4) * 15
-                        editor.openNew(dayIdx, Math.min(mins, 22 * 60))
+                        win.surgir(editorL).openNew(dayIdx, Math.min(mins, 22 * 60))
                     }
                 }
                 // Cours. Des cours qui se chevauchent sont posés côte à côte (couloirs, v1.12) : avant, le dernier
@@ -267,7 +267,7 @@ ApplicationWindow {
                             color: Theme.dangerFill; border.color: Theme.ember
                             Text { id: plus; anchors.centerIn: parent; text: "+" + ev.caches; color: Theme.emberSoft; font.pixelSize: 12; font.weight: Font.DemiBold }
                         }
-                        TapHandler { enabled: !win.fiche; onTapped: details.show(ev.modelData) }
+                        TapHandler { enabled: !win.fiche; onTapped: win.surgir(detailsL).show(ev.modelData) }
                     }
                 }
                 // Ligne « maintenant »
@@ -383,7 +383,7 @@ ApplicationWindow {
                             objectName: "boutonRappel"
                             leftPadding: 10; rightPadding: 10        // « PROCHAIN COURS » tient sur une ligne à côté
                             text: planner.reminderMinutes > 0 ? "Rappel " + planner.reminderMinutes + " min" : "Sans rappel"
-                            onClicked: choixRappel.open()
+                            onClicked: win.choisirRappel()
                             Accessible.name: "Rappel avant un cours"
                         }
                     }
@@ -449,7 +449,7 @@ ApplicationWindow {
                                     Layout.fillWidth: true; Layout.fillHeight: true
                                     Accessible.role: Accessible.Button
                                     Accessible.name: "Modifier le devoir : " + modelData.title
-                                    TapHandler { enabled: !win.fiche; onTapped: editeurDevoir.ouvrir(modelData.id) }
+                                    TapHandler { enabled: !win.fiche; onTapped: win.surgir(editeurDevoirL).ouvrir(modelData.id) }
                                     Text {
                                         id: ouvrirDevoir
                                         anchors { right: parent.right; rightMargin: 6; verticalCenter: parent.verticalCenter }
@@ -511,7 +511,7 @@ ApplicationWindow {
                         libre: cours !== ""
                         text: cours !== "" ? cours : "Cours : aucun (facultatif)"
                         active: cours !== ""
-                        onClicked: choixCours.ouvrir(hwCours)
+                        onClicked: win.choisirCours()
                         Accessible.name: "Cours du devoir"
                     }
                     RowLayout {
@@ -581,17 +581,24 @@ ApplicationWindow {
     function ficheNotes() {
         const tous = planner.events
         for (let i = 0; i < tous.length; i++)
-            if (tous[i].notes.trim() !== "") { details.show(tous[i]); return }
+            if (tous[i].notes.trim() !== "") { surgir(detailsL).show(tous[i]); return }
     }
-    function modifierDevoir() { if (planner.homework.length > 0) editeurDevoir.ouvrir(planner.homework[0].id) }
-    function choisirRappel() { choixRappel.open() }
+    function modifierDevoir() { if (planner.homework.length > 0) surgir(editeurDevoirL).ouvrir(planner.homework[0].id) }
+    function choisirRappel() { surgir(choixRappelL).open() }
 
     // Mode capture des tests : fiche du premier cours qui en chevauche d'autres
     function ficheConflit() {
         const tous = planner.events
         for (let i = 0; i < tous.length; i++)
-            if (tous[i].conflict) { details.show(tous[i]); return }
+            if (tous[i].conflict) { surgir(detailsL).show(tous[i]); return }
     }
+
+    // Fenêtres surgissantes (fiche, ajout, devoir, rappel, cours d'un devoir, import) créées à leur première ouverture,
+    // puis gardées : au lancement, elles coûtaient ≈ 23 ms de processeur et ≈ 3 Mo sans être vues (mesuré en v1.16 ;
+    // test tests/planner/test_demarrage.py). Même aspect et mêmes états qu'avant une fois ouvertes.
+    function surgir(chargeur) { chargeur.active = true; return chargeur.item }
+    function ouverte(chargeur) { return chargeur.item !== null && chargeur.item.visible }
+    function choisirCours() { surgir(choixCoursL).ouvrir(hwCours) }    // aussi appelée par le mode capture
 
     // ---------------------------------------------------------------- message en bas (composant partagé, v1.03)
     Toast {
@@ -600,7 +607,7 @@ ApplicationWindow {
     }
 
     // ---------------------------------------------------------------- fiche d'un cours
-    Popup {
+    Loader { id: detailsL; active: false; sourceComponent: Component { Popup {
         id: details
         property var ev: ({})
         onEvChanged: notesCours.contentY = 0
@@ -701,7 +708,7 @@ ApplicationWindow {
             RowLayout {
                 Layout.topMargin: 8
                 spacing: 8
-                Chip { text: "Modifier"; active: true; onClicked: { details.close(); editor.openEdit(details.ev) } }
+                Chip { text: "Modifier"; active: true; onClicked: { details.close(); win.surgir(editorL).openEdit(details.ev) } }
                 Chip {
                     text: details.ev.recurring ? "Supprimer ce jour" : "Supprimer"
                     accent: Theme.ember
@@ -722,10 +729,10 @@ ApplicationWindow {
                 color: Theme.faint; font.pixelSize: 12
             }
         }
-    }
+    } } }
 
     // ---------------------------------------------------------------- ajout / modification
-    Popup {
+    Loader { id: editorL; active: false; sourceComponent: Component { Popup {
         id: editor
         property string sid: ""
         property int dayIdx: 0
@@ -815,10 +822,10 @@ ApplicationWindow {
                 }
             }
         }
-    }
+    } } }
 
     // ---------------------------------------------------------------- modification d'un devoir (v1.15)
-    Popup {
+    Loader { id: editeurDevoirL; active: false; sourceComponent: Component { Popup {
         id: editeurDevoir
         objectName: "editeurDevoir"
         property string hid: ""
@@ -851,7 +858,7 @@ ApplicationWindow {
                 libre: cours !== ""
                 text: cours !== "" ? cours : "Cours : aucun (facultatif)"
                 active: cours !== ""
-                onClicked: choixCours.ouvrir(devoirCours)
+                onClicked: win.surgir(choixCoursL).ouvrir(devoirCours)
                 Accessible.name: "Cours du devoir"
             }
             RowLayout {
@@ -883,10 +890,10 @@ ApplicationWindow {
                 }
             }
         }
-    }
+    } } }
 
     // ---------------------------------------------------------------- délai du rappel avant un cours (v1.15)
-    Popup {
+    Loader { id: choixRappelL; active: false; sourceComponent: Component { Popup {
         id: choixRappel
         objectName: "choixRappel"
         anchors.centerIn: Overlay.overlay
@@ -922,10 +929,10 @@ ApplicationWindow {
                 Chip { text: "Fermer"; onClicked: choixRappel.close() }
             }
         }
-    }
+    } } }
 
     // ---------------------------------------------------------------- cours d'un devoir
-    Popup {
+    Loader { id: choixCoursL; active: false; sourceComponent: Component { Popup {
         id: choixCours
         objectName: "choixCours"
         property Item cible: hwCours         // puce qui reçoit le cours : nouveau devoir, ou devoir en modification
@@ -979,17 +986,17 @@ ApplicationWindow {
                 Chip { text: "Fermer"; onClicked: choixCours.close() }
             }
         }
-    }
+    } } }
 
     // ---------------------------------------------------------------- import d'emploi du temps
     FileDialog {
         id: icsFile
         title: "Choisir un fichier .ics"
         nameFilters: ["Calendrier (*.ics)"]
-        onAccepted: { planner.importFile(selectedFile.toString()); importer.close() }
+        onAccepted: { planner.importFile(selectedFile.toString()); importerL.item.close() }   // ouvert depuis l'import
     }
 
-    Popup {
+    Loader { id: importerL; active: false; sourceComponent: Component { Popup {
         id: importer
         anchors.centerIn: Overlay.overlay
         width: Math.min(620, win.width - 40)
@@ -1028,5 +1035,5 @@ ApplicationWindow {
                 onClicked: planner.refreshSources()
             }
         }
-    }
+    } } }
 }

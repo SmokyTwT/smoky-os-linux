@@ -11,7 +11,10 @@ from PySide6.QtCore import QFileSystemWatcher, QMetaObject, Property, QObject, Q
 from PySide6.QtGui import QGuiApplication, QIcon
 from PySide6.QtQml import QQmlApplicationEngine
 
-from . import ics, model as m
+from . import model as m
+# ics (lecture des .ics) est importé à l'import d'un emploi du temps seulement : il tire urllib.request, donc
+# http.client, ssl et email, et zoneinfo (≈ 30 ms de processeur à chaque lancement, mesuré en v1.16 ;
+# test tests/planner/test_demarrage.py).
 
 HERE = Path(__file__).resolve().parent
 LOGO = Path(os.environ.get("SMOKY_LOGO", "/usr/share/plymouth/themes/smoky/logo.png"))
@@ -461,6 +464,7 @@ class Backend(QObject):
 
     # ------------------------------------------------------------ import ICS
     def _import(self, text, source):
+        from . import ics
         try:
             events = ics.parse(text)
         except Exception as e:     # fichier mal formé
@@ -482,6 +486,7 @@ class Backend(QObject):
 
     @Slot(str, str)
     def importUrl(self, url, name):
+        from . import ics
         url = url.strip()
         try:
             text = ics.fetch(url)
@@ -602,7 +607,7 @@ def main():
             def choisir():
                 root = engine.rootObjects()[0]
                 root.findChild(QQuickItem, "coursDevoir").setProperty("cours", os.environ["SMOKY_PLANNER_COURS"])
-                QMetaObject.invokeMethod(root.findChild(QObject, "choixCours"), "open")
+                QMetaObject.invokeMethod(root, "choisirCours")     # liste créée à sa première ouverture (v1.16)
             QTimer.singleShot(300, choisir)
         if os.environ.get("SMOKY_PLANNER_ARMER"):          # premier « × » des devoirs armé (« Supprimer ? »)
             QTimer.singleShot(300, lambda: QMetaObject.invokeMethod(engine.rootObjects()[0], "armerSuppression"))

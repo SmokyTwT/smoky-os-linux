@@ -14,10 +14,12 @@ import hashlib
 import json
 import os
 import re
-import urllib.error
 import urllib.parse
-import urllib.request
 from pathlib import Path
+
+# urllib.request et urllib.error sont importés dans _post() et download(), à la première requête : ils tirent
+# http.client, ssl et email (lancement de Campus ≈ 60 ms de processeur plus court, mesuré en v1.16), inutiles pour
+# ouvrir la fenêtre et montrer les cours gardés hors ligne (test tests/campus/test_demarrage.py).
 
 SERVICE = "moodle_mobile_app"
 SCHEME = "smokycampus"
@@ -71,6 +73,8 @@ class Moodle:
 
     # ------------------------------------------------------------ requêtes
     def _post(self, path, data, raw=False):
+        import urllib.error
+        import urllib.request
         body = urllib.parse.urlencode(data).encode() if not isinstance(data, bytes) else data
         req = urllib.request.Request(self.site + path, data=body, headers={"User-Agent": UA})
         if isinstance(data, bytes):
@@ -178,6 +182,8 @@ class Moodle:
     def download(self, fileurl: str, dest: Path, stop=None) -> Path:
         """Télécharge un fichier de cours (jeton ajouté à l'adresse), écrit à côté puis renommé.
         `stop` (threading.Event, facultatif) : annulation entre deux morceaux ; le .part est alors effacé."""
+        import urllib.error
+        import urllib.request
         if not self.meme_site(fileurl):
             raise MoodleError("fichier hors de la Moodle : refusé")
         sep = "&" if "?" in fileurl else "?"
