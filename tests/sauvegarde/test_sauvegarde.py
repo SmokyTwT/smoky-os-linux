@@ -636,6 +636,15 @@ class Automatique(Bac):
         self.cli("faire")
         self.assertIsNone(json.loads(self.cli("etat", "--json"))["echec"])
 
+    def test_minuteur_pendant_une_sauvegarde_demandee(self):
+        """Bouton touché à l'heure du minuteur : la copie se fait déjà, ce n'est pas une panne à annoncer."""
+        archive.regler_auto(True)
+        with archive.verrou():
+            self.assertIn("déjà en cours", self.cli("faire", "--auto"))
+            self.cli("faire", code=1)                            # demandée à la main : dit clairement
+        self.assertFalse((self.d / "notify-send.log").exists())
+        self.assertIsNone(json.loads(self.cli("etat", "--json"))["echec"])
+
     def test_minuteur_refuse(self):
         with mock.patch.dict(os.environ, FAUX_CODE="1"), self.assertRaisesRegex(Erreur, "n'a pas pu être activé"):
             archive.regler_auto(True)

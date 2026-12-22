@@ -121,6 +121,10 @@ def reglages() -> dict:
     return c
 
 
+class Occupe(Erreur):
+    """Une autre sauvegarde ou restauration tourne."""
+
+
 @contextlib.contextmanager
 def verrou():
     """Une seule sauvegarde ou restauration à la fois (minuteur, Helper, terminal)."""
@@ -130,7 +134,7 @@ def verrou():
         try:
             fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except OSError:
-            raise Erreur("une sauvegarde ou une restauration est déjà en cours") from None
+            raise Occupe("une sauvegarde ou une restauration est déjà en cours") from None
         yield
 
 
@@ -393,6 +397,10 @@ def faire(auto=False) -> dict:
     """Fait une sauvegarde. Renvoie {nom, dossier, taille, fichiers, laisses…} ou {saute: raison} (automatique)."""
     try:
         return _decider(auto)
+    except Occupe as e:
+        if auto:                         # la copie se fait déjà, à la main : pas une panne à annoncer
+            return {"saute": str(e)}
+        raise
     except OSError as e:
         raise Erreur("sauvegarde interrompue : " + en_clair(e) + ". Les anciennes sauvegardes n'ont pas bougé") from e
 
