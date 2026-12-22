@@ -26,7 +26,7 @@ class Diag(unittest.TestCase):
         r = subprocess.run(["bash", SCRIPT, "-"], env=self.env, capture_output=True, text=True, timeout=120)
         out = r.stdout
         for titre in ("Système", "Démarrage", "Services SMOKY", "Matériel ASUS", "Cartes graphiques", "Bluetooth",
-                      "Énergie", "Thermique", "Écran", "Mémoire et disque", "Apparence et applis", "Erreurs"):
+                      "Énergie", "Thermique", "Écran", "Écran de verrouillage", "Mémoire et disque", "Apparence et applis", "Erreurs"):
             self.assertIn(f"== {titre}", out)
         self.assertIn("Mem: 15Gi", out)
         self.assertNotIn("192.168.1.42", out); self.assertIn("<ip>", out)
@@ -154,6 +154,88 @@ exit 0""")
         self.assertIn("<masqué>", o)
         section = o.split("== Epic Games et Fortnite", 1)[1].split("\n== ", 1)[0]
         self.assertLess(len(section.splitlines()), 120)             # borné, même avec un journal de 20 000 lignes
+
+
+class DiagVerrouillage(unittest.TestCase):
+    """Rubrique « Écran de verrouillage » : réglages effectifs (compte, image, défaut de KDE), rien d'écrit, rien de privé."""
+
+    TITRE = "== Écran de verrouillage (réglages effectifs, lecture seule) =="
+
+    def _rubrique(self, reglages, coque=True, kwin=True, im_module="", journal=""):
+        home = Path(tempfile.mkdtemp(prefix="diagverrou")); b = home / "bin"; b.mkdir()
+        def outil(nom, corps):
+            f = b / nom; f.write_text("#!/bin/bash\n" + corps + "\n"); f.chmod(0o755)
+        # faux kreadconfig6 : « fichier|groupe/groupe|clé » → valeur, sinon le défaut demandé ; note la cascade reçue
+        cas = "\n".join(f"  '{k}') echo '{v}'; exit ;;" for k, v in reglages.items())
+        outil("kreadconfig6", f"""g=; while [ $# -gt 0 ]; do case "$1" in
+  --file) f=$2 ;; --group) g="$g${{g:+/}}$2" ;; --key) k=$2 ;; --default) d=$2 ;; esac; shift 2; done
+echo "$XDG_CONFIG_DIRS" >> "{home}/cascade"
+case "$f|$g|$k" in
+{cas}
+esac
+echo "$d\"""")
+        outil("kwriteconfig6", f'touch "{home}/ECRIT"')
+        outil("systemctl", f"""case "$*" in
+  *"--user show-environment"*) echo 'XDG_CONFIG_DIRS=/etc/xdg:/usr/share/kde-settings/kde-profile/default/xdg'
+     [ -n '{im_module}' ] && echo 'QT_IM_MODULE={im_module}' ;;
+esac
+exit 0""")
+        outil("busctl", """case "$*" in *VirtualKeyboard*available) echo 'b true' ;; *VirtualKeyboard*mode) echo 'i 1' ;; esac"""
+              if kwin else "exit 1")
+        outil("journalctl", f"""case "$*" in *--user*"lockscreen QML"*) printf '{journal}' ;; esac
+exit 0""")
+        outil("flatpak", "exit 0")
+        coques = home / "coques"
+        if coque:
+            q = coques / "org.kde.plasma.desktop/contents/lockscreen"; q.mkdir(parents=True); (q / "LockScreen.qml").write_text("Item {}")
+        env = dict(os.environ, HOME=str(home), PATH=f"{b}:/usr/bin:/bin", SMOKY_COQUES=str(coques))
+        env.pop("XDG_CONFIG_DIRS", None)
+        # cette rubrique seule (le rapport entier dure ≈ 20 s) : outils communs du script, puis son texte exact
+        texte = Path(SCRIPT).read_text(); debut = texte.index('  rubrique "Écran de verrouillage')
+        mini = home / "mini.sh"
+        mini.write_text(texte[:texte.index("\nrapport() {")] + "\n" + texte[debut:texte.index("\n  rubrique ", debut)] + "\n")
+        r = subprocess.run(["bash", str(mini), "-"], env=env, capture_output=True, text=True, timeout=60)
+        out = r.stdout; self.assertEqual(r.stderr, ""); self.assertIn(self.TITRE, out)
+        self.assertFalse((home / "ECRIT").exists())                 # lecture seule
+        self.assertEqual(set((home / "cascade").read_text().split()),   # même cascade que la session, défauts de Fedora compris
+                         {"/etc/xdg:/usr/share/kde-settings/kde-profile/default/xdg"})
+        return out.split(self.TITRE, 1)[1]
+
+    def test_reglages_sains(self):
+        clavier = Path(tempfile.mkdtemp()) / "org.kde.plasma.keyboard.desktop"; clavier.write_text("[Desktop Entry]\n")
+        r = self._rubrique({"kwinrc|Wayland|InputMethod": clavier})
+        self.assertIn("écran utilisé : org.kde.plasma.desktop (fichier présent)", r)
+        self.assertIn("verrouillage automatique : true, après 5 min\n", r)
+        self.assertIn("délai de grâce sans mot de passe : 5 s", r)
+        self.assertIn("mot de passe exigé : true\n", r)
+        self.assertIn("verrouillé avant la veille : true\n", r)
+        self.assertIn("titre du média en cours affiché : true", r)
+        self.assertIn("clavier tactile choisi : org.kde.plasma.keyboard.desktop\n", r)
+        self.assertIn("disponible=true, s'ouvre : au doigt ou au stylet", r)
+        self.assertIn("QT_IM_MODULE de la session : non défini (normal)\n", r)
+        self.assertIn("en erreur (7 derniers jours) : 0 fois", r)
+        self.assertNotIn("ATTENTION", r)
+
+    def test_reglages_dangereux_signales(self):
+        r = self._rubrique({"kscreenlockerrc|Daemon|Autolock": "false", "kscreenlockerrc|Daemon|RequirePassword": "false",
+                            "kscreenlockerrc|Daemon|LockOnResume": "false", "kscreenlockerrc|Greeter/LnF/General|showMediaControls": "false",
+                            "kwinrc|Wayland|InputMethod": "", "kscreenlockerrc|Greeter/Wallpaper/org.kde.image/General|Image": "/home/x/prive.jpg"},
+                           coque=False, kwin=False, im_module="xim",
+                           journal="Failed to load lockscreen QML, falling back\\nGreeter process exit unregular. Restarting lock.\\n")
+        self.assertIn("fichier absent : écran de secours de KDE", r)
+        self.assertEqual(r.count("ATTENTION"), 5, r)
+        self.assertIn("le bureau est ouvert au réveil", r)
+        self.assertIn("la session se rouvre sans mot de passe", r)
+        self.assertIn("titre du média en cours affiché : false", r)
+        self.assertIn("clavier tactile choisi : aucun   ← ATTENTION", r)
+        self.assertIn("disponible=?, s'ouvre : ?", r)
+        self.assertIn("xim   ← ATTENTION : peut empêcher le clavier tactile de s'ouvrir\n", r)
+        self.assertIn("en erreur (7 derniers jours) : 2 fois", r)
+        self.assertNotIn("prive.jpg", r)                            # aucun contenu personnel
+
+    def test_clavier_choisi_mais_absent(self):
+        r = self._rubrique({"kwinrc|Wayland|InputMethod": "/rien/clavier.desktop"})
+        self.assertIn("clavier.desktop   ← ATTENTION : fichier absent, KWin ne lance aucun clavier", r)
 
 
 if __name__ == "__main__":

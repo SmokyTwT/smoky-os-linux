@@ -501,6 +501,44 @@ PY
   timeout 10 journalctl --since -7d --no-pager -o short -t smoky-veille 2>/dev/null | grep -v '^-- ' | tail -15 \
     | sed -E "s/ $(hostname -s 2>/dev/null) / /" | cut -c1-200
 
+  rubrique "Écran de verrouillage (réglages effectifs, lecture seule)"
+  # C'est celui de KDE (paquet « shell », pas le thème global) ; en cas d'erreur, kscreenlocker_greet affiche son écran
+  # de secours intégré. Valeurs par défaut : kscreenlockersettings.kcfg et lockscreen/config.xml de Plasma 6.8.
+  xcd="${XDG_CONFIG_DIRS:-$(timeout 5 systemctl --user show-environment 2>/dev/null | sed -n 's/^XDG_CONFIG_DIRS=//p')}"
+  reg() {    # reg <fichier> <clé> <défaut de KDE> <groupe…> : valeur lue dans la même cascade que Plasma
+    local f="$1" k="$2" d="$3" g=(); shift 3
+    for x in "$@"; do g+=(--group "$x"); done
+    command -v kreadconfig6 >/dev/null 2>&1 || { echo '?'; return; }
+    env ${xcd:+XDG_CONFIG_DIRS="$xcd"} timeout 5 kreadconfig6 --file "$f" "${g[@]}" --key "$k" --default "$d" 2>/dev/null || echo '?'
+  }
+  attention() { [ "$1" = "$2" ] && echo "   ← ATTENTION : $3"; return 0; }
+  coq=$(reg plasmashellrc ShellPackage org.kde.plasma.desktop Shell); [ -n "$coq" ] && [ "$coq" != '?' ] || coq=org.kde.plasma.desktop
+  ecran="${SMOKY_COQUES:-/usr/share/plasma/shells}/$coq/contents/lockscreen/LockScreen.qml"
+  echo "écran utilisé : $coq ($([ -r "$ecran" ] && echo 'fichier présent' || echo 'fichier absent : écran de secours de KDE'))"
+  v=$(reg kscreenlockerrc Autolock true Daemon); m=$(reg kscreenlockerrc Timeout 5 Daemon)
+  echo "verrouillage automatique : $v, après $m min$(attention "$v" false 'jamais verrouillé tout seul')"
+  echo "délai de grâce sans mot de passe : $(reg kscreenlockerrc LockGrace 5 Daemon) s"
+  v=$(reg kscreenlockerrc RequirePassword true Daemon)
+  echo "mot de passe exigé : $v$(attention "$v" false 'la session se rouvre sans mot de passe')"
+  v=$(reg kscreenlockerrc LockOnResume true Daemon)
+  echo "verrouillé avant la veille : $v$(attention "$v" false 'le bureau est ouvert au réveil')"
+  echo "titre du média en cours affiché : $(reg kscreenlockerrc showMediaControls true Greeter LnF General)"
+  # Clavier tactile du verrouillage = celui de la session, lancé par KWin ([Wayland] InputMethod de kwinrc)
+  im=$(reg kwinrc InputMethod '' Wayland)
+  if [ "$im" = '?' ]; then echo "clavier tactile choisi : ?"
+  elif [ -z "$im" ]; then echo "clavier tactile choisi : aucun   ← ATTENTION : clavier détaché, le mot de passe ne peut pas être tapé"
+  else echo "clavier tactile choisi : ${im##*/}$([ -r "$im" ] || echo '   ← ATTENTION : fichier absent, KWin ne lance aucun clavier')"; fi
+  vk() { timeout 5 busctl --user get-property org.kde.KWin /VirtualKeyboard org.kde.kwin.VirtualKeyboard "$1" 2>/dev/null | cut -d' ' -f2; }
+  v=$(vk available); m=$(vk mode)
+  case "$m" in 0) m='jamais tout seul, seulement avec le bouton' ;; 1) m='au doigt ou au stylet' ;; 2) m='toujours' ;; *) m='?' ;; esac
+  echo "clavier tactile vu par KWin : disponible=${v:-?}, s'ouvre : $m"
+  im=$(timeout 5 systemctl --user show-environment 2>/dev/null | sed -n 's/^QT_IM_MODULE=//p')
+  if [ -z "$im" ]; then echo "QT_IM_MODULE de la session : non défini (normal)"
+  else echo "QT_IM_MODULE de la session : $im   ← ATTENTION : peut empêcher le clavier tactile de s'ouvrir"; fi
+  n='?'; command -v journalctl >/dev/null 2>&1 && n=$(timeout 15 journalctl --user --since=-7d --no-pager -o cat \
+      -g 'Failed to load (the fallback )?lockscreen QML|Greeter process exit unregular|Greeter in emergency mode' 2>/dev/null | grep -vc '^-- ')
+  echo "écran de verrouillage en erreur (7 derniers jours) : $n fois"
+
   rubrique "Erreurs depuis le démarrage (30 dernières)"
   cmd 20 journalctl -b -p err --no-pager -o short-monotonic | tail -30 | sed -E "s/^(\[[^]]*\]) $(hostname -s 2>/dev/null) /\1 /"
 }
