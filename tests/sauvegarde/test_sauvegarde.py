@@ -525,6 +525,24 @@ class Restaurer(Bac):
         self.assertEqual(self.photo(), avant)
         self.assertEqual(sorted(p.name for p in self.d.iterdir() if p.name in ("x", "x.json", "autostart")), [])
 
+    def test_archive_bombe_refusee_sans_la_lire(self):
+        """300 Mo de zéros tassés en 300 ko : un JSON ou le LISEZ-MOI se lit en mémoire, il est refusé sur sa taille."""
+        gros = bytes(300 << 20)
+        for x, lisezmoi in (([("notes", "a/x.json", gros)], b""), ([("notes", "a/x.json", b"{}")], gros)):
+            bon = self.pieger([(a, r, b"{}") for a, r, _ in x])
+            with zipfile.ZipFile(bon) as z:
+                m = json.loads(z.read("manifeste.json"))
+            for f, (_, _, c) in zip(m["fichiers"], x):
+                f.update(taille=len(c), sha256=hashlib.sha256(c).hexdigest())
+            brut = json.dumps(m).encode()
+            with zipfile.ZipFile(bon, "w", zipfile.ZIP_DEFLATED, compresslevel=1) as z:
+                for n, c in (("notes/a/x.json", x[0][2]), ("LISEZ-MOI.txt", lisezmoi), ("manifeste.json", brut)):
+                    z.writestr(n, c)
+                z.comment = hashlib.sha256(brut).hexdigest().encode()
+            with mock.patch.object(archive, "lire", side_effect=AssertionError("lu")), \
+                    self.assertRaisesRegex(Erreur, "démesuré"):
+                archive.verifier(bon)
+
     def test_lien_sur_le_chemin_de_la_restauration(self):
         """Le cahier est devenu un lien vers un autre dossier : on n'écrit pas au bout."""
         ailleurs = self.d / "ailleurs"

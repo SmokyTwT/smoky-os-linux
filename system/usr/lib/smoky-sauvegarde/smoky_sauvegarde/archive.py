@@ -37,6 +37,7 @@ NOM = re.compile(r"SMOKY-\d{4}-\d\d-\d\d-\d{6}(?:-\d+)?\.zip")
 MANIFESTE, LISEZMOI = "manifeste.json", "LISEZ-MOI.txt"
 BLOC = 1 << 20
 MAX_MANIFESTE = 64 << 20
+MAX_PETIT = 256 << 20          # tout sauf les PDF se lit d'un bloc, en mémoire
 MAX_TOTAL = 256 << 30          # au-delà, une archive ment sur son contenu
 BATTERIE_BASSE = 40            # % : en dessous et débranché, la sauvegarde automatique attend le lendemain
 GARDER = 10
@@ -546,7 +547,8 @@ def manifeste(z: zipfile.ZipFile) -> dict:
                 raise Erreur("archive refusée : elle contient un lien ou un élément spécial")
             if attendus[i.filename] is not None and i.file_size != attendus[i.filename]:
                 raise Erreur("archive refusée : taille inattendue")
-        if sum(i.file_size for i in infos) > MAX_TOTAL:
+        if (sum(i.file_size for i in infos) > MAX_TOTAL
+                or any(i.file_size > MAX_PETIT for i in infos if not i.filename.endswith(".pdf"))):
             raise Erreur("archive refusée : contenu démesuré")
         for cle in ("laisses", "abimes", "adresses_retirees"):
             if not isinstance(m.get(cle), list) or not all(isinstance(t, str) for t in m[cle]):
