@@ -4,7 +4,10 @@ PartOf=graphical-session.target
 After=graphical-session.target
 
 [Service]
-ExecStart=/usr/bin/python3 /usr/libexec/smoky-helper/smoky_notify.py
+# « -m » depuis son dossier : le code déjà compilé dans l'image est repris (≈ 1 Mo de moins que le script recompilé à
+# chaque session) ; -S : bibliothèque standard seulement
+WorkingDirectory=/usr/libexec/smoky-helper
+ExecStart=/usr/bin/python3 -S -m smoky_notify
 Restart=on-failure
 RestartSec=10
 

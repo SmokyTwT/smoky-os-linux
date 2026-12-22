@@ -15,12 +15,16 @@
 
 Lit /run/smoky/state.json (publié par smokyd) ; parle à smokyd par son socket.
 Les notifications passent par notify-send (boutons : option --action).
+
+Entre deux états, le service dort : le noyau le réveille quand smokyd remplace state.json (inotify), donc en même
+temps que lui et sans retard. Chaque avis n'est dit qu'une fois (Avis) ; en « Ne pas déranger », la fenêtre du
+XG Mobile ne s'ouvre pas. La batterie basse est annoncée par Plasma (PowerDevil), pas ici : jamais deux avis.
 """
 
+import ctypes
 import json
 import os
-import shutil
-import socket
+import select
 import subprocess
 import threading
 import time
@@ -28,17 +32,113 @@ from pathlib import Path
 
 RUN_DIR = Path(os.environ.get("SMOKY_RUN_DIR", "/run/smoky"))
 POLL = float(os.environ.get("SMOKY_NOTIFY_POLL", "3"))
+REPOS = float(os.environ.get("SMOKY_NOTIFY_REPOS", "30"))   # s sans la cause avant qu'un avis puisse revenir
+SECOURS = 30.0      # s : relecture de sûreté si aucune écriture n'est vue (smokyd arrêté)
 APP = ["-a", "SMOKY OS", "-i", "smoky-helper"]
 
 
-def read_state():
+def lire_json(nom):
+    """Fichier JSON de /run/smoky, ou {} (absent, illisible, pas un objet)."""
     try:
-        return json.loads((RUN_DIR / "state.json").read_text())
+        d = json.loads((RUN_DIR / nom).read_text())
     except (OSError, ValueError):
         return {}
+    return d if isinstance(d, dict) else {}
+
+
+def read_state():
+    return lire_json("state.json")
+
+
+class Guetteur:
+    """Dort jusqu'à ce que smokyd remplace state.json (inotify ; Python n'a pas de module pour ça : appel direct).
+    Sans inotify ou sans fichier : relecture toutes les POLL secondes, comme avant."""
+    EVENEMENTS = 0x80000000 | 0x4 | 0x8 | 0x400   # une seule fois : lien retiré (remplacé), écrit, supprimé
+
+    def __init__(self, chemin):
+        self.chemin = os.fsencode(chemin)
+        self.arme = False
+        try:
+            self.libc = ctypes.CDLL(None, use_errno=True)
+            self.fd = self.libc.inotify_init1(os.O_CLOEXEC | os.O_NONBLOCK)
+        except (OSError, AttributeError):
+            self.fd = -1
+
+    def armer(self):
+        """À appeler AVANT de lire le fichier : une écriture pendant la lecture n'est alors pas perdue."""
+        self.arme = self.fd >= 0 and \
+            self.libc.inotify_add_watch(self.fd, self.chemin, ctypes.c_uint32(self.EVENEMENTS)) >= 0
+
+    def attendre(self):
+        if not self.arme:
+            time.sleep(POLL)
+        elif select.select([self.fd], [], [], SECOURS)[0]:
+            try:
+                os.read(self.fd, 4096)
+            except BlockingIOError:
+                pass
+
+
+class Avis:
+    """Ce qui a déjà été dit dans cette session, gardé dans XDG_RUNTIME_DIR (tmpfs, vidé à la déconnexion) : un
+    redémarrage du service ne répète rien. Un avis lié à une situation (câble branché, mode BEAST…) ne peut revenir
+    qu'après REPOS secondes sans elle : un câble qui bouge ou un réveil de veille ne le relance pas."""
+
+    def __init__(self):
+        self.fichier = Path(os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}") / "smoky-notify.json"
+        try:
+            d = json.loads(self.fichier.read_text())
+        except (OSError, ValueError):
+            d = {}
+        self.dits = d if isinstance(d, dict) else {}
+        self.vus = {}       # situation en cours → dernière fois qu'elle a été vue
+
+    def _garder(self):
+        t = self.fichier.with_suffix(".tmp")
+        try:
+            t.write_text(json.dumps(self.dits, ensure_ascii=False))
+            os.replace(t, self.fichier)
+        except OSError:
+            pass            # pas de dossier de session : l'avis reste mémorisé tant que le service tourne
+
+    def nouveau(self, cle, valeur):
+        """True la première fois que « cle » prend cette valeur (empreinte d'une mise à jour…)."""
+        if self.dits.get(cle) == valeur:
+            return False
+        self.dits[cle] = valeur
+        self._garder()
+        return True
+
+    def debut(self, cle, present):
+        """True quand la situation commence. present=None : on ne peut pas savoir, rien ne change."""
+        t = time.monotonic()        # ne compte pas la veille
+        dit = self.dits.get(cle) is True
+        if present or (present is None and dit) or (dit and cle not in self.vus):
+            self.vus[cle] = t
+        if present:
+            return self.nouveau(cle, True)
+        if dit and t - self.vus[cle] >= REPOS:
+            self.oublier(cle)
+        return False
+
+    def oublier(self, cle):
+        if self.dits.pop(cle, None) is not None:
+            self._garder()
+
+
+def ne_pas_deranger():
+    """« Ne pas déranger » de Plasma (choisi, ou automatique : plein écran, écran dupliqué). Sans réponse : False."""
+    try:
+        r = subprocess.run(["busctl", "--user", "--timeout=2", "get-property", "org.freedesktop.Notifications",
+                            "/org/freedesktop/Notifications", "org.freedesktop.Notifications", "Inhibited"],
+                           capture_output=True, text=True, timeout=5)
+    except (OSError, subprocess.SubprocessError):
+        return False
+    return r.returncode == 0 and r.stdout.split() == ["b", "true"]
 
 
 def send(command):
+    import socket       # seulement quand on parle à smokyd : le service reste léger au repos
     try:
         with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as s:
             s.settimeout(5)
@@ -63,10 +163,7 @@ def notify(title, body, actions=None, urgency="normal", wait=600):
 
 
 def read_update():
-    try:
-        return json.loads((RUN_DIR / "update.json").read_text())
-    except (OSError, ValueError):
-        return {}
+    return lire_json("update.json")
 
 
 def propose_reboot_update():
@@ -79,10 +176,7 @@ def propose_reboot_update():
 
 
 def read_sante():
-    try:
-        return json.loads((RUN_DIR / "sante.json").read_text())
-    except (OSError, ValueError):
-        return {}
+    return lire_json("sante.json")
 
 
 def tell_rollback():
@@ -110,6 +204,9 @@ def fenetre_beast():
 
 
 def propose_beast():
+    if ne_pas_deranger():       # ni fenêtre, ni avis critique (Plasma le montrerait quand même) : l'historique suffit
+        notify("XG Mobile RTX 3080 détecté", "Pour passer en BEAST, ouvre SMOKY Helper.")
+        return
     if fenetre_beast():
         return
     choice = notify(
@@ -331,7 +428,8 @@ def qdbus():
     force = os.environ.get("SMOKY_QDBUS_CMD")
     if force:
         return force
-    return next((c for c in (shutil.which(n) for n in QDBUS_NOMS) if c), None)
+    return next((c for n in QDBUS_NOMS for c in (os.path.join(d, n) for d in os.get_exec_path())
+                 if os.path.isfile(c) and os.access(c, os.X_OK)), None)
 
 
 EFFETS_LOURDS = ("blur", "contrast")   # flou et contraste derrière les panneaux : le plus coûteux pour le GPU intégré
@@ -402,29 +500,35 @@ def avis_beast_relache(hint, last_hint, st):
             st.get("hint_message") or "BEAST arrêté pour l'autonomie : mode SILENT.")
 
 
+def avis_beast(st):
+    """Texte de l'arrivée en BEAST : la RTX 3080 n'est citée que si le XG Mobile est vraiment actif."""
+    if st.get("egpu_enabled"):
+        return "Mode BEAST", "XG Mobile RTX 3080 actif · profil performances"
+    return "Mode BEAST", "Profil performances, sans le XG Mobile"
+
+
 def main():
     last_hint = None
     last_mode = None
     last_power = None   # (mode, secteur ?) : la fréquence suit le branchement, pas seulement le mode
-    told_update = None  # empreinte de la mise à jour déjà annoncée dans cette session
-    told_rollback = None
+    avis = Avis()
+    guetteur = Guetteur(RUN_DIR / "state.json")
     asking = threading.Event()
     while True:
+        guetteur.armer()
         up = read_update()
         staged = (up.get("staged") or {}).get("digest")
-        if up.get("state") == "ready" and staged and staged != told_update:
-            told_update = staged
+        if up.get("state") == "ready" and staged and avis.nouveau("maj", staged):
             threading.Thread(target=propose_reboot_update, daemon=True).start()
 
         sa = read_sante()
-        if sa.get("state") == "retour" and sa.get("rate") != told_rollback:
-            told_rollback = sa.get("rate")
+        if sa.get("state") == "retour" and avis.nouveau("retour", sa.get("rate") or "?"):
             threading.Thread(target=tell_rollback, daemon=True).start()
 
         st = read_state()
         hint, mode = st.get("hint"), st.get("mode")
 
-        if hint == "xg_detected" and last_hint != "xg_detected" and not asking.is_set():
+        if st and avis.debut("xg", hint == "xg_detected") and not asking.is_set():
             asking.set()
 
             def ask():
@@ -435,12 +539,16 @@ def main():
 
             threading.Thread(target=ask, daemon=True).start()
 
-        avis = avis_beast_relache(hint, last_hint, st)
-        if avis:
-            notify(*avis)
+        if mode == "BEAST":
+            avis.oublier("relache")     # choisi de nouveau : le prochain arrêt sera annoncé
+        # smokyd ne publie qu'un avis à la fois : « XG Mobile détecté » cache « BEAST relâché » sans y mettre fin
+        texte = avis_beast_relache(hint, last_hint, st)
+        if st and avis.debut("relache", None if hint == "xg_detected" else hint == "beast_released") and texte:
+            notify(*texte)
 
-        if mode == "BEAST" and last_mode not in (None, "BEAST") or (last_mode is None and mode == "BEAST" and st.get("egpu_enabled")):
-            notify("Mode BEAST", "XG Mobile RTX 3080 actif · profil performances")
+        # au démarrage de la session, un BEAST choisi à la main est déjà connu : seul le XG Mobile est annoncé
+        if st and avis.debut("beast", mode == "BEAST") and (last_mode is not None or st.get("egpu_enabled")):
+            notify(*avis_beast(st))
 
         if mode and mode != last_mode:
             sync_wallpaper(mode)
@@ -463,7 +571,7 @@ def main():
                     break
                 time.sleep(0.1)
             return
-        time.sleep(POLL)
+        guetteur.attendre()
 
 
 if __name__ == "__main__":
