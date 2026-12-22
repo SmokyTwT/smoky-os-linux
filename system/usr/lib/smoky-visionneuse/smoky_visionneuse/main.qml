@@ -35,6 +35,7 @@ ApplicationWindow {
     // ================================================================ photo
     Flickable {
         id: photo
+        objectName: "vuePhoto"
         visible: !win.isPdf
         anchors.fill: parent
         contentWidth: Math.max(width, img.paintedW * scaleF)
@@ -47,26 +48,61 @@ ApplicationWindow {
         function reset() { scaleF = 1; contentX = 0; contentY = 0 }
         Connections { target: viewer; function onChanged() { photo.reset() } }
 
-        Image {
+        // Photo décodée en fond par app.py (image://photo), orientée selon l'EXIF et réduite à l'écran (v1.13).
+        // Deux étages : « base » à la taille de l'écran, puis « detail » plus fin quand on zoome (palier 2, 4 ou 8),
+        // chargé une fois le geste fini et libéré au retour à 1. Le grand côté de l'écran sert de carré :
+        // pivoter la tablette ne redécode rien.
+        readonly property real coteEcran: Math.max(Screen.width, Screen.height) * Screen.devicePixelRatio
+        readonly property real palierVoulu: scaleF <= 1.01 ? 1 : Math.min(8, Math.pow(2, Math.ceil(Math.log(scaleF) / Math.LN2 - 0.001)))
+        property real palier: 1
+        onPalierVouluChanged: if (palierVoulu < palier) palier = palierVoulu; else palierTimer.restart()
+        Timer { id: palierTimer; interval: 300; onTriggered: if (!pinch.active) photo.palier = photo.palierVoulu; else restart() }
+
+        Item {
             id: img
+            objectName: "photo"
             readonly property bool sideways: viewer.rotation % 180 !== 0
-            readonly property real fit: Math.min(photo.width / Math.max(1, sideways ? implicitHeight : implicitWidth),
-                                                photo.height / Math.max(1, sideways ? implicitWidth : implicitHeight), 1.0 * 4)
-            readonly property real paintedW: (sideways ? implicitHeight : implicitWidth) * Math.min(fit, 1e6)
-            readonly property real paintedH: (sideways ? implicitWidth : implicitHeight) * Math.min(fit, 1e6)
-            source: !win.isPdf ? viewer.url : ""
-            asynchronous: true
-            autoTransform: true
-            smooth: true
-            mipmap: true
+            readonly property real natW: Math.max(1, viewer.photoWidth)
+            readonly property real natH: Math.max(1, viewer.photoHeight)
+            readonly property real fit: Math.min(photo.width / (sideways ? natH : natW),
+                                                 photo.height / (sideways ? natW : natH), 4)
+            readonly property real paintedW: (sideways ? natH : natW) * fit
+            readonly property real paintedH: (sideways ? natW : natH) * fit
+            visible: viewer.photoWidth > 0
             width: (sideways ? paintedH : paintedW) * photo.scaleF
             height: (sideways ? paintedW : paintedH) * photo.scaleF
             x: (photo.contentWidth - width) / 2
             y: (photo.contentHeight - height) / 2
             rotation: viewer.rotation
             Behavior on rotation { RotationAnimation { duration: Theme.base; direction: RotationAnimation.Clockwise } }
+
+            Image {
+                id: base
+                objectName: "photoBase"
+                anchors.fill: parent
+                source: !win.isPdf && viewer.docId > 0 ? viewer.sourcePhoto(photo.coteEcran, 1) : ""
+                asynchronous: true
+                autoTransform: false              // l'orientation EXIF est déjà appliquée au décodage
+                smooth: true
+                mipmap: true
+                onStatusChanged: if (status === Image.Error) viewer.photoIllisible()
+            }
+            Image {
+                id: detail
+                objectName: "photoDetail"
+                anchors.fill: parent
+                readonly property string voulue: !win.isPdf && photo.palier > 1 && viewer.docId > 0
+                                                 ? viewer.sourcePhoto(photo.coteEcran, photo.palier) : ""
+                source: voulue !== base.source.toString() ? voulue : ""
+                visible: status === Image.Ready
+                asynchronous: true
+                cache: false                      // libéré dès qu'on revient à la vue entière
+                autoTransform: false
+                smooth: true
+            }
         }
         PinchHandler {
+            id: pinch
             target: null
             property real start: 1
             onActiveChanged: if (active) start = photo.scaleF

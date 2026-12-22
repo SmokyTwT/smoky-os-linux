@@ -52,7 +52,7 @@ class Ergonomie(unittest.TestCase):
 
     def test_photo_et_pdf_sans_defaut(self):
         for fichier in (PHOTO, PDF):
-            for largeur in (MINI, 770, 1180):
+            for largeur in (MINI, 760, 770, 1180):     # 760 / 770 : demi-écran du Z13 (v1.13)
                 for police in ("maquette", "classique"):
                     with self.subTest(fichier=fichier[-4:], largeur=largeur, police=police):
                         self.assertEqual(self.ouvrir(fichier, largeur, police), [])

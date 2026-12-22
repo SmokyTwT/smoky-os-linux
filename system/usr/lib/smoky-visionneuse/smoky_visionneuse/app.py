@@ -1,10 +1,13 @@
 """SMOKY VISIONNEUSE — photos et PDF (cours, sujets, polycopiés), au doigt.
 
 Images : zoom à deux doigts / double toucher, glisser pour la suivante, rotation, corbeille.
+         Décodées en fond, orientées selon l'EXIF et réduites à ce que l'écran montre (v1.13) : une photo de
+         50 Mpx n'occupe plus 200 Mo, un scan au-delà de la limite de Qt (256 Mo) ne donne plus un écran noir.
 PDF    : pages rendues par QtPdf (sinon par pdftoppm de poppler), défilement vertical, zoom, aller à une page.
 """
 from __future__ import annotations
 
+import math
 import os
 import shutil
 import subprocess
@@ -13,13 +16,20 @@ import tempfile
 from pathlib import Path
 
 from PySide6.QtCore import Property, QObject, QSize, QTimer, QUrl, Signal, Slot, Qt
-from PySide6.QtGui import QFont, QFontDatabase, QGuiApplication, QIcon, QImage, QImageReader
+from PySide6.QtGui import (QFont, QFontDatabase, QGuiApplication, QIcon, QImage, QImageIOHandler,
+                           QImageReader)
 from PySide6.QtQml import QQmlApplicationEngine
 from PySide6.QtQuick import QQuickImageProvider
 
 HERE = Path(__file__).resolve().parent
 IMAGE_EXT = {".png", ".jpg", ".jpeg", ".webp", ".gif", ".bmp", ".svg", ".tif", ".tiff", ".avif", ".heic"}
 PDF_EXT = {".pdf"}
+
+# Photos (v1.13) : on ne garde en mémoire que les pixels que l'écran peut montrer.
+COTE_MAX = 8192                # côté maximal d'une image décodée (limite de texture courante des GPU)
+PIXELS_MAX = 36_000_000        # au zoom le plus fort : 36 Mpx au plus (≈ 144 Mo) au lieu de la photo entière
+BUDGET_DECODAGE_MO = 1024      # PNG, TIFF, GIF… se décodent en entier avant réduction : au-delà, on refuse
+VECTORIELS = {"svg", "svgz"}   # se dessinent nets à toute taille
 
 try:                                   # QtPdf (Qt WebEngine) : rendu natif et rapide
     from PySide6.QtPdf import QPdfDocument
@@ -33,6 +43,86 @@ def human_size(n: int) -> str:
             return (f"{n:.0f} {unit}" if unit == "o" else f"{n:.1f} {unit}").replace(".", ",")
         n /= 1024
     return ""
+
+
+def _quart_de_tour(reader: QImageReader) -> bool:
+    """L'EXIF demande-t-il un quart de tour (photo de téléphone tenu en portrait) ?"""
+    return bool(reader.transformation() & QImageIOHandler.Transformation.TransformationRotate90)
+
+
+def _suffixe(path: str) -> str:
+    return Path(path).suffix.lower().lstrip(".")
+
+
+def taille_orientee(path: str) -> tuple[int, int]:
+    """Largeur et hauteur telles qu'affichées, orientation EXIF appliquée (lecture de l'en-tête seulement)."""
+    r = QImageReader(path)
+    s = r.size()
+    if not s.isValid():
+        return (0, 0)
+    return (s.height(), s.width()) if _quart_de_tour(r) else (s.width(), s.height())
+
+
+def taille_cible(w: int, h: int, cote: float, zoom: float = 1.0, vectoriel: bool = False) -> tuple[int, int]:
+    """Taille (orientée) à décoder pour montrer une image w × h dans un carré de « cote » pixels physiques,
+    agrandie « zoom » fois. Le carré suit le grand côté de l'écran : pivoter la tablette ne recharge rien.
+    Jamais plus grand que l'original (sauf dessin vectoriel), ni que COTE_MAX ou PIXELS_MAX."""
+    if w <= 0 or h <= 0 or cote <= 0:
+        return (0, 0)
+    f = cote * max(1.0, zoom) / max(w, h)
+    if not vectoriel:
+        f = min(f, 1.0)
+    f = min(f, COTE_MAX / max(w, h), math.sqrt(PIXELS_MAX / (w * h)))
+    return (max(1, min(round(w * f), COTE_MAX)), max(1, min(round(h * f), COTE_MAX)))
+
+
+def _octets_du_decodage(reader: QImageReader, w: int, h: int) -> int:
+    """Mémoire d'un décodage complet w × h dans le format natif du fichier (4 octets par pixel si inconnu)."""
+    fmt = reader.imageFormat()
+    bits = QImage(1, 1, fmt).depth() if fmt != QImage.Format_Invalid else 32
+    return w * h * max(8, bits) // 8
+
+
+def probleme_photo(path: str) -> str:
+    """Pourquoi cette image ne pourra pas s'afficher (texte pour l'utilisateur), ou "" si tout va bien."""
+    r = QImageReader(path)
+    if not r.canRead() or not r.size().isValid():
+        ext = _suffixe(path)
+        connus = {bytes(f).decode() for f in QImageReader.supportedImageFormats()}
+        if ext and ext not in connus and not (ext in {"jpg", "jpeg"} and "jpeg" in connus):
+            return f"Format {ext.upper()} non pris en charge par Qt sur ce système"
+        return "Image illisible (fichier abîmé ou incomplet)"
+    s = r.size()
+    if (not r.supportsOption(QImageIOHandler.ImageOption.ScaledSize)
+            and _octets_du_decodage(r, s.width(), s.height()) > BUDGET_DECODAGE_MO * 2**20):
+        mpx = s.width() * s.height() / 1e6
+        return (f"Image trop grande : {mpx:.0f} Mpx en {_suffixe(path).upper()} à décoder d'un bloc "
+                f"(plus de {BUDGET_DECODAGE_MO // 1024} Go)")
+    return ""
+
+
+def charger_photo(path: str, w: int, h: int) -> QImage:
+    """Décode la photo orientée selon l'EXIF, à w × h (taille orientée) au plus. JPEG et WebP se décodent
+    directement réduits (peu de mémoire) ; les autres formats en entier puis réduits, dans BUDGET_DECODAGE_MO."""
+    if probleme_photo(path):
+        return QImage()
+    if QImageReader.allocationLimit() < BUDGET_DECODAGE_MO:
+        QImageReader.setAllocationLimit(BUDGET_DECODAGE_MO)      # Qt refuse en silence au-delà de 256 Mo
+    r = QImageReader(path)
+    r.setAutoTransform(True)
+    s = r.size()
+    vectoriel = _suffixe(path) in VECTORIELS
+    ow, oh = (s.height(), s.width()) if _quart_de_tour(r) else (s.width(), s.height())
+    w, h = min(max(1, w), COTE_MAX), min(max(1, h), COTE_MAX)
+    f = min(w / ow, h / oh)
+    if not vectoriel:
+        f = min(f, 1.0)
+    f = min(f, math.sqrt(PIXELS_MAX / (ow * oh)))
+    if abs(f - 1.0) > 1e-6:
+        # la taille demandée au lecteur est celle du fichier, avant le quart de tour de l'EXIF
+        tw, th = max(1, round(s.width() * f)), max(1, round(s.height() * f))
+        r.setScaledSize(QSize(tw, th))
+    return r.read()
 
 
 class PdfFile:
@@ -102,6 +192,24 @@ class PdfProvider(QQuickImageProvider):
         return img
 
 
+class PhotoProvider(QQuickImageProvider):
+    """image://photo/<n° de document>/<largeur>x<hauteur> : la photo réduite à cette taille au plus.
+    Appelé dans un fil de fond par Qt Quick (Image.asynchronous) : l'interface ne fige pas pendant le décodage."""
+
+    def __init__(self, viewer):
+        super().__init__(QQuickImageProvider.Image)
+        self.viewer = viewer
+
+    def requestImage(self, ident, size, requested):
+        try:
+            doc, taille = ident.split("?")[0].split("/")[:2]
+            w, h = (int(x) for x in taille.split("x"))
+            path = self.viewer.chemin_du_document(int(doc))
+        except (ValueError, AttributeError):
+            return QImage()
+        return charger_photo(path, w, h) if path else QImage()
+
+
 class Viewer(QObject):
     changed = Signal()
     messageChanged = Signal()
@@ -113,6 +221,8 @@ class Viewer(QObject):
         self._rotation = 0
         self._message = ""
         self._doc_id = 0
+        self._documents: dict[int, str] = {}       # n° de document → chemin (lu par le fil de décodage)
+        self._taille = (0, 0)                      # taille orientée de la photo
         self.pdf: PdfFile | None = None
         if path:
             self.load(path)
@@ -139,12 +249,39 @@ class Viewer(QObject):
         self._siblings = sorted((str(x) for x in p.parent.iterdir() if x.is_file() and self.kind_of(str(x))),
                                 key=lambda s: Path(s).name.casefold())
         self.pdf = None
+        self._taille = (0, 0)
         if self.kind == "pdf":
             self.pdf = PdfFile(self._path)
             if not self.pdf.ok:
                 self.say("Ce PDF ne peut pas être affiché (protégé ou abîmé)")
+        else:
+            probleme = probleme_photo(self._path)
+            if probleme:
+                self.say(probleme)
+            else:
+                self._taille = taille_orientee(self._path)
         self._doc_id += 1
+        self._documents[self._doc_id] = self._path
+        for vieux in [d for d in self._documents if d <= self._doc_id - 8]:
+            del self._documents[vieux]
         self.changed.emit()
+
+    def chemin_du_document(self, doc_id: int) -> str:
+        return self._documents.get(doc_id, "")
+
+    @Slot(float, float, result=str)
+    def sourcePhoto(self, cote, zoom):
+        """Adresse de la photo décodée pour un écran dont le grand côté fait « cote » pixels physiques, au zoom
+        donné ("" si rien à montrer). Même adresse = même image : Qt Quick ne la décode pas deux fois."""
+        if self.kind != "image" or not self._taille[0]:
+            return ""
+        w, h = taille_cible(*self._taille, cote, zoom, _suffixe(self._path) in VECTORIELS)
+        return f"image://photo/{self._doc_id}/{w}x{h}"
+
+    @Slot()
+    def photoIllisible(self):
+        """Le décodage a échoué alors que l'en-tête semblait bon (fichier tronqué) : on le dit."""
+        self.say(probleme_photo(self._path) or "Image illisible (fichier abîmé ou incomplet)")
 
     # ------------------------------------------------------------------ propriétés
     @Property(str, notify=changed)
@@ -183,6 +320,14 @@ class Viewer(QObject):
     def pageCount(self):
         return len(self.pdf.sizes) if self.pdf else 0
 
+    @Property(int, notify=changed)
+    def photoWidth(self):
+        return self._taille[0]
+
+    @Property(int, notify=changed)
+    def photoHeight(self):
+        return self._taille[1]
+
     @Property("QVariantList", notify=changed)
     def pageRatios(self):
         return [h / w for w, h in self.pdf.sizes] if self.pdf else []
@@ -193,9 +338,8 @@ class Viewer(QObject):
             return ""
         size = human_size(os.path.getsize(self._path))
         if self.kind == "image":
-            r = QImageReader(self._path)
-            s = r.size()
-            return f"{s.width()} × {s.height()} px · {size}" if s.isValid() else size
+            w, h = taille_orientee(self._path)             # photo de téléphone en portrait : 3000 × 4000
+            return f"{w} × {h} px · {size}" if w else size
         return f"{self.pageCount} page{'s' if self.pageCount > 1 else ''} · {size}"
 
     @Property(str, notify=messageChanged)
@@ -261,6 +405,20 @@ def _smoky_ui():
     return capture
 
 
+def moteur(viewer: Viewer) -> QQmlApplicationEngine:
+    """Charge la fenêtre QML avec ses deux sources d'images (pages de PDF, photos) ; sert aussi aux tests."""
+    engine = QQmlApplicationEngine()
+    for _d in (os.environ.get("SMOKY_QML_DIR"), "/usr/lib/smoky-ui/qml", str(HERE.parents[1] / "smoky-ui/qml")):
+        if _d and Path(_d, "Smoky/qmldir").exists():
+            engine.addImportPath(_d)
+            break
+    engine.addImageProvider("pdf", PdfProvider(viewer))
+    engine.addImageProvider("photo", PhotoProvider(viewer))
+    engine.rootContext().setContextProperty("viewer", viewer)
+    engine.load(QUrl.fromLocalFile(str(HERE / "main.qml")))
+    return engine
+
+
 def main():
     app = QGuiApplication(sys.argv)
     for _f in sorted(Path(os.environ.get("SMOKY_FONTS_DIR", "/usr/share/fonts/smoky")).glob("*.ttf")):
@@ -276,14 +434,7 @@ def main():
     app.setWindowIcon(QIcon.fromTheme("smoky-visionneuse"))
     args = [a for a in sys.argv[1:] if not a.startswith("-")]
     viewer = Viewer(args[0] if args else None)
-    engine = QQmlApplicationEngine()
-    for _d in (os.environ.get("SMOKY_QML_DIR"), "/usr/lib/smoky-ui/qml", str(HERE.parents[1] / "smoky-ui/qml")):
-        if _d and Path(_d, "Smoky/qmldir").exists():
-            engine.addImportPath(_d)
-            break
-    engine.addImageProvider("pdf", PdfProvider(viewer))
-    engine.rootContext().setContextProperty("viewer", viewer)
-    engine.load(QUrl.fromLocalFile(str(HERE / "main.qml")))
+    engine = moteur(viewer)
     if not engine.rootObjects():
         return 1
     shot = os.environ.get("SMOKY_VISIONNEUSE_SCREENSHOT")
