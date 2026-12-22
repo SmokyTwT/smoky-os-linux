@@ -276,10 +276,11 @@ def _remettre(d: Path, ops):
 def _nouveau_dossier() -> Path:
     base = dossier_avant()
     base.mkdir(mode=0o700, parents=True, exist_ok=True)
-    nom = datetime.now().strftime("%Y-%m-%d-%H%M%S")
+    # le nom donne l'ordre : jamais avant la dernière, même si l'horloge a reculé
+    nom = max([datetime.now().strftime("%Y-%m-%d-%H%M%S"), *(p.name[:17] for p in base.iterdir())])
     n = 1
     while True:
-        d = base / f"{nom}-{n:02d}"
+        d = base / f"{nom}-{n:04d}"
         try:
             d.mkdir(mode=0o700)
             return d

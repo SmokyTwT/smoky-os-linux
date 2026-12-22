@@ -379,6 +379,24 @@ class Restaurer(Bac):
         self.assertEqual(self.photo(), avant)
         self.assertIsNone(restauration.interrompue())
 
+    def test_horloge_qui_recule(self):
+        """Horloge en avance d'un an pendant trois restaurations, puis remise à l'heure : la dernière mise de côté reste la
+        dernière (elle était effacée aussitôt, et « annuler » défaisait une restauration plus ancienne)."""
+        f = self.home / ".local/share/smoky-budget/budget.json"
+
+        class Avance(datetime):
+            @classmethod
+            def now(cls, tz=None):
+                return datetime.now(tz) + timedelta(days=365)
+        with mock.patch.object(restauration, "datetime", Avance):
+            for i in range(3):
+                f.write_text(f'{{"v": {i}}}')
+                restauration.restaurer(self.a)
+        f.write_text('{"v": "précieux"}')
+        restauration.restaurer(self.a)
+        restauration.annuler()
+        self.assertEqual(f.read_text(), '{"v": "précieux"}')
+
     def test_archive_abimee(self):
         """Tronquée ou modifiée n'importe où : refusée, ou (octet sans effet) contenu exactement identique."""
         self.modifier()
