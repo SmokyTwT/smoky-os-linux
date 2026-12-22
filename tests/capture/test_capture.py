@@ -19,6 +19,11 @@ from PySide6.QtWidgets import QApplication  # noqa: E402
 from PySide6.QtQml import QQmlApplicationEngine  # noqa: E402
 
 app = QApplication.instance() or QApplication([])
+from PySide6.QtGui import QFontDatabase  # noqa: E402
+# Inter et Unbounded du dépôt, sinon celles de l'image : avec DejaVu seule (CI), plus large, un montant ne tenait plus
+_polices = ROOT / "system/usr/share/fonts/smoky"
+for _f in Path(os.environ.get("SMOKY_FONTS_DIR") or (_polices if _polices.is_dir() else "/usr/share/fonts/smoky")).glob("*.ttf"):
+    QFontDatabase.addApplicationFont(str(_f))
 
 
 # le module QML Smoky (Glass, StatTile, ChromeText…) à côté du détecteur, dans le dépôt comme dans l'image
