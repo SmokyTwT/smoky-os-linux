@@ -7,7 +7,7 @@ import sys
 from datetime import date, datetime, timedelta
 from pathlib import Path
 
-from PySide6.QtCore import QFileSystemWatcher, Property, QObject, QTimer, QUrl, Signal, Slot
+from PySide6.QtCore import QFileSystemWatcher, QMetaObject, Property, QObject, QTimer, QUrl, Signal, Slot
 from PySide6.QtGui import QGuiApplication, QIcon
 from PySide6.QtQml import QQmlApplicationEngine
 
@@ -104,15 +104,41 @@ class Backend(QObject):
 
     @Property("QVariantList", notify=changed)
     def events(self):
+        """Séances de la semaine, avec leur couloir : des cours qui se chevauchent sont posés côte à côte
+        (« lane » parmi « lanes ») et chacun connaît les autres (« others ») pour sa fiche."""
+        places = m.disposer(self._occ())
         out = []
-        for b, e, s in self._occ():
+        for p in places:
+            b, e, s = p.debut, p.fin, p.seance
             out.append({
                 "id": s.id, "title": s.title, "kind": s.kind, "color": m.KIND_COLORS.get(s.kind, m.KIND_COLORS["Autre"]),
                 "day": b.weekday(), "date": b.date().isoformat(),
                 "start": b.hour * 60 + b.minute, "end": max(e.hour * 60 + e.minute, b.hour * 60 + b.minute + 15),
                 "time": f"{b:%H:%M} – {e:%H:%M}", "room": s.room, "teacher": s.teacher,
                 "recurring": bool(s.weekly_until), "imported": s.source != "manuel", "notes": s.notes,
+                "lane": p.couloir, "lanes": p.couloirs, "conflict": bool(p.voisins),
             })
+        for p, ev in zip(places, out):
+            ev["others"] = [{"id": out[i]["id"], "date": out[i]["date"], "title": out[i]["title"],
+                             "time": out[i]["time"], "lane": out[i]["lane"]} for i in p.voisins]
+        return out
+
+    @Property("QVariantList", notify=changed)
+    def conflicts(self):
+        """Cours qui se chevauchent dans les 14 prochains jours (pas encore finis), pour l'encart d'alerte."""
+        n = m.now()
+        out = []
+        for g in self.p.conflits(n.date(), n.date() + timedelta(days=13)):
+            debut, fin = min(p.debut for p in g), max(p.fin for p in g)
+            if fin <= n:
+                continue
+            titres = []
+            for p in g:
+                if p.seance.title not in titres:
+                    titres.append(p.seance.title)
+            out.append({"date": debut.date().isoformat(), "count": len(g), "titles": titres,
+                        "when": f"{JOURS[debut.weekday()].lower()}. {debut.day} {MOIS[debut.month - 1]}"
+                                f" · {debut:%H:%M} – {fin:%H:%M}"})
         return out
 
     @Property("QVariantList", notify=changed)
@@ -237,6 +263,13 @@ class Backend(QObject):
         self._day = i
         self.changed.emit()
 
+    @Slot(str)
+    def goTo(self, day_iso):
+        """Ouvre la vue Jour à une date (encart des chevauchements : les cours y sont tous côte à côte)."""
+        d = date.fromisoformat(day_iso)
+        self._week, self._day, self._view = m.week_start(d), d.weekday(), "jour"
+        self.changed.emit()
+
     # ------------------------------------------------------------ modifications
     def _commit(self, msg=""):
         try:
@@ -268,15 +301,28 @@ class Backend(QObject):
                       weekly_until=(day + timedelta(weeks=weeks)).isoformat() if weeks > 0 else "")
         s = self.p.get(d.get("id") or "")
         if s is None:
-            self.p.add_session(**fields)
-            self._commit(f"« {title} » ajouté")
+            s = self.p.add_session(**fields)
+            msg = f"« {title} » ajouté"
         else:
             if s.weekly_until and not fields["weekly_until"]:
                 fields["weekly_until"] = ""
             for k, v in fields.items():
                 setattr(s, k, v)
-            self._commit(f"« {title} » modifié")
+            msg = f"« {title} » modifié"
+        self._commit(msg + self._avertir_chevauchement(s))
         return True
+
+    def _avertir_chevauchement(self, s) -> str:
+        """Fin du message quand le cours enregistré tombe en même temps qu'un autre (enregistré quand même :
+        deux groupes de TD, une option… c'est parfois voulu)."""
+        autres = self.p.chevauchements(s)
+        if not autres:
+            return ""
+        jour, autre = autres[0]
+        quand = f"{JOURS[jour.weekday()].lower()}. {jour.day} {MOIS[jour.month - 1]}"
+        if len(autres) == 1:
+            return f" · en même temps que « {autre.title} » ({quand})"
+        return f" · en même temps que {len(autres)} cours (dès le {quand})"
 
     @Slot(str, str, bool)
     def deleteSession(self, sid, day, only_this):
@@ -468,14 +514,30 @@ def main():
         capture_ui.tailles(engine.rootObjects()[0], "PLANNER")
         if os.environ.get("SMOKY_PLANNER_PANEL"):
             engine.rootObjects()[0].setProperty("panelOpen", True)
+        if os.environ.get("SMOKY_PLANNER_VUE"):            # vue Jour d'une date (AAAA-MM-JJ)
+            backend.goTo(os.environ["SMOKY_PLANNER_VUE"])
+        if os.environ.get("SMOKY_PLANNER_FICHE"):          # fiche du premier cours qui en chevauche d'autres
+            QTimer.singleShot(300, lambda: QMetaObject.invokeMethod(engine.rootObjects()[0], "ficheConflit"))
 
         def capture():
             try:
                 root = engine.rootObjects()[0]
-                for nom in ("boutonDevoirs", "panneauDroite", "coinMois"):     # état du volet, pour les tests
+                for nom in ("boutonDevoirs", "panneauDroite", "coinMois", "conflits"):   # état du volet, pour les tests
                     o = root.findChild(QQuickItem, nom)
                     if o is not None:
                         print(f"objet : {nom} visible={o.isVisible()} largeur={round(o.width())}", file=sys.stderr)
+                # Cours de la grille (arbre visuel : findChild ne voit pas les éléments d'un Repeater)
+                pile = [capture_ui.fenetre(root).contentItem()]
+                while pile:
+                    it = pile.pop()
+                    pile.extend(it.childItems())
+                    nom = it.objectName()
+                    if nom == "seance":
+                        ev = it.property("modelData")
+                        print(f"seance : {ev['date']} {ev['time']} x={it.x():.0f} largeur={it.width():.0f} "
+                              f"visible={it.isVisible()} caches={it.property('caches')} | {ev['title']}", file=sys.stderr)
+                    elif nom == "autreCours" and it.isVisible():
+                        print(f"fiche : {it.property('modelData')['title']}", file=sys.stderr)
                 capture_ui.capturer(root, shot)        # défauts (tronqué, déborde, hors cadre, cible < 44) puis image
             finally:
                 app.quit()

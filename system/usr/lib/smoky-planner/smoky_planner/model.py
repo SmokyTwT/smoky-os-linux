@@ -225,6 +225,88 @@ class Planner:
     def new_source(self, name, url="") -> IcsSource:
         return IcsSource(uuid.uuid4().hex[:8], name, url)
 
+    # -- chevauchements (calculés à la volée : rien n'est ajouté au fichier)
+    def conflits(self, day_from: date, day_to: date):
+        """Groupes de séances qui se chevauchent le même jour (au moins deux), dans l'ordre du temps."""
+        places = disposer(self.occurrences(day_from, day_to))
+        groupes = {}
+        for p in places:
+            groupes.setdefault(p.groupe, []).append(p)
+        return [g for _, g in sorted(groupes.items()) if len(g) > 1]
+
+    def chevauchements(self, session: Session):
+        """Autres séances qui tombent en même temps qu'une occurrence de `session` :
+        [(date du chevauchement, autre séance)], une seule fois par autre séance, la première date."""
+        occ = session.occurrences(session.start_dt.date(),
+                                  date.fromisoformat(session.weekly_until) if session.weekly_until else session.start_dt.date())
+        if not occ:
+            return []
+        autres = {}
+        for b, e, s in self.occurrences(occ[0][0].date(), occ[-1][0].date()):
+            if s is session or s.id in autres:
+                continue
+            fin = max(e, b + DUREE_MINI)
+            for b2, e2 in occ:
+                if b < max(e2, b2 + DUREE_MINI) and b2 < fin:
+                    autres[s.id] = (b.date(), s)
+                    break
+        return sorted(autres.values(), key=lambda t: (t[0], t[1].title))
+
+
+# Une séance plus courte s'affiche sur 15 min dans la grille : on la compte de même pour les chevauchements.
+DUREE_MINI = timedelta(minutes=15)
+
+
+@dataclass
+class Place:
+    """Place d'une séance dans la grille : couloir (colonne) parmi `couloirs` dans son groupe de chevauchement."""
+    debut: datetime
+    fin: datetime
+    seance: Session
+    couloir: int = 0
+    couloirs: int = 1
+    groupe: int = 0                                  # numéro du groupe (séances liées par un chevauchement)
+    voisins: list = field(default_factory=list)      # indices (dans la liste rendue) des séances qui la chevauchent
+
+
+def disposer(occs):
+    """Range côte à côte les séances qui se chevauchent : avant, la dernière recouvrait les autres dans la grille.
+
+    occs : [(début, fin, séance)] (plusieurs jours possibles). Renvoie une Place par séance, dans le même ordre.
+    Dans un groupe, chaque séance prend le premier couloir libre à son début ; toutes les séances du groupe
+    partagent le même nombre de couloirs (même largeur). Une séance qui finit quand l'autre commence ne la
+    chevauche pas."""
+    places = [Place(b, max(e, b + DUREE_MINI), s) for b, e, s in occs]
+    ordre = sorted(range(len(places)), key=lambda i: (places[i].debut, datetime.max - places[i].fin, places[i].seance.title))
+    groupe, fin_groupe, jour, membres, fins = -1, None, None, [], []
+
+    def clore():
+        for i in membres:
+            places[i].couloirs = len(fins)
+
+    for i in ordre:
+        p = places[i]
+        if fin_groupe is None or p.debut.date() != jour or p.debut >= fin_groupe:
+            clore()
+            groupe, fin_groupe, jour, membres, fins = groupe + 1, p.fin, p.debut.date(), [], []
+        libre = next((k for k, f in enumerate(fins) if f <= p.debut), None)
+        if libre is None:
+            libre = len(fins)
+            fins.append(p.fin)
+        else:
+            fins[libre] = p.fin
+        p.couloir, p.groupe = libre, groupe
+        fin_groupe = max(fin_groupe, p.fin)
+        membres.append(i)
+    clore()
+    for a in range(len(places)):
+        for b in range(a + 1, len(places)):
+            pa, pb = places[a], places[b]
+            if pa.groupe == pb.groupe and pa.debut < pb.fin and pb.debut < pa.fin:
+                pa.voisins.append(b)
+                pb.voisins.append(a)
+    return places
+
 
 def week_start(d: date) -> date:
     return d - timedelta(days=d.weekday())

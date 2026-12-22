@@ -48,19 +48,43 @@ def semaine_chargee(d):
         os.environ.pop("SMOKY_PLANNER_NOW", None)
 
 
+def semaine_en_conflit(d):
+    """Mercredi : trois cours en même temps (deux groupes de TD importés + un TP ajouté) ; jeudi : un TD et des
+    révisions qui se chevauchent ; lundi : deux cours qui se touchent sans se chevaucher."""
+    from smoky_planner import model as m
+    os.environ["SMOKY_PLANNER_NOW"] = "2026-12-15T10:00"
+    try:
+        p = m.Planner(Path(d) / "planner.json")
+        for titre, debut, fin, salle, prof in (
+                ("CM Analyse numérique et optimisation", "14T08:00", "14T10:00", "Amphithéâtre Marie Curie", "Mme Dupont"),
+                ("TD Algèbre linéaire", "14T10:00", "14T12:00", "C204", "M. Nguyen"),
+                ("TD Anglais scientifique", "16T09:45", "16T11:15", "D110", "Mrs Thompson"),
+                ("CM Réseaux et télécommunications", "16T10:00", "16T12:00", "Amphithéâtre Pierre-Gilles de Gennes", "M. Petit"),
+                ("TP Électronique numérique", "16T10:30", "16T12:30", "Laboratoire E-142", "M. Martin"),
+                ("TD Physique quantique", "17T08:00", "17T10:00", "B201", "Mme Roux"),
+                ("Révisions", "17T09:00", "17T10:00", "", "")):
+            p.add_session(title=titre, start="2026-12-" + debut, end="2026-12-" + fin, room=salle, teacher=prof)
+        p.add_homework("Rendre le compte rendu du TP d'électronique numérique", "TP Électronique numérique", "2026-12-17")
+        p.save()
+    finally:
+        os.environ.pop("SMOKY_PLANNER_NOW", None)
+
+
 class Ergonomie(unittest.TestCase):
-    def ouvrir(self, largeur, police, volet=False):
+    def ouvrir(self, largeur, police, volet=False, donnees=semaine_chargee, sortie=False, **extra):
         d = tempfile.mkdtemp()
-        semaine_chargee(d)
+        donnees(d)
         shot = Path(d) / "p.png"
         env = dict(os.environ, QT_QPA_PLATFORM="offscreen", SMOKY_MULTI_INSTANCE="1", SMOKY_PLANNER_DIR=d,
                    SMOKY_PLANNER_NO_SYNC="1", SMOKY_PLANNER_SCREENSHOT=str(shot), PYTHONPATH=LIB, HOME=d,
                    SMOKY_PLANNER_NOW="2026-12-15T10:00", SMOKY_PLANNER_WIDTH=str(largeur), SMOKY_POLICE=police, **FONTS)
+        env.update(extra)
         if volet:
             env["SMOKY_PLANNER_PANEL"] = "1"
         r = subprocess.run([sys.executable, "-m", "smoky_planner.app"], env=env, capture_output=True, text=True, timeout=90)
         self.assertTrue(shot.is_file(), r.stderr[-1500:])
-        return [l for l in r.stderr.splitlines() if l.startswith(DEFAUTS)]
+        defauts = [l for l in r.stderr.splitlines() if l.startswith(DEFAUTS)]
+        return (defauts, r.stderr) if sortie else defauts
 
     def test_semaine_chargee_sans_defaut(self):
         for largeur in (MINI, 770, 960, 1180):
@@ -68,6 +92,77 @@ class Ergonomie(unittest.TestCase):
                 for volet in (False, True):
                     with self.subTest(largeur=largeur, police=police, volet=volet):
                         self.assertEqual(self.ouvrir(largeur, police, volet), [])
+
+    # ------------------------------------------------------------ cours en même temps (v1.12)
+    @staticmethod
+    def seances(stderr):
+        """Lignes « seance : » du mode capture : [(date, début, fin, x, largeur, visible, caches, titre)]."""
+        out = []
+        for l in stderr.splitlines():
+            m = re.match(r"seance : (\S+) (\d\d:\d\d) – (\d\d:\d\d) x=(-?\d+) largeur=(\d+) visible=(\w+) "
+                         r"caches=(\d+) \| (.+)", l)
+            if m:
+                out.append((m[1], m[2], m[3], int(m[4]), int(m[5]), m[6] == "True", int(m[7]), m[8]))
+        return out
+
+    def verifier_couloirs(self, seances, semaine=True):
+        """Deux cours visibles qui se chevauchent ne se recouvrent jamais ; chaque cours visible fait au moins
+        44 px de large ; en vue Semaine, chaque cours caché est annoncé par un « +N » sur un cours visible du
+        même jour (en vue Jour, les autres jours sont cachés : normal)."""
+        vus = [s for s in seances if s[5]]
+        for a in vus:
+            self.assertGreaterEqual(a[4], 44, a)
+            for b in vus:
+                if a is not b and a[0] == b[0] and a[1] < b[2] and b[1] < a[2]:
+                    self.assertTrue(a[3] + a[4] <= b[3] or b[3] + b[4] <= a[3], (a, b))
+        if not semaine:
+            return
+        semaine = [s for s in seances if "2026-12-14" <= s[0] <= "2026-12-20"]
+        for jour in {s[0] for s in semaine}:
+            caches = [s for s in semaine if s[0] == jour and not s[5]]
+            annonces = sum(s[6] for s in semaine if s[0] == jour and s[5])
+            self.assertGreaterEqual(annonces, len(caches), jour)
+
+    def test_cours_en_meme_temps_cote_a_cote(self):
+        for largeur in (MINI, 770, 1180):
+            for police in ("maquette", "classique"):
+                with self.subTest(largeur=largeur, police=police):
+                    defauts, err = self.ouvrir(largeur, police, donnees=semaine_en_conflit, sortie=True)
+                    self.assertEqual(defauts, [])
+                    seances = self.seances(err)
+                    self.assertEqual(len(seances), 7, err[-1500:])
+                    self.verifier_couloirs(seances)
+                    # les deux cours de jeudi tiennent côte à côte à toutes les largeurs
+                    self.assertTrue(all(s[5] for s in seances if s[0] == "2026-12-17"))
+                    # lundi : 8 h – 10 h puis 10 h – 12 h, pas de chevauchement → pleine largeur, pas de pastille
+                    lundi = [s for s in seances if s[0] == "2026-12-14"]
+                    self.assertEqual(lundi[0][4], lundi[1][4])
+                    self.assertGreater(lundi[0][4], 100)
+                    if largeur >= 980:
+                        self.assertIn("objet : conflits visible=True", err)
+
+    def test_volet_et_fiche_des_cours_en_meme_temps(self):
+        for police in ("maquette", "classique"):
+            with self.subTest(police=police, etat="volet"):
+                defauts, err = self.ouvrir(770, police, volet=True, donnees=semaine_en_conflit, sortie=True)
+                self.assertEqual(defauts, [])
+                self.assertIn("objet : conflits visible=True", err)
+            with self.subTest(police=police, etat="fiche"):
+                defauts, err = self.ouvrir(MINI, police, donnees=semaine_en_conflit, sortie=True,
+                                           SMOKY_PLANNER_FICHE="1")
+                self.assertEqual(defauts, [])
+                fiche = sorted(l[len("fiche : "):] for l in err.splitlines() if l.startswith("fiche : "))
+                self.assertEqual(fiche, ["CM Réseaux et télécommunications", "TP Électronique numérique"])
+
+    def test_vue_jour_montre_tous_les_cours_en_meme_temps(self):
+        defauts, err = self.ouvrir(MINI, "maquette", donnees=semaine_en_conflit, sortie=True,
+                                   SMOKY_PLANNER_VUE="2026-12-16")
+        self.assertEqual(defauts, [])
+        mercredi = [s for s in self.seances(err) if s[0] == "2026-12-16"]
+        self.assertEqual(len(mercredi), 3)
+        self.assertTrue(all(s[5] for s in mercredi))        # la vue Jour a la place pour les trois
+        self.assertEqual(sum(s[6] for s in mercredi), 0)
+        self.verifier_couloirs(self.seances(err), semaine=False)
 
     def test_largeur_minimale_tient_dans_le_demi_ecran(self):
         self.assertLessEqual(MINI, 768)          # demi-écran du Z13 à 125 %

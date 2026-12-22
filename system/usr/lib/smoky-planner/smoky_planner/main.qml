@@ -167,37 +167,61 @@ ApplicationWindow {
                         editor.openNew(dayIdx, Math.min(mins, 22 * 60))
                     }
                 }
-                // Cours
+                // Cours. Des cours qui se chevauchent sont posés côte à côte (couloirs, v1.12) : avant, le dernier
+                // recouvrait les autres. Chaque couloir garde au moins 60 px (cible ≥ 44 px, quelques lettres lisibles) ;
+                // s'il n'y a pas la place (semaine étroite), les derniers couloirs passent dans la fiche du cours et
+                // « +N » le signale. La vue Jour a toujours la place.
                 Repeater {
                     model: planner.events
                     delegate: Rectangle {
                         id: ev
+                        objectName: "seance"
                         required property var modelData
                         readonly property int col: planner.view === "jour" ? (modelData.day === planner.dayIndex ? 0 : -1) : modelData.day
-                        visible: col >= 0 && col < grid.parent.shownDays.length
-                        x: 56 + col * grid.colW + 4
+                        readonly property int place: Math.max(1, Math.floor((grid.colW - 4) / 64))
+                        readonly property int couloirs: Math.min(modelData.lanes, place)
+                        readonly property real pas: (grid.colW - 4) / couloirs
+                        readonly property int caches: modelData.lane === couloirs - 1
+                                                      ? modelData.others.filter(o => o.lane >= couloirs).length : 0
+                        readonly property bool serre: width < 96
+                        visible: col >= 0 && col < grid.parent.shownDays.length && modelData.lane < couloirs
+                        x: 56 + col * grid.colW + 4 + modelData.lane * pas
                         y: (modelData.start / 60 - grid.firstHour) * win.hourH + 2
-                        width: grid.colW - 8
+                        width: pas - 4
                         height: Math.max(26, (modelData.end - modelData.start) / 60 * win.hourH - 4)
                         radius: Theme.radiusMd
                         color: Qt.rgba(Qt.color(modelData.color).r, Qt.color(modelData.color).g, Qt.color(modelData.color).b, 0.14)
                         border.color: Qt.rgba(Qt.color(modelData.color).r, Qt.color(modelData.color).g, Qt.color(modelData.color).b, 0.65)
                         border.width: 1
-                        Rectangle { width: 4; height: parent.height - 16; radius: 2; x: 6; anchors.verticalCenter: parent.verticalCenter; color: modelData.color }
+                        Accessible.role: Accessible.Button
+                        Accessible.name: modelData.title + (modelData.conflict ? ", en même temps qu'un autre cours" : "")
+                        Rectangle { visible: !ev.serre; width: 4; height: parent.height - 16; radius: 2; x: 6; anchors.verticalCenter: parent.verticalCenter; color: modelData.color }
+                        // Pastille braise : ce cours en chevauche un autre (la fiche dit lequel)
+                        Rectangle {
+                            visible: ev.modelData.conflict
+                            width: 8; height: 8; radius: 4; color: Theme.ember
+                            x: parent.width - (ev.serre ? 11 : 14); y: 8
+                        }
                         Column {
-                            x: 16; y: 6; width: parent.width - 22
+                            x: ev.serre ? 6 : 16; y: 6
+                            width: parent.width - x - (ev.modelData.conflict ? (ev.serre ? 13 : 18) : 6)
                             spacing: 2
                             clip: true
                             // Intitulé, salle, enseignant : textes de l'emploi du temps (importé ou saisi), ils peuvent
-                            // s'élider (« libelleLibre ») ; l'horaire, jamais (v0.97 : « 09:45 – 11:15 · D1… »).
+                            // s'élider (« libelleLibre ») ; l'horaire, jamais (v0.97 : « 09:45 – 11:15 · D1… ») : s'il ne
+                            // tient pas dans un couloir étroit, il n'est pas affiché (il est dans la fiche).
                             Text {
                                 objectName: "libelleLibre"
                                 width: parent.width; text: ev.modelData.title; color: win.ink
-                                font.pixelSize: 13; font.weight: Font.DemiBold; elide: Text.ElideRight
-                                maximumLineCount: ev.height > 70 ? 2 : 1; wrapMode: Text.WordWrap
+                                font.pixelSize: ev.serre ? 12 : 13; font.weight: Font.DemiBold; elide: Text.ElideRight
+                                // couloir étroit : le titre descend sur toute la hauteur du cours, coupé entre les mots
+                                // si possible
+                                maximumLineCount: ev.serre ? Math.max(1, Math.floor((ev.height - 12) / 16))
+                                                           : (ev.height > 70 ? 2 : 1)
+                                wrapMode: ev.serre ? Text.Wrap : Text.WordWrap
                             }
                             Row {
-                                width: parent.width; visible: ev.height > 44
+                                width: parent.width; visible: ev.height > 44 && !ev.serre && horaire.implicitWidth <= width
                                 Text { id: horaire; text: ev.modelData.time; color: win.dim; font.pixelSize: 12 }
                                 Text {
                                     objectName: "libelleLibre"
@@ -207,9 +231,18 @@ ApplicationWindow {
                             }
                             Text {
                                 objectName: "libelleLibre"
-                                width: parent.width; visible: ev.height > 84 && ev.modelData.teacher !== ""
+                                width: parent.width; visible: ev.height > 84 && !ev.serre && ev.modelData.teacher !== ""
                                 text: ev.modelData.teacher; color: win.dim; font.pixelSize: 12; elide: Text.ElideRight
                             }
+                        }
+                        // « +N » : cours en même temps qui n'ont pas de place dans cette colonne
+                        Rectangle {
+                            objectName: "coursCaches"
+                            visible: ev.caches > 0
+                            anchors { right: parent.right; bottom: parent.bottom; margins: 4 }
+                            width: plus.implicitWidth + 12; height: 20; radius: 10
+                            color: Theme.dangerFill; border.color: Theme.ember
+                            Text { id: plus; anchors.centerIn: parent; text: "+" + ev.caches; color: Theme.emberSoft; font.pixelSize: 12; font.weight: Font.DemiBold }
                         }
                         TapHandler { onTapped: details.show(ev.modelData) }
                     }
@@ -265,6 +298,48 @@ ApplicationWindow {
                                text: (planner.nextExam.when || "") + (planner.nextExam.room ? " · " + planner.nextExam.room : "") }
                     }
                 }
+            }
+
+            // Cours en même temps dans les 14 prochains jours : un toucher ouvre ce jour, cours côte à côte (v1.12)
+            Glass {
+                id: carteConflits
+                objectName: "conflits"
+                readonly property var premier: planner.conflicts.length > 0 ? planner.conflicts[0] : ({})
+                visible: planner.conflicts.length > 0
+                Layout.fillWidth: true
+                implicitHeight: conflitCol.implicitHeight + 32
+                border.color: Theme.alpha(Theme.ember, 0.5)
+                Accessible.role: Accessible.Button
+                Accessible.name: "Voir les cours en même temps"
+                ColumnLayout {
+                    id: conflitCol
+                    x: 18; y: 16; width: parent.width - 36
+                    spacing: 4
+                    RowLayout {
+                        Layout.fillWidth: true
+                        spacing: 8
+                        Rectangle { width: 8; height: 8; radius: 4; color: Theme.ember; Layout.alignment: Qt.AlignVCenter }
+                        Text {
+                            Layout.fillWidth: true; wrapMode: Text.WordWrap
+                            text: "EN MÊME TEMPS"; color: Theme.emberSoft; font.pixelSize: 12; font.family: Theme.display
+                            font.letterSpacing: 2; font.weight: Font.DemiBold
+                        }
+                    }
+                    Text { Layout.fillWidth: true; wrapMode: Text.WordWrap; text: carteConflits.premier.when || ""
+                           color: win.ink; font.pixelSize: 14; font.weight: Font.DemiBold; font.features: { "tnum": 1 } }
+                    Text {
+                        objectName: "libelleLibre"              // intitulés de l'emploi du temps : peuvent s'élider
+                        Layout.fillWidth: true; wrapMode: Text.WordWrap; maximumLineCount: 3; elide: Text.ElideRight
+                        text: (carteConflits.premier.titles || []).join(" · "); color: win.dim; font.pixelSize: 13
+                    }
+                    Text {
+                        visible: planner.conflicts.length > 1
+                        Layout.fillWidth: true; wrapMode: Text.WordWrap; color: win.dim; font.pixelSize: 12
+                        text: planner.conflicts.length === 2 ? "et 1 autre chevauchement dans les 14 jours"
+                              : "et " + (planner.conflicts.length - 1) + " autres chevauchements dans les 14 jours"
+                    }
+                }
+                TapHandler { onTapped: { win.panelOpen = false; planner.goTo(carteConflits.premier.date) } }
             }
 
             Glass {
@@ -385,6 +460,13 @@ ApplicationWindow {
         }
     }
 
+    // Mode capture des tests : fiche du premier cours qui en chevauche d'autres
+    function ficheConflit() {
+        const tous = planner.events
+        for (let i = 0; i < tous.length; i++)
+            if (tous[i].conflict) { details.show(tous[i]); return }
+    }
+
     // ---------------------------------------------------------------- message en bas (composant partagé, v1.03)
     Toast {
         id: toast; objectName: "toast"; text: planner.message
@@ -396,6 +478,12 @@ ApplicationWindow {
         id: details
         property var ev: ({})
         function show(e) { ev = e; open() }
+        // fiche d'un autre cours de la semaine affichée (liste « En même temps »)
+        function showKey(id, day) {
+            const tous = planner.events
+            for (let i = 0; i < tous.length; i++)
+                if (tous[i].id === id && tous[i].date === day) { ev = tous[i]; return }
+        }
         anchors.centerIn: Overlay.overlay
         width: Math.min(460, win.width - 40)
         modal: true
@@ -415,6 +503,39 @@ ApplicationWindow {
             Text { visible: !!details.ev.room; text: "Salle : " + (details.ev.room || ""); color: win.dim; font.pixelSize: 14 }
             Text { visible: !!details.ev.teacher; text: "Enseignant : " + (details.ev.teacher || ""); color: win.dim; font.pixelSize: 14 }
             Text { visible: details.ev.recurring === true; text: "Toutes les semaines"; color: win.dim; font.pixelSize: 13 }
+            // Cours en même temps : un toucher ouvre leur fiche (seul accès quand la semaine n'a pas la place)
+            Text {
+                visible: (details.ev.others || []).length > 0
+                Layout.topMargin: 6
+                text: "EN MÊME TEMPS"; color: Theme.emberSoft; font.pixelSize: 12; font.family: Theme.display
+                font.letterSpacing: 2; font.weight: Font.DemiBold
+            }
+            Repeater {
+                model: details.ev.others || []
+                delegate: Rectangle {
+                    objectName: "autreCours"
+                    required property var modelData
+                    Layout.fillWidth: true
+                    implicitHeight: Theme.touch
+                    radius: Theme.radiusSm
+                    color: Theme.raised
+                    border.color: Theme.alpha(Theme.ember, 0.5)
+                    Accessible.role: Accessible.Button
+                    Accessible.name: modelData.title
+                    RowLayout {
+                        anchors { fill: parent; leftMargin: 12; rightMargin: 12 }
+                        spacing: 10
+                        Text { text: modelData.time; color: win.dim; font.pixelSize: 13; font.features: { "tnum": 1 } }
+                        Text {
+                            objectName: "libelleLibre"
+                            Layout.fillWidth: true; elide: Text.ElideRight
+                            text: modelData.title; color: win.ink; font.pixelSize: 14
+                        }
+                        Text { text: "›"; color: win.dim; font.pixelSize: 18 }
+                    }
+                    TapHandler { onTapped: details.showKey(modelData.id, modelData.date) }
+                }
+            }
             RowLayout {
                 Layout.topMargin: 8
                 spacing: 8
