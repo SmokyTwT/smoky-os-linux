@@ -11,6 +11,7 @@ Règles :
 from __future__ import annotations
 
 import os
+import re
 import shutil
 from dataclasses import dataclass
 from datetime import datetime
@@ -161,27 +162,71 @@ def transfer(paths: list[str], dest: str, move: bool, progress=None) -> list[str
     return done
 
 
-def search(root: str, text: str, limit=300, show_hidden=False) -> list[Entry]:
-    """Recherche par nom (sans casse) dans le dossier et ses sous-dossiers."""
-    text = text.casefold().strip()
-    out = []
-    if not text:
-        return out
-    for cur, dirs, files in os.walk(root):
-        if not show_hidden:
-            dirs[:] = [d for d in dirs if not d.startswith(".")]
-        for n in dirs + files:
-            if (show_hidden or not n.startswith(".")) and text in n.casefold():
-                p = os.path.join(cur, n)
-                try:
-                    st = os.stat(p)
-                    out.append(Entry(n, p, os.path.isdir(p), 0 if os.path.isdir(p) else st.st_size,
-                                     st.st_mtime, n.startswith("."), os.path.islink(p)))
-                except OSError:
-                    continue
-                if len(out) >= limit:
-                    return out
+RECHERCHE_MAX = 500                                  # au-delà : « précise ta recherche »
+PSEUDO_FS = ("/proc", "/sys", "/dev")                # jamais parcourus (fichiers virtuels, sans fin)
+
+
+def points_de_montage(mountinfo="/proc/self/mountinfo") -> set[str]:
+    """Points de montage réels (pas les sous-volumes btrfs : ils n'y figurent pas). La recherche ne les traverse
+    pas : chercher dans l'Accueil ne descend ni dans une clé USB, ni dans le NAS, ni dans un autre système."""
+    out = set()
+    try:
+        with open(mountinfo, encoding="utf-8", errors="replace") as f:
+            for ligne in f:
+                champs = ligne.split()
+                if len(champs) > 4:          # 5e champ : point de montage, espaces en \040 (octal)
+                    out.add(re.sub(r"\\([0-7]{3})", lambda m: chr(int(m.group(1), 8)), champs[4]))
+    except OSError:
+        pass
     return out
+
+
+def search_iter(root: str, text: str, show_hidden=False, stop=None, montages=None):
+    """Recherche par nom (sans casse) dans `root` et ses sous-dossiers, les plus proches d'abord (en largeur).
+    Générateur interruptible : `stop()` est consulté à chaque entrée (nouvelle frappe, changement de dossier).
+    Ne suit pas les liens, ne traverse ni /proc, /sys, /dev, ni un autre point de montage que `root` lui-même."""
+    from collections import deque
+    text = text.casefold().strip()
+    if not text:
+        return
+    montages = points_de_montage() if montages is None else set(montages)
+    racine = os.path.realpath(root)
+    file = deque([racine])
+    while file:
+        if stop and stop():
+            return
+        cur = file.popleft()
+        try:
+            it = os.scandir(cur)
+        except OSError:                         # accès refusé, dossier disparu : on passe
+            continue
+        with it:
+            for e in it:
+                if stop and stop():
+                    return
+                n = e.name
+                if n.startswith(".") and not show_hidden:
+                    continue
+                try:
+                    dossier_reel = e.is_dir(follow_symlinks=False)
+                except OSError:
+                    dossier_reel = False
+                if text in n.casefold():
+                    try:
+                        st = e.stat(follow_symlinks=True)
+                        is_dir = e.is_dir()
+                        yield Entry(n, e.path, is_dir, 0 if is_dir else st.st_size, st.st_mtime,
+                                    n.startswith("."), e.is_symlink())
+                    except OSError:                 # lien cassé
+                        yield Entry(n, e.path, False, 0, 0.0, n.startswith("."), True)
+                if dossier_reel and e.path not in PSEUDO_FS and e.path not in montages:
+                    file.append(e.path)
+
+
+def search(root: str, text: str, limit=300, show_hidden=False, montages=None) -> list[Entry]:
+    """Recherche complète (bloquante), pour les scripts et les tests : l'appli utilise search_iter dans un fil."""
+    from itertools import islice
+    return list(islice(search_iter(root, text, show_hidden, montages=montages), limit))
 
 
 def trash_dir() -> Path:

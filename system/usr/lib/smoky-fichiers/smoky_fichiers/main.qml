@@ -68,6 +68,7 @@ ApplicationWindow {
     Shortcut { sequence: "Escape"; onActivated: { if (search.text !== "") { search.text = ""; files.search("") } else win.clearSel() } }
     Shortcut { sequence: "Ctrl+Shift+N"; onActivated: newDlg.open() }
     Shortcut { sequences: [StandardKey.Refresh]; onActivated: files.refresh() }
+    Shortcut { sequences: [StandardKey.Undo]; enabled: annuler.montre && !search.activeFocus; onActivated: annuler.annuler() }
 
     // ---------------------------------------------------------------- barre du haut
     // barre de titre de la charte « Chrome liquide sombre »
@@ -113,8 +114,10 @@ ApplicationWindow {
             id: search
             Layout.preferredWidth: win.narrow ? 160 : 240
             placeholderText: "Rechercher ici…"
-            onAccepted: files.search(text)
-            onTextChanged: if (text === "") files.search("")
+            // recherche pendant la frappe (fil de fond, jamais bloquante) : chaque frappe arrête la précédente
+            onAccepted: { frappe.stop(); files.search(text) }
+            onTextChanged: if (text === "") { frappe.stop(); files.search("") } else frappe.restart()
+            Timer { id: frappe; interval: 350; onTriggered: files.search(search.text) }
         }
         Chip { text: files.view === "grille" ? "Liste" : "Grille"; onClicked: files.setView(files.view === "grille" ? "liste" : "grille") }
         Chip {
@@ -145,14 +148,62 @@ ApplicationWindow {
         }
     }
 
-    // messages et opération en cours (copie, ouverture ou éjection d'un disque) : pilule flottante, qui reste
-    // affichée tant que l'opération dure ; plus de pied de 30 px (v1.02)
+    // messages et opération en cours (copie, ouverture ou éjection d'un disque, recherche) : pilule flottante, qui
+    // reste affichée tant que l'opération dure ; plus de pied de 30 px (v1.02)
     Toast {
         id: toast
         objectName: "toast"
-        text: files.busy ? files.busyText : files.message
-        garder: files.busy
+        text: files.busyText !== "" ? files.busyText : files.message
+        garder: files.busyText !== ""
         Connections { target: files; function onMessageChanged() { toast.montrer() } }
+    }
+
+    // « N éléments mis à la corbeille · Annuler » : même pilule de verre que Toast, avec un bouton (44 px), pendant
+    // 6 s. Annuler remet exactement ce qui vient d'être jeté (corbeille freedesktop, jamais d'écrasement).
+    // Disparaît au message suivant ou dès qu'une nouvelle sélection occupe le bas de la fenêtre.
+    Rectangle {
+        id: annuler
+        objectName: "annulerCorbeille"
+        property bool montre: false
+        function annuler() { montre = false; files.undoTrash() }
+        anchors.horizontalCenter: parent.horizontalCenter
+        anchors.bottom: parent.bottom
+        anchors.bottomMargin: Theme.space6
+        z: 101
+        // bouton à 8 px du bord, coins concentriques (puce 16 + 8 ≈ 22) : rien ne touche le liseré de la pilule
+        width: Math.min(rangAnnuler.implicitWidth + Theme.space5 + Theme.space2, parent.width - 2 * Theme.space6)
+        height: Theme.touch + 2 * Theme.space2
+        radius: Theme.radiusLg
+        color: Theme.hover
+        border.color: Theme.strokeStrong
+        opacity: montre && !win.selecting ? 1 : 0
+        visible: opacity > 0
+        Behavior on opacity { NumberAnimation { duration: Theme.base; easing.type: Easing.OutCubic } }
+        Accessible.role: Accessible.AlertMessage
+        Accessible.name: files.undoText
+        RowLayout {
+            id: rangAnnuler
+            anchors.verticalCenter: parent.verticalCenter
+            anchors.left: parent.left; anchors.leftMargin: Theme.space5
+            anchors.right: parent.right; anchors.rightMargin: Theme.space2
+            spacing: Theme.space3
+            Text {
+                Layout.fillWidth: true
+                text: files.undoText
+                color: Theme.ink; font.family: Theme.text; font.pixelSize: 13
+                elide: Text.ElideRight
+            }
+            Chip { text: "Annuler"; active: true; onClicked: annuler.annuler() }
+        }
+        Timer { id: minuteurAnnuler; interval: 6000; onTriggered: annuler.montre = false }
+        Connections {
+            target: files
+            function onTrashUndoChanged() {
+                annuler.montre = files.undoCount > 0
+                if (annuler.montre) minuteurAnnuler.restart()
+            }
+            function onMessageChanged() { annuler.montre = false }
+        }
     }
 
     // ---------------------------------------------------------------- contenu
@@ -389,7 +440,8 @@ ApplicationWindow {
                     Item { Layout.fillHeight: true }
                     Text {
                         Layout.alignment: Qt.AlignHCenter
-                        text: files.inTrash ? "La corbeille est vide" : (search.text !== "" ? "Aucun résultat" : "Ce dossier est vide")
+                        text: files.searching ? "Recherche en cours…"
+                              : files.inTrash ? "La corbeille est vide" : (search.text !== "" ? "Aucun résultat" : "Ce dossier est vide")
                         color: Theme.dim; font.family: Theme.display; font.pixelSize: 20
                     }
                     Text {

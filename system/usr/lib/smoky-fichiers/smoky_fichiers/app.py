@@ -64,9 +64,11 @@ class Files(QObject):
     clipboardChanged = Signal()
     busyChanged = Signal()
     placesChanged = Signal()
+    trashUndoChanged = Signal()              # une mise à la corbeille peut être annulée (ou ne peut plus l'être)
     _transferDone = Signal(str, list)        # message, nouveaux chemins (depuis le fil de copie)
     _mounted = Signal(bool, str)             # résultat du montage (depuis le fil de montage)
     _ejected = Signal(bool, str)             # résultat de l'éjection (depuis le fil d'éjection)
+    _searchEnded = Signal(int, int, bool)    # recherche n° …, nombre de résultats, limite atteinte
 
     def __init__(self, start: str | None = None):
         super().__init__()
@@ -78,6 +80,15 @@ class Files(QObject):
         self._busy = False
         self._busy_text = ""                 # ce que dit la pilule pendant une opération longue
         self._ejecting = ""                  # disque (/dev/…) en cours d'éjection
+        self._gen = 0                        # numéro de la recherche en cours : les lots d'une ancienne sont ignorés
+        self._stop: threading.Event | None = None
+        self._searching = False
+        self._annoncer = False
+        self._trouves: list = []             # (n° de recherche, résultat) déposés par le fil, relevés par _drain
+        self._verrou = threading.Lock()
+        self._releve = QTimer(self, interval=120, timeout=self._drain)    # lots : l'interface suit sans saccade
+        self._undo: list[str] = []           # chemins DANS la corbeille de la dernière mise à la corbeille
+        self._undo_text = ""
         self._clip, self._clip_move = [], False
         cfg = self._load_cfg()
         self._hidden = bool(cfg.get("hidden", False))
@@ -90,6 +101,7 @@ class Files(QObject):
         self._transferDone.connect(self._after_transfer)
         self._mounted.connect(self._after_mount)
         self._ejected.connect(self._after_eject)
+        self._searchEnded.connect(self._on_search_ended)
         self._drives = self._scan_drives()
         self._drive_timer = QTimer(self, interval=4000, timeout=self._poll_drives)
         self._drive_timer.start()
@@ -157,8 +169,10 @@ class Files(QObject):
     def refresh(self):
         try:
             if self._query:
-                self._entries = core.search(self._path, self._query, show_hidden=self._hidden)
+                self._entries = []
+                self._start_search()
             else:
+                self._cancel_search()
                 self._entries = core.list_dir(self._path, self._hidden, self._sort)
         except core.FileError as e:
             self._entries = []
@@ -171,7 +185,80 @@ class Files(QObject):
     @Slot(str)
     def search(self, text):
         self._query = text.strip()
+        self._annoncer = True                # le bilan (« N résultats ») seulement pour une recherche demandée
         self.refresh()
+
+    # ------------------------------------------------------------------ recherche (fil de fond)
+    # os.walk dans le fil de l'interface figeait l'appli sur un gros dossier (Accueil avec ~/Games…). La recherche
+    # tourne maintenant dans un fil, qui dépose chaque résultat ; l'interface les relève par lots toutes les 120 ms
+    # (même quand le parcours traverse longtemps des dossiers sans rien trouver). Une nouvelle frappe, un changement
+    # de dossier ou de réglage arrête l'ancienne (Event + numéro de recherche : un résultat d'une ancienne est ignoré).
+    def _cancel_search(self):
+        if self._stop is not None:
+            self._stop.set()
+            self._stop = None
+        self._gen += 1
+        self._releve.stop()
+        with self._verrou:
+            self._trouves.clear()
+        if self._searching:
+            self._searching = False
+            self.busyChanged.emit()
+
+    def _start_search(self):
+        self._cancel_search()
+        gen, stop = self._gen, threading.Event()
+        # relancée par un rafraîchissement (dossier modifié, corbeille…) : silencieuse, pour ne pas chasser
+        # la pilule « Annuler » d'une mise à la corbeille faite depuis les résultats
+        annoncer, self._annoncer = self._annoncer, False
+        self._stop = stop
+        self._searching = True
+        self.busyChanged.emit()
+        root, text, hidden, limite = self._path, self._query, self._hidden, core.RECHERCHE_MAX
+
+        def work():
+            n = 0
+            try:
+                for e in core.search_iter(root, text, hidden, stop=stop.is_set):
+                    with self._verrou:
+                        self._trouves.append((gen, e))
+                    n += 1
+                    if n >= limite:
+                        break
+            except Exception as e:  # noqa: BLE001 : la recherche ne doit jamais rester « en cours »
+                print("recherche interrompue :", e, file=sys.stderr)
+            finally:
+                self._searchEnded.emit(gen, n if annoncer else -1, n >= limite)
+
+        self._releve.start()
+        threading.Thread(target=work, daemon=True).start()
+
+    def _drain(self):
+        with self._verrou:
+            lot = [e for g, e in self._trouves if g == self._gen]
+            self._trouves.clear()
+        if lot:
+            self._entries.extend(lot)
+            self.changed.emit()
+
+    def _on_search_ended(self, gen, n, plein):
+        if gen != self._gen:
+            return
+        self._drain()
+        self._releve.stop()
+        self._stop = None
+        self._searching = False
+        self.busyChanged.emit()
+        if n < 0:                            # recherche relancée en silence
+            return
+        if plein:
+            self.say(f"{n} premiers résultats : précise ta recherche")
+        else:
+            self.say("Aucun résultat" if n == 0 else f"{n} résultat{'s' if n > 1 else ''}")
+
+    @Property(bool, notify=busyChanged)
+    def searching(self):
+        return self._searching
 
     # ------------------------------------------------------------------ données pour l'interface
     @Property(str, notify=changed)
@@ -368,7 +455,8 @@ class Files(QObject):
 
     @Property(str, notify=busyChanged)
     def busyText(self):
-        return self._busy_text
+        """Ce que dit la pilule pendant une opération longue ; la recherche ne bloque rien (ni coller, ni éjecter)."""
+        return self._busy_text or ("Recherche…" if self._searching else "")
 
     @Property(bool, notify=changed)
     def showHidden(self):
@@ -453,15 +541,52 @@ class Files(QObject):
 
     @Slot("QVariantList")
     def trash(self, paths):
-        ok = 0
+        """Met à la corbeille et propose « Annuler » quelques secondes (pilule de main.qml)."""
+        jetes = []
         for p in paths:
             try:
-                core.move_to_trash(str(p))
-                ok += 1
+                jetes.append(core.move_to_trash(str(p)))
             except (core.FileError, OSError):
                 pass
-        self.say(f"{ok} élément{'s' if ok > 1 else ''} mis à la corbeille" if ok == len(paths)
-                 else f"{len(paths) - ok} élément(s) n'ont pas pu aller à la corbeille")
+        rate = len(paths) - len(jetes)
+        if not jetes:
+            self._undo, self._undo_text = [], ""
+            self.trashUndoChanged.emit()
+            self.say(f"{rate} élément{'s' if rate > 1 else ''} n'{'ont' if rate > 1 else 'a'} pas pu aller à la corbeille")
+        else:
+            n = len(jetes)
+            self._undo = jetes
+            self._undo_text = (f"{n} élément{'s' if n > 1 else ''} mis à la corbeille"
+                               + (f" ({rate} impossible{'s' if rate > 1 else ''})" if rate else ""))
+            self.trashUndoChanged.emit()
+        self.refresh()
+
+    @Property(int, notify=trashUndoChanged)
+    def undoCount(self):
+        return len(self._undo)
+
+    @Property(str, notify=trashUndoChanged)
+    def undoText(self):
+        return self._undo_text
+
+    @Slot()
+    def undoTrash(self):
+        """Remet exactement ce qui vient d'être jeté à sa place (jamais d'écrasement : « nom (2) » si elle est prise)."""
+        if not self._undo:
+            return
+        jetes, self._undo, self._undo_text = self._undo, [], ""
+        self.trashUndoChanged.emit()
+        n, erreur = 0, ""
+        for t in reversed(jetes):
+            try:
+                core.restore(t)
+                n += 1
+            except (core.FileError, OSError) as e:
+                erreur = str(e) if isinstance(e, core.FileError) else f"Impossible : {e.strerror}"
+        if n == len(jetes):
+            self.say(f"{n} élément{'s' if n > 1 else ''} remis en place")
+        else:
+            self.say(f"{n} sur {len(jetes)} remis en place ; {erreur}")
         self.refresh()
 
     @Slot("QVariantList")
@@ -516,6 +641,9 @@ class Files(QObject):
 
     @Slot()
     def emptyTrash(self):
+        if self._undo:                       # plus rien à remettre en place
+            self._undo, self._undo_text = [], ""
+            self.trashUndoChanged.emit()
         t = core.trash_dir()
         info = t.parent / "info"
         n = 0

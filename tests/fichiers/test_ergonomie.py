@@ -87,7 +87,7 @@ class Ergonomie(unittest.TestCase):
                            PATH=f"{b}:{os.environ.get('PATH', '/usr/bin')}", SMOKY_MULTI_INSTANCE="1",
                            SMOKY_FICHIERS_SCREENSHOT=str(shot), SMOKY_FICHIERS_DELAY="900",
                            SMOKY_FICHIERS_WIDTH=str(largeur), SMOKY_POLICE=police, **FONTS)
-                r = subprocess.run([sys.executable, str(Path(__file__).with_name("ejection_en_cours.py")),
+                r = subprocess.run([sys.executable, str(Path(__file__).with_name("scenarios_fenetre.py")),
                                     str(montage / "TP réseaux")], env=env, capture_output=True, text=True, timeout=90)
                 self.assertTrue(shot.is_file(), r.stderr[-1500:])
                 etat = next((l for l in r.stderr.splitlines() if l.startswith("ÉTAT")), r.stderr[-1500:])
@@ -96,6 +96,58 @@ class Ergonomie(unittest.TestCase):
                 self.assertIn("bouton=oui en_cours=True", etat)
                 self.assertIn("pilule=Éjection de « Clé USB de cours – semestre 3 (sauvegardes) »…", etat)
                 self.assertEqual([l for l in r.stderr.splitlines() if l.startswith(DEFAUTS)], [])
+
+    def scenario(self, nom, largeur, police, prepare):
+        """Lance scenarios_fenetre.py (état passager capturé pendant qu'il dure) ; renvoie (ligne ÉTAT, défauts)."""
+        d = Path(tempfile.mkdtemp())
+        home = d / "home"
+        dossier = prepare(home)
+        (d / "bin").mkdir()
+        (d / "bin" / "lsblk").write_text("#!/bin/sh\necho '{\"blockdevices\": []}'\n")
+        (d / "bin" / "lsblk").chmod(0o755)
+        shot = d / f"{nom}.png"
+        if largeur == 1180 and os.environ.get(f"SMOKY_FICHIERS_CAPTURE_{nom.upper()}"):
+            shot = Path(os.environ[f"SMOKY_FICHIERS_CAPTURE_{nom.upper()}"])
+        env = dict(os.environ, QT_QPA_PLATFORM="offscreen", PYTHONPATH=LIB, HOME=str(home),
+                   XDG_CONFIG_HOME=str(d / "cfg"), XDG_DATA_HOME=str(d / "data"), SMOKY_SCENARIO=nom,
+                   PATH=f"{d / 'bin'}:{os.environ.get('PATH', '/usr/bin')}", SMOKY_MULTI_INSTANCE="1",
+                   SMOKY_FICHIERS_SCREENSHOT=str(shot), SMOKY_FICHIERS_DELAY="900",
+                   SMOKY_FICHIERS_WIDTH=str(largeur), SMOKY_POLICE=police, **FONTS)
+        r = subprocess.run([sys.executable, str(Path(__file__).with_name("scenarios_fenetre.py")), str(dossier)],
+                           env=env, capture_output=True, text=True, timeout=90)
+        self.assertTrue(shot.is_file(), r.stderr[-1500:])
+        etat = next((l for l in r.stderr.splitlines() if l.startswith("ÉTAT")), r.stderr[-1500:])
+        return etat, [l for l in r.stderr.splitlines() if l.startswith(DEFAUTS)]
+
+    def test_corbeille_annulable_sans_defaut(self):
+        """Juste après une mise à la corbeille : pilule « 3 éléments mis à la corbeille · Annuler », à la largeur
+        minimale et à 1180 px, aux deux polices ; aucun défaut (bouton Annuler ≥ 44 px, texte entier)."""
+        def prepare(home):
+            base = home / "Documents" / "Cours"
+            base.mkdir(parents=True)
+            for n in NOMS:
+                (base / n).write_bytes(b"x" * 2000)
+            return base
+        for largeur, police in ((MINI, "maquette"), (1180, "classique")):
+            with self.subTest(largeur=largeur, police=police):
+                etat, defauts = self.scenario("corbeille", largeur, police, prepare)
+                self.assertIn("annuler=oui annulables=3", etat)
+                self.assertEqual(defauts, [])
+
+    def test_recherche_en_cours_sans_defaut(self):
+        """Pendant une recherche longue : premiers résultats affichés (avec leur dossier), pilule « Recherche… »,
+        fenêtre sans défaut aux deux polices."""
+        def prepare(home):
+            for i, n in enumerate(("Cours de réseaux", "Cours d'algèbre", "Projets")):
+                (home / "Documents" / n).mkdir(parents=True)
+                (home / "Documents" / n / f"cours-{i}-chapitre-introduction-et-exercices-corrigés.pdf").write_text("x")
+            return home
+        for largeur, police in ((770, "maquette"), (1180, "classique")):
+            with self.subTest(largeur=largeur, police=police):
+                etat, defauts = self.scenario("recherche", largeur, police, prepare)
+                self.assertIn("recherche=True résultats=5", etat)
+                self.assertIn("pilule=Recherche…", etat)
+                self.assertEqual(defauts, [])
 
     def test_noms_longs_sans_defaut(self):
         for largeur in (MINI, 770, 960, 1180):

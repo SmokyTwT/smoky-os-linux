@@ -1,7 +1,7 @@
 """SMOKY FICHIERS : opérations (jamais d'écrasement, corbeille freedesktop), disques (NTFS en lecture seule), fenêtre.
     QT_QPA_PLATFORM=offscreen python3 -m unittest discover -s tests/fichiers
 """
-import json, os, subprocess, sys, tempfile, unittest
+import json, os, subprocess, sys, tempfile, time, unittest
 from pathlib import Path
 LIB = os.environ.get("SMOKY_FICHIERS_LIB", str(Path(__file__).resolve().parents[2] / "system/usr/lib/smoky-fichiers"))
 sys.path.insert(0, LIB)
@@ -334,6 +334,193 @@ class EjectionFenetre(unittest.TestCase):
                     os.environ.pop(k, None)
                 else:
                     os.environ[k] = v
+
+
+class RechercheParcours(Base):
+    """core.search_iter : en largeur, interruptible, sans liens, sans /proc /sys /dev ni autres montages."""
+    def test_les_plus_proches_dabord(self):
+        (self.home / "Docs/Cours/TD/2026").mkdir(parents=True)
+        (self.home / "Docs/Cours/TD/2026/rapport-profond.txt").write_text("x")
+        (self.home / "rapport-racine.txt").write_text("x")
+        noms = [e.name for e in core.search_iter(str(self.home), "rapport", montages=())]
+        self.assertEqual(noms[0], "rapport-racine.txt")
+        self.assertEqual(noms[-1], "rapport-profond.txt")
+
+    def test_montages_et_liens_pas_traverses(self):
+        (self.home / "Docs/Cle").mkdir()
+        (self.home / "Docs/Cle/rapport-sur-la-cle.pdf").write_text("x")
+        (self.home / "Docs/boucle").symlink_to(self.home)            # lien vers un parent : pas de boucle
+        noms = {e.name for e in core.search_iter(str(self.home), "rapport", montages={str(self.home / "Docs/Cle")})}
+        self.assertEqual(noms, {"rapport.pdf"})
+
+    def test_ni_proc_ni_sys(self):
+        fin = time.monotonic() + 1.5                                  # un vrai « / », arrêté au bout de 1,5 s
+        vus = [e.path for e in core.search_iter("/", "cpuinfo", montages=(), stop=lambda: time.monotonic() > fin)]
+        self.assertFalse([v for v in vus if v.startswith(("/proc/", "/sys/", "/dev/"))], vus)
+
+    def test_arret_immediat(self):
+        for i in range(50):
+            (self.home / f"rapport-{i}.txt").write_text("x")
+        vus = []
+        for e in core.search_iter(str(self.home), "rapport", montages=(), stop=lambda: len(vus) >= 3):
+            vus.append(e)
+        self.assertEqual(len(vus), 3)
+
+    def test_points_de_montage(self):
+        f = self.d / "mountinfo"
+        f.write_text("22 1 0:21 / /proc rw - proc proc rw\n"
+                     "90 30 8:17 / /run/media/smoky/CLE\\040USB rw,nosuid - exfat /dev/sdb1 rw\n")
+        self.assertEqual(core.points_de_montage(str(f)), {"/proc", "/run/media/smoky/CLE USB"})
+        self.assertEqual(core.points_de_montage(str(self.d / "absent")), set())
+
+
+class _Appli(Base):
+    """Files dans un dossier personnel temporaire (jamais le vrai HOME), boucle d'événements à la main."""
+    def setUp(self):
+        super().setUp()
+        from PySide6.QtCore import QCoreApplication
+        self.qapp = QCoreApplication.instance() or QCoreApplication([])
+        self._env = {k: os.environ.get(k) for k in ("HOME", "XDG_CONFIG_HOME")}
+        os.environ.update(HOME=str(self.home), XDG_CONFIG_HOME=str(self.home / ".config"))
+        self._vraie = core.search_iter
+        self._max = core.RECHERCHE_MAX
+
+    def tearDown(self):
+        core.search_iter, core.RECHERCHE_MAX = self._vraie, self._max
+        for k, v in self._env.items():
+            os.environ.pop(k, None) if v is None else os.environ.__setitem__(k, v)
+
+    def files(self, start=None):
+        from smoky_fichiers.app import Files
+        return Files(str(start or self.home / "Docs"))
+
+    def attendre(self, cond, delai=8.0):
+        fin = time.monotonic() + delai
+        while not cond() and time.monotonic() < fin:
+            self.qapp.processEvents()
+            time.sleep(0.005)
+        self.assertTrue(cond(), "délai dépassé")
+
+    def lente(self, n=20, pas=0.04, journal=None):
+        """Recherche simulée lente (gros disque) : un résultat toutes les `pas` s ; note si on l'a arrêtée."""
+        def gen(root, text, show_hidden=False, stop=None, montages=None):
+            for i in range(n):
+                if stop and stop():
+                    if journal is not None:
+                        journal.append(("arrêtée", text))
+                    return
+                time.sleep(pas)
+                yield core.Entry(f"{text}-{i}.txt", f"{root}/{text}-{i}.txt", False, 1, 0.0, False, False)
+        return gen
+
+
+class RechercheAppli(_Appli):
+    def test_non_bloquante_et_par_lots(self):
+        from PySide6.QtCore import QTimer
+        core.search_iter = self.lente(n=20, pas=0.04)
+        f = self.files()
+        tics = []
+        t = QTimer(interval=10, timeout=lambda: tics.append(1)); t.start()
+        debut = time.monotonic()
+        f.search("res")
+        self.assertLess(time.monotonic() - debut, 0.2)                  # la main revient tout de suite
+        self.assertTrue(f.searching)
+        self.assertEqual(f.busyText, "Recherche…")
+        self.assertFalse(f.busy)                                       # coller, éjecter restent possibles
+        self.assertEqual(f.count, 0)
+        lots = []
+        f.changed.connect(lambda: lots.append(f.count))
+        self.attendre(lambda: not f.searching)
+        t.stop()
+        self.assertEqual(f.count, 20)
+        self.assertEqual(f.message, "20 résultats")
+        self.assertEqual(f.busyText, "")
+        self.assertGreater(len(tics), 20)                              # l'interface a tourné pendant ≈ 0,8 s
+        self.assertGreater(len([c for c in lots if 0 < c < 20]), 1)     # résultats arrivés en plusieurs lots
+        self.assertEqual(f.title, "Recherche « res »")
+
+    def test_vraie_recherche_dans_un_fil(self):
+        (self.home / "Docs/Cours/rapport-final.odt").write_text("x")
+        f = self.files(self.home)
+        f.search("RAPPORT")
+        self.attendre(lambda: not f.searching)
+        self.assertEqual({e["name"] for e in f.entries}, {"rapport.pdf", "rapport-final.odt"})
+        self.assertEqual(f.message, "2 résultats")
+
+    def test_nouvelle_frappe_et_changement_de_dossier_arretent(self):
+        journal = []
+        core.search_iter = self.lente(n=200, pas=0.02, journal=journal)
+        f = self.files()
+        f.search("ancienne")
+        self.attendre(lambda: f.count > 0)
+        f.search("nouvelle")                                           # nouvelle frappe
+        self.attendre(lambda: ("arrêtée", "ancienne") in journal)
+        self.attendre(lambda: f.count >= 3)
+        self.assertTrue(all(e["name"].startswith("nouvelle") for e in f.entries))
+        f.go(str(self.home / "Docs/Cours"))                            # changement de dossier
+        self.assertFalse(f.searching)
+        self.assertEqual(f.busyText, "")
+        self.attendre(lambda: ("arrêtée", "nouvelle") in journal)
+        for _ in range(20):                                            # rien d'une recherche arrêtée n'arrive après
+            self.qapp.processEvents(); time.sleep(0.01)
+        self.assertEqual(f.count, 0)
+        self.assertEqual(f.title, "Cours")
+
+    def test_limite_annoncee(self):
+        core.RECHERCHE_MAX = 5
+        core.search_iter = self.lente(n=50, pas=0.001)
+        f = self.files()
+        f.search("x")
+        self.attendre(lambda: not f.searching)
+        self.assertEqual(f.count, 5)
+        self.assertEqual(f.message, "5 premiers résultats : précise ta recherche")
+
+
+class AnnulerCorbeille(_Appli):
+    def test_annuler_remet_exactement_ce_qui_vient_detre_jete(self):
+        docs = self.home / "Docs"
+        f = self.files()
+        f.trash([str(docs / "b.txt")])                                 # une ancienne mise à la corbeille
+        f.trash([str(docs / "rapport.pdf"), str(docs / "Cours")])
+        self.assertEqual((f.undoCount, f.undoText), (2, "2 éléments mis à la corbeille"))
+        self.assertFalse((docs / "rapport.pdf").exists())
+        (docs / "rapport.pdf").write_text("nouveau")                   # la place a été reprise entre-temps
+        f.undoTrash()
+        self.assertEqual(f.undoCount, 0)
+        self.assertTrue((docs / "Cours").is_dir())
+        self.assertEqual((docs / "rapport.pdf").read_text(), "nouveau")           # jamais écrasé
+        self.assertEqual((docs / "rapport (2).pdf").read_text(), "pdf")           # « garder les deux »
+        self.assertFalse((docs / "b.txt").exists())                    # l'ancienne reste à la corbeille
+        self.assertTrue((core.trash_dir() / "b.txt").exists())
+        self.assertEqual(f.message, "2 éléments remis en place")
+        f.undoTrash()                                                  # rien à refaire
+        self.assertFalse((docs / "rapport (3).pdf").exists())
+
+    def test_jeter_depuis_les_resultats_garde_annuler(self):
+        # la recherche relancée après la mise à la corbeille ne dit rien : la pilule « Annuler » reste
+        f = self.files(self.home)
+        f.search("rapport")
+        self.attendre(lambda: not f.searching)
+        self.assertEqual(f.message, "1 résultat")
+        messages = []
+        f.messageChanged.connect(lambda: messages.append(f.message))
+        f.trash([f.entries[0]["path"]])
+        self.assertEqual(f.undoCount, 1)
+        self.attendre(lambda: not f.searching)
+        self.assertEqual((messages, f.count), ([], 0))
+        f.undoTrash()
+        self.attendre(lambda: not f.searching)
+        self.assertEqual(f.count, 1)
+
+    def test_echec_partiel_et_corbeille_videe(self):
+        docs = self.home / "Docs"
+        f = self.files()
+        f.trash([str(docs / "b.txt"), str(docs / "absent.txt")])
+        self.assertEqual(f.undoText, "1 élément mis à la corbeille (1 impossible)")
+        f.emptyTrash()
+        self.assertEqual(f.undoCount, 0)                               # plus rien à remettre en place
+        f.trash([str(docs / "absent.txt")])
+        self.assertEqual((f.undoCount, f.message), (0, "1 élément n'a pas pu aller à la corbeille"))
 
 
 class Accueil(unittest.TestCase):
