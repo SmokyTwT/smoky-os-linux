@@ -15,8 +15,10 @@ from PySide6.QtWidgets import (QApplication, QButtonGroup, QFileDialog, QFrame, 
                                QMenu, QMessageBox, QPinchGesture, QScrollArea, QScroller,
                                QSizePolicy, QSpacerItem, QToolButton, QVBoxLayout, QWidget)
 
+from . import formule as fm
 from . import model as m
-from .canvas import PageWidget, ToolState, draw_paper, draw_stroke
+from .canvas import PageWidget, ToolState, draw_formula, draw_paper, draw_stroke
+from .dialogue_formule import DialogueFormule
 
 try:
     from PySide6.QtPdf import QPdfDocument
@@ -31,6 +33,7 @@ _ICONS = {
     "stylo": '<path d="M4 20l1-5L16 4l4 4L9 19zM14 6l4 4"/>',
     "surligneur": '<path d="M5 19h6M7 15l8-11 5 4-8 11H7z"/>',
     "gomme": '<path d="M8 20h12M5 15l9-10 6 6-7 8H9z"/>',
+    "formule": '<path d="M17.5 5H7l6 7-6 7h10.5"/>',
     "lasso": '<path d="M12 4c5 0 8 2.5 8 5.5S16 15 12 15s-8-2.5-8-5.5S7 4 12 4zM7 14c-1 2 0 4 2 5"/>',
     "annuler": '<path d="M9 7L4 12l5 5M4 12h10a6 6 0 0 1 0 12"/>',
     "retablir": '<path d="M15 7l5 5-5 5M20 12H10a6 6 0 0 0 0 12"/>',
@@ -160,6 +163,17 @@ QScrollBar::add-page, QScrollBar::sub-page {{ background: transparent; }}
 QMenu {{ background: {t['raised']}; border: 1px solid {t['strokeStrong']}; border-radius: 16px; padding: 6px; }}
 QMenu::item {{ padding: 8px 18px; border-radius: 8px; }}
 QMenu::item:selected {{ background: {t['hover']}; }}
+QDialog#dialogueFormule {{ background: {t['surface']}; }}
+QLabel#aide {{ color: {t['dim']}; }}
+QLabel#alerte {{ color: {t.get('emberSoft', t['ink'])}; }}
+QLineEdit {{ background: {t['raised']}; border: 1px solid {t['strokeStrong']}; border-radius: 12px; padding: 6px 12px;
+             font-size: 15px; selection-background-color: {sel_line}; }}
+QLineEdit:focus {{ border: 1px solid {sel_line}; }}
+QToolButton#palette {{ background: {t['raised']}; border: 1px solid {t['stroke']}; font-size: 15px; }}
+QToolButton#palette:hover {{ background: {t['hover']}; }}
+QToolButton#principal {{ background: {sel}; border: 1px solid {sel_line}; font-weight: 600; padding: 6px 16px; }}
+QToolButton#principal:disabled {{ background: transparent; border: 1px solid {t['stroke']}; color: {t['faint']}; }}
+QToolButton#danger {{ color: {t.get('emberSoft', t['ink'])}; padding: 6px 16px; }}
 """
 
 
@@ -222,10 +236,14 @@ def export_pdf(nb: m.Notebook, out: Path, pdf_cache: PdfCache, dark_theme=True):
         if src:
             img = pdf_cache.image(nb.path / src[0], src[1], QSize(int(m.PAGE_W * 2.5), int(m.PAGE_H * 2.5)))
         draw_paper(p, page, rect, scale, dark_theme=False, pdf_image=img)
-        for tool in ("surligneur", "stylo"):
-            for s in page.strokes:
-                if s.tool == tool:
-                    draw_stroke(p, s, scale, light=True)
+        for s in page.strokes:
+            if s.tool == "surligneur":
+                draw_stroke(p, s, scale, light=True)
+        for f in page.formulas:          # texte vectoriel : net à toutes les tailles, sélectionnable
+            draw_formula(p, f, scale, light=True)
+        for s in page.strokes:
+            if s.tool != "surligneur":
+                draw_stroke(p, s, scale, light=True)
     p.end()
 
 
@@ -410,6 +428,15 @@ class NotesWindow(QMainWindow):
         lay.addSpacing(12)
         lay.addWidget(self._btn("zoomout", "Dézoomer", lambda: self.set_zoom(self.zoom / 1.15, False)))
         lay.addWidget(self._btn("zoomin", "Zoomer", lambda: self.set_zoom(self.zoom * 1.15, False)))
+        # Outil Formule (v1.12) : rangé avec les insertions (page), pas avec les crayons, pour que la ligne des
+        # outils tienne toujours en demi-écran volet ouvert ; il fait partie du même groupe exclusif d'outils.
+        fb = self._btn("formule", "Formule : appuyer sur la page pour en taper une (LaTeX simple) ; "
+                                  "appuyer sur une formule pour la modifier, la glisser pour la déplacer",
+                       checkable=True)
+        fb.clicked.connect(lambda _=False: self.set_tool("formule"))
+        self.tool_group.addButton(fb)
+        self.formula_btn = fb
+        lay.addWidget(fb)
         pb = self._btn("page", "Ajouter une page")
         pmenu = QMenu(self)
         for kind, label in (("lignes", "Page lignée"), ("quadrillage", "Page quadrillée"),
@@ -505,7 +532,7 @@ class NotesWindow(QMainWindow):
             b.setToolTip(label)
             b.setAccessibleName(label)
             b.setChecked(c == current)
-            b.setEnabled(self.tools.tool in ("stylo", "surligneur"))
+            b.setEnabled(self.tools.tool in ("stylo", "surligneur", "formule"))
 
     # ------------------------------------------------------------ actions des outils
     def set_tool(self, name):
@@ -613,6 +640,8 @@ class NotesWindow(QMainWindow):
     def _add_widget(self, page, index=None):
         w = PageWidget(self.nb, page, self.tools, self.history, self.pdf_cache)
         w.changed.connect(lambda _p: self.schedule_save())
+        # en différé : la fenêtre de saisie ne s'ouvre pas au milieu de l'événement du stylet
+        w.formula_requested.connect(self.edit_formula, Qt.QueuedConnection)
         w.set_zoom(self.zoom)
         if index is None:
             self.col_layout.addWidget(w, 0, Qt.AlignHCenter)
@@ -629,7 +658,7 @@ class NotesWindow(QMainWindow):
         QTimer.singleShot(50, lambda: self.scroll.ensureWidgetVisible(w, 0, 40))
 
     def remove_last_empty_page(self):
-        if len(self.nb.pages) > 1 and not self.nb.pages[-1].strokes:
+        if len(self.nb.pages) > 1 and self.nb.pages[-1].empty:
             page = self.nb.pages[-1]
             self.nb.remove_page(page)
             w = self.pages.pop()
@@ -664,6 +693,44 @@ class NotesWindow(QMainWindow):
                 f += ".pdf"
             export_pdf(self.nb, Path(f), self.pdf_cache)
             self.statusBar().showMessage(f"Exporté : {f}", 5000)
+
+    # ------------------------------------------------------------ formules
+    def ask_formula(self, source, size, editing):
+        """Fenêtre de saisie ; renvoie None (annulé), "supprimer" ou (source, taille)."""
+        dlg = DialogueFormule(theme_tokens(), source, size, editing, self)
+        dlg.exec()
+        return dlg.resultat
+
+    def edit_formula(self, widget, x, y, index):
+        page = widget.page
+        if widget not in self.pages or page not in self.nb.pages:
+            return                                     # cahier changé entre l'appui et l'ouverture
+        old = page.formulas[index] if 0 <= index < len(page.formulas) else None
+        res = self.ask_formula(old.source if old else "", old.size if old else self.tools.formula_size,
+                               old is not None)
+        if res is None:
+            return
+        if res == "supprimer":
+            if old is None:
+                return
+            action = ("suppr_f", page, [(index, old)])
+        else:
+            source, size = res
+            self.tools.formula_size = size
+            if old is not None:
+                if (source, size) == (old.source, old.size):
+                    return
+                action = ("modif_f", page, index, old, m.Formula(source, old.x, old.y, size, old.color))
+            else:
+                # le point touché devient le milieu du bord gauche de la formule (elle s'écrit « ici »)
+                h = fm.dimensions(source, size)[1]
+                fx = max(0.0, min(x, m.PAGE_W - 40))
+                fy = max(0.0, min(y - h / 2, m.PAGE_H - h))
+                action = ("ajout_f", page, m.Formula(source, fx, fy, size, self.tools.color))
+        m.History._apply(action, False)
+        self.history.push(action)
+        widget.invalidate()
+        self.schedule_save()
 
     # ------------------------------------------------------------ zoom et gestes
     def _fit(self):

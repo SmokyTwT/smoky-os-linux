@@ -145,6 +145,81 @@ class Interface(unittest.TestCase):
         self.assertTrue(data.startswith(b"%PDF"))
         self.assertGreater(len(data), 2000)
 
+    def test_5b_formules(self):
+        # v1.12 : outil Formule. Appui du stylet → saisie (remplacée ici par une réponse toute prête) → formule posée ;
+        # appui sur la formule → modification ; glisser → déplacement ; lasso + Supprimer ; annuler ; export PDF.
+        w = self.page()
+        z = w.zoom
+        demandes = []
+        reponses = []
+        self.win.ask_formula = lambda src, size, editing: (demandes.append((src, size, editing)), reponses.pop(0))[1]
+
+        def appui(x, y):
+            QTest.qWait(10)
+            tablet(w, "press", QPointF(x * z, y * z), 0.5)
+            tablet(w, "release", QPointF(x * z, y * z), 0.5)
+            QTest.qWait(30)                     # la saisie s'ouvre en différé, hors de l'événement du stylet
+
+        self.win.formula_btn.click()            # le bouton de la barre choisit l'outil
+        self.assertEqual(self.win.tools.tool, "formule")
+        reponses.append((r"\lim_{x \to 0} \frac{\sin x}{x} = 1", 28.0))
+        appui(110, 545)
+        self.assertEqual(demandes[-1], ("", 28.0, False))
+        self.assertEqual(len(w.page.formulas), 1)
+        f = w.page.formulas[0]
+        self.assertAlmostEqual(f.x, 110, delta=1)
+        reponses.append(None)                   # annulé : rien ne change
+        appui(f.x + 20, f.y + 20)
+        self.assertEqual(demandes[-1][2], True)
+        self.assertEqual(len(w.page.formulas), 1)
+        reponses.append((r"\lim_{x \to 0} \frac{\sin x}{x} = 1", 40.0))
+        appui(f.x + 20, f.y + 20)               # même formule, plus grande
+        self.assertEqual(w.page.formulas[0].size, 40.0)
+        reponses.append((r"x = \frac{-b \pm \sqrt{\Delta}}{2a}", 28.0))
+        appui(380, 525)
+        self.assertEqual(len(w.page.formulas), 2)
+        # glisser la 2e formule : déplacée, pas de fenêtre de saisie
+        n = len(demandes)
+        g = w.page.formulas[1]
+        pen_line(w, ((g.x + 30) * z, (g.y + 20) * z), ((g.x + 80) * z, (g.y + 50) * z), n=8)
+        QTest.qWait(30)
+        self.assertEqual(len(demandes), n)
+        self.assertAlmostEqual(w.page.formulas[1].x, g.x + 50, delta=1.5)
+        self.win.undo()
+        self.assertAlmostEqual(w.page.formulas[1].x, g.x, delta=0.01)
+        self.win.redo()
+        # lasso autour de la 2e formule, puis Supprimer, puis Annuler
+        self.win.set_tool("lasso")
+        QTest.qWait(700)
+        h = w.page.formulas[1]
+        from smoky_notes.canvas import formula_box
+        bx0, by0, bx1, by1 = formula_box(h)
+        pts = [(bx0 - 10, by0 - 10), (bx1 + 10, by0 - 10), (bx1 + 10, by1 + 10), (bx0 - 10, by1 + 10), (bx0 - 10, by0 - 8)]
+        QTest.mousePress(w, Qt.LeftButton, Qt.NoModifier, QPointF(pts[0][0] * z, pts[0][1] * z).toPoint())
+        for x, y in pts[1:]:
+            QTest.mouseMove(w, QPointF(x * z, y * z).toPoint())
+        QTest.mouseRelease(w, Qt.LeftButton, Qt.NoModifier, QPointF(pts[-1][0] * z, pts[-1][1] * z).toPoint())
+        self.assertEqual(w._sel_formulas, [1])
+        self.win.delete_selection()
+        self.assertEqual(len(w.page.formulas), 1)
+        self.win.undo()
+        self.assertEqual(len(w.page.formulas), 2)
+        self.win.set_tool("stylo")
+        # sauvegarde et relecture
+        self.win.save()
+        nb = m.Notebook.open(self.win.nb.path)
+        self.assertEqual([x.source for x in nb.pages[0].formulas], [x.source for x in w.page.formulas])
+        # export PDF : la formule est du vrai texte (vectoriel, sélectionnable)
+        out = Path(_tmp.name) / "formules.pdf"
+        export_pdf(self.win.nb, out, self.win.pdf_cache)
+        from PySide6.QtPdf import QPdfDocument
+        doc = QPdfDocument(None)
+        doc.load(str(out))
+        texte = doc.getAllText(0).text()
+        self.assertIn("sin", texte)
+        self.assertIn("lim", texte)
+        del self.win.ask_formula
+
     def test_6_capture(self):
         import math
         shot = os.environ.get("SMOKY_NOTES_CAPTURE")

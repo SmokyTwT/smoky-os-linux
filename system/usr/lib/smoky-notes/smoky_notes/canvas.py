@@ -6,6 +6,9 @@ Entrées :
 - doigt : fait défiler et zoomer (le reste de la main peut se poser sur l'écran sans tracer),
   sauf si « Dessiner au doigt » est activé.
 
+Outil « Formule » : un appui sur la page demande une formule (signal formula_requested) ; un appui sur une
+formule existante la modifie, la glisser la déplace. Le lasso sélectionne traits et formules ensemble.
+
 Rendu : les traits terminés sont dessinés une fois dans une image en cache ; pendant l'écriture,
 seul le dernier petit segment est redessiné, pour une latence minimale.
 """
@@ -19,6 +22,7 @@ from PySide6.QtGui import (QColor, QImage, QPainter, QPainterPath, QPen, QPointi
                            QPolygonF)
 from PySide6.QtWidgets import QWidget
 
+from . import formule as fm
 from . import model as m
 
 DARK_PAPER = QColor("#1A1C22")   # papier sombre = « raised » de la charte
@@ -30,13 +34,14 @@ class ToolState:
     """Outil courant, partagé par toutes les pages."""
 
     def __init__(self):
-        self.tool = "stylo"            # stylo · surligneur · gomme · lasso
+        self.tool = "stylo"            # stylo · surligneur · gomme · lasso · formule
         self.color = "auto"            # "auto" = encre claire sur papier sombre, foncée sur PDF
         self.width = 2.6
         self.highlight_color = "#ffe14d"
         self.highlight_width = 14.0
         self.finger_draws = False
         self.eraser_radius = 9.0
+        self.formula_size = 28.0       # taille de la dernière formule tapée (Petit / Moyen / Grand)
 
 
 def is_light_page(page: m.Page, dark_theme: bool) -> bool:
@@ -94,6 +99,16 @@ def draw_stroke(p: QPainter, s: m.Stroke, scale: float, light: bool, dx=0.0, dy=
         start = end
 
 
+def formula_box(f: m.Formula):
+    """Rectangle (x0, y0, x1, y1) de la formule, en unités page."""
+    w, h = fm.dimensions(f.source, f.size)
+    return (f.x, f.y, f.x + w, f.y + h)
+
+
+def draw_formula(p: QPainter, f: m.Formula, scale: float, light: bool, dx=0.0, dy=0.0):
+    fm.dessiner(p, f.source, f.x + dx, f.y + dy, f.size, scale, resolve_color(f.color, light))
+
+
 def draw_paper(p: QPainter, page: m.Page, rect: QRectF, scale: float, dark_theme: bool, pdf_image=None):
     light = is_light_page(page, dark_theme)
     p.fillRect(rect, LIGHT_PAPER if light else DARK_PAPER)
@@ -137,6 +152,7 @@ def draw_paper(p: QPainter, page: m.Page, rect: QRectF, scale: float, dark_theme
 
 class PageWidget(QWidget):
     changed = Signal(object)      # la page a été modifiée (sauvegarde automatique)
+    formula_requested = Signal(object, float, float, int)   # (page, x, y, indice de la formule ou -1)
 
     def __init__(self, notebook: m.Notebook, page: m.Page, tools: ToolState, history: m.History,
                  pdf_cache, dark_theme=True, parent=None):
@@ -150,6 +166,8 @@ class PageWidget(QWidget):
         self._erase_group = []
         self._lasso = None
         self._selection = []            # indices des traits sélectionnés
+        self._sel_formulas = []         # indices des formules sélectionnées (lasso, ou formule saisie)
+        self._formula_press = None      # (indice ou -1, x, y) : appui de l'outil Formule
         self._drag_from = None
         self._drag = (0.0, 0.0)
         self._pen_until = 0.0
@@ -183,11 +201,17 @@ class PageWidget(QWidget):
         p = QPainter(img)
         p.setRenderHint(QPainter.Antialiasing)
         moving = set(self._selection) if self._drag_from is not None else set()
-        # Surligneur d'abord : il reste sous l'encre.
-        for tool in ("surligneur", "stylo"):
-            for i, s in enumerate(self.page.strokes):
-                if s.tool == tool and i not in moving:
-                    draw_stroke(p, s, self.zoom, self.light)
+        moving_f = set(self._sel_formulas) if self._drag_from is not None else set()
+        # Surligneur d'abord : il reste sous l'encre ; les formules entre les deux (on peut les annoter).
+        for i, s in enumerate(self.page.strokes):
+            if s.tool == "surligneur" and i not in moving:
+                draw_stroke(p, s, self.zoom, self.light)
+        for i, f in enumerate(self.page.formulas):
+            if i not in moving_f:
+                draw_formula(p, f, self.zoom, self.light)
+        for i, s in enumerate(self.page.strokes):
+            if s.tool != "surligneur" and i not in moving:
+                draw_stroke(p, s, self.zoom, self.light)
         p.end()
         self._cache = img
 
@@ -209,6 +233,9 @@ class PageWidget(QWidget):
             for i in self._selection:
                 if i < len(self.page.strokes):
                     draw_stroke(p, self.page.strokes[i], self.zoom, self.light, dx, dy)
+            for i in self._sel_formulas:
+                if i < len(self.page.formulas):
+                    draw_formula(p, self.page.formulas[i], self.zoom, self.light, dx, dy)
         if self._live and len(self._live) >= 1:
             draw_stroke(p, self._current_stroke(), self.zoom, self.light)
         if self._lasso and len(self._lasso) > 1:
@@ -216,7 +243,7 @@ class PageWidget(QWidget):
             p.setPen(pen)
             p.setBrush(QColor(200, 210, 232, 25))
             p.drawPolygon(QPolygonF([QPointF(x * self.zoom, y * self.zoom) for x, y in self._lasso]))
-        if self._selection:
+        if self._selection or self._sel_formulas:
             r = self._selection_rect()
             if r is not None:
                 dx, dy = self._drag
@@ -234,6 +261,7 @@ class PageWidget(QWidget):
 
     def _selection_rect(self):
         boxes = [self.page.strokes[i].bbox() for i in self._selection if i < len(self.page.strokes)]
+        boxes += [formula_box(self.page.formulas[i]) for i in self._sel_formulas if i < len(self.page.formulas)]
         if not boxes:
             return None
         z = self.zoom
@@ -245,6 +273,14 @@ class PageWidget(QWidget):
     def _to_page(self, pos: QPointF):
         return pos.x() / self.zoom, pos.y() / self.zoom
 
+    def formula_at(self, x, y, margin=6.0):
+        """Indice de la formule sous (x, y) (la plus haute si elles se chevauchent), ou -1."""
+        for i in range(len(self.page.formulas) - 1, -1, -1):
+            x0, y0, x1, y1 = formula_box(self.page.formulas[i])
+            if x0 - margin <= x <= x1 + margin and y0 - margin <= y <= y1 + margin:
+                return i
+        return -1
+
     def _press(self, pos, pressure, eraser=False):
         x, y = self._to_page(pos)
         tool = "gomme" if eraser else self.tools.tool
@@ -252,18 +288,30 @@ class PageWidget(QWidget):
             self._erase_group = []
             self._erase(x, y)
             self._live_tool = "gomme"
+        elif tool == "formule":
+            i = self.formula_at(x, y)
+            self._formula_press = (i, x, y)
+            self._selection = []
+            self._sel_formulas = [i] if i >= 0 else []
+            if i >= 0:
+                self._drag_from = (x, y)          # glisser une formule la déplace ; un simple appui la modifie
+                self._drag = (0.0, 0.0)
+                self.invalidate()
+            self._live_tool = "formule"
         elif tool == "lasso":
             r = self._selection_rect()
-            if self._selection and r is not None and r.contains(pos):
+            if (self._selection or self._sel_formulas) and r is not None and r.contains(pos):
                 self._drag_from = (x, y)
                 self._drag = (0.0, 0.0)
                 self.invalidate()
             else:
                 self._selection = []
+                self._sel_formulas = []
                 self._lasso = [(x, y)]
             self._live_tool = "lasso"
         else:
             self._selection = []
+            self._sel_formulas = []
             self._live_tool = tool
             self._live = [(x, y, pressure)]
             self.update()
@@ -273,7 +321,7 @@ class PageWidget(QWidget):
         t = self._live_tool
         if t == "gomme":
             self._erase(x, y)
-        elif t == "lasso":
+        elif t in ("lasso", "formule"):
             if self._drag_from is not None:
                 self._drag = (x - self._drag_from[0], y - self._drag_from[1])
                 self.update()
@@ -297,11 +345,25 @@ class PageWidget(QWidget):
                 self.history.push(("groupe", self.page, self._erase_group))
                 self.changed.emit(self.page)
             self._erase_group = []
+        elif t == "formule":
+            i, x, y = self._formula_press
+            self._formula_press = None
+            dx, dy = self._drag
+            self._drag_from, self._drag = None, (0.0, 0.0)
+            if i >= 0 and abs(dx) + abs(dy) > 4.0:
+                action = ("deplace", self.page, [], dx, dy, [i])
+                m.History._apply(action, False)
+                self.history.push(action)
+                self.changed.emit(self.page)
+            else:
+                self.formula_requested.emit(self, x, y, i)
+            self._sel_formulas = []
+            self.invalidate()
         elif t == "lasso":
             if self._drag_from is not None:
                 dx, dy = self._drag
                 if abs(dx) + abs(dy) > 0.5:
-                    action = ("deplace", self.page, list(self._selection), dx, dy)
+                    action = ("deplace", self.page, list(self._selection), dx, dy, list(self._sel_formulas))
                     m.History._apply(action, False)
                     self.history.push(action)
                     self.changed.emit(self.page)
@@ -309,6 +371,7 @@ class PageWidget(QWidget):
                 self.invalidate()
             elif self._lasso is not None:
                 self._selection = m.lasso_select(self.page.strokes, self._lasso)
+                self._sel_formulas = m.boxes_in_lasso([formula_box(f) for f in self.page.formulas], self._lasso)
                 self._lasso = None
                 self.update()
         elif self._live:
@@ -336,19 +399,24 @@ class PageWidget(QWidget):
             self.invalidate()
 
     def clear_selection(self):
-        if self._selection:
+        if self._selection or self._sel_formulas:
             self._selection = []
+            self._sel_formulas = []
             self.update()
 
     def delete_selection(self):
-        if not self._selection:
+        if not self._selection and not self._sel_formulas:
             return False
-        removed = [(i, self.page.strokes[i]) for i in sorted(self._selection)]
-        for i, _ in reversed(removed):
-            del self.page.strokes[i]
-        self.page.dirty = True
-        self.history.push(("suppr", self.page, removed))
+        actions = []
+        if self._selection:
+            actions.append(("suppr", self.page, [(i, self.page.strokes[i]) for i in sorted(self._selection)]))
+        if self._sel_formulas:
+            actions.append(("suppr_f", self.page, [(i, self.page.formulas[i]) for i in sorted(self._sel_formulas)]))
+        action = ("groupe", self.page, actions)
+        m.History._apply(action, False)
+        self.history.push(action)
         self._selection = []
+        self._sel_formulas = []
         self.invalidate()
         self.changed.emit(self.page)
         return True

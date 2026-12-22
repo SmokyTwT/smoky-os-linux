@@ -3,6 +3,8 @@
 Un cahier est un dossier dans ~/Documents/SMOKY Notes/ :
     notebook.json        nom, liste des pages (id + fond)
     page-<id>.json       traits de la page
+    formules-<id>.json   formules tapées de la page (v1.12) : fichier à part, qu'une version plus ancienne
+                         de Notes (retour arrière ostree) ne lit ni ne réécrit, donc ne perd jamais
     source-<n>.pdf       PDF importés (les pages PDF servent de fond à annoter)
 
 Coordonnées : unités « page » d'une feuille A4 de 794 × 1123 (96 points par pouce),
@@ -130,6 +132,37 @@ def lasso_select(strokes, poly, ratio=0.6):
     return chosen
 
 
+# ---------------------------------------------------------------- formules
+
+@dataclass
+class Formula:
+    """Formule tapée en LaTeX simple, posée sur la page : (x, y) = coin haut-gauche, size = taille du texte."""
+    source: str
+    x: float
+    y: float
+    size: float = 28.0
+    color: str = "auto"
+
+    def to_json(self):
+        return {"src": self.source, "x": round(self.x, 1), "y": round(self.y, 1),
+                "s": round(self.size, 1), "c": self.color}
+
+    @staticmethod
+    def from_json(d):
+        return Formula(str(d.get("src", "")), float(d.get("x", 0.0)), float(d.get("y", 0.0)),
+                       float(d.get("s", 28.0)), str(d.get("c", "auto")))
+
+    def moved(self, dx, dy):
+        return Formula(self.source, self.x + dx, self.y + dy, self.size, self.color)
+
+
+def boxes_in_lasso(boxes, poly):
+    """Indices des boîtes (x0, y0, x1, y1) dont le centre est dans le lasso."""
+    if len(poly) < 3:
+        return []
+    return [i for i, (x0, y0, x1, y1) in enumerate(boxes) if point_in_polygon((x0 + x1) / 2, (y0 + y1) / 2, poly)]
+
+
 # ---------------------------------------------------------------- pages et cahiers
 
 PAPERS = ("blanc", "lignes", "quadrillage", "points")
@@ -141,6 +174,11 @@ class Page:
     background: str = "lignes"     # un des PAPERS, ou "pdf:<fichier>#<numéro de page>"
     strokes: list = field(default_factory=list)
     dirty: bool = False
+    formulas: list = field(default_factory=list)
+
+    @property
+    def empty(self):
+        return not self.strokes and not self.formulas
 
     @property
     def pdf_source(self):
@@ -191,11 +229,23 @@ class Notebook:
                     if bak.exists():
                         data = json.loads(bak.read_text())
                         page.strokes = [Stroke.from_json(s) for s in data.get("strokes", [])]
+            page.formulas = Notebook._read_formulas(path / f"formules-{page.id}.json")
             nb.pages.append(page)
         if not nb.pages:
             nb.add_page()
         nb.modified = (path / "notebook.json").stat().st_mtime
         return nb
+
+    @staticmethod
+    def _read_formulas(f: Path):
+        for candidate in (f, f.with_suffix(".json.bak")):
+            if candidate.exists():
+                try:
+                    data = json.loads(candidate.read_text())
+                    return [Formula.from_json(d) for d in data.get("formules", []) if d.get("src")]
+                except (ValueError, AttributeError, TypeError):
+                    continue          # fichier abîmé : on essaie la copie de sécurité
+        return []
 
     # -- pages
     def add_page(self, background=None, index=None) -> Page:
@@ -209,9 +259,9 @@ class Notebook:
     def remove_page(self, page: Page):
         if len(self.pages) > 1:
             self.pages.remove(page)
-            f = self.path / f"page-{page.id}.json"
-            if f.exists():
-                f.unlink()
+            for f in (self.path / f"page-{page.id}.json", self.path / f"formules-{page.id}.json"):
+                if f.exists():
+                    f.unlink()
 
     # -- enregistrement (atomique : fichier temporaire puis renommage, et copie de sécurité)
     @staticmethod
@@ -227,6 +277,9 @@ class Notebook:
             if page.dirty or not only_dirty or not (self.path / f"page-{page.id}.json").exists():
                 self._write(self.path / f"page-{page.id}.json",
                             {"format": FORMAT, "strokes": [s.to_json() for s in page.strokes]})
+                ff = self.path / f"formules-{page.id}.json"
+                if page.formulas or ff.exists():
+                    self._write(ff, {"format": FORMAT, "formules": [f.to_json() for f in page.formulas]})
                 page.dirty = False
         self._write(self.path / "notebook.json", {
             "format": FORMAT, "name": self.name, "paper": self.paper,
@@ -241,7 +294,7 @@ class Notebook:
             n += 1
         dest = self.path / f"source-{n}.pdf"
         dest.write_bytes(Path(pdf).read_bytes())
-        if replace_blank and len(self.pages) == 1 and not self.pages[0].strokes and not self.pages[0].pdf_source:
+        if replace_blank and len(self.pages) == 1 and self.pages[0].empty and not self.pages[0].pdf_source:
             self.pages.clear()
         new = [self.add_page(f"pdf:{dest.name}#{i}") for i in range(page_count)]
         return new
@@ -267,7 +320,8 @@ def list_notebooks(root: Path | None = None):
 
 class History:
     """Pile d'actions : ("ajout", page, trait) · ("suppr", page, [(index, trait)]) ·
-    ("deplace", page, idx, dx, dy) · ("groupe", page, [actions…]) pour un seul geste de gomme."""
+    ("deplace", page, idx, dx, dy[, idx_formules]) · ("groupe", page, [actions…]) pour un seul geste de gomme ·
+    formules : ("ajout_f", page, formule) · ("suppr_f", page, [(index, formule)]) · ("modif_f", page, i, avant, après)."""
 
     def __init__(self, limit=300):
         self.undo_stack, self.redo_stack, self.limit = [], [], limit
@@ -302,6 +356,22 @@ class History:
                 dx, dy = -dx, -dy
             for i in idx:
                 page.strokes[i] = page.strokes[i].moved(dx, dy)
+            for i in (action[5] if len(action) > 5 else ()):
+                page.formulas[i] = page.formulas[i].moved(dx, dy)
+        elif kind == "ajout_f":
+            if reverse:
+                page.formulas.remove(action[2])
+            else:
+                page.formulas.append(action[2])
+        elif kind == "suppr_f":
+            if reverse:
+                for i, f in sorted(action[2], key=lambda t: t[0]):
+                    page.formulas.insert(i, f)
+            else:
+                for i, f in sorted(action[2], key=lambda t: -t[0]):
+                    del page.formulas[i]
+        elif kind == "modif_f":
+            page.formulas[action[2]] = action[3] if reverse else action[4]
         page.dirty = True
         return page
 

@@ -22,8 +22,11 @@ CAHIERS = ("Analyse numérique et optimisation – cours magistral", "Algèbre l
 class Ergonomie(unittest.TestCase):
     def ouvrir(self, police, largeur=1180, cote=None):
         d = Path(tempfile.mkdtemp())
+        # v1.12 : chaque cahier porte aussi une formule (outil Formule), dessinée dans la capture
         prep = ("import sys; from pathlib import Path; sys.path.insert(0, sys.argv[1]); from smoky_notes import model as m\n"
-                "for n in sys.argv[3:]:\n    nb = m.Notebook.create(n, Path(sys.argv[2])); nb.add_page(); nb.save()")
+                "for n in sys.argv[3:]:\n    nb = m.Notebook.create(n, Path(sys.argv[2])); nb.add_page()\n"
+                "    nb.pages[0].formulas.append(m.Formula(r'\\sum_{k=1}^{n} \\frac{1}{k^2} \\to \\frac{\\pi^2}{6}', 120, 200))\n"
+                "    nb.pages[0].dirty = True; nb.save()")
         subprocess.run([sys.executable, "-c", prep, LIB, str(d / "notes"), *CAHIERS], check=True, timeout=60)
         shot = d / "n.png"
         env = dict(os.environ, QT_QPA_PLATFORM="offscreen", PYTHONPATH=LIB, HOME=str(d), SMOKY_MULTI_INSTANCE="1",
