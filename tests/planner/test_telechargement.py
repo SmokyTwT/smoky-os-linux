@@ -117,6 +117,42 @@ class Telechargement(unittest.TestCase):
         self.assertEqual([h.title for h in relu.homework], ["Exercices 1 à 3"])
         self.assertEqual(sorted(s.title for s in relu.sessions), ["CM Maths", "TD Physique quantique"])
 
+    def test_fiche_ouverte_pendant_l_actualisation(self):
+        """Actualisation 1,5 s après l'ouverture de Planner, fiche d'un cours importé ouverte entre-temps : enregistrer
+        modifiait un cours disparu, donc en ajoutait un second à la main ; supprimer ne faisait rien, sans le dire."""
+        self.b.importUrl(self.serveur.url + "/l1.ics", "L1")
+        self.attendre(lambda: self.b.events)
+        fiche, d = self.b.events[0], self.b.sessionInfo(self.b.events[0]["id"])
+        self.b.refreshSources()
+        self.attendre(self.fil_fini); QTest.qWait(50)
+        self.assertTrue(self.b.saveSession({**d, "title": "TD Physique salle B", "date": fiche["date"]}))
+        self.assertEqual([e["title"] for e in self.b.events], ["TD Physique salle B"])       # un seul cours
+        self.b.refreshSources()
+        self.attendre(self.fil_fini); QTest.qWait(50)
+        self.b.deleteSession(fiche["id"], fiche["date"], True)
+        self.assertEqual(self.b.events, [])
+
+    def test_cours_disparu_pendant_qu_on_le_modifie(self):
+        self.b.importUrl(self.serveur.url + "/l1.ics", "L1")
+        self.attendre(lambda: self.b.events)
+        fiche, d = self.b.events[0], self.b.sessionInfo(self.b.events[0]["id"])
+        self.b.p.import_events(self.b.p.sources[0], [])                 # l'université l'a retiré
+        self.assertTrue(self.b.saveSession({**d, "date": fiche["date"]}))
+        self.assertEqual((self.b.events, self.b.message), ([], "Ce cours n'est plus dans l'emploi du temps."))
+        self.b.say("")
+        self.b.deleteSession(fiche["id"], fiche["date"], True)
+        self.assertEqual(self.b.message, "Ce cours n'est plus dans l'emploi du temps.")
+        self.b.say("")
+        self.assertEqual(self.b.sessionInfo(fiche["id"]), {})
+        self.assertEqual(self.b.message, "Ce cours n'est plus dans l'emploi du temps.")
+
+    def test_seances_simultanees_sans_identifiant_restent_distinctes(self):
+        p, ev = self.b.p, {"title": "TD", "kind": "TD", "start": "2026-12-09T08:00", "end": "2026-12-09T10:00"}
+        src = p.new_source("L1")
+        for _ in range(2):
+            p.import_events(src, [dict(ev), dict(ev), {**ev, "title": "TP"}])
+            self.assertEqual(len({s.id for s in p.sessions}), 3)
+
     def test_une_seule_actualisation_a_la_fois(self):
         self.b.importUrl(self.serveur.url + "/l1.ics", "L1")
         self.attendre(lambda: self.b.events)

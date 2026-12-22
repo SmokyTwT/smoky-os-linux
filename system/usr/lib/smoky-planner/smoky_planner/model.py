@@ -227,11 +227,17 @@ class Planner:
 
     # -- import ICS
     def import_events(self, source: IcsSource, events: list[dict]):
-        """Remplace les séances d'une source par celles d'un import (les séances manuelles restent)."""
+        """Remplace les séances d'une source par celles d'un import (les séances manuelles restent). Une séance déjà là
+        (même UID, même heure) garde son identifiant : sa fiche, ouverte pendant l'actualisation, la désigne encore."""
         tag = f"ics:{source.id}"
+        ids: dict[tuple, list[str]] = {}
+        for s in self.sessions:
+            if s.source == tag:
+                ids.setdefault((s.uid or s.title, s.start), []).append(s.id)
         self.sessions = [s for s in self.sessions if s.source != tag]
         for ev in events:
-            self.sessions.append(Session(id=uuid.uuid4().hex[:10], source=tag, **ev))
+            connus = ids.get((ev.get("uid") or ev["title"], ev["start"]))
+            self.sessions.append(Session(id=connus.pop(0) if connus else uuid.uuid4().hex[:10], source=tag, **ev))
         source.last_import = now().isoformat(timespec="minutes")
         if source not in self.sources:
             self.sources.append(source)

@@ -315,6 +315,8 @@ class Backend(QObject):
         if msg:
             self.say(msg)
 
+    DISPARU = "Ce cours n'est plus dans l'emploi du temps."      # retiré par une actualisation, fiche ouverte
+
     @Slot("QVariantMap", result=bool)
     def saveSession(self, d):
         """d : id (vide = nouveau), title, kind, date (iso), start, end (minutes), room, teacher, weeks (0 = une fois)."""
@@ -333,6 +335,9 @@ class Backend(QObject):
                       room=(d.get("room") or "").strip(), teacher=(d.get("teacher") or "").strip(),
                       weekly_until=(day + timedelta(weeks=weeks)).isoformat() if weeks > 0 else "")
         s = self.p.get(d.get("id") or "")
+        if s is None and d.get("id"):        # retiré pendant la modification : pas de copie ajoutée à la main
+            self.say(self.DISPARU)
+            return True
         if s is None:
             s = self.p.add_session(**fields)
             msg = f"« {title} » ajouté"
@@ -362,7 +367,9 @@ class Backend(QObject):
     @Slot(str, str, bool)
     def deleteSession(self, sid, day, only_this):
         s = self.p.get(sid)
-        if s:
+        if s is None:
+            self.say(self.DISPARU)
+        else:
             self.p.delete_session(sid, day if only_this else None)
             self._commit(f"« {s.title} » supprimé" + (" pour ce jour" if only_this and s.weekly_until else ""))
 
@@ -384,6 +391,7 @@ class Backend(QObject):
     def sessionInfo(self, sid):
         s = self.p.get(sid)
         if s is None:
+            self.say(self.DISPARU)
             return {}
         weeks = 0
         if s.weekly_until:

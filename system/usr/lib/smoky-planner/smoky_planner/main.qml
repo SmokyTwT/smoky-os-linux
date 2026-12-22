@@ -746,6 +746,7 @@ ApplicationWindow {
         }
         function openEdit(ev) {
             const s = planner.sessionInfo(ev.id)
+            if (s.id === undefined) return
             sid = s.id; dayIdx = ev.day; kind = s.kind; weeks = s.weeks
             titleF.text = s.title; roomF.text = s.room; teacherF.text = s.teacher
             startT.minutes = s.start; endT.minutes = s.end
