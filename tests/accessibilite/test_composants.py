@@ -15,8 +15,8 @@ UI = next((d for d in (ROOT / "system/usr/lib/smoky-ui", Path("/usr/lib/smoky-ui
            if (d / "qml/Smoky/qmldir").is_file()), ROOT / "system/usr/lib/smoky-ui")
 QML = UI / "qml"
 
-from PySide6.QtCore import QPoint, Qt, QUrl  # noqa: E402
-from PySide6.QtGui import QAccessible, QGuiApplication  # noqa: E402
+from PySide6.QtCore import QCoreApplication, QEvent, QPoint, Qt, QUrl  # noqa: E402
+from PySide6.QtGui import QAccessible, QGuiApplication, QKeyEvent  # noqa: E402
 from PySide6.QtQml import QQmlApplicationEngine  # noqa: E402
 from PySide6.QtQuick import QQuickItem  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
@@ -231,6 +231,22 @@ class Clavier(Base):
         QTest.keyClick(self.w, Qt.Key_Space)
         QTest.qWait(10)
         self.assertEqual(self.w.property("confirmations"), 1)
+
+    def test_confirmbutton_touche_gardee_enfoncee_ne_confirme_pas(self):
+        """Une touche tenue se répète (Qt envoie alors relâcher + appuyer) : elle arme, elle ne confirme jamais seule."""
+        def envoyer(genre, touche, texte, repetee):
+            QCoreApplication.sendEvent(self.w, QKeyEvent(genre, touche, Qt.NoModifier, texte, repetee))
+        b = self.tab_jusqua("supprimer")
+        for touche, texte in ((Qt.Key_Return, "\r"), (Qt.Key_Enter, "\r"), (Qt.Key_Space, " ")):
+            b.setProperty("armed", False)
+            envoyer(QEvent.KeyPress, touche, texte, False)
+            for _ in range(6):
+                envoyer(QEvent.KeyRelease, touche, texte, True)
+                envoyer(QEvent.KeyPress, touche, texte, True)
+            envoyer(QEvent.KeyRelease, touche, texte, False)
+            self.assertEqual((self.w.property("confirmations"), b.property("armed")), (0, True), touche)
+        QTest.keyClick(self.w, Qt.Key_Space)                    # un second appui, lui, confirme toujours
+        self.assertEqual((self.w.property("confirmations"), b.property("armed")), (1, False))
 
     def test_ordre_de_tabulation(self):
         """Barre de titre, puis navigation, puis contenu (ordre de lecture)."""

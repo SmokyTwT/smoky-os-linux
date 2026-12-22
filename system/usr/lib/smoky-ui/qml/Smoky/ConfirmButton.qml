@@ -26,8 +26,11 @@ Button {
     Accessible.name: armed ? confirmText : Theme.nomAccessible(cb.text)
     Accessible.description: armed ? "Activer encore pour confirmer, Échap pour annuler"
                                   : "Action à confirmer : activer deux fois de suite"
-    Keys.onReturnPressed: cb.click()
-    Keys.onEnterPressed: cb.click()
+    // touche gardée enfoncée : ses répétitions ne sont pas un second appui (elles confirmaient toutes seules)
+    Keys.onReturnPressed: (evenement) => { if (!evenement.isAutoRepeat) cb.click() }
+    Keys.onEnterPressed: (evenement) => { if (!evenement.isAutoRepeat) cb.click() }
+    Keys.onSpacePressed: (evenement) => { evenement.accepted = evenement.isAutoRepeat }      // sinon : bouton Qt
+    Keys.onReleased: (evenement) => { evenement.accepted = evenement.isAutoRepeat && evenement.key === Qt.Key_Space }
     Keys.onEscapePressed: (evenement) => {
         if (cb.armed) { cb.armed = false; disarm.stop() }
         else evenement.accepted = false          // pas armé : Échap reste à la fenêtre (fermer un panneau…)
