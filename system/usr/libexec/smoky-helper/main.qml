@@ -181,9 +181,48 @@ ApplicationWindow {
                     id: nouvCard
                     objectName: "carteNouveautes"
                     visible: helper.nouveautes.visible === true
-                    title: "Nouveautés"
+                    // Trois points au plus tant qu'on ne demande pas la suite : la batterie et les modes restent en haut
+                    // (v1.15 : les 10 points de la v1.14 prenaient la moitié de la fenêtre)
+                    readonly property int apercu: 3
+                    property bool toutVoir: false
+                    readonly property var versions: helper.nouveautes.versions || []
+                    readonly property int total: versions.reduce((n, v) => n + v.points.length, 0)
+                    function montrees() {
+                        if (toutVoir) return versions
+                        const out = []
+                        let reste = apercu
+                        for (let i = 0; i < versions.length && reste > 0; i++) {
+                            const points = versions[i].points.slice(0, reste)
+                            reste -= points.length
+                            out.push({ version: versions[i].version, points: points })
+                        }
+                        return out
+                    }
+                    // « Compris » à côté du titre : il reste visible, et à la même place, carte pliée ou dépliée
+                    RowLayout {
+                        Layout.fillWidth: true
+                        spacing: 8
+                        Caption { text: "Nouveautés"; Layout.fillWidth: true }
+                        Button {
+                            id: luBtn
+                            objectName: "boutonNouveautesLues"
+                            Layout.preferredHeight: Theme.touch
+                            onClicked: helper.nouveautesLues()
+                            background: Rectangle {
+                                radius: Theme.radiusMd
+                                color: luBtn.hovered ? Theme.hover : Theme.raised
+                                border.color: Theme.strokeStrong
+                            }
+                            contentItem: Text {
+                                text: "Compris"
+                                color: win.ink; font.pixelSize: 14
+                                leftPadding: 18; rightPadding: 18
+                                horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter
+                            }
+                        }
+                    }
                     Repeater {
-                        model: helper.nouveautes.versions || []
+                        model: nouvCard.montrees()
                         ColumnLayout {
                             Layout.fillWidth: true
                             spacing: 4
@@ -202,23 +241,11 @@ ApplicationWindow {
                             }
                         }
                     }
-                    Button {
-                        id: luBtn
-                        objectName: "boutonNouveautesLues"
-                        Layout.alignment: Qt.AlignRight
-                        Layout.preferredHeight: Theme.touch
-                        onClicked: helper.nouveautesLues()
-                        background: Rectangle {
-                            radius: Theme.radiusMd
-                            color: luBtn.hovered ? Theme.hover : Theme.raised
-                            border.color: Theme.strokeStrong
-                        }
-                        contentItem: Text {
-                            text: "Compris"
-                            color: win.ink; font.pixelSize: 14
-                            leftPadding: 18; rightPadding: 18
-                            horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter
-                        }
+                    Chip {
+                        objectName: "boutonToutVoir"
+                        visible: nouvCard.total > nouvCard.apercu
+                        text: nouvCard.toutVoir ? "Réduire" : "Tout voir (" + nouvCard.total + ")"
+                        onClicked: nouvCard.toutVoir = !nouvCard.toutVoir
                     }
                 }
 
