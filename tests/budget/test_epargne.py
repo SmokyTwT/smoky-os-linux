@@ -240,7 +240,8 @@ class FichierEpargne(unittest.TestCase):
         b = jeu_d_objectifs(fresh())
         b.add(m.EXPENSE, 1250, "Courses", "Leclerc", "2026-12-03")
         self.assertEqual(b.csv("2026-12").splitlines(),
-                         ["Date;Type;Catégorie;Libellé;Montant (€)", "2026-12-03;Dépense;Courses;Leclerc;-12,50"])
+                         ["Date;Type;Catégorie;Libellé;Montant (€);Compte",
+                          "2026-12-03;Dépense;Courses;Leclerc;-12,50;Compte courant"])
 
 
 class LienQml(unittest.TestCase):

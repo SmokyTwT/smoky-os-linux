@@ -359,6 +359,62 @@ class Backend(QObject):
         if self.b.remove(op_id):
             self._commit("Virement supprimé" if virement else "Opération supprimée")
 
+    # ------------------------------------------------------------ fiche d'une opération ou d'un virement
+    @Slot(str, result="QVariantMap")
+    def operationDetail(self, op_id):
+        """Ce que la fiche affiche pour corriger une opération ou un virement ({} s'il n'existe plus)."""
+        o = self.b.find_operation(op_id)
+        if o is not None:
+            return {"id": o.id, "transfer": False, "income": o.kind == m.INCOME, "category": o.category,
+                    "amount": m.euros(o.amount).replace(" €", ""), "label": o.label, "date": m.day_text(o.date),
+                    "account": self.b.account_of(o), "fixed": bool(o.recurring)}
+        t = self.b.find_transfer(op_id)
+        if t is not None:
+            d = date.fromisoformat(t.date)
+            return {"id": t.id, "transfer": True, "amount": m.euros(t.amount).replace(" €", ""), "label": t.label,
+                    "source": t.source, "dest": t.dest, "when": f"le {d.day} {m.MOIS[d.month - 1]} {d.year}"}
+        return {}
+
+    @Slot(str, str, str, str, str, str, str, result=bool)
+    def updateOperation(self, op_id, kind, amount_text, category, label, date_text, account):
+        o = self.b.find_operation(op_id)
+        if o is None:
+            self.say("Cette opération n'existe plus")
+            return False
+        cents = m.parse_amount(amount_text)
+        if cents is None:
+            self.say("Montant illisible : écris par exemple 12,50")
+            return False
+        day = m.parse_day(date_text, int(o.date[:4]))
+        if day is None:
+            self.say("Date illisible : écris par exemple 03/12/2026")
+            return False
+        if o.recurring and day[:7] != o.date[:7]:
+            self.say(f"Opération d'une dépense fixe : elle reste en {m.month_label(o.date[:7])}")
+            return False
+        account = account if self.b.find_account(account) else m.PRINCIPAL
+        self.b.update_operation(op_id, kind, cents, category, label, day, account)
+        ailleurs = "" if day[:7] == self._month else f" (déplacée en {m.month_label(day[:7])})"
+        self._commit(f"{'Revenu' if kind == m.INCOME else 'Dépense'} de {m.euros(cents)} "
+                     f"enregistré{'' if kind == m.INCOME else 'e'}{ailleurs}")
+        return True
+
+    @Slot(str, str, str, str, str, result=bool)
+    def updateTransfer(self, t_id, source, dest, amount_text, label):
+        if self.b.find_transfer(t_id) is None:
+            self.say("Ce virement n'existe plus")
+            return False
+        if source == dest:
+            self.say("Choisis deux comptes différents")
+            return False
+        cents = m.parse_amount(amount_text)
+        if cents is None:
+            self.say("Montant illisible : écris par exemple 50")
+            return False
+        self.b.update_transfer(t_id, source, dest, cents, label)
+        self._commit(f"Virement de {m.euros(cents)} enregistré : {self._account_name(source)} → {self._account_name(dest)}")
+        return True
+
     @Slot(str, str, str, str, int, str, result=bool)
     def addRecurring(self, kind, amount_text, category, label, day, account):
         account = account if self.b.find_account(account) else m.PRINCIPAL
@@ -442,18 +498,19 @@ class Backend(QObject):
         if g is not None and self.b.remove_goal(goal_id):
             self._commit(f"Objectif « {g.name} » supprimé")
 
-    @Slot(result=str)
-    def exportCsv(self):
-        path = m.export_path(self._month)
+    @Slot(str, bool, result=str)
+    def exportCsv(self, scope, transfers):
+        """Exporte le mois affiché (scope « mois ») ou tout (« tout »), virements compris si demandé."""
+        key = None if scope == "tout" else self._month
+        path = m.export_path(key)
         try:
             path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_text(self.b.csv(self._month), encoding="utf-8-sig")  # BOM : accents corrects dans Excel
+            path.write_text(self.b.csv(key, transfers), encoding="utf-8-sig")  # BOM : accents corrects dans Excel
         except OSError as e:
             self.say(f"Export impossible : {e}")
             return ""
         self.say(f"Exporté : {path}")
         return str(path)
-
 
 
 
@@ -566,9 +623,13 @@ def main():
                 backend.changed.emit()
             if os.environ.get("SMOKY_BUDGET_PERIODE"):    # tests : page Graphiques sur 12 mois
                 backend.setPeriode(int(os.environ["SMOKY_BUDGET_PERIODE"]))
+            fiche = os.environ.get("SMOKY_BUDGET_FICHE")   # tests : fiche d'une opération ouverte (son id, ou « export »)
+            if fiche:
+                root.setProperty("fiche", fiche)
             page = os.environ.get("SMOKY_BUDGET_PAGE")
             if page:
                 root.setProperty("page", page)
+            if page or fiche:
                 QTimer.singleShot(300, lambda: grab(root))
                 return
             grab(root)

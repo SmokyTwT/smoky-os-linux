@@ -15,6 +15,9 @@ ApplicationWindow {
     color: Theme.bg
 
     property string page: "mois"
+    // fiche ouverte par-dessus la page : id d'une opération ou d'un virement, « export », ou "" (aucune)
+    property string fiche: ""
+    onPageChanged: fiche = ""
     readonly property color ink: Theme.ink
     readonly property color dim: Theme.dim
     readonly property color glacier: Theme.glacier
@@ -193,7 +196,7 @@ ApplicationWindow {
         NavItem { text: "Épargne"; active: win.page === "epargne"; onClicked: win.page = "epargne"; Layout.fillWidth: true }
         NavItem { text: "Graphiques"; active: win.page === "graphiques"; onClicked: win.page = "graphiques"; Layout.fillWidth: true }
         Item { Layout.fillHeight: true }
-        NavItem { text: "Exporter en CSV"; onClicked: budget.exportCsv(); Layout.fillWidth: true; Accessible.name: "Exporter le mois en CSV" }
+        NavItem { text: "Exporter en CSV"; onClicked: win.fiche = "export"; Layout.fillWidth: true; Accessible.name: "Exporter en CSV" }
     }
     readonly property int marge: (navVisible ? Theme.navWidth : 0) + 16
 
@@ -418,6 +421,13 @@ ApplicationWindow {
                                 onClicked: budget.setAccountFilter(modelData.id)
                             }
                         }
+                        // fenêtre étroite : pas de navigation latérale, l'export se trouve ici
+                        Chip {
+                            visible: !win.navVisible
+                            text: "Exporter"
+                            Accessible.name: "Exporter en CSV"
+                            onClicked: win.fiche = "export"
+                        }
                     }
                     Text {
                         visible: budget.operations.length === 0
@@ -428,7 +438,7 @@ ApplicationWindow {
                         Layout.fillWidth: true; Layout.fillHeight: true
                         clip: true
                         model: budget.operations
-                        property string armed: ""
+                        // toucher une ligne ouvre sa fiche (corriger, supprimer) ; plus de suppression d'un double toucher
                         delegate: Item {
                             required property var modelData
                             width: ops.width
@@ -438,8 +448,9 @@ ApplicationWindow {
                                 y: 8; text: modelData.day; color: Theme.faint; font.pixelSize: 12; font.capitalization: Font.AllUppercase; font.letterSpacing: 1
                             }
                             Rectangle {
+                                objectName: "ligneOperation"
                                 anchors.bottom: parent.bottom; width: parent.width; height: 46; radius: Theme.radiusMd
-                                color: ops.armed === modelData.id ? Theme.dangerFill : (rowArea.containsMouse ? Theme.raised : "transparent")
+                                color: win.fiche === modelData.id || rowArea.containsMouse ? Theme.raised : "transparent"
                                 RowLayout {
                                     anchors.fill: parent; anchors.leftMargin: 10; anchors.rightMargin: 10
                                     spacing: 12
@@ -451,23 +462,20 @@ ApplicationWindow {
                                         Text { objectName: "libelleLibre"; width: parent.width; text: modelData.category; color: Theme.faint; font.pixelSize: 12; elide: Text.ElideRight }
                                     }
                                     Text {
-                                        text: ops.armed === modelData.id ? "Toucher encore pour supprimer" : modelData.amount
-                                        color: ops.armed === modelData.id ? Theme.emberSoft
-                                               : (modelData.transfer ? win.glacier : (modelData.income ? win.mint : win.ink))
-                                        font.pixelSize: ops.armed === modelData.id ? 13 : 15; font.weight: Font.DemiBold
+                                        text: modelData.amount
+                                        color: modelData.transfer ? win.glacier : (modelData.income ? win.mint : win.ink)
+                                        font.pixelSize: 15; font.weight: Font.DemiBold; font.features: { "tnum": 1 }
                                     }
                                 }
                                 MouseArea {
                                     id: rowArea
                                     anchors.fill: parent; hoverEnabled: true
-                                    onClicked: {
-                                        if (ops.armed === modelData.id) { ops.armed = ""; budget.removeOperation(modelData.id) }
-                                        else { ops.armed = modelData.id; disarm.restart() }
-                                    }
+                                    Accessible.role: Accessible.Button
+                                    Accessible.name: "Modifier : " + modelData.label + ", " + modelData.amount
+                                    onClicked: win.fiche = modelData.id
                                 }
                             }
                         }
-                        Timer { id: disarm; interval: 4000; onTriggered: ops.armed = "" }
                     }
                 }
             }
@@ -1331,6 +1339,231 @@ ApplicationWindow {
                                 }
                             }
                         }
+                    }
+                }
+            }
+        }
+    }
+
+    // ================================================================ fiche (par-dessus la page)
+    // Corriger une opération (sens, montant, date, libellé, catégorie, compte) ou un virement (comptes, montant,
+    // libellé), la supprimer, ou choisir ce qu'on exporte en CSV. Toucher le fond assombri ferme sans rien changer.
+    Item {
+        id: voile
+        objectName: "fiche"
+        anchors.fill: parent
+        z: 50                                   // sous les messages passagers (Toast, z 100) : les erreurs se voient
+        visible: win.fiche !== ""
+        readonly property bool export_: win.fiche === "export"
+        readonly property var d: win.fiche !== "" && !export_ ? budget.operationDetail(win.fiche) : ({})
+        readonly property bool virement: d.transfer === true
+        readonly property bool operation: d.transfer === false
+        property bool exportTout: false
+        property bool exportVirements: false
+        onDChanged: {
+            if (!d.id) {                        // supprimée entre-temps : rien à montrer
+                if (win.fiche !== "" && !export_) win.fiche = ""
+                return
+            }
+            if (d.transfer) {
+                vDe.current = d.source; vVers.current = d.dest; vMontant.text = d.amount; vLibelle.text = d.label
+            } else {
+                fKind.income = d.income         // d'abord le sens : il choisit la liste des catégories
+                fCat.current = d.category
+                fMontant.text = d.amount; fDate.text = d.date; fLibelle.text = d.label; fCompte.current = d.account
+            }
+        }
+        Shortcut { sequence: "Escape"; enabled: voile.visible; onActivated: win.fiche = "" }
+
+        Rectangle { anchors.fill: parent; color: Theme.alpha(Theme.bg, 0.72) }
+        MouseArea { anchors.fill: parent; onClicked: win.fiche = ""; Accessible.name: "Fermer la fiche" }
+
+        Glass {
+            id: carteFiche
+            anchors.centerIn: parent
+            width: Math.min(560, parent.width - 32)
+            height: Math.min(parent.height - 32, ficheCol.implicitHeight + 36)
+            MouseArea { anchors.fill: parent }  // un toucher dans la carte ne la ferme pas
+            Flickable {
+                anchors.fill: parent; anchors.margins: 18
+                clip: true
+                contentWidth: width; contentHeight: ficheCol.implicitHeight
+                boundsBehavior: Flickable.StopAtBounds
+                ColumnLayout {
+                    id: ficheCol
+                    width: parent.width
+                    spacing: 12
+                    RowLayout {
+                        Layout.fillWidth: true
+                        spacing: 8
+                        Caption {
+                            Layout.fillWidth: true
+                            text: voile.export_ ? "EXPORTER EN CSV" : (voile.virement ? "MODIFIER LE VIREMENT" : "MODIFIER L'OPÉRATION")
+                        }
+                        Chip { text: "Fermer"; onClicked: win.fiche = ""; Accessible.name: "Fermer sans enregistrer" }
+                    }
+
+                    // ---------------- opération
+                    KindSwitch { id: fKind; visible: voile.operation; Layout.fillWidth: true }
+                    GridLayout {
+                        visible: voile.operation
+                        Layout.fillWidth: true
+                        columns: 2; columnSpacing: 10; rowSpacing: 4
+                        Text { text: "Montant"; color: win.dim; font.pixelSize: Theme.sizeCaption }
+                        Text { text: "Date"; color: win.dim; font.pixelSize: Theme.sizeCaption }
+                        Field {
+                            id: fMontant
+                            objectName: "ficheMontant"
+                            Layout.fillWidth: true
+                            placeholderText: "0,00 €"
+                            inputMethodHints: Qt.ImhFormattedNumbersOnly
+                            Accessible.name: "Montant"
+                            onAccepted: enregistrerOp.clicked()
+                        }
+                        Field {
+                            id: fDate
+                            objectName: "ficheDate"
+                            Layout.preferredWidth: 160
+                            placeholderText: "JJ/MM/AAAA"
+                            inputMethodHints: Qt.ImhPreferNumbers
+                            Accessible.name: "Date"
+                            onAccepted: enregistrerOp.clicked()
+                        }
+                    }
+                    Text { visible: voile.operation; text: "Libellé"; color: win.dim; font.pixelSize: Theme.sizeCaption }
+                    Field {
+                        id: fLibelle
+                        visible: voile.operation
+                        Layout.fillWidth: true
+                        placeholderText: "Libellé (facultatif)"
+                        Accessible.name: "Libellé"
+                        onAccepted: enregistrerOp.clicked()
+                    }
+                    CategoryPicker {
+                        id: fCat
+                        visible: voile.operation
+                        Layout.fillWidth: true
+                        model: fKind.income ? budget.incomeCategories : budget.expenseCategories
+                        onModelChanged: if (!model.some(c => c.name === current)) current = model[0].name
+                    }
+                    AccountFlow { id: fCompte; visible: voile.operation && win.plusieursComptes; Layout.fillWidth: true }
+                    Text {
+                        visible: voile.operation && voile.d.fixed === true
+                        Layout.fillWidth: true; wrapMode: Text.WordWrap
+                        text: "Créée par une dépense fixe : sa date reste dans le même mois."
+                        color: win.dim; font.pixelSize: 13
+                    }
+                    RowLayout {
+                        visible: voile.operation
+                        Layout.fillWidth: true
+                        spacing: 8
+                        ConfirmButton {
+                            text: "Supprimer"
+                            confirmText: "Toucher encore pour supprimer"
+                            leftPadding: 14; rightPadding: 14
+                            Accessible.name: "Supprimer l'opération"
+                            onConfirmed: { budget.removeOperation(win.fiche); win.fiche = "" }
+                        }
+                        Item { Layout.fillWidth: true }
+                        Chip {
+                            id: enregistrerOp
+                            objectName: "ficheEnregistrer"
+                            text: "Enregistrer"; active: true; accent: win.glacier
+                            onClicked: if (budget.updateOperation(win.fiche, fKind.income ? "revenu" : "depense", fMontant.text,
+                                                                  fCat.current, fLibelle.text, fDate.text, fCompte.effective))
+                                           win.fiche = ""
+                        }
+                    }
+
+                    // ---------------- virement
+                    Text {
+                        visible: voile.virement
+                        Layout.fillWidth: true; wrapMode: Text.WordWrap
+                        text: "Virement " + (voile.d.when || "") + " : ni dépense ni revenu."
+                        color: win.dim; font.pixelSize: 13
+                    }
+                    AccountFlow { id: vDe; visible: voile.virement; Layout.fillWidth: true; label: "De" }
+                    AccountFlow { id: vVers; visible: voile.virement; Layout.fillWidth: true; label: "Vers" }
+                    Text { visible: voile.virement; text: "Montant"; color: win.dim; font.pixelSize: Theme.sizeCaption }
+                    Field {
+                        id: vMontant
+                        visible: voile.virement
+                        Layout.fillWidth: true
+                        placeholderText: "0,00 €"
+                        inputMethodHints: Qt.ImhFormattedNumbersOnly
+                        Accessible.name: "Montant du virement"
+                        onAccepted: enregistrerVir.clicked()
+                    }
+                    Text { visible: voile.virement; text: "Libellé"; color: win.dim; font.pixelSize: Theme.sizeCaption }
+                    Field {
+                        id: vLibelle
+                        visible: voile.virement
+                        Layout.fillWidth: true
+                        placeholderText: "Libellé (facultatif)"
+                        Accessible.name: "Libellé du virement"
+                        onAccepted: enregistrerVir.clicked()
+                    }
+                    RowLayout {
+                        visible: voile.virement
+                        Layout.fillWidth: true
+                        spacing: 8
+                        ConfirmButton {
+                            text: "Supprimer"
+                            confirmText: "Toucher encore pour supprimer"
+                            leftPadding: 14; rightPadding: 14
+                            Accessible.name: "Supprimer le virement"
+                            onConfirmed: { budget.removeOperation(win.fiche); win.fiche = "" }
+                        }
+                        Item { Layout.fillWidth: true }
+                        Chip {
+                            id: enregistrerVir
+                            text: "Enregistrer"; active: true; accent: win.glacier
+                            onClicked: if (budget.updateTransfer(win.fiche, vDe.effective, vVers.effective, vMontant.text, vLibelle.text))
+                                           win.fiche = ""
+                        }
+                    }
+
+                    // ---------------- export CSV
+                    Text {
+                        visible: voile.export_
+                        Layout.fillWidth: true; wrapMode: Text.WordWrap
+                        text: "Pour LibreOffice ou Excel (point-virgule, virgule décimale), rangé dans Documents. "
+                              + "Colonnes : Date, Type, Catégorie, Libellé, Montant (€), Compte."
+                        color: win.dim; font.pixelSize: 13
+                    }
+                    Text { visible: voile.export_; text: "Période"; color: win.dim; font.pixelSize: Theme.sizeCaption }
+                    Flow {
+                        visible: voile.export_
+                        Layout.fillWidth: true
+                        spacing: 8
+                        Chip {
+                            text: "Mois affiché : " + budget.monthLabel.toLowerCase()
+                            active: !voile.exportTout
+                            onClicked: voile.exportTout = false
+                        }
+                        Chip { text: "Tout"; active: voile.exportTout; onClicked: voile.exportTout = true; Accessible.name: "Toutes les opérations" }
+                    }
+                    Text { visible: voile.export_; text: "Virements entre comptes"; color: win.dim; font.pixelSize: Theme.sizeCaption }
+                    Flow {
+                        visible: voile.export_
+                        Layout.fillWidth: true
+                        spacing: 8
+                        Chip { text: "Sans"; active: !voile.exportVirements; onClicked: voile.exportVirements = false; Accessible.name: "Sans les virements" }
+                        Chip { text: "Avec"; active: voile.exportVirements; onClicked: voile.exportVirements = true; Accessible.name: "Avec les virements" }
+                    }
+                    Text {
+                        visible: voile.export_
+                        Layout.fillWidth: true; wrapMode: Text.WordWrap
+                        text: voile.exportVirements
+                              ? "Chaque virement donne deux lignes, sortie du compte de départ et entrée du compte d'arrivée : leur somme fait 0, les totaux ne bougent pas."
+                              : "Seulement les dépenses et les revenus : les virements ne sont ni l'un ni l'autre."
+                        color: Theme.faint; font.pixelSize: Theme.sizeCaption
+                    }
+                    Chip {
+                        visible: voile.export_
+                        Layout.alignment: Qt.AlignRight
+                        text: "Exporter"; active: true; accent: win.glacier
+                        onClicked: if (budget.exportCsv(voile.exportTout ? "tout" : "mois", voile.exportVirements) !== "") win.fiche = ""
                     }
                 }
             }

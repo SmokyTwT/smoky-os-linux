@@ -237,7 +237,7 @@ class Virements(unittest.TestCase):
         s = avec[0]
         self.assertEqual((s["income"], s["expense"]), (45000 + 20000, 3450 + 850 + 64850))
         self.assertEqual({c["name"] for c in s["categories"]}, {"Loyer", "Courses", "Resto & CROUS"})
-        self.assertEqual(avec[1].splitlines()[0], "Date;Type;Catégorie;Libellé;Montant (€)")
+        self.assertEqual(avec[1].splitlines()[0], "Date;Type;Catégorie;Libellé;Montant (€);Compte")
         self.assertNotIn("Virement", avec[1].replace("Virement des parents", ""))
         self.assertEqual(len(avec[1].splitlines()), 1 + 5)                     # 5 opérations, 0 virement
 

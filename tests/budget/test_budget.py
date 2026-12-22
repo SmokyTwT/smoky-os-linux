@@ -130,9 +130,10 @@ class Fichier(unittest.TestCase):
         b.add(m.EXPENSE, 1250, "Courses", "Leclerc; promo", "2026-12-03")
         b.add(m.INCOME, 45000, "Bourse", "", "2026-12-05")
         lines = b.csv("2026-12").splitlines()
-        self.assertEqual(lines[0], "Date;Type;Catégorie;Libellé;Montant (€)")
-        self.assertEqual(lines[1], '2026-12-03;Dépense;Courses;"Leclerc; promo";-12,50')
-        self.assertEqual(lines[2], "2026-12-05;Revenu;Bourse;;450,00")
+        # v1.15 : colonne « Compte » ajoutée à la fin, les cinq premières gardent leur ordre
+        self.assertEqual(lines[0], "Date;Type;Catégorie;Libellé;Montant (€);Compte")
+        self.assertEqual(lines[1], '2026-12-03;Dépense;Courses;"Leclerc; promo";-12,50;Compte courant')
+        self.assertEqual(lines[2], "2026-12-05;Revenu;Bourse;;450,00;Compte courant")
 
 
 class Fenetre(unittest.TestCase):

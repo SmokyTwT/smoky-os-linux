@@ -159,7 +159,8 @@ class Account:
 
 @dataclass
 class Transfer:
-    """Virement d'un compte à un autre : ni dépense ni revenu (absent des bilans, budgets et de l'export CSV)."""
+    """Virement d'un compte à un autre : ni dépense ni revenu (absent des bilans et des budgets ; dans l'export CSV
+    seulement sur demande)."""
     id: str
     date: str
     amount: int               # centimes, > 0
@@ -317,10 +318,12 @@ class Budget:
 
         def liens(cle):
             d = raw.get(cle)
-            return {str(k): str(v) for k, v in d.items() if str(v) in ids and str(v) != PRINCIPAL} \
-                if isinstance(d, dict) else {}
-        self.op_accounts = liens("operations")
-        self.rec_accounts = liens("recurring")
+            return {str(k): str(v) for k, v in d.items() if str(v) in ids} if isinstance(d, dict) else {}
+        # un lien vers le compte principal n'est écrit que pour une opération de dépense fixe d'un autre compte,
+        # remise au principal (sinon elle suivrait le compte de sa dépense fixe) ; partout ailleurs il est inutile
+        self.rec_accounts = {k: v for k, v in liens("recurring").items() if v != PRINCIPAL}
+        self.op_accounts = {k: v for k, v in liens("operations").items()
+                            if v != PRINCIPAL or self._lien_principal_utile(k)}
         self.transfers = []
         for t in raw.get("transfers", []) if isinstance(raw.get("transfers"), list) else []:
             try:
@@ -340,7 +343,7 @@ class Budget:
         # comptes.json avant budget.json : une opération enregistrée a déjà son compte
         self._write(self.accounts_path, {
             "format": FORMAT, "accounts": [asdict(a) for a in self.accounts],
-            "operations": {k: v for k, v in self.op_accounts.items() if v != PRINCIPAL},
+            "operations": {k: v for k, v in self.op_accounts.items() if v != PRINCIPAL or self._lien_principal_utile(k)},
             "recurring": {k: v for k, v in self.rec_accounts.items() if v != PRINCIPAL},
             "transfers": [asdict(t) for t in self.transfers], "last": self.last_account})
         self._write(self.path, {"format": FORMAT, "operations": [asdict(o) for o in self.operations],
@@ -356,6 +359,48 @@ class Budget:
         if account != PRINCIPAL:
             self.op_accounts[op.id] = account
         return op
+
+    def _lien_principal_utile(self, op_id: str) -> bool:
+        """Vrai si l'opération vient d'une dépense fixe rattachée à un autre compte que le principal."""
+        op = self.find_operation(op_id)
+        return bool(op and op.recurring and self.rec_accounts.get(op.recurring, PRINCIPAL) != PRINCIPAL)
+
+    def find_operation(self, op_id: str) -> Operation | None:
+        return next((o for o in self.operations if o.id == op_id), None)
+
+    def find_transfer(self, t_id: str) -> Transfer | None:
+        return next((t for t in self.transfers if t.id == t_id), None)
+
+    def update_operation(self, op_id: str, kind: str, amount: int, category: str, label: str, day: str,
+                         account: str) -> Operation:
+        """Corrige une opération : sens, montant, catégorie, libellé, date et compte. Seules ses clés de toujours
+        changent dans budget.json, et le compte va dans comptes.json : une ancienne version la relit telle quelle.
+        Une opération créée par une dépense fixe reste dans son mois (sinon la dépense fixe la recréerait)."""
+        op = self.find_operation(op_id)
+        if op is None:
+            raise ValueError("opération inconnue")
+        if kind not in (EXPENSE, INCOME) or amount <= 0 or not category or self.find_account(account) is None:
+            raise ValueError("opération invalide")
+        date.fromisoformat(day)                                       # ValueError si la date est illisible
+        if op.recurring and day[:7] != op.date[:7]:
+            raise ValueError("une opération fixe reste dans son mois")
+        op.kind, op.amount, op.category, op.label, op.date = kind, amount, category, label.strip(), day
+        if account == PRINCIPAL and not self._lien_principal_utile(op_id):
+            self.op_accounts.pop(op_id, None)
+        else:
+            self.op_accounts[op_id] = account
+        return op
+
+    def update_transfer(self, t_id: str, source: str, dest: str, amount: int, label: str) -> Transfer:
+        """Corrige un virement : comptes de départ et d'arrivée, montant, libellé (sa date ne change pas)."""
+        t = self.find_transfer(t_id)
+        if t is None:
+            raise ValueError("virement inconnu")
+        if (amount <= 0 or source == dest or self.find_account(source) is None
+                or self.find_account(dest) is None):
+            raise ValueError("virement invalide")
+        t.source, t.dest, t.amount, t.label = source, dest, amount, label.strip()
+        return t
 
     def remove(self, op_id: str) -> bool:
         """Supprime une opération ou un virement."""
@@ -643,20 +688,79 @@ class Budget:
                  "share": v / cats[0][1]} for (name, v), p in zip(cats, parts)]
 
     # ---------------------------------------------------------------- export
-    def csv(self, key: str) -> str:
-        """Export du mois pour un tableur français (séparateur ; et virgule décimale). Dépenses et revenus seulement :
-        les virements entre comptes n'en sont pas (colonnes inchangées depuis la première version)."""
+    def csv(self, key: str | None = None, transfers: bool = False) -> str:
+        """Export pour un tableur français : séparateur ; et virgule décimale (BOM UTF-8 ajouté à l'écriture).
+        « key » : un mois (« 2026-12 ») ou None pour tout. Colonnes de la première version dans le même ordre, puis
+        « Compte » à la fin. Les virements n'y sont que sur demande, en deux lignes (sortie du compte de départ,
+        entrée du compte d'arrivée) dont la somme fait 0 : les totaux de dépenses et revenus ne bougent pas.
+        Une cellule de texte qui commencerait par = + - @ est neutralisée (apostrophe devant) : LibreOffice
+        n'y voit jamais une formule. Les montants restent des nombres (−12,50 s'écrit -12,50)."""
+        def dans(jour):
+            return key is None or jour.startswith(key)
+
+        lignes = []
+        for o in self.operations:
+            if dans(o.date):
+                value = o.amount if o.kind == INCOME else -o.amount
+                lignes.append((o.date, o.id, 0, "Revenu" if o.kind == INCOME else "Dépense", o.category, o.label,
+                               value, self._nom_compte(self.account_of(o))))
+        if transfers:
+            for t in self.transfers:
+                if dans(t.date):
+                    note = f" : {t.label}" if t.label else ""
+                    lignes.append((t.date, t.id, 1, "Virement", "", f"Virement vers {self._nom_compte(t.dest)}{note}",
+                                   -t.amount, self._nom_compte(t.source)))
+                    lignes.append((t.date, t.id, 2, "Virement", "", f"Virement de {self._nom_compte(t.source)}{note}",
+                                   t.amount, self._nom_compte(t.dest)))
         buf = io.StringIO()
         w = csv.writer(buf, delimiter=";", lineterminator="\r\n")
-        w.writerow(["Date", "Type", "Catégorie", "Libellé", "Montant (€)"])
-        for o in sorted(self.month_ops(key), key=lambda o: o.date):
-            value = o.amount if o.kind == INCOME else -o.amount
-            w.writerow([o.date, "Revenu" if o.kind == INCOME else "Dépense", o.category, o.label,
-                        f"{value / 100:.2f}".replace(".", ",")])
+        w.writerow(["Date", "Type", "Catégorie", "Libellé", "Montant (€)", "Compte"])
+        for jour, _, _, genre, categorie, libelle, value, compte in sorted(lignes, key=lambda x: x[:3]):
+            w.writerow([jour, genre, cellule(categorie), cellule(libelle), f"{value / 100:.2f}".replace(".", ","),
+                        cellule(compte)])
         return buf.getvalue()
 
+    def _nom_compte(self, account_id: str) -> str:
+        a = self.find_account(account_id)
+        return a.name if a else PRINCIPAL_NOM
 
-def export_path(key: str) -> Path:
+def cellule(texte: str) -> str:
+    """Texte d'une cellule CSV sans risque de formule : « =SOMME(…) », « +33… », « -5 € resto », « @… » (et une
+    tabulation ou un retour chariot en tête) reçoivent une apostrophe devant, comme le recommande l'OWASP."""
+    texte = str(texte)
+    return "'" + texte if texte[:1] in ("=", "+", "-", "@", "\t", "\r") else texte
+
+
+def parse_day(text: str, year: int | None = None) -> str | None:
+    """« 03/12/2026 », « 3/12/26 », « 3/12 » (année « year ») ou « 2026-12-03 » → « 2026-12-03 ». None si
+    illisible ou si le jour n'existe pas (31/02)."""
+    t = str(text).strip()
+    try:
+        if re.fullmatch(r"\d{4}-\d{2}-\d{2}", t):
+            return date.fromisoformat(t).isoformat()
+        mt = re.fullmatch(r"(\d{1,2})[/.](\d{1,2})(?:[/.](\d{2}|\d{4}))?", t)
+        if not mt:
+            return None
+        j, mo, a = mt.groups()
+        if a is None:
+            if year is None:
+                return None
+            a = year
+        a = int(a)
+        if a < 100:
+            a += 2000
+        return date(a, int(mo), int(j)).isoformat()
+    except ValueError:
+        return None
+
+
+def day_text(iso: str) -> str:
+    """« 2026-12-03 » → « 03/12/2026 » (champ de date de la fiche)."""
+    d = date.fromisoformat(iso)
+    return f"{d.day:02d}/{d.month:02d}/{d.year:04d}"
+
+
+def export_path(key: str | None) -> Path:
     docs = Path.home() / "Documents"
     try:
         out = __import__("subprocess").run(["xdg-user-dir", "DOCUMENTS"], capture_output=True, text=True, timeout=3)
@@ -664,7 +768,7 @@ def export_path(key: str) -> Path:
             docs = Path(out.stdout.strip())
     except (OSError, Exception):
         pass
-    return docs / f"budget-{key}.csv"
+    return docs / (f"budget-{key}.csv" if key else f"budget-tout-{today().isoformat()}.csv")
 
 
 def now_iso() -> str:
