@@ -203,20 +203,11 @@ class Widgets(unittest.TestCase):
         self.assertTrue(any(x.startswith("/usr/libexec/smoky/centre son ") for x in v._log.calls), v._log.calls)
 
     # ---- centre de contrôle au doigt (Z13 en tablette : pas de survol, cibles ≥ 44 px, rien de coupé)
-    def zones(self, item, out=None):
-        """Zones tactiles visibles (MouseArea) sous un élément."""
-        out = [] if out is None else out
-        if item.metaObject().className().startswith("QQuickMouseArea") and item.isVisible() and item.isEnabled():
-            out.append(item)
-        for c in item.childItems():
-            self.zones(c, out)
-        return out
-
     def test_centre_cibles_tactiles_44_px(self):
         """Audit du 22 déc. : limite de charge en boutons de 30 px, glissières son/luminosité touchables sur 22 px."""
         v, errors = load("org.smoky.centre", "desktop", 340, 700)
         QTest.qWait(150)
-        zones = self.zones(v.rootObject())
+        zones = zones_tactiles(v.rootObject())
         self.assertGreaterEqual(len(zones), 11)              # 6 tuiles, 2 glissières, 3 limites de charge
         petites = [(round(z.width()), round(z.height())) for z in zones if z.width() < 44 or z.height() < 44]
         self.assertEqual(petites, [])
@@ -231,7 +222,7 @@ class Widgets(unittest.TestCase):
         texte = (PLASMOIDS / "org.smoky.centre/contents/ui/main.qml").read_text()
         for l in ("Layout.minimumWidth: largeur", "Layout.preferredWidth: largeur", "Layout.fillHeight: true"):
             self.assertIn(l, texte)
-        zones = self.zones(bouton)
+        zones = zones_tactiles(bouton)
         self.assertEqual(len(zones), 1)
         self.assertEqual((zones[0].width(), zones[0].height()), (bouton.width(), bouton.height()))   # tout le bouton
 
@@ -358,6 +349,197 @@ class Widgets(unittest.TestCase):
             meta = json.loads((PLASMOIDS / pid / "metadata.json").read_text())
             self.assertEqual(meta["KPlugin"]["Id"], pid)
             self.assertEqual(meta["KPackageStructure"], "Plasma/Applet")
+
+
+def zones_tactiles(item, out=None):
+    """Zones tactiles visibles et actives (MouseArea) sous un élément."""
+    out = [] if out is None else out
+    if item.metaObject().className().startswith("QQuickMouseArea") and item.isVisible() and item.isEnabled():
+        out.append(item)
+    for c in item.childItems():
+        zones_tactiles(c, out)
+    return out
+
+
+def textes(item, out=None):
+    """Textes visibles (QQuickText) sous un élément."""
+    out = [] if out is None else out
+    if item.metaObject().className().startswith("QQuickText") and item.property("text") is not None \
+            and item.isVisible() and item.property("text") != "":
+        out.append(item)
+    for c in item.childItems():
+        textes(c, out)
+    return out
+
+
+def planner_charge():
+    """4 cours demain (quelle que soit l'heure du test) et 3 devoirs : de quoi dépasser 250 px."""
+    demain = today + timedelta(days=1)
+
+    def seance(t, k, h, salle):
+        return {"title": t, "kind": k, "start": demain.strftime(f"%Y-%m-%dT{h:02d}:00"),
+                "end": demain.strftime(f"%Y-%m-%dT{h + 1:02d}:45"), "room": salle, "weekly_until": "", "exdates": []}
+    return {"sessions": [seance("CM Automatique", "CM", 8, "Amphi B"), seance("TD Allemand", "TD", 10, "B204"),
+                         seance("TP Électronique", "TP", 13, "Salle C12"), seance("Examen Maths", "Examen", 16, "Gymnase")],
+            "homework": [{"id": f"h{i}", "title": t, "course": c, "done": False,
+                          "due": (today + timedelta(days=i)).strftime("%Y-%m-%d")}
+                         for i, (t, c) in enumerate((("Rédaction anglais", "Anglais"), ("Exercices 4 à 9", "Maths"),
+                                                     ("Compte rendu TP", "Électronique")))]}
+
+
+class AuDoigt(unittest.TestCase):
+    """Audit du 22 déc. : les 5 widgets au doigt (Z13 en tablette), charte et débordements."""
+    WIDGETS = ("org.smoky.logo", "org.smoky.mode", "org.smoky.centre", "org.smoky.energie", "org.smoky.aujourdhui")
+
+    def setUp(self):
+        global STATE, PLANNER
+        self._etat, self._planner = STATE, PLANNER
+
+    def tearDown(self):
+        global STATE, PLANNER
+        STATE, PLANNER = self._etat, self._planner
+
+    def test_aucune_couleur_en_dur(self):
+        """Charte : couleurs de Theme seulement (l'audit a trouvé #C8C8CE, #E6E6EA, #9A9AA2, #8E8E96, #FFFFFF…)."""
+        import re
+        mauvais = []
+        for pid in self.WIDGETS:
+            for i, l in enumerate((PLASMOIDS / pid / "contents/ui/main.qml").read_text().splitlines(), 1):
+                code = l.split("//")[0]
+                for m in re.findall(r'"#[0-9A-Fa-f]{3,8}"|"(?:white|black|gray|grey)"|Qt\.rgba\(', code):
+                    mauvais.append(f"{pid}:{i} {m}")
+        self.assertEqual(mauvais, [])
+
+    def test_cibles_44_px_bureau(self):
+        """Énergie : « en direct » se touchait sur ≈ 30 px ; Aujourd'hui : « Planner › » 24 px, « Annuler » ≈ 37 px."""
+        global PLANNER
+        PLANNER = planner_charge()
+        for pid, w, h in (("org.smoky.energie", 300, 440), ("org.smoky.aujourdhui", 300, 560)):
+            v, errors = load(pid, "desktop", w, h)
+            QTest.qWait(150)
+            if pid == "org.smoky.aujourdhui":
+                v.rootObject().markDone("h0")                # fait apparaître « Annuler »
+                QTest.qWait(80)
+                self.assertIsNotNone(find_text(v.rootObject(), "Annuler"))
+            zones = zones_tactiles(v.rootObject())
+            self.assertGreaterEqual(len(zones), 3, pid)
+            petites = [(round(z.width()), round(z.height())) for z in zones if z.width() < 44 or z.height() < 44]
+            self.assertEqual(petites, [], pid)
+
+    def test_cibles_de_la_barre_44_px_de_large(self):
+        """Barre de 38 px de haut : logo et pastille prennent toute la hauteur et au moins 44 px de large."""
+        for pid in ("org.smoky.logo", "org.smoky.mode"):
+            v, errors = load(pid, "panel", 520, 38)
+            QTest.qWait(120)
+            zones = zones_tactiles(v.rootObject())
+            self.assertTrue(zones, pid)
+            for z in zones:
+                self.assertGreaterEqual(z.width(), 44, pid)
+                self.assertGreaterEqual(z.height(), 38, pid)
+
+    def test_en_direct_ouvre_helper(self):
+        v, errors = load("org.smoky.energie", "desktop", 300, 440)
+        QTest.qWait(120)
+        t = find_text(v.rootObject(), "en direct")
+        self.assertIsNotNone(t)
+        c = t.mapToScene(QPointF(t.width() / 2, t.height() + 10))   # doigt posé un peu sous le texte
+        QTest.mouseClick(v, Qt.LeftButton, Qt.NoModifier, c.toPoint())
+        QTest.qWait(60)
+        self.assertIn("smoky-helper", v._log.calls)
+
+    def test_aujourdhui_s_adapte_a_4_cours_et_3_devoirs(self):
+        """Avant : 250 px fixes, les devoirs passaient sous le bord du widget."""
+        global PLANNER
+        PLANNER = planner_charge()
+        v, errors = load("org.smoky.aujourdhui", "desktop", 300, 250)
+        QTest.qWait(150)
+        r = v.rootObject()
+        besoin = r.property("contentHeight")
+        self.assertGreater(besoin, 250)                         # la hauteur demandée suit le contenu
+        # à la hauteur demandée : tout est dans le widget, rien de coupé
+        v.resize(300, int(besoin) + 1)
+        QTest.qWait(150)
+        for t in textes(r):
+            haut = t.mapToScene(QPointF(0, 0)).y()
+            self.assertGreaterEqual(haut, 0, t.property("text"))
+            self.assertLessEqual(haut + t.height(), besoin + 1, t.property("text"))
+            self.assertFalse(t.property("truncated"), t.property("text"))
+        for titre in ("Examen Maths", "TP Électronique", "Devoir · Compte rendu TP"):
+            self.assertIsNotNone(find_text(r, titre), titre)
+
+    def test_aujourdhui_defile_proprement_si_plus_petit(self):
+        """Widget gardé à 250 px par Plasma : la liste défile, coupée au bord (clip), l'en-tête reste visible."""
+        from PySide6.QtQuick import QQuickItem
+        global PLANNER
+        PLANNER = planner_charge()
+        v, errors = load("org.smoky.aujourdhui", "desktop", 300, 250)
+        QTest.qWait(150)
+        f = v.rootObject().findChild(QQuickItem, "defilement")
+        self.assertIsNotNone(f)
+        self.assertTrue(f.property("clip"))
+        self.assertTrue(f.property("interactive"))
+        self.assertGreater(f.property("contentHeight"), f.height())
+        bas = f.mapToScene(QPointF(0, f.height())).y()
+        self.assertLessEqual(bas, 250)
+        self.assertIsNotNone(find_text(v.rootObject(), "AUJOURD’HUI"))
+
+    def test_aujourdhui_planner_et_annuler_au_doigt(self):
+        """Doigt posé juste au-dessus de « Planner › » (pastille de 24 px) puis sur « Annuler »."""
+        global PLANNER
+        PLANNER = planner_charge()
+        v, errors = load("org.smoky.aujourdhui", "desktop", 300, 560)
+        QTest.qWait(150)
+        r = v.rootObject()
+        t = find_text(r, "Planner ›")
+        c = t.parentItem().mapToScene(QPointF(t.parentItem().width() / 2, -8))
+        QTest.mouseClick(v, Qt.LeftButton, Qt.NoModifier, c.toPoint())
+        QTest.qWait(60)
+        self.assertIn("smoky-planner", v._log.calls)
+        r.markDone("h1")
+        QTest.qWait(80)
+        t = find_text(r, "Annuler")
+        bandeau = t.parentItem()
+        self.assertGreaterEqual(bandeau.height(), 44)
+        c = t.mapToScene(QPointF(t.width() / 2, bandeau.height() / 2 - t.y() - 18))   # haut du bandeau
+        QTest.mouseClick(v, Qt.LeftButton, Qt.NoModifier, c.toPoint())
+        QTest.qWait(60)
+        self.assertIn("smoky-planner afaire h1", v._log.calls)
+
+    def test_polices_explicites(self):
+        """Chaque texte des widgets de bureau est en Inter ou Unbounded (« Plus de cours… » n'avait pas de police)."""
+        global PLANNER
+        for planner in (planner_charge(), {"sessions": [], "homework": []}):
+            PLANNER = planner
+            for pid in ("org.smoky.aujourdhui", "org.smoky.energie", "org.smoky.centre"):
+                v, errors = load(pid, "desktop", 340, 700)
+                QTest.qWait(120)
+                autres = sorted({(t.property("text"), t.property("font").family()) for t in textes(v.rootObject())
+                                 if t.property("font").family() not in ("Inter", "Unbounded")})
+                self.assertEqual(autres, [], pid)
+
+    def test_pastille_avis_visibles_sans_survol(self):
+        """XG branché / BEAST arrêté sur batterie n'étaient que dans l'infobulle : rien au doigt."""
+        global STATE
+        for hint, libelle in (("xg_detected", "XG branché"), ("beast_released", "BEAST arrêté"),
+                              ("xg_enabled_but_absent", "XG absent")):
+            STATE = dict(self._etat, mode="SECTEUR", hint=hint, egpu_enabled=False)
+            v, errors = load("org.smoky.mode", "panel", 520, 38)
+            QTest.qWait(150)
+            t = find_text(v.rootObject(), libelle)
+            self.assertIsNotNone(t, hint)
+            droite = t.mapToScene(QPointF(t.width(), 0)).x()
+            self.assertLessEqual(droite, v.rootObject().property("largeurVue"), hint)   # compté dans la largeur
+            self.assertGreaterEqual(t.property("font").pixelSize(), 11)
+            # un toucher ouvre toujours SMOKY Helper (l'explication complète y est)
+            c = t.mapToScene(QPointF(t.width() / 2, t.height() / 2))
+            QTest.mouseClick(v, Qt.LeftButton, Qt.NoModifier, c.toPoint())
+            QTest.qWait(60)
+            self.assertIn("smoky-helper", v._log.calls)
+        STATE = dict(self._etat, hint="none")
+        v, errors = load("org.smoky.mode", "panel", 520, 38)
+        QTest.qWait(150)
+        for libelle in ("XG branché", "BEAST arrêté", "XG absent"):
+            self.assertIsNone(find_text(v.rootObject(), libelle))
 
 
 class Sobriete(unittest.TestCase):

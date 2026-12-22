@@ -13,7 +13,7 @@ PlasmoidItem {
     property var now: new Date()
     property var hidden: ({})          // devoirs cochés à l'instant (retour immédiat)
     property string lastDone: ""       // pour « Annuler »
-    readonly property var colors: ({ "CM": "#D1D5DB", "TD": "#A4A8B2", "TP": "#8E95A2", "Examen": "#FF6A45", "Autre": "#6A6E78" })   // comme SMOKY PLANNER (charte)
+    property real contentHeight: 0     // hauteur dont le contenu a besoin (marges comprises), pour Plasma et les tests
 
     function pad(n) { return (n < 10 ? "0" : "") + n }
     function iso(d) { return d.getFullYear() + "-" + pad(d.getMonth() + 1) + "-" + pad(d.getDate()) }
@@ -97,93 +97,141 @@ PlasmoidItem {
         onNewData: function (sourceName, data) { disconnectSource(sourceName) }
     }
 
+    // Hauteur demandée = celle du contenu (avant : 250 px fixes, les devoirs passaient sous le bord avec 4 cours).
+    // Si Plasma garde le widget plus petit, la liste défile au doigt, coupée au bord ; l'en-tête et « Annuler »
+    // restent visibles. Toute zone touchable fait au moins 44 × 44 px (Theme.touch).
     fullRepresentation: Item {
+        id: panneau
+        readonly property int margeH: 20
+        readonly property int margeV: 18
+        readonly property real besoin: entete.implicitHeight + liste.implicitHeight + (annuler.visible ? annuler.implicitHeight + col.spacing : 0)
+                                       + col.spacing + 2 * margeV
         Layout.minimumWidth: 280
         Layout.minimumHeight: 200
         Layout.preferredWidth: 300
-        Layout.preferredHeight: 250
+        Layout.preferredHeight: besoin
+        Binding { target: root; property: "contentHeight"; value: panneau.besoin }
 
         ColumnLayout {
+            id: col
             anchors.fill: parent
-            anchors.leftMargin: 20; anchors.rightMargin: 20; anchors.topMargin: 18; anchors.bottomMargin: 18
+            anchors.leftMargin: panneau.margeH; anchors.rightMargin: panneau.margeH
+            anchors.topMargin: panneau.margeV; anchors.bottomMargin: panneau.margeV
             spacing: 10
 
             RowLayout {
+                id: entete
                 Layout.fillWidth: true
-                Text { text: "AUJOURD’HUI"; color: "#C8C8CE"; font.family: Theme.display; font.pixelSize: 13; font.letterSpacing: 1.3; font.weight: Font.Medium }
+                z: 1                                   // la zone de « Planner › » déborde sur la liste
+                Text { text: "AUJOURD’HUI"; color: Theme.silver; font.family: Theme.display; font.pixelSize: 13; font.letterSpacing: 1.3; font.weight: Font.Medium }
                 Item { Layout.fillWidth: true }
                 Rectangle {
                     implicitWidth: openText.implicitWidth + 22; implicitHeight: 24; radius: 12
-                    color: Theme.alpha("#FFFFFF", openArea.pressed ? 0.14 : 0.07); border.color: Theme.alpha("#FFFFFF", 0.12)
+                    color: Theme.alpha(Theme.ink, openArea.pressed ? 0.14 : 0.07); border.color: Theme.alpha(Theme.ink, 0.12)
                     Text { id: openText; anchors.centerIn: parent; text: "Planner ›"; color: Theme.dim; font.family: Theme.text; font.pixelSize: 11 }
-                    MouseArea { id: openArea; anchors.fill: parent; onClicked: launcher.connectSource("smoky-planner") }
+                    // pastille de 24 px, zone touchable de 44 px (10 px dessus et dessous)
+                    MouseArea {
+                        id: openArea
+                        anchors.centerIn: parent
+                        width: Math.max(parent.width, Theme.touch); height: Theme.touch
+                        onClicked: launcher.connectSource("smoky-planner")
+                    }
                     Accessible.role: Accessible.Button
                     Accessible.name: "Ouvrir SMOKY PLANNER"
                 }
             }
 
-            Repeater {
-                model: root.upcoming()
-                delegate: RowLayout {
-                    required property var modelData
-                    Layout.fillWidth: true
-                    spacing: 12
-                    Text {
-                        text: modelData.when; Layout.preferredWidth: 72
-                        color: modelData.now ? Theme.ember : "#8E8E96"; font.family: Theme.text; font.pixelSize: 13
+            Flickable {
+                id: defil
+                objectName: "defilement"
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                clip: true
+                contentWidth: width
+                contentHeight: liste.implicitHeight
+                interactive: contentHeight > height + 1
+                boundsBehavior: Flickable.StopAtBounds
+                flickableDirection: Flickable.VerticalFlick
+
+                ColumnLayout {
+                    id: liste
+                    width: defil.width
+                    spacing: 10
+
+                    // titres sur deux lignes au plus (« Devoir · Rédaction anglais » était coupé à 300 px)
+                    Repeater {
+                        model: root.upcoming()
+                        delegate: RowLayout {
+                            required property var modelData
+                            Layout.fillWidth: true
+                            spacing: 12
+                            Text {
+                                text: modelData.when; Layout.preferredWidth: 72
+                                color: modelData.now ? Theme.ember : Theme.faint; font.family: Theme.text; font.pixelSize: 13
+                            }
+                            Column {
+                                Layout.fillWidth: true
+                                Text { width: parent.width; text: (modelData.x.kind && modelData.x.kind !== "Autre" && modelData.x.title.indexOf(modelData.x.kind) !== 0 ? modelData.x.kind + " · " : "") + modelData.x.title; color: Theme.ink; font.family: Theme.text; font.pixelSize: 14; font.weight: Font.DemiBold; wrapMode: Text.Wrap; maximumLineCount: 2; elide: Text.ElideRight }
+                                Text { width: parent.width; visible: text !== ""; text: modelData.x.room || ""; color: Theme.faint; font.family: Theme.text; font.pixelSize: 12; elide: Text.ElideRight }
+                            }
+                        }
                     }
-                    Column {
-                        Layout.fillWidth: true
-                        Text { width: parent.width; text: (modelData.x.kind && modelData.x.kind !== "Autre" && modelData.x.title.indexOf(modelData.x.kind) !== 0 ? modelData.x.kind + " · " : "") + modelData.x.title; color: Theme.ink; font.family: Theme.text; font.pixelSize: 14; font.weight: Font.DemiBold; elide: Text.ElideRight }
-                        Text { width: parent.width; visible: text !== ""; text: modelData.x.room || ""; color: "#8E8E96"; font.family: Theme.text; font.pixelSize: 12; elide: Text.ElideRight }
+                    Text {
+                        visible: root.upcoming().length === 0
+                        Layout.fillWidth: true; wrapMode: Text.WordWrap
+                        text: "Plus de cours aujourd'hui ni demain"; color: Theme.faint; font.family: Theme.text; font.pixelSize: 13
+                    }
+
+                    Repeater {
+                        model: root.homework()
+                        delegate: RowLayout {
+                            required property var modelData
+                            Layout.fillWidth: true
+                            spacing: 12
+                            Text {
+                                text: modelData.label; Layout.preferredWidth: 72
+                                color: Theme.ember; font.family: Theme.text; font.pixelSize: 13
+                            }
+                            Column {
+                                Layout.fillWidth: true
+                                Text { width: parent.width; text: "Devoir · " + modelData.title; color: Theme.ink; font.family: Theme.text; font.pixelSize: 14; font.weight: Font.DemiBold; wrapMode: Text.Wrap; maximumLineCount: 2; elide: Text.ElideRight }
+                                Text { width: parent.width; visible: text !== ""; text: modelData.course || ""; color: Theme.faint; font.family: Theme.text; font.pixelSize: 12; elide: Text.ElideRight }
+                            }
+                            // rond à cocher de 24 px, zone touchable de 44 px : devoir fait (annulable 5 s)
+                            Rectangle {
+                                Layout.preferredWidth: 24; Layout.preferredHeight: 24; radius: 12
+                                color: check.pressed ? Theme.alpha(Theme.mint, 0.3) : "transparent"
+                                border.color: Theme.alpha(Theme.ink, 0.30)
+                                border.width: 1.5
+                                MouseArea { id: check; anchors.centerIn: parent; width: Theme.touch; height: Theme.touch; onClicked: root.markDone(modelData.id) }
+                                Accessible.role: Accessible.CheckBox
+                                Accessible.name: "Marquer « " + modelData.title + " » comme fait"
+                            }
+                        }
                     }
                 }
-            }
-            Text {
-                visible: root.upcoming().length === 0
-                text: "Plus de cours aujourd'hui ni demain"; color: "#8E8E96"; font.pixelSize: 13
             }
 
-            Repeater {
-                model: root.homework()
-                delegate: RowLayout {
-                    required property var modelData
-                    Layout.fillWidth: true
-                    spacing: 12
-                    Text {
-                        text: modelData.label; Layout.preferredWidth: 72
-                        color: Theme.ember; font.family: Theme.text; font.pixelSize: 13
-                    }
-                    Column {
-                        Layout.fillWidth: true
-                        Text { width: parent.width; text: "Devoir · " + modelData.title; color: Theme.ink; font.family: Theme.text; font.pixelSize: 14; font.weight: Font.DemiBold; elide: Text.ElideRight }
-                        Text { width: parent.width; visible: text !== ""; text: modelData.course || ""; color: "#8E8E96"; font.family: Theme.text; font.pixelSize: 12; elide: Text.ElideRight }
-                    }
-                    // rond à cocher : devoir fait (annulable 5 s)
-                    Rectangle {
-                        Layout.preferredWidth: 24; Layout.preferredHeight: 24; radius: 12
-                        color: check.pressed ? Theme.alpha(Theme.mint, 0.3) : "transparent"
-                        border.color: Theme.alpha("#FFFFFF", 0.30)
-                        border.width: 1.5
-                        MouseArea { id: check; anchors.fill: parent; anchors.margins: -10; onClicked: root.markDone(modelData.id) }
-                        Accessible.role: Accessible.CheckBox
-                        Accessible.name: "Marquer « " + modelData.title + " » comme fait"
-                    }
-                }
-            }
+            // « Devoir fait ✓ — Annuler » : bandeau de 44 px, hors de la liste (toujours visible)
             Rectangle {
+                id: annuler
                 visible: root.lastDone !== ""
-                Layout.fillWidth: true; implicitHeight: 34; radius: Theme.radiusMd
+                Layout.fillWidth: true; implicitHeight: Theme.touch; radius: Theme.radiusMd
                 color: Theme.alpha(Theme.mint, 0.12); border.color: Theme.alpha(Theme.mint, 0.5)
                 Text { anchors.left: parent.left; anchors.leftMargin: 12; anchors.verticalCenter: parent.verticalCenter; text: "Devoir fait ✓"; color: Theme.ink; font.family: Theme.text; font.pixelSize: 13 }
                 Text {
+                    id: annulerTexte
                     anchors.right: parent.right; anchors.rightMargin: 12; anchors.verticalCenter: parent.verticalCenter
                     text: "Annuler"; color: Theme.mint; font.family: Theme.text; font.pixelSize: 13; font.weight: Font.Bold
-                    MouseArea { anchors.fill: parent; anchors.margins: -10; onClicked: root.undo() }
                 }
+                MouseArea {
+                    anchors.right: parent.right; anchors.top: parent.top; anchors.bottom: parent.bottom
+                    width: Math.max(annulerTexte.implicitWidth + 24, Theme.touch)
+                    onClicked: root.undo()
+                }
+                Accessible.role: Accessible.Button
+                Accessible.name: "Annuler : remettre le devoir à faire"
             }
-            Item { Layout.fillHeight: true }
         }
-
     }
 }

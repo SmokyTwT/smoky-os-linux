@@ -3,6 +3,8 @@
 //   BEAST   ● BEAST    GPU 62 °C · 148 W   Secteur · 100 %      (le point pulse en BEAST)
 // Données : /run/smoky/state.json (smokyd) ; GPU via /usr/libexec/smoky/stats --gpu-seul, seulement en BEAST.
 // Un clic ouvre SMOKY Helper.
+// Avis de smokyd (XG Mobile branché, BEAST arrêté sur batterie, XG absent) : un libellé discret à côté de la
+// pastille, visible sans survol (au doigt, l'infobulle ne s'ouvre jamais) ; l'explication complète est dans Helper.
 import QtQuick
 import QtQuick.Layouts
 import org.kde.plasma.plasmoid
@@ -26,12 +28,20 @@ PlasmoidItem {
     readonly property string battery: bat.percent === undefined ? ""
         : (st.on_ac ? "Secteur · " + bat.percent + " %" : bat.percent + " %" + (bat.minutes_left ? " · " + hm(bat.minutes_left) : ""))
 
+    // libellé court de l'avis (« » : rien à signaler) et sa couleur
+    readonly property string avis: st.hint === "xg_detected" ? "XG branché"
+                                   : st.hint === "beast_released" ? "BEAST arrêté"
+                                   : st.hint === "xg_enabled_but_absent" ? "XG absent" : ""
+    readonly property color teinteAvis: st.hint === "beast_released" ? Theme.glacier : Theme.emberSoft
+    property real largeurVue: 0        // largeur prise dans la barre (tests)
+
     function describe() {
         if (!st.mode) return "smokyd ne répond pas"
         var t = st.on_ac ? "Sur secteur" : "Sur batterie"
         if (st.egpu_enabled) t += "\nXG Mobile RTX 3080 actif"
         else if (st.hint === "xg_detected") t += "\nXG Mobile branché : choisis BEAST"
         else if (st.hint === "beast_released") t += "\nBEAST arrêté sur batterie (autonomie)"
+        else if (st.hint === "xg_enabled_but_absent") t += "\neGPU activé mais XG Mobile absent"
         return t + "\nClic : SMOKY Helper"
     }
 
@@ -70,7 +80,8 @@ PlasmoidItem {
         id: vue
         Item {
             id: compact
-            readonly property real w: row.implicitWidth + 12
+            readonly property real w: Math.max(row.implicitWidth + 12, Theme.touch)
+            Binding { target: root; property: "largeurVue"; value: compact.w }
             Layout.minimumWidth: w
             Layout.preferredWidth: w
             Layout.maximumWidth: w
@@ -131,11 +142,30 @@ PlasmoidItem {
                         }
                     }
                 }
+                // avis de smokyd : point + libellé, juste après la pastille
+                Row {
+                    anchors.verticalCenter: parent.verticalCenter
+                    visible: root.avis !== ""
+                    spacing: 6
+                    Rectangle {
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: 6; height: 6; radius: 3
+                        color: root.teinteAvis
+                    }
+                    Text {
+                        anchors.verticalCenter: parent.verticalCenter
+                        text: root.avis
+                        color: root.teinteAvis
+                        font.family: Theme.text
+                        font.pixelSize: 12
+                        font.weight: Font.Medium
+                    }
+                }
                 Text {
                     anchors.verticalCenter: parent.verticalCenter
                     visible: text !== ""
                     text: root.stat
-                    color: "#C8C8CE"
+                    color: Theme.silver
                     font.family: Theme.text
                     font.pixelSize: 13
                 }
@@ -143,7 +173,7 @@ PlasmoidItem {
                     anchors.verticalCenter: parent.verticalCenter
                     visible: text !== ""
                     text: root.battery
-                    color: "#E6E6EA"
+                    color: Theme.ink
                     font.family: Theme.text
                     font.pixelSize: 13
                 }
@@ -154,6 +184,8 @@ PlasmoidItem {
                 anchors.fill: parent
                 hoverEnabled: true
                 onClicked: launcher.connectSource("smoky-helper")
+                Accessible.role: Accessible.Button
+                Accessible.name: "Mode " + root.mode + (root.avis !== "" ? " : " + root.avis : "") + ", ouvrir SMOKY Helper"
             }
         }
     }

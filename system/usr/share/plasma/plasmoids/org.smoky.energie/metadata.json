@@ -12,7 +12,7 @@
         "Id": "org.smoky.energie",
         "License": "MIT",
         "Name": "Énergie SMOKY",
-        "Version": "0.8",
+        "Version": "0.9",
         "FormFactors": [
             "desktop"
         ]

@@ -121,8 +121,15 @@ PlasmoidItem {
                 Item { Layout.fillWidth: true }
                 Text {
                     text: root.online ? "en direct" : "smokyd absent"
-                    color: root.online ? "#8E8E96" : Theme.emberSoft; font.family: Theme.text; font.pixelSize: 11
-                    MouseArea { anchors.fill: parent; anchors.margins: -8; onClicked: actions.connectSource("smoky-helper") }
+                    color: root.online ? Theme.faint : Theme.emberSoft; font.family: Theme.text; font.pixelSize: 11
+                    // texte de 11 px, zone touchable de 44 × 44 px au moins (sans grandir l'en-tête) : ouvre Helper
+                    MouseArea {
+                        anchors.centerIn: parent
+                        width: Math.max(parent.width + 16, Theme.touch); height: Theme.touch
+                        onClicked: actions.connectSource("smoky-helper")
+                    }
+                    Accessible.role: Accessible.Button
+                    Accessible.name: text + " : ouvrir SMOKY Helper"
                 }
             }
 
@@ -133,16 +140,16 @@ PlasmoidItem {
                     Layout.alignment: Qt.AlignVCenter
                     Layout.fillWidth: true
                     wrapMode: Text.WordWrap; maximumLineCount: 2; elide: Text.ElideRight
-                    text: root.bigCaption; color: "#A4A4AC"; font.family: Theme.text; font.pixelSize: 13
+                    text: root.bigCaption; color: Theme.dim; font.family: Theme.text; font.pixelSize: 13
                 }
             }
 
             Rectangle {
-                Layout.fillWidth: true; height: 6; radius: 6; color: Theme.alpha("#FFFFFF", 0.08); clip: true
+                Layout.fillWidth: true; height: 6; radius: 6; color: Theme.alpha(Theme.ink, 0.08); clip: true
                 Rectangle {
                     width: parent.width * Math.max(0, Math.min(1, root.barRatio)); height: 6; radius: 6
                     gradient: Gradient { orientation: Gradient.Horizontal
-                        GradientStop { position: 0; color: "#8A8A92" } GradientStop { position: 1; color: root.accent } }
+                        GradientStop { position: 0; color: Theme.faint } GradientStop { position: 1; color: root.accent } }
                 }
             }
 
@@ -155,11 +162,11 @@ PlasmoidItem {
                         required property var modelData
                         Layout.fillWidth: true; Layout.preferredWidth: 10
                         implicitHeight: 50; radius: 12
-                        color: Theme.alpha("#FFFFFF", 0.05)
+                        color: Theme.alpha(Theme.ink, 0.05)
                         clip: true
                         Column {
                             anchors.verticalCenter: parent.verticalCenter; x: 12; width: parent.width - 18; spacing: 2
-                            Text { text: modelData.label; color: "#8E8E96"; font.family: Theme.text; font.pixelSize: 11 }
+                            Text { text: modelData.label; color: Theme.faint; font.family: Theme.text; font.pixelSize: 11 }
                             Text { width: parent.width; text: modelData.value; color: Theme.ink; font.family: Theme.text; font.pixelSize: 16; font.weight: Font.DemiBold; elide: Text.ElideRight }
                         }
                     }
@@ -171,7 +178,7 @@ PlasmoidItem {
                 spacing: 5
                 Text {
                     text: root.beast ? "CHARGE GPU" : "LES PLUS GOURMANDES"
-                    color: "#8E8E96"; font.family: Theme.text; font.pixelSize: 11; font.letterSpacing: 0.7
+                    color: Theme.faint; font.family: Theme.text; font.pixelSize: 11; font.letterSpacing: 0.7
                 }
                 Repeater {
                     model: root.list
@@ -179,7 +186,7 @@ PlasmoidItem {
                         required property var modelData
                         Layout.fillWidth: true
                         Text { Layout.fillWidth: true; text: modelData.name; color: Theme.ink; font.family: Theme.text; font.pixelSize: 13; elide: Text.ElideRight }
-                        Text { text: modelData.val; color: "#A4A4AC"; font.family: Theme.text; font.pixelSize: 13 }
+                        Text { text: modelData.val; color: Theme.dim; font.family: Theme.text; font.pixelSize: 13 }
                     }
                 }
                 Text {
@@ -204,8 +211,8 @@ PlasmoidItem {
                         readonly property color tint: modelData.k === "beast" ? Theme.ember : Theme.glacier
                         Layout.fillWidth: true; Layout.preferredWidth: 10
                         implicitHeight: 44; radius: 12      // cible tactile de 44 px (règle du projet)
-                        color: on ? Theme.alpha(tint, 0.18) : (tap.pressed ? Theme.strokeStrong : Theme.alpha("#FFFFFF", 0.07))
-                        border.color: on ? tint : Theme.alpha("#FFFFFF", 0.14)
+                        color: on ? Theme.alpha(tint, 0.18) : (tap.pressed ? Theme.strokeStrong : Theme.alpha(Theme.ink, 0.07))
+                        border.color: on ? tint : Theme.alpha(Theme.ink, 0.14)
                         border.width: on ? 1.5 : 1
                         Behavior on color { ColorAnimation { duration: Theme.fast } }
                         Text { anchors.centerIn: parent; text: modelData.t; color: Theme.ink; font.family: Theme.text; font.pixelSize: 13; font.weight: on ? Font.DemiBold : Font.Normal }
