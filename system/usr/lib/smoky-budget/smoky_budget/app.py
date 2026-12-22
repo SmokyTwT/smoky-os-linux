@@ -27,6 +27,7 @@ class Backend(QObject):
         self.b = budget
         self._month = m.month_key(m.today())
         self._message = ""
+        self._filter = ""             # compte affiché dans la liste des opérations du mois ("" : tous)
         if self.b.apply_recurring():
             self.b.save()
 
@@ -55,6 +56,11 @@ class Backend(QObject):
     def monthLabel(self):
         label = m.month_label(self._month)
         return label[0].upper() + label[1:]
+
+    @Property(str, notify=changed)
+    def monthShort(self):
+        """« sept. 2026 » : barre de titre d'une fenêtre étroite."""
+        return m.month_short(self._month)
 
     @Property(bool, notify=changed)
     def isCurrentMonth(self):
@@ -89,25 +95,151 @@ class Backend(QObject):
             "usedRatio": (s["expense"] / s["budget"]) if s["budget"] else 0.0, "categories": cats,
         }
 
+    def _account_name(self, account_id):
+        a = self.b.find_account(account_id)
+        return a.name if a else m.PRINCIPAL_NOM
+
     @Property("QVariantList", notify=changed)
     def operations(self):
+        """Opérations du mois et virements (couleur « glacier », ni dépense ni revenu), filtrés par compte au besoin."""
+        filtre = self._filter if self.b.find_account(self._filter) else None
+        plusieurs = len(self.b.accounts) > 1
+        lignes = []
+        for o in self.b.month_ops(self._month, filtre):
+            compte = self._account_name(self.b.account_of(o))
+            lignes.append((o.date, o.id, {
+                "id": o.id, "label": o.label or o.category, "transfer": False,
+                "category": o.category + (f" · {compte}" if plusieurs and filtre is None else ""),
+                "color": m.COLORS.get(o.category, "#8E8E96"), "income": o.kind == m.INCOME,
+                "amount": m.euros(o.amount if o.kind == m.INCOME else -o.amount, sign=True), "fixed": bool(o.recurring)}))
+        for t in self.b.month_transfers(self._month, filtre):
+            if filtre is None:
+                montant = m.euros(t.amount)                        # sans signe : l'argent reste à toi
+            else:
+                montant = m.euros(t.amount if t.dest == filtre else -t.amount, sign=True)
+            lignes.append((t.date, t.id, {
+                "id": t.id, "label": "Virement" + (f" : {t.label}" if t.label else ""), "transfer": True,
+                "category": f"{self._account_name(t.source)} → {self._account_name(t.dest)}",
+                "color": "", "income": False, "amount": montant, "fixed": False}))
+        lignes.sort(key=lambda x: (x[0], x[1]), reverse=True)
         out, last = [], None
-        for o in self.b.month_ops(self._month):
-            d = date.fromisoformat(o.date)
-            head = f"{JOURS[d.weekday()]} {d.day}" if o.date != last else ""
-            last = o.date
-            out.append({"id": o.id, "day": head, "label": o.label or o.category, "category": o.category,
-                        "color": m.COLORS.get(o.category, "#8E8E96"), "income": o.kind == m.INCOME,
-                        "amount": m.euros(o.amount if o.kind == m.INCOME else -o.amount, sign=True),
-                        "fixed": bool(o.recurring)})
+        for jour, _, ligne in lignes:
+            d = date.fromisoformat(jour)
+            ligne["day"] = f"{JOURS[d.weekday()]} {d.day}" if jour != last else ""
+            last = jour
+            out.append(ligne)
         return out
 
     @Property("QVariantList", notify=changed)
     def recurring(self):
-        return [{"id": r.id, "label": r.label, "category": r.category, "day": r.day,
+        plusieurs = len(self.b.accounts) > 1
+        return [{"id": r.id, "label": r.label, "day": r.day,
+                 "category": r.category + (f" · {self._account_name(self.b.account_of_recurring(r))}" if plusieurs else ""),
                  "income": r.kind == m.INCOME, "color": m.COLORS.get(r.category, "#8E8E96"),
                  "amount": m.euros(r.amount if r.kind == m.INCOME else -r.amount, sign=True)}
                 for r in sorted(self.b.active_recurring(), key=lambda r: (r.kind != m.INCOME, r.day))]
+
+    # ------------------------------------------------------------ comptes
+    @Property("QVariantList", notify=changed)
+    def accounts(self):
+        out = []
+        for a in self.b.accounts:
+            solde = self.b.balance(a.id)
+            n, fixes = self.b.account_usage(a.id)
+            infos = ["Compte principal"] if a.id == m.PRINCIPAL else []
+            infos.append("aucune opération" if n == 0 else f"{n} opération{'s' if n > 1 else ''}")
+            if fixes:
+                infos.append(f"{fixes} fixe{'s' if fixes > 1 else ''}")
+            infos.append("départ\u00a0" + m.euros(a.initial).replace(" €", "\u00a0€"))   # « départ 0,00 € » jamais coupé
+            out.append({"id": a.id, "name": a.name, "balance": m.euros(solde), "negative": solde < 0,
+                        "principal": a.id == m.PRINCIPAL, "info": " · ".join(infos),
+                        "initial": m.euros(a.initial).replace(" €", "") if a.initial else ""})
+        return out
+
+    @Property("QVariantMap", notify=changed)
+    def accountsTotal(self):
+        total = self.b.total_balance()
+        return {"total": m.euros(total), "negative": total < 0, "count": len(self.b.accounts)}
+
+    @Property(str, notify=changed)
+    def lastAccount(self):
+        return self.b.last_account
+
+    @Property(str, notify=changed)
+    def accountFilter(self):
+        return self._filter if self.b.find_account(self._filter) else ""
+
+    @Slot(str)
+    def setAccountFilter(self, account_id):
+        self._filter = account_id if self.b.find_account(account_id) else ""
+        self.changed.emit()
+
+    @Slot(str, str, result=bool)
+    def addAccount(self, name, initial_text):
+        initial = m.parse_signed(initial_text)
+        if initial is None:
+            self.say("Solde de départ illisible : écris par exemple 150 ou -20,50")
+            return False
+        try:
+            a = self.b.add_account(name, initial)
+        except ValueError as e:
+            self.say("Donne un nom au compte : Livret A, espèces…" if "vide" in str(e)
+                     else f"Un compte s'appelle déjà « {' '.join(name.split())} »")
+            return False
+        self._commit(f"Compte « {a.name} » créé")
+        return True
+
+    @Slot(str, str, str, result=bool)
+    def updateAccount(self, account_id, name, initial_text):
+        initial = m.parse_signed(initial_text)
+        if initial is None:
+            self.say("Solde de départ illisible : écris par exemple 150 ou -20,50")
+            return False
+        try:
+            a = self.b.update_account(account_id, name, initial)
+        except ValueError as e:
+            self.say("Le nom du compte ne peut pas être vide" if "vide" in str(e)
+                     else f"Un compte s'appelle déjà « {' '.join(name.split())} »")
+            return False
+        self._commit(f"Compte « {a.name} » enregistré")
+        return True
+
+    @Slot(str)
+    def removeAccount(self, account_id):
+        a = self.b.find_account(account_id)
+        if a is None:
+            return
+        if account_id == m.PRINCIPAL:
+            self.say(f"« {a.name} » est le compte principal : il ne se supprime pas")
+            return
+        n, fixes = self.b.account_usage(account_id)
+        if n or fixes:
+            reste = [f"{n} opération{'s' if n > 1 else ''}"] if n else []
+            if fixes:
+                reste.append(f"{fixes} dépense{'s' if fixes > 1 else ''} fixe{'s' if fixes > 1 else ''}")
+            quoi = "supprime-les" + (" ou arrête-les" if fixes else "")
+            self.say(f"Impossible de supprimer « {a.name} » : il a encore {' et '.join(reste)}, {quoi} d'abord")
+            return
+        self.b.remove_account(account_id)
+        if self._filter == account_id:
+            self._filter = ""
+        self._commit(f"Compte « {a.name} » supprimé")
+
+    @Slot(str, str, str, str, result=bool)
+    def addTransfer(self, source, dest, amount_text, label):
+        if source == dest:
+            self.say("Choisis deux comptes différents")
+            return False
+        if self.b.find_account(source) is None or self.b.find_account(dest) is None:
+            self.say("Choisis le compte de départ et celui d'arrivée")
+            return False
+        cents = m.parse_amount(amount_text)
+        if cents is None:
+            self.say("Montant illisible : écris par exemple 50")
+            return False
+        self.b.transfer(source, dest, cents, "", label)
+        self._commit(f"Virement de {m.euros(cents)} : {self._account_name(source)} → {self._account_name(dest)}")
+        return True
 
     @Property("QVariantList", constant=True)
     def expenseCategories(self):
@@ -156,8 +288,9 @@ class Backend(QObject):
         return m.today().isoformat()
 
     # ------------------------------------------------------------ actions
-    @Slot(str, str, str, str, str, result=bool)
-    def addOperation(self, kind, amount_text, category, label, day):
+    @Slot(str, str, str, str, str, str, result=bool)
+    def addOperation(self, kind, amount_text, category, label, day, account):
+        account = account if self.b.find_account(account) else m.PRINCIPAL
         cents = m.parse_amount(amount_text)
         if cents is None:
             self.say("Montant illisible : écris par exemple 12,50")
@@ -169,22 +302,25 @@ class Backend(QObject):
         except ValueError:
             self.say("Date illisible")
             return False
-        self.b.add(kind, cents, category, label, day)
+        self.b.add(kind, cents, category, label, day, account=account)
+        self.b.last_account = account
         self._commit(f"{'Revenu' if kind == m.INCOME else 'Dépense'} de {m.euros(cents)} ajouté{'' if kind == m.INCOME else 'e'}")
         return True
 
     @Slot(str)
     def removeOperation(self, op_id):
+        virement = any(t.id == op_id for t in self.b.transfers)
         if self.b.remove(op_id):
-            self._commit("Opération supprimée")
+            self._commit("Virement supprimé" if virement else "Opération supprimée")
 
-    @Slot(str, str, str, str, int, result=bool)
-    def addRecurring(self, kind, amount_text, category, label, day):
+    @Slot(str, str, str, str, int, str, result=bool)
+    def addRecurring(self, kind, amount_text, category, label, day, account):
+        account = account if self.b.find_account(account) else m.PRINCIPAL
         cents = m.parse_amount(amount_text)
         if cents is None:
             self.say("Montant illisible : écris par exemple 450")
             return False
-        self.b.add_recurring(label, cents, kind, category, day)
+        self.b.add_recurring(label, cents, kind, category, day, account=account)
         n = self.b.apply_recurring()
         self._commit(f"Ajouté : chaque mois le {day}" + (" (déjà compté ce mois-ci)" if n else ""))
         return True
@@ -371,6 +507,10 @@ def main():
 
         def capture():
             root = engine.rootObjects()[0]
+            mois = os.environ.get("SMOKY_BUDGET_MONTH")     # tests : un autre mois que le mois en cours
+            if mois:
+                backend._month = mois
+                backend.changed.emit()
             page = os.environ.get("SMOKY_BUDGET_PAGE")
             if page:
                 root.setProperty("page", page)

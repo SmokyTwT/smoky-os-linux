@@ -1,8 +1,10 @@
-"""SMOKY BUDGET — données : opérations, dépenses fixes (récurrentes), budgets par catégorie, objectifs d'épargne.
-Sans interface.
+"""SMOKY BUDGET — données : opérations, dépenses fixes (récurrentes), budgets par catégorie, objectifs d'épargne,
+comptes (courant, livret, espèces…) et virements entre comptes. Sans interface.
 
-Fichiers : ~/.local/share/smoky-budget/budget.json et, à côté, epargne.json (objectifs d'épargne), chacun écrit
-en entier puis remplacé, avec sa copie de secours .json.bak.
+Fichiers : ~/.local/share/smoky-budget/budget.json et, à côté, epargne.json (objectifs d'épargne) et comptes.json
+(comptes, compte de chaque opération, virements), chacun écrit en entier puis remplacé, avec sa copie de secours
+.json.bak. budget.json garde exactement sa forme d'avant les comptes : une ancienne version de Budget (retour arrière
+ostree) le relit et le réécrit sans rien perdre ni planter.
 Montants en centimes (entiers) : jamais d'erreur d'arrondi. Toujours positifs ; le sens est dans « kind ».
 """
 
@@ -21,6 +23,8 @@ from pathlib import Path
 
 FORMAT = 1
 EXPENSE, INCOME = "depense", "revenu"
+PRINCIPAL = "principal"                # le compte par défaut : toujours là, jamais supprimé
+PRINCIPAL_NOM = "Compte courant"
 
 # Catégories pensées pour un budget étudiant (nom, couleur)
 EXPENSE_CATEGORIES = [
@@ -60,6 +64,18 @@ def parse_amount(text: str) -> int | None:
     return value or None
 
 
+def parse_signed(text: str) -> int | None:
+    """Comme parse_amount, avec un signe moins facultatif (solde de départ à découvert) ; « 0 » et vide → 0."""
+    t = str(text).strip()
+    if not t or re.fullmatch(r"[−-]?\s*0+([.,]0{1,2})?\s*€?", t):
+        return 0
+    neg = t[0] in "-−"
+    v = parse_amount(t[1:] if neg else t)
+    if v is None:
+        return None
+    return -v if neg else v
+
+
 def euros(cents: int, sign: bool = False) -> str:
     """1234567 → « 12 345,67 € » (espace fine insécable pour les milliers)."""
     neg = cents < 0
@@ -77,6 +93,14 @@ def month_key(d: date) -> str:
 def month_label(key: str) -> str:
     y, mth = map(int, key.split("-"))
     return f"{MOIS[mth - 1]} {y}"
+
+
+MOIS_COURTS = ["janv.", "févr.", "mars", "avr.", "mai", "juin", "juil.", "août", "sept.", "oct.", "nov.", "déc."]
+
+
+def month_short(key: str) -> str:
+    y, mth = map(int, key.split("-"))
+    return f"{MOIS_COURTS[mth - 1]} {y}"
 
 
 def shift_month(key: str, n: int) -> str:
@@ -124,6 +148,26 @@ class Goal:
         return max(0, sum(d["amount"] for d in self.deposits))
 
 
+@dataclass
+class Account:
+    """Compte (courant, livret, espèces…). Son solde = solde de départ + revenus − dépenses ± virements."""
+    id: str
+    name: str
+    initial: int = 0          # solde de départ en centimes (négatif : découvert)
+    created: str = ""         # « 2026-12-08 »
+
+
+@dataclass
+class Transfer:
+    """Virement d'un compte à un autre : ni dépense ni revenu (absent des bilans, budgets et de l'export CSV)."""
+    id: str
+    date: str
+    amount: int               # centimes, > 0
+    source: str               # id du compte débité
+    dest: str                 # id du compte crédité
+    label: str = ""
+
+
 def parse_month(text: str) -> str | None:
     """« 2027-06 », « 2027-6 », « 06/2027 », « 6/2027 » → « 2027-06 ». None si illisible."""
     t = str(text).strip()
@@ -152,12 +196,21 @@ def _goal_from(raw: dict) -> Goal:
                 str(raw.get("created") or ""), deposits)
 
 
+def _principal() -> list:
+    return [Account(PRINCIPAL, PRINCIPAL_NOM)]
+
+
 @dataclass
 class Budget:
     operations: list = field(default_factory=list)
     recurring: list = field(default_factory=list)
     budgets: dict = field(default_factory=dict)       # catégorie → centimes par mois
     goals: list = field(default_factory=list)         # objectifs d'épargne (clé « goals », absente des anciens fichiers)
+    accounts: list = field(default_factory=_principal)  # comptes (comptes.json) ; le compte principal en tête
+    op_accounts: dict = field(default_factory=dict)   # id d'opération → id de compte (absente = compte principal)
+    rec_accounts: dict = field(default_factory=dict)  # id de dépense fixe → id de compte (absente = compte principal)
+    transfers: list = field(default_factory=list)     # virements entre comptes
+    last_account: str = PRINCIPAL                     # compte proposé à la prochaine saisie
     path: Path = field(default_factory=data_path, repr=False)
 
     # ---------------------------------------------------------------- fichier
@@ -166,6 +219,12 @@ class Budget:
         """Objectifs d'épargne : fichier à part, à côté de budget.json. Une ancienne version de Budget (après un
         retour arrière ostree) réécrit budget.json sans connaître les objectifs : ils ne doivent pas y être."""
         return self.path.with_name("epargne.json")
+
+    @property
+    def accounts_path(self) -> Path:
+        """Comptes, compte de chaque opération et virements : fichier à part, à côté de budget.json, pour la même
+        raison que epargne.json. Une ancienne version ne sait rien des comptes : ce qu'elle ajoute va au principal."""
+        return self.path.with_name("comptes.json")
 
     @staticmethod
     def _read(path: Path) -> dict | None:
@@ -204,35 +263,182 @@ class Budget:
                 b.goals.append(_goal_from(g))
             except (KeyError, TypeError, ValueError, AttributeError):
                 continue                                  # objectif abîmé : on garde le reste du fichier
+        b._load_accounts(cls._read(b.accounts_path) or {})
         return b
+
+    def _load_accounts(self, raw: dict):
+        """comptes.json relu avec indulgence : un compte, un lien ou un virement abîmé est laissé de côté, le reste
+        est gardé ; le compte principal existe toujours (fichier absent = ancien fichier : tout est au principal)."""
+        comptes = {}
+        for a in raw.get("accounts", []) if isinstance(raw.get("accounts"), list) else []:
+            try:
+                acc = Account(str(a["id"]), str(a["name"]).strip(), int(a.get("initial") or 0), str(a.get("created") or ""))
+            except (KeyError, TypeError, ValueError, AttributeError):
+                continue
+            if acc.id and acc.name and acc.id not in comptes:
+                comptes[acc.id] = acc
+        principal = comptes.pop(PRINCIPAL, None) or Account(PRINCIPAL, PRINCIPAL_NOM)
+        self.accounts = [principal, *comptes.values()]
+        ids = {a.id for a in self.accounts}
+
+        def liens(cle):
+            d = raw.get(cle)
+            return {str(k): str(v) for k, v in d.items() if str(v) in ids and str(v) != PRINCIPAL} \
+                if isinstance(d, dict) else {}
+        self.op_accounts = liens("operations")
+        self.rec_accounts = liens("recurring")
+        self.transfers = []
+        for t in raw.get("transfers", []) if isinstance(raw.get("transfers"), list) else []:
+            try:
+                tr = Transfer(str(t["id"]), str(t["date"]), int(t["amount"]), str(t["source"]), str(t["dest"]),
+                              str(t.get("label") or ""))
+                date.fromisoformat(tr.date)
+            except (KeyError, TypeError, ValueError, AttributeError):
+                continue
+            if tr.amount > 0 and tr.source in ids and tr.dest in ids and tr.source != tr.dest:
+                self.transfers.append(tr)
+        last = str(raw.get("last") or PRINCIPAL)
+        self.last_account = last if last in ids else PRINCIPAL
 
     def save(self):
         # epargne.json d'abord : une migration depuis budget.json n'efface « goals » qu'une fois les objectifs à l'abri
         self._write(self.goals_path, {"format": FORMAT, "goals": [asdict(g) for g in self.goals]})
+        # comptes.json avant budget.json : une opération enregistrée a déjà son compte
+        self._write(self.accounts_path, {
+            "format": FORMAT, "accounts": [asdict(a) for a in self.accounts],
+            "operations": {k: v for k, v in self.op_accounts.items() if v != PRINCIPAL},
+            "recurring": {k: v for k, v in self.rec_accounts.items() if v != PRINCIPAL},
+            "transfers": [asdict(t) for t in self.transfers], "last": self.last_account})
         self._write(self.path, {"format": FORMAT, "operations": [asdict(o) for o in self.operations],
                                 "recurring": [asdict(r) for r in self.recurring], "budgets": self.budgets})
 
     # ---------------------------------------------------------------- opérations
-    def add(self, kind: str, amount: int, category: str, label: str = "", day: str = "", recurring: str = "") -> Operation:
-        if kind not in (EXPENSE, INCOME) or amount <= 0:
+    def add(self, kind: str, amount: int, category: str, label: str = "", day: str = "", recurring: str = "",
+            account: str = PRINCIPAL) -> Operation:
+        if kind not in (EXPENSE, INCOME) or amount <= 0 or self.find_account(account) is None:
             raise ValueError("opération invalide")
         op = Operation(uuid.uuid4().hex[:12], day or today().isoformat(), amount, kind, category, label.strip(), recurring)
         self.operations.append(op)
+        if account != PRINCIPAL:
+            self.op_accounts[op.id] = account
         return op
 
     def remove(self, op_id: str) -> bool:
-        n = len(self.operations)
+        """Supprime une opération ou un virement."""
+        n = len(self.operations) + len(self.transfers)
         self.operations = [o for o in self.operations if o.id != op_id]
-        return len(self.operations) != n
+        self.transfers = [t for t in self.transfers if t.id != op_id]
+        self.op_accounts.pop(op_id, None)
+        return len(self.operations) + len(self.transfers) != n
 
-    def month_ops(self, key: str) -> list:
-        return sorted((o for o in self.operations if o.date.startswith(key)), key=lambda o: (o.date, o.id), reverse=True)
+    def account_of(self, op: Operation) -> str:
+        """Compte d'une opération : son lien dans comptes.json ; sinon, pour une opération de dépense fixe créée par une
+        ancienne version (retour arrière), le compte de la dépense fixe ; sinon le compte principal."""
+        acc = self.op_accounts.get(op.id)
+        if acc is None and op.recurring:
+            acc = self.rec_accounts.get(op.recurring)
+        return acc if acc and self.find_account(acc) is not None else PRINCIPAL
+
+    def account_of_recurring(self, r: Recurring) -> str:
+        acc = self.rec_accounts.get(r.id, PRINCIPAL)
+        return acc if self.find_account(acc) is not None else PRINCIPAL
+
+    def month_ops(self, key: str, account: str | None = None) -> list:
+        """Opérations du mois (les plus récentes d'abord) ; « account » : celles de ce compte seulement."""
+        return sorted((o for o in self.operations if o.date.startswith(key)
+                       and (account is None or self.account_of(o) == account)),
+                      key=lambda o: (o.date, o.id), reverse=True)
+
+    def month_transfers(self, key: str, account: str | None = None) -> list:
+        return sorted((t for t in self.transfers if t.date.startswith(key)
+                       and (account is None or account in (t.source, t.dest))),
+                      key=lambda t: (t.date, t.id), reverse=True)
+
+    # ---------------------------------------------------------------- comptes
+    def find_account(self, account_id: str) -> Account | None:
+        return next((a for a in self.accounts if a.id == account_id), None)
+
+    def _check_name(self, name: str, sauf: str = "") -> str:
+        name = " ".join(str(name).split())
+        if not name:
+            raise ValueError("nom de compte vide")
+        if any(a.name.casefold() == name.casefold() and a.id != sauf for a in self.accounts):
+            raise ValueError("un compte porte déjà ce nom")
+        return name
+
+    def add_account(self, name: str, initial: int = 0) -> Account:
+        acc = Account(uuid.uuid4().hex[:12], self._check_name(name), int(initial), today().isoformat())
+        self.accounts.append(acc)
+        return acc
+
+    def update_account(self, account_id: str, name: str, initial: int) -> Account:
+        """Renomme un compte et corrige son solde de départ."""
+        acc = self.find_account(account_id)
+        if acc is None:
+            raise ValueError("compte inconnu")
+        acc.name = self._check_name(name, account_id)
+        acc.initial = int(initial)
+        return acc
+
+    def account_usage(self, account_id: str) -> tuple:
+        """(opérations et virements, dépenses fixes encore actives) rattachés à ce compte. Une dépense fixe arrêtée
+        ne compte plus à partir du mois suivant : ses opérations passées, elles, comptent tant qu'elles existent."""
+        ops = (sum(1 for o in self.operations if self.account_of(o) == account_id)
+               + sum(1 for t in self.transfers if account_id in (t.source, t.dest)))
+        return ops, sum(1 for r in self.active_recurring() if self.account_of_recurring(r) == account_id)
+
+    def remove_account(self, account_id: str) -> bool:
+        """Supprime un compte vide. Refusé (ValueError) pour le compte principal ou un compte qui sert encore :
+        on ne fait jamais disparaître de l'argent en silence."""
+        if account_id == PRINCIPAL:
+            raise ValueError("le compte principal ne se supprime pas")
+        if self.find_account(account_id) is None:
+            return False
+        if any(self.account_usage(account_id)):
+            raise ValueError("compte encore utilisé")
+        self.accounts = [a for a in self.accounts if a.id != account_id]
+        self.op_accounts = {k: v for k, v in self.op_accounts.items() if v != account_id}    # liens orphelins
+        self.rec_accounts = {k: v for k, v in self.rec_accounts.items() if v != account_id}
+        if self.last_account == account_id:
+            self.last_account = PRINCIPAL
+        return True
+
+    def transfer(self, source: str, dest: str, amount: int, day: str = "", label: str = "") -> Transfer:
+        if (amount <= 0 or source == dest or self.find_account(source) is None
+                or self.find_account(dest) is None):
+            raise ValueError("virement invalide")
+        t = Transfer(uuid.uuid4().hex[:12], day or today().isoformat(), amount, source, dest, label.strip())
+        self.transfers.append(t)
+        return t
+
+    def balance(self, account_id: str, until: date | None = None) -> int:
+        """Solde du compte à la date « until » (aujourd'hui par défaut) : les opérations datées après n'y sont pas."""
+        acc = self.find_account(account_id)
+        if acc is None:
+            raise ValueError("compte inconnu")
+        fin = (until or today()).isoformat()
+        total = acc.initial
+        for o in self.operations:
+            if o.date <= fin and self.account_of(o) == account_id:
+                total += o.amount if o.kind == INCOME else -o.amount
+        for t in self.transfers:
+            if t.date <= fin:
+                total += (t.amount if t.dest == account_id else 0) - (t.amount if t.source == account_id else 0)
+        return total
+
+    def total_balance(self, until: date | None = None) -> int:
+        """Somme des soldes : les virements s'y annulent."""
+        return sum(self.balance(a.id, until) for a in self.accounts)
 
     # ---------------------------------------------------------------- dépenses fixes
-    def add_recurring(self, label, amount, kind, category, day=1, start="") -> Recurring:
+    def add_recurring(self, label, amount, kind, category, day=1, start="", account=PRINCIPAL) -> Recurring:
+        if self.find_account(account) is None:
+            raise ValueError("compte inconnu")
         r = Recurring(uuid.uuid4().hex[:12], label.strip() or category, amount, kind, category,
                       max(1, min(28, int(day))), start or month_key(today()))
         self.recurring.append(r)
+        if account != PRINCIPAL:
+            self.rec_accounts[r.id] = account
         return r
 
     def stop_recurring(self, rec_id: str) -> bool:
@@ -254,7 +460,7 @@ class Budget:
                 y, mth = map(int, key.split("-"))
                 d = date(y, mth, r.day)
                 if d <= until and (r.id, key) not in done:
-                    self.add(r.kind, r.amount, r.category, r.label, d.isoformat(), r.id)
+                    self.add(r.kind, r.amount, r.category, r.label, d.isoformat(), r.id, self.account_of_recurring(r))
                     created += 1
                 key = shift_month(key, 1)
         return created
@@ -265,6 +471,7 @@ class Budget:
 
     # ---------------------------------------------------------------- bilan du mois
     def summary(self, key: str) -> dict:
+        """Bilan du mois, tous comptes confondus. Les virements n'y sont pas : ni dépense ni revenu."""
         ops = self.month_ops(key)
         income = sum(o.amount for o in ops if o.kind == INCOME)
         expense = sum(o.amount for o in ops if o.kind == EXPENSE)
@@ -375,7 +582,8 @@ class Budget:
 
     # ---------------------------------------------------------------- export
     def csv(self, key: str) -> str:
-        """Export du mois pour un tableur français (séparateur ; et virgule décimale)."""
+        """Export du mois pour un tableur français (séparateur ; et virgule décimale). Dépenses et revenus seulement :
+        les virements entre comptes n'en sont pas (colonnes inchangées depuis la première version)."""
         buf = io.StringIO()
         w = csv.writer(buf, delimiter=";", lineterminator="\r\n")
         w.writerow(["Date", "Type", "Catégorie", "Libellé", "Montant (€)"])

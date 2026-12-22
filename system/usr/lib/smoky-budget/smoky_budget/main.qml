@@ -21,8 +21,9 @@ ApplicationWindow {
     readonly property color ember: Theme.ember
     readonly property color mint: Theme.mint
     readonly property bool narrow: width < 1000
-    // l'épargne ne dépend pas du mois affiché : ni mois ni flèches sur cette page
-    readonly property bool parMois: page !== "epargne"
+    // l'épargne et les comptes ne dépendent pas du mois affiché : ni mois ni flèches sur ces pages
+    readonly property bool parMois: page !== "epargne" && page !== "comptes"
+    readonly property bool plusieursComptes: budget.accountsTotal.count > 1
 
     // ---------------------------------------------------------------- petites briques
     // Choix de catégorie : pastilles colorées
@@ -43,6 +44,85 @@ ApplicationWindow {
         }
     }
 
+    // compte valide : celui demandé s'il existe encore, sinon le premier (le compte principal)
+    function compteValide(id) {
+        return budget.accounts.some(a => a.id === id) ? id : (budget.accounts.length ? budget.accounts[0].id : "")
+    }
+
+    // Rangée de pastilles qui défile au doigt (fenêtre étroite : une seule ligne de haut) ; bord droit en fondu
+    // quand d'autres pastilles attendent plus loin, pour qu'on voie qu'il faut faire défiler.
+    component ChipRow: Item {
+        id: cr
+        property alias model: liste.model
+        property alias delegate: liste.delegate
+        property alias header: liste.header
+        implicitHeight: Theme.touch
+        ListView {
+            id: liste
+            anchors.fill: parent
+            orientation: ListView.Horizontal
+            clip: true; spacing: 8
+            boundsBehavior: Flickable.StopAtBounds
+        }
+        Rectangle {
+            anchors { right: parent.right; top: parent.top; bottom: parent.bottom }
+            width: 36
+            visible: liste.contentWidth > liste.width + 1 && !liste.atXEnd
+            gradient: Gradient {
+                orientation: Gradient.Horizontal
+                GradientStop { position: 0; color: Theme.alpha(Theme.surface, 0) }
+                GradientStop { position: 1; color: Theme.surface }
+            }
+        }
+    }
+
+    // Choix d'un compte à la saisie : légende puis une pastille par compte (noms saisis : ils peuvent s'élider)
+    component AccountRow: ChipRow {
+        id: ap
+        property string label: "Compte"
+        property string current: budget.lastAccount
+        readonly property string effective: win.compteValide(current)
+        model: budget.accounts
+        header: Item {
+            width: legende.implicitWidth + 10; height: Theme.touch
+            Text { id: legende; anchors.verticalCenter: parent.verticalCenter; text: ap.label; color: win.dim; font.pixelSize: 13 }
+        }
+        delegate: Chip {
+            required property var modelData
+            width: Math.min(implicitWidth, 240)
+            text: modelData.name; libre: true
+            active: ap.effective === modelData.id
+            accent: win.glacier
+            Accessible.name: ap.label + " : " + modelData.name
+            onClicked: ap.current = modelData.id
+        }
+    }
+
+    // Même choix, sur plusieurs lignes quand la place en hauteur ne manque pas (virement : tout se voit d'un coup)
+    component AccountFlow: Flow {
+        id: af
+        property string label: "Compte"
+        property string current: ""
+        readonly property string effective: win.compteValide(current)
+        spacing: 8
+        Item {
+            width: legendeF.implicitWidth + 4; height: Theme.touch
+            Text { id: legendeF; anchors.verticalCenter: parent.verticalCenter; text: af.label; color: win.dim; font.pixelSize: 13 }
+        }
+        Repeater {
+            model: budget.accounts
+            delegate: Chip {
+                required property var modelData
+                width: Math.min(implicitWidth, af.width)
+                text: modelData.name; libre: true
+                active: af.effective === modelData.id
+                accent: win.glacier
+                Accessible.name: af.label + " : " + modelData.name
+                onClicked: af.current = modelData.id
+            }
+        }
+    }
+
     // Bascule Dépense / Revenu
     component KindSwitch: RowLayout {
         id: ks
@@ -55,12 +135,21 @@ ApplicationWindow {
     // ---------------------------------------------------------------- barre de titre (charte)
     readonly property bool navVisible: width >= 900          // fenêtre étroite (tablette) : onglets en haut
     header: TitleBar {
+        id: titre
         title: "Budget"
-        context: win.parMois ? budget.monthLabel : ""
+        // fenêtre étroite sur un autre mois : « Ce mois » devient « ↺ » et le mois s'abrège, sinon il serait coupé
+        readonly property bool serre: !win.navVisible && !budget.isCurrentMonth
+        context: win.parMois ? (serre ? budget.monthShort : budget.monthLabel) : ""
         Chip { text: "‹"; visible: win.parMois; Layout.preferredWidth: 44; onClicked: budget.prevMonth(); Accessible.name: "Mois précédent" }
         Chip { text: "›"; visible: win.parMois; Layout.preferredWidth: 44; onClicked: budget.nextMonth(); Accessible.name: "Mois suivant" }
-        Chip { text: "Ce mois"; visible: win.parMois && !budget.isCurrentMonth; onClicked: budget.thisMonth() }
+        Chip {
+            text: titre.serre ? "↺" : "Ce mois"
+            visible: win.parMois && !budget.isCurrentMonth
+            onClicked: budget.thisMonth()
+            Accessible.name: "Revenir au mois en cours"
+        }
         Chip { text: "Mois"; visible: !win.navVisible; active: win.page === "mois"; onClicked: win.page = "mois" }
+        Chip { text: "Comptes"; visible: !win.navVisible; active: win.page === "comptes"; onClicked: win.page = "comptes" }
         Chip { text: "Fixes"; visible: !win.navVisible; active: win.page === "fixes"; onClicked: win.page = "fixes" }
         Chip { text: "Budgets"; visible: !win.navVisible; active: win.page === "budgets"; onClicked: win.page = "budgets" }
         Chip { text: "Épargne"; visible: !win.navVisible; active: win.page === "epargne"; onClicked: win.page = "epargne" }
@@ -72,6 +161,7 @@ ApplicationWindow {
         visible: win.navVisible
         anchors { left: parent.left; top: parent.top; bottom: parent.bottom }
         NavItem { text: "Mois"; active: win.page === "mois"; onClicked: win.page = "mois"; Layout.fillWidth: true }
+        NavItem { text: "Comptes"; active: win.page === "comptes"; onClicked: win.page = "comptes"; Layout.fillWidth: true }
         NavItem { text: "Fixes"; active: win.page === "fixes"; onClicked: win.page = "fixes"; Layout.fillWidth: true }
         NavItem { text: "Budgets"; active: win.page === "budgets"; onClicked: win.page = "budgets"; Layout.fillWidth: true }
         NavItem { text: "Épargne"; active: win.page === "epargne"; onClicked: win.page = "epargne"; Layout.fillWidth: true }
@@ -243,6 +333,7 @@ ApplicationWindow {
                         current: "Courses"
                         onModelChanged: current = kind.income ? model[0].name : "Courses"
                     }
+                    AccountRow { id: acc; Layout.fillWidth: true; visible: win.plusieursComptes }
                     RowLayout {
                         Layout.fillWidth: true
                         Text {
@@ -255,7 +346,7 @@ ApplicationWindow {
                             active: true
                             accent: kind.income ? win.mint : win.ember
                             onClicked: {
-                                if (budget.addOperation(kind.income ? "revenu" : "depense", amount.text, cat.current, label.text, "")) {
+                                if (budget.addOperation(kind.income ? "revenu" : "depense", amount.text, cat.current, label.text, "", acc.effective)) {
                                     amount.text = ""; label.text = ""
                                 }
                             }
@@ -270,7 +361,37 @@ ApplicationWindow {
                 ColumnLayout {
                     anchors.fill: parent; anchors.margins: 18
                     spacing: 6
-                    Caption { text: "OPÉRATIONS" }
+                    RowLayout {
+                        Layout.fillWidth: true
+                        spacing: 12
+                        Caption { text: "OPÉRATIONS" }
+                        Item { Layout.fillWidth: true; visible: !win.plusieursComptes }
+                        // filtre par compte (s'il y en a plusieurs) : la liste seule, le bilan du mois reste global ;
+                        // une rangée qui défile, sur la ligne du titre (pas de hauteur prise à la liste)
+                        ChipRow {
+                            id: filtre
+                            visible: win.plusieursComptes
+                            Layout.fillWidth: true
+                            model: budget.accounts
+                            header: Item {
+                                width: tous.width + 8; height: Theme.touch
+                                Chip {
+                                    id: tous
+                                    text: "Tous"; active: budget.accountFilter === ""
+                                    Accessible.name: "Opérations de tous les comptes"
+                                    onClicked: budget.setAccountFilter("")
+                                }
+                            }
+                            delegate: Chip {
+                                required property var modelData
+                                width: Math.min(implicitWidth, 240)
+                                text: modelData.name; libre: true
+                                active: budget.accountFilter === modelData.id
+                                Accessible.name: "Opérations du compte " + modelData.name
+                                onClicked: budget.setAccountFilter(modelData.id)
+                            }
+                        }
+                    }
                     Text {
                         visible: budget.operations.length === 0
                         text: "Rien ce mois-ci."; color: win.dim; font.pixelSize: 13
@@ -295,15 +416,17 @@ ApplicationWindow {
                                 RowLayout {
                                     anchors.fill: parent; anchors.leftMargin: 10; anchors.rightMargin: 10
                                     spacing: 12
-                                    Rectangle { width: 4; height: 28; radius: 2; color: modelData.color }
+                                    Rectangle { width: 4; height: 28; radius: 2; color: modelData.transfer ? win.glacier : modelData.color }
                                     Column {
                                         Layout.fillWidth: true
                                         Text { objectName: "libelleLibre"; width: parent.width; text: modelData.label + (modelData.fixed ? "  ·  fixe" : ""); color: win.ink; font.pixelSize: 14; elide: Text.ElideRight }
-                                        Text { width: parent.width; text: modelData.category; color: Theme.faint; font.pixelSize: 12; elide: Text.ElideRight }
+                                        // catégorie · compte, ou « compte → compte » : noms saisis, ils peuvent s'élider
+                                        Text { objectName: "libelleLibre"; width: parent.width; text: modelData.category; color: Theme.faint; font.pixelSize: 12; elide: Text.ElideRight }
                                     }
                                     Text {
                                         text: ops.armed === modelData.id ? "Toucher encore pour supprimer" : modelData.amount
-                                        color: ops.armed === modelData.id ? Theme.emberSoft : (modelData.income ? win.mint : win.ink)
+                                        color: ops.armed === modelData.id ? Theme.emberSoft
+                                               : (modelData.transfer ? win.glacier : (modelData.income ? win.mint : win.ink))
                                         font.pixelSize: ops.armed === modelData.id ? 13 : 15; font.weight: Font.DemiBold
                                     }
                                 }
@@ -362,7 +485,7 @@ ApplicationWindow {
                             Column {
                                 Layout.fillWidth: true
                                 Text { objectName: "libelleLibre"; width: parent.width; text: modelData.label; color: win.ink; font.pixelSize: 14; elide: Text.ElideRight }
-                                Text { text: "le " + modelData.day + " · " + modelData.category; color: Theme.faint; font.pixelSize: 12 }
+                                Text { objectName: "libelleLibre"; width: parent.width; text: "le " + modelData.day + " · " + modelData.category; color: Theme.faint; font.pixelSize: 12; elide: Text.ElideRight }
                             }
                             Text {
                                 text: recs.armed === modelData.id ? "Toucher encore pour arrêter" : modelData.amount
@@ -407,12 +530,13 @@ ApplicationWindow {
                     model: rkind.income ? budget.incomeCategories : budget.expenseCategories
                     onModelChanged: current = model[0].name
                 }
+                AccountFlow { id: racc; Layout.fillWidth: true; visible: win.plusieursComptes; current: budget.lastAccount }
                 Item { Layout.fillHeight: true }
                 Chip {
                     Layout.fillWidth: true
                     text: "+ Ajouter"; active: true; accent: rkind.income ? win.mint : win.ember
                     onClicked: {
-                        if (budget.addRecurring(rkind.income ? "revenu" : "depense", ramount.text, rcat.current, rlabel.text, rday.value)) {
+                        if (budget.addRecurring(rkind.income ? "revenu" : "depense", ramount.text, rcat.current, rlabel.text, rday.value, racc.effective)) {
                             ramount.text = ""; rlabel.text = ""
                         }
                     }
@@ -465,6 +589,231 @@ ApplicationWindow {
             Text {
                 text: budget.summary.hasBudget ? "Total : " + budget.summary.budget + " par mois" : ""
                 color: win.ink; font.pixelSize: 15; font.weight: Font.DemiBold
+            }
+        }
+    }
+
+    // ================================================================ page « Comptes »
+    RowLayout {
+        anchors.fill: parent
+        anchors.margins: 16
+        anchors.leftMargin: win.marge
+        spacing: 16
+        visible: win.page === "comptes"
+
+        // ---------------- comptes et soldes
+        Glass {
+            Layout.fillWidth: true
+            Layout.fillHeight: true
+            ColumnLayout {
+                anchors.fill: parent; anchors.margins: 18
+                spacing: 12
+                Caption { text: "COMPTES" }
+                StatTile {
+                    objectName: "tuileTotal"
+                    Layout.fillWidth: true
+                    large: true
+                    label: win.plusieursComptes ? "Total des " + budget.accountsTotal.count + " comptes, aujourd'hui" : "Solde aujourd'hui"
+                    value: budget.accountsTotal.total
+                    valueColor: budget.accountsTotal.negative ? win.ember : win.ink
+                }
+                // les cartes des comptes puis « Nouveau compte », dans une seule zone qui défile : en fenêtre étroite
+                // ou avec beaucoup de comptes, rien ne sort du panneau
+                Flickable {
+                    id: comptes
+                    Layout.fillWidth: true; Layout.fillHeight: true
+                    clip: true
+                    contentWidth: width; contentHeight: listeComptes.implicitHeight
+                    boundsBehavior: Flickable.StopAtBounds
+                    ColumnLayout {
+                        id: listeComptes
+                        width: comptes.width
+                        spacing: 10
+                        Repeater {
+                            model: budget.accounts
+                            delegate: Rectangle {
+                                id: compte
+                                required property var modelData
+                                property bool edition: false
+                                Layout.fillWidth: true
+                                implicitHeight: compteCol.implicitHeight + 28
+                                height: implicitHeight
+                                radius: Theme.radiusMd
+                                color: Theme.raised
+                                border.color: compte.edition ? Theme.alpha(Theme.glacier, 0.5) : Theme.strokeStrong
+                                ColumnLayout {
+                                    id: compteCol
+                                    anchors { left: parent.left; right: parent.right; top: parent.top; margins: 14 }
+                                    spacing: 8
+                                    RowLayout {
+                                        Layout.fillWidth: true
+                                        spacing: 10
+                                        Text {
+                                            objectName: "libelleLibre"
+                                            text: compte.modelData.name
+                                            color: win.ink; font.pixelSize: Theme.sizeTitle; font.weight: Font.DemiBold
+                                            elide: Text.ElideRight; Layout.fillWidth: true
+                                        }
+                                        Text {
+                                            objectName: "soldeCompte"
+                                            text: compte.modelData.balance
+                                            color: compte.modelData.negative ? win.ember : win.ink
+                                            font.pixelSize: Theme.sizeTitle; font.weight: Font.DemiBold; font.features: { "tnum": 1 }
+                                        }
+                                    }
+                                    Text {
+                                        Layout.fillWidth: true; wrapMode: Text.WordWrap
+                                        text: compte.modelData.info
+                                        color: win.dim; font.pixelSize: 13
+                                    }
+                                    RowLayout {
+                                        visible: !compte.edition
+                                        Layout.fillWidth: true
+                                        spacing: 8
+                                        Item { Layout.fillWidth: true }
+                                        Chip {
+                                            text: "Modifier"
+                                            Accessible.name: "Modifier le compte " + compte.modelData.name
+                                            onClicked: { nomCompte.text = compte.modelData.name; departCompte.text = compte.modelData.initial; compte.edition = true }
+                                        }
+                                        ConfirmButton {
+                                            visible: !compte.modelData.principal
+                                            text: "Supprimer"
+                                            confirmText: "Toucher encore pour supprimer"
+                                            leftPadding: 14; rightPadding: 14
+                                            Accessible.name: "Supprimer le compte " + compte.modelData.name
+                                            onConfirmed: budget.removeAccount(compte.modelData.id)
+                                        }
+                                    }
+                                    Text { visible: compte.edition; text: "Nom"; color: win.dim; font.pixelSize: 12 }
+                                    Field {
+                                        id: nomCompte
+                                        visible: compte.edition
+                                        Layout.fillWidth: true
+                                        placeholderText: "Nom du compte"
+                                        Accessible.name: "Nouveau nom du compte"
+                                        onAccepted: enregistrer.clicked()
+                                    }
+                                    Text { visible: compte.edition; text: "Solde de départ (négatif : découvert)"; color: win.dim; font.pixelSize: 12; Layout.fillWidth: true; wrapMode: Text.WordWrap }
+                                    Field {
+                                        id: departCompte
+                                        visible: compte.edition
+                                        Layout.fillWidth: true
+                                        placeholderText: "0,00 €"
+                                        Accessible.name: "Solde de départ"
+                                        inputMethodHints: Qt.ImhFormattedNumbersOnly
+                                        onAccepted: enregistrer.clicked()
+                                    }
+                                    RowLayout {
+                                        visible: compte.edition
+                                        Layout.fillWidth: true
+                                        spacing: 8
+                                        Item { Layout.fillWidth: true }
+                                        Chip { text: "Annuler"; onClicked: compte.edition = false }
+                                        Chip {
+                                            id: enregistrer
+                                            text: "Enregistrer"; active: true; accent: win.glacier
+                                            onClicked: if (budget.updateAccount(compte.modelData.id, nomCompte.text, departCompte.text)) compte.edition = false
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        // nouveau compte : au bout de la liste, il défile avec elle
+                        Rectangle {
+                            id: nouveau
+                            Layout.fillWidth: true
+                            implicitHeight: nouveauCol.implicitHeight + 28
+                            height: implicitHeight
+                            radius: Theme.radiusMd
+                            color: "transparent"
+                            border.color: Theme.strokeStrong
+                            ColumnLayout {
+                                id: nouveauCol
+                                anchors { left: parent.left; right: parent.right; top: parent.top; margins: 14 }
+                                spacing: 10
+                                Caption { text: "NOUVEAU COMPTE" }
+                                Field { id: nomNouveau; Layout.fillWidth: true; placeholderText: "Nom : Livret A, espèces…"; onAccepted: creer.clicked() }
+                                RowLayout {
+                                    Layout.fillWidth: true
+                                    spacing: 8
+                                    Field {
+                                        id: departNouveau
+                                        Layout.fillWidth: true; Layout.minimumWidth: 120
+                                        placeholderText: "Solde de départ"
+                                        inputMethodHints: Qt.ImhFormattedNumbersOnly
+                                        onAccepted: creer.clicked()
+                                    }
+                                    Chip {
+                                        id: creer
+                                        text: "+ Créer"; active: true; accent: win.glacier
+                                        Accessible.name: "Créer le compte"
+                                        onClicked: if (budget.addAccount(nomNouveau.text, departNouveau.text)) { nomNouveau.text = ""; departNouveau.text = "" }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // ---------------- virement entre deux comptes
+        Glass {
+            Layout.preferredWidth: win.narrow ? 340 : 420
+            Layout.fillHeight: true
+            ColumnLayout {
+                anchors.fill: parent; anchors.margins: 18
+                spacing: 12
+                Caption { text: "VIREMENT" }
+                Text {
+                    Layout.fillWidth: true; wrapMode: Text.WordWrap
+                    text: win.plusieursComptes
+                          ? "D'un compte à l'autre : ni dépense ni revenu, le bilan du mois et les budgets ne bougent pas."
+                          : "Crée un deuxième compte (livret, espèces…) pour y virer de l'argent."
+                    color: win.dim; font.pixelSize: 13
+                }
+                AccountFlow {
+                    id: de
+                    visible: win.plusieursComptes
+                    Layout.fillWidth: true
+                    label: "De"
+                    current: budget.accounts.length ? budget.accounts[0].id : ""
+                }
+                AccountFlow {
+                    id: vers
+                    visible: win.plusieursComptes
+                    Layout.fillWidth: true
+                    label: "Vers"
+                    current: budget.accounts.length > 1 ? budget.accounts[1].id : ""
+                }
+                Field {
+                    id: montantVirement
+                    visible: win.plusieursComptes
+                    Layout.fillWidth: true
+                    placeholderText: "Montant : 0,00 €"
+                    inputMethodHints: Qt.ImhFormattedNumbersOnly
+                    onAccepted: virer.clicked()
+                }
+                Field {
+                    id: libelleVirement
+                    visible: win.plusieursComptes
+                    Layout.fillWidth: true
+                    placeholderText: "Libellé (facultatif)"
+                    onAccepted: virer.clicked()
+                }
+                Item { Layout.fillHeight: true }
+                Chip {
+                    id: virer
+                    visible: win.plusieursComptes
+                    Layout.fillWidth: true
+                    text: "Faire le virement"; active: true; accent: win.glacier
+                    onClicked: {
+                        if (budget.addTransfer(de.effective, vers.effective, montantVirement.text, libelleVirement.text)) {
+                            montantVirement.text = ""; libelleVirement.text = ""
+                        }
+                    }
+                }
             }
         }
     }
