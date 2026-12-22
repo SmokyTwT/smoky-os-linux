@@ -604,9 +604,10 @@ ApplicationWindow {
                         readonly property bool visualFocus: activeFocus && recs.anneau
                         readonly property bool arme: recs.armed === modelData.id
                         objectName: "ligneFixe"
-                        Keys.onReturnPressed: recs.arreter(modelData.id)
-                        Keys.onEnterPressed: recs.arreter(modelData.id)
-                        Keys.onSpacePressed: recs.arreter(modelData.id)
+                        // touche gardée enfoncée : ses répétitions ne sont pas le second appui
+                        Keys.onReturnPressed: (touche) => { if (!touche.isAutoRepeat) recs.arreter(modelData.id) }
+                        Keys.onEnterPressed: (touche) => { if (!touche.isAutoRepeat) recs.arreter(modelData.id) }
+                        Keys.onSpacePressed: (touche) => { if (!touche.isAutoRepeat) recs.arreter(modelData.id) }
                         Keys.onEscapePressed: (touche) => { if (arme) recs.armed = ""; else touche.accepted = false }
                         onArmeChanged: if (arme && typeof fixe.Accessible.announce === "function")
                                            fixe.Accessible.announce("Activer encore pour arrêter", Accessible.Assertive)

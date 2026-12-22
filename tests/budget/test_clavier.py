@@ -18,8 +18,8 @@ FONTS = next((str(d) for d in (Path(__file__).resolve().parents[2] / "system/usr
 COMMUN = textwrap.dedent('''
     import json, os, sys
     from pathlib import Path
-    from PySide6.QtCore import QPoint, QPointF, Qt
-    from PySide6.QtGui import QAccessible, QFont, QFontDatabase, QGuiApplication
+    from PySide6.QtCore import QEvent, QPoint, QPointF, Qt
+    from PySide6.QtGui import QAccessible, QFont, QFontDatabase, QGuiApplication, QKeyEvent
     from PySide6.QtTest import QTest
     qapp = QGuiApplication([])
     for f in sorted(Path(sys.argv[1]).glob("*.ttf")) if sys.argv[1] else []:
@@ -157,6 +157,13 @@ CLAVIER = COMMUN + textwrap.dedent('''
     image("fixes-armee")
     touche(Qt.Key_Escape)
     s["fixe_desarmee"] = [nom(), arretees()]
+    s["fixe_tenue"] = []                           # touche gardée enfoncée : ses répétitions ne confirment rien
+    for t in (Qt.Key_Return, Qt.Key_Enter, Qt.Key_Space):
+        for repetee in (False, True, True, True):
+            qapp.sendEvent(w, QKeyEvent(QEvent.KeyPress, t, Qt.NoModifier, "", repetee))
+        qapp.sendEvent(w, QKeyEvent(QEvent.KeyRelease, t, Qt.NoModifier, "", False))
+        s["fixe_tenue"].append([nom(), arretees()])
+        touche(Qt.Key_Escape)
     touche(Qt.Key_Space, 2); QTest.qWait(100)
     s["fixe_arretee"] = [arretees(), nom().startswith("Arrêter : ")]
     jour = tous("jourFixe")[0]
@@ -267,6 +274,7 @@ class Clavier(unittest.TestCase):
         self.assertEqual(s["fixe"][2:], ["Action à confirmer : activer deux fois de suite", 1])
         self.assertRegex(s["fixe_armee"][0], r"^Activer encore pour arrêter ")
         self.assertEqual((s["fixe_armee"][1], s["fixe_desarmee"]), (0, [s["fixe"][1], 0]))
+        self.assertEqual(s["fixe_tenue"], [s["fixe_armee"]] * 3)
         self.assertEqual(s["fixe_arretee"], [1, True])
 
     def test_boutons_nommes(self):
