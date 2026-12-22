@@ -1,6 +1,7 @@
 """SMOKY PLANNER — rappels (service utilisateur smoky-planner-rappels).
 
-- Avant chaque cours (15 min par défaut) : « Dans 15 min : TD Allemand · 10:15 · Salle B204 ».
+- Avant chaque cours : « Dans 15 min : TD Allemand · 10:15 · Salle B204 ». Le délai se choisit dans l'appli
+  (15 min par défaut, 0 = aucun) ; il est dans planner.json, relu ici dès que le fichier change.
 - Chaque soir à partir de 18 h : les devoirs à rendre le lendemain, une seule fois par jour.
 - Partiels (séances de type « Examen ») : compte à rebours J-7 et J-3 (à partir de 9 h), J-1 (à partir de
   18 h, pour réviser la veille) et le matin même (à partir de 7 h).
@@ -63,7 +64,11 @@ def check(planner: m.Planner, sent: dict) -> list:
     lead = timedelta(minutes=planner.reminder_minutes)
     for b, e, s in planner.occurrences(n.date(), (n + lead).date()):
         key = f"cours:{s.id}:{b.isoformat()}"
-        if key in sent or not (n < b <= n + lead):
+        if not (n < b <= n + lead):
+            continue
+        # Déjà rappelé dans le délai choisi. Un rappel envoyé avec un délai plus long (60 min) ne remplace pas
+        # celui de 5 min choisi entre-temps.
+        if key in sent and b - datetime.fromisoformat(sent[key]) <= lead:
             continue
         mins = max(1, round((b - n).total_seconds() / 60))
         details = " · ".join(x for x in (f"{b:%H:%M}", s.room, s.teacher) if x)

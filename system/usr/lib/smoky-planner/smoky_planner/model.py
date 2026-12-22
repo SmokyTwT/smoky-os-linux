@@ -21,6 +21,9 @@ KINDS = ("CM", "TD", "TP", "Examen", "Autre")
 # garde la braise (alerte). Le libellé du type est toujours écrit : la couleur n'est jamais seule à porter le sens.
 KIND_COLORS = {"CM": "#D1D5DB", "TD": "#A4A8B2", "TP": "#8E95A2", "Examen": "#FF6A45", "Autre": "#6A6E78"}
 FORMAT = 1
+# Délais proposés pour le rappel avant un cours, en minutes (0 = aucun rappel). « reminder_minutes » existe dans
+# planner.json depuis la première version : une version plus ancienne lit et garde ce choix (retour arrière sans perte).
+RAPPELS = (0, 5, 10, 15, 30, 60)
 
 
 def data_path() -> Path:
@@ -205,6 +208,18 @@ class Planner:
         h = Homework(uuid.uuid4().hex[:10], title, course, due)
         self.homework.append(h)
         return h
+
+    def get_homework(self, hid):
+        return next((h for h in self.homework if h.id == hid), None)
+
+    def update_homework(self, hid, title, course="", due="") -> bool:
+        """Modifie un devoir (sans toucher à « fait »). due : jour « 2026-12-16 » ou « » ; une heure limite déjà
+        enregistrée (« T23:59 ») suit le nouveau jour."""
+        h = self.get_homework(hid)
+        if h is None:
+            return False
+        h.title, h.course, h.due = title, course, due + h.due[10:] if due else ""
+        return True
 
     def pending_homework(self):
         far = datetime(9999, 1, 1)

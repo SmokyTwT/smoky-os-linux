@@ -26,6 +26,10 @@ ApplicationWindow {
     property bool panelOpen: false
     readonly property bool showGrid: !narrow || !panelOpen
     readonly property bool showPanel: !narrow || panelOpen
+    // Une fiche est ouverte : ce qui est derrière ne réagit plus au toucher. À la souris ou au pavé tactile, un clic
+    // dans une liste ou un texte défilant de la fiche traversait jusqu'à la grille et ouvrait « Nouveau cours » (v1.15).
+    readonly property bool fiche: details.visible || editor.visible || importer.visible || choixCours.visible
+                                  || editeurDevoir.visible || choixRappel.visible
 
     // ---------------------------------------------------------------- petites briques
     component TimeStepper: RowLayout {
@@ -114,7 +118,7 @@ ApplicationWindow {
                             color: modelData && modelData.today ? win.ink : win.dim
                             font.pixelSize: 14; font.weight: Font.DemiBold
                         }
-                        TapHandler { onTapped: { planner.selectDay(modelData.index); planner.setView("jour") } }
+                        TapHandler { enabled: !win.fiche; onTapped: { planner.selectDay(modelData.index); planner.setView("jour") } }
                     }
                 }
             }
@@ -158,9 +162,16 @@ ApplicationWindow {
                 }
                 // Toucher une case vide : nouveau cours à cette heure
                 TapHandler {
+                    enabled: !win.fiche
                     onTapped: (ev) => {
                         const p = ev.position
                         if (p.x < 56) return
+                        // Le toucher arrive aussi ici quand il est posé sur un cours : sa fiche suffit (v1.15 : « Nouveau
+                        // cours » s'ouvrait en même temps que la fiche)
+                        for (let i = 0; i < seances.count; i++) {
+                            const c = seances.itemAt(i)
+                            if (c && c.visible && c.contains(c.mapFromItem(grid.contentItem, p))) return
+                        }
                         const col = Math.floor((p.x - 56) / grid.colW)
                         const dayIdx = planner.view === "jour" ? planner.dayIndex : col
                         const mins = Math.round(((p.y) / win.hourH + grid.firstHour) * 4) * 15
@@ -172,6 +183,7 @@ ApplicationWindow {
                 // s'il n'y a pas la place (semaine étroite), les derniers couloirs passent dans la fiche du cours et
                 // « +N » le signale. La vue Jour a toujours la place.
                 Repeater {
+                    id: seances
                     model: planner.events
                     delegate: Rectangle {
                         id: ev
@@ -251,7 +263,7 @@ ApplicationWindow {
                             color: Theme.dangerFill; border.color: Theme.ember
                             Text { id: plus; anchors.centerIn: parent; text: "+" + ev.caches; color: Theme.emberSoft; font.pixelSize: 12; font.weight: Font.DemiBold }
                         }
-                        TapHandler { onTapped: details.show(ev.modelData) }
+                        TapHandler { enabled: !win.fiche; onTapped: details.show(ev.modelData) }
                     }
                 }
                 // Ligne « maintenant »
@@ -346,7 +358,7 @@ ApplicationWindow {
                               : "et " + (planner.conflicts.length - 1) + " autres chevauchements dans les 14 jours"
                     }
                 }
-                TapHandler { onTapped: { win.panelOpen = false; planner.goTo(carteConflits.premier.date) } }
+                TapHandler { enabled: !win.fiche; onTapped: { win.panelOpen = false; planner.goTo(carteConflits.premier.date) } }
             }
 
             Glass {
@@ -356,7 +368,20 @@ ApplicationWindow {
                     id: nextCol
                     x: 18; y: 18; width: parent.width - 36
                     spacing: 6
-                    Text { text: "PROCHAIN COURS"; color: win.dim; font.pixelSize: 12; font.family: Theme.display; font.letterSpacing: 2; font.weight: Font.DemiBold }
+                    RowLayout {
+                        Layout.fillWidth: true
+                        spacing: 4
+                        Text { text: "PROCHAIN COURS"; color: win.dim; font.pixelSize: 12; font.family: Theme.display; font.letterSpacing: 2; font.weight: Font.DemiBold
+                               Layout.fillWidth: true; wrapMode: Text.WordWrap }
+                        // Délai du rappel avant un cours, au choix (v1.15)
+                        Chip {
+                            objectName: "boutonRappel"
+                            leftPadding: 10; rightPadding: 10        // « PROCHAIN COURS » tient sur une ligne à côté
+                            text: planner.reminderMinutes > 0 ? "Rappel " + planner.reminderMinutes + " min" : "Sans rappel"
+                            onClicked: choixRappel.open()
+                            Accessible.name: "Rappel avant un cours"
+                        }
+                    }
                     Text {
                         visible: planner.nextClass.valid === true
                         Layout.fillWidth: true; wrapMode: Text.WordWrap
@@ -409,29 +434,43 @@ ApplicationWindow {
                                         border.color: modelData.late ? Theme.ember : Theme.strokeStrong; border.width: 1.5
                                         Text { anchors.centerIn: parent; text: "✓"; visible: modelData.done; color: Theme.bg; font.pixelSize: 15; font.bold: true }
                                     }
-                                    TapHandler { onTapped: planner.toggleHomework(modelData.id) }
+                                    TapHandler { enabled: !win.fiche; onTapped: planner.toggleHomework(modelData.id) }
                                 }
-                                Column {
-                                    Layout.fillWidth: true
+                                // Toucher le devoir ouvre sa modification (v1.15), comme un cours de la grille ouvre sa fiche
+                                Item {
+                                    objectName: "modifierDevoir"
+                                    Layout.fillWidth: true; Layout.fillHeight: true
+                                    Accessible.role: Accessible.Button
+                                    Accessible.name: "Modifier le devoir : " + modelData.title
+                                    TapHandler { enabled: !win.fiche; onTapped: editeurDevoir.ouvrir(modelData.id) }
                                     Text {
-                                        objectName: "libelleLibre"          // saisi par l'utilisateur : peut s'élider
-                                        width: parent.width; text: modelData.title; elide: Text.ElideRight
-                                        color: modelData.done ? Theme.faint : win.ink; font.pixelSize: 14
-                                        font.strikeout: modelData.done
+                                        id: ouvrirDevoir
+                                        anchors { right: parent.right; rightMargin: 6; verticalCenter: parent.verticalCenter }
+                                        text: "›"; color: win.dim; font.pixelSize: 18
                                     }
-                                    // Le cours peut s'élider, l'échéance jamais (v0.97 : « TP Électronique numérique · j… »)
-                                    Row {
-                                        width: parent.width
+                                    Column {
+                                        anchors.verticalCenter: parent.verticalCenter
+                                        width: Math.max(0, ouvrirDevoir.x - 4)
                                         Text {
-                                            objectName: "libelleLibre"
-                                            width: Math.min(implicitWidth, Math.max(0, parent.width - echeance.width))
-                                            text: modelData.course
-                                            elide: Text.ElideRight
-                                            color: modelData.late ? Theme.ember : win.dim; font.pixelSize: 12
+                                            objectName: "libelleLibre"          // saisi par l'utilisateur : peut s'élider
+                                            width: parent.width; text: modelData.title; elide: Text.ElideRight
+                                            color: modelData.done ? Theme.faint : win.ink; font.pixelSize: 14
+                                            font.strikeout: modelData.done
                                         }
-                                        Text {
-                                            id: echeance; text: (modelData.course && modelData.due ? " · " : "") + modelData.due
-                                            color: modelData.late ? Theme.ember : win.dim; font.pixelSize: 12
+                                        // Le cours peut s'élider, l'échéance jamais (v0.97 : « TP Électronique numérique · j… »)
+                                        Row {
+                                            width: parent.width
+                                            Text {
+                                                objectName: "libelleLibre"
+                                                width: Math.min(implicitWidth, Math.max(0, parent.width - echeance.width))
+                                                text: modelData.course
+                                                elide: Text.ElideRight
+                                                color: modelData.late ? Theme.ember : win.dim; font.pixelSize: 12
+                                            }
+                                            Text {
+                                                id: echeance; text: (modelData.course && modelData.due ? " · " : "") + modelData.due
+                                                color: modelData.late ? Theme.ember : win.dim; font.pixelSize: 12
+                                            }
                                         }
                                     }
                                 }
@@ -463,7 +502,7 @@ ApplicationWindow {
                         libre: cours !== ""
                         text: cours !== "" ? cours : "Cours : aucun (facultatif)"
                         active: cours !== ""
-                        onClicked: choixCours.open()
+                        onClicked: choixCours.ouvrir(hwCours)
                         Accessible.name: "Cours du devoir"
                     }
                     RowLayout {
@@ -529,6 +568,15 @@ ApplicationWindow {
         if (d) d.suppression.armed = true
     }
 
+    // Mode capture des tests : fiche du premier cours qui a des notes, premier devoir à modifier, délais de rappel
+    function ficheNotes() {
+        const tous = planner.events
+        for (let i = 0; i < tous.length; i++)
+            if (tous[i].notes.trim() !== "") { details.show(tous[i]); return }
+    }
+    function modifierDevoir() { if (planner.homework.length > 0) editeurDevoir.ouvrir(planner.homework[0].id) }
+    function choisirRappel() { choixRappel.open() }
+
     // Mode capture des tests : fiche du premier cours qui en chevauche d'autres
     function ficheConflit() {
         const tous = planner.events
@@ -546,6 +594,7 @@ ApplicationWindow {
     Popup {
         id: details
         property var ev: ({})
+        onEvChanged: notesCours.contentY = 0
         function show(e) { ev = e; open() }
         // fiche d'un autre cours de la semaine affichée (liste « En même temps »)
         function showKey(id, day) {
@@ -555,6 +604,7 @@ ApplicationWindow {
         }
         anchors.centerIn: Overlay.overlay
         width: Math.min(460, win.width - 40)
+        height: Math.min(implicitHeight, win.height - 40)      // fenêtre basse : ce sont les notes qui rétrécissent
         modal: true
         padding: 22
         background: Glass { border.color: Theme.strokeStrong }
@@ -572,6 +622,39 @@ ApplicationWindow {
             Text { visible: !!details.ev.room; text: "Salle : " + (details.ev.room || ""); color: win.dim; font.pixelSize: 14 }
             Text { visible: !!details.ev.teacher; text: "Enseignant : " + (details.ev.teacher || ""); color: win.dim; font.pixelSize: 14 }
             Text { visible: details.ev.recurring === true; text: "Toutes les semaines"; color: win.dim; font.pixelSize: 13 }
+            // Notes du cours (description de l'emploi du temps ADE), v1.15 : texte brut (rien n'est interprété, un lien
+            // reste du texte et ne s'ouvre pas) ; un long texte défile dans son cadre.
+            Text {
+                visible: notesCours.visible
+                Layout.topMargin: 6
+                text: "NOTES"; color: win.dim; font.pixelSize: 12; font.family: Theme.display
+                font.letterSpacing: 2; font.weight: Font.DemiBold
+            }
+            Flickable {
+                id: notesCours
+                objectName: "notesCours"
+                readonly property string texte: (details.ev.notes || "").trim()
+                visible: texte !== ""
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                Layout.minimumHeight: Math.min(notesTexte.implicitHeight, 60)
+                implicitHeight: Math.min(notesTexte.implicitHeight, 200)
+                contentHeight: notesTexte.implicitHeight
+                clip: true
+                boundsBehavior: Flickable.StopAtBounds
+                // barre toujours visible quand il y a une suite : sans elle, rien ne dit que le texte continue
+                ScrollBar.vertical: ScrollBar {
+                    width: 8
+                    policy: notesCours.contentHeight > notesCours.height + 1 ? ScrollBar.AlwaysOn : ScrollBar.AlwaysOff
+                }
+                Text {
+                    id: notesTexte
+                    width: notesCours.width - 16
+                    text: notesCours.texte
+                    textFormat: Text.PlainText; wrapMode: Text.Wrap
+                    color: win.ink; font.pixelSize: 14
+                }
+            }
             // Cours en même temps : un toucher ouvre leur fiche (seul accès quand la semaine n'a pas la place)
             Text {
                 visible: (details.ev.others || []).length > 0
@@ -724,10 +807,119 @@ ApplicationWindow {
         }
     }
 
+    // ---------------------------------------------------------------- modification d'un devoir (v1.15)
+    Popup {
+        id: editeurDevoir
+        objectName: "editeurDevoir"
+        property string hid: ""
+        property string jour: ""             // « 2026-12-16 », vide = sans date
+        function ouvrir(id) {
+            const d = planner.homeworkInfo(id)
+            if (d.id === undefined) return
+            hid = d.id; jour = d.due
+            devoirTitre.text = d.title; devoirTitre.cursorPosition = 0; devoirCours.cours = d.course
+            open()
+        }
+        anchors.centerIn: Overlay.overlay
+        width: Math.min(460, win.width - 40)
+        modal: true
+        padding: 22
+        background: Glass { border.color: Theme.strokeStrong }
+        Overlay.modal: Rectangle { color: "#AA000000" }
+        contentItem: ColumnLayout {
+            spacing: 12
+            Text { text: "Modifier le devoir"; color: win.ink; font.pixelSize: 20; font.weight: Font.DemiBold }
+            Field {
+                id: devoirTitre; objectName: "devoirTitre"
+                Layout.fillWidth: true; placeholderText: "Devoir"; onAccepted: devoirOk.clicked()
+            }
+            Chip {
+                id: devoirCours
+                objectName: "devoirCours"
+                property string cours: ""
+                Layout.fillWidth: true
+                libre: cours !== ""
+                text: cours !== "" ? cours : "Cours : aucun (facultatif)"
+                active: cours !== ""
+                onClicked: choixCours.ouvrir(devoirCours)
+                Accessible.name: "Cours du devoir"
+            }
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: 6
+                Chip { text: "−7 j"; onClicked: editeurDevoir.jour = planner.shiftDate(editeurDevoir.jour, -7); Accessible.name: "Une semaine plus tôt" }
+                Chip { text: "−1 j"; onClicked: editeurDevoir.jour = planner.shiftDate(editeurDevoir.jour, -1); Accessible.name: "Un jour plus tôt" }
+                Text {
+                    objectName: "devoirDate"
+                    Layout.fillWidth: true; horizontalAlignment: Text.AlignHCenter; wrapMode: Text.WordWrap
+                    text: (editeurDevoir.jour !== "" ? "pour " : "") + planner.dateLabel(editeurDevoir.jour)
+                    color: win.ink; font.pixelSize: 15; font.weight: Font.DemiBold
+                }
+                Chip { objectName: "devoirPlus1"; text: "+1 j"; onClicked: editeurDevoir.jour = planner.shiftDate(editeurDevoir.jour, 1); Accessible.name: "Un jour plus tard" }
+                Chip { objectName: "devoirPlus7"; text: "+7 j"; onClicked: editeurDevoir.jour = planner.shiftDate(editeurDevoir.jour, 7); Accessible.name: "Une semaine plus tard" }
+            }
+            RowLayout {
+                Layout.topMargin: 6
+                spacing: 8
+                Chip { text: "Sans date"; active: editeurDevoir.jour === ""; onClicked: editeurDevoir.jour = "" }
+                Item { Layout.fillWidth: true }
+                Chip { text: "Annuler"; onClicked: editeurDevoir.close() }
+                Chip {
+                    id: devoirOk
+                    objectName: "devoirEnregistrer"
+                    text: "Enregistrer"; active: true
+                    onClicked: if (planner.updateHomework(editeurDevoir.hid, devoirTitre.text, devoirCours.cours, editeurDevoir.jour))
+                                   editeurDevoir.close()
+                }
+            }
+        }
+    }
+
+    // ---------------------------------------------------------------- délai du rappel avant un cours (v1.15)
+    Popup {
+        id: choixRappel
+        objectName: "choixRappel"
+        anchors.centerIn: Overlay.overlay
+        width: Math.min(400, win.width - 40)
+        modal: true
+        padding: 22
+        background: Glass { border.color: Theme.strokeStrong }
+        Overlay.modal: Rectangle { color: "#AA000000" }
+        contentItem: ColumnLayout {
+            spacing: 12
+            Text { text: "Rappel avant un cours"; color: win.ink; font.pixelSize: 20; font.weight: Font.DemiBold }
+            GridLayout {
+                Layout.fillWidth: true
+                columns: 3; columnSpacing: 8; rowSpacing: 8
+                Repeater {
+                    model: planner.reminderChoices
+                    delegate: Chip {
+                        required property int modelData
+                        objectName: "delaiRappel"
+                        Layout.fillWidth: true; Layout.preferredWidth: 1
+                        text: modelData > 0 ? modelData + " min" : "Aucun"
+                        active: planner.reminderMinutes === modelData
+                        onClicked: { planner.setReminder(modelData); choixRappel.close() }
+                    }
+                }
+            }
+            Text {
+                Layout.fillWidth: true; wrapMode: Text.WordWrap; color: win.dim; font.pixelSize: 13
+                text: "Le compte à rebours des partiels et les devoirs du lendemain restent annoncés."
+            }
+            RowLayout {
+                Item { Layout.fillWidth: true }
+                Chip { text: "Fermer"; onClicked: choixRappel.close() }
+            }
+        }
+    }
+
     // ---------------------------------------------------------------- cours d'un devoir
     Popup {
         id: choixCours
         objectName: "choixCours"
+        property Item cible: hwCours         // puce qui reçoit le cours : nouveau devoir, ou devoir en modification
+        function ouvrir(puce) { cible = puce; open() }
         anchors.centerIn: Overlay.overlay
         width: Math.min(460, win.width - 40)
         height: Math.min(implicitHeight, win.height - 80)
@@ -757,8 +949,8 @@ ApplicationWindow {
                     required property var modelData
                     width: listeCours.width; height: Theme.touch
                     radius: Theme.radiusSm
-                    color: hwCours.cours === modelData ? Theme.alpha(Theme.glacier, 0.16) : Theme.raised
-                    border.color: hwCours.cours === modelData ? Theme.glacier : Theme.stroke
+                    color: choixCours.cible.cours === modelData ? Theme.alpha(Theme.glacier, 0.16) : Theme.raised
+                    border.color: choixCours.cible.cours === modelData ? Theme.glacier : Theme.stroke
                     Accessible.role: Accessible.Button
                     Accessible.name: modelData !== "" ? modelData : "Aucun cours"
                     Text {
@@ -768,7 +960,7 @@ ApplicationWindow {
                         text: modelData !== "" ? modelData : "Aucun cours"
                         color: modelData !== "" ? win.ink : win.dim; font.pixelSize: 14
                     }
-                    TapHandler { onTapped: { hwCours.cours = modelData; choixCours.close() } }
+                    TapHandler { onTapped: { choixCours.cible.cours = modelData; choixCours.close() } }
                 }
             }
             RowLayout {

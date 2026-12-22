@@ -230,6 +230,14 @@ class Backend(QObject):
         out += sorted({s.title for s in self.p.sessions} - vus, key=str.casefold)
         return out
 
+    @Property(int, notify=changed)
+    def reminderMinutes(self):
+        return self.p.reminder_minutes
+
+    @Property("QVariantList", constant=True)
+    def reminderChoices(self):
+        return list(m.RAPPELS)
+
     @Property("QVariantList", notify=changed)
     def sources(self):
         return [{"id": s.id, "name": s.name, "url": s.url, "last": s.last_import.replace("T", " à ")}
@@ -384,6 +392,45 @@ class Backend(QObject):
             if h.id == hid:
                 h.done = not h.done
         self._commit()
+
+    @Slot(str, result="QVariantMap")
+    def homeworkInfo(self, hid):
+        """Devoir à modifier : jour seulement (« 2026-12-16 » ou « ») ; une heure limite éventuelle est gardée."""
+        h = self.p.get_homework(hid)
+        return {"id": h.id, "title": h.title, "course": h.course, "due": h.due[:10]} if h else {}
+
+    @Slot(str, str, str, str, result=bool)
+    def updateHomework(self, hid, title, course, due_iso):
+        title, course = title.strip(), course.strip()
+        if not title:
+            self.say("Donne un nom au devoir.")
+            return False
+        if not self.p.update_homework(hid, title, course, due_iso):
+            self.say("Ce devoir n'existe plus.")      # supprimé ailleurs pendant la modification
+            return True
+        self._commit(f"« {title} » modifié")
+        return True
+
+    @Slot(str, int, result=str)
+    def shiftDate(self, day_iso, days):
+        """Date décalée de `days` jours (« » : à partir d'aujourd'hui). On ne recule pas avant aujourd'hui, sauf pour
+        un devoir déjà en retard, qui garde sa date."""
+        today = m.now().date()
+        d = date.fromisoformat(day_iso) if day_iso else today
+        return max(d + timedelta(days=days), min(d, today)).isoformat()
+
+    @Slot(str, result=str)
+    def dateLabel(self, day_iso):
+        return self.dueLabel((date.fromisoformat(day_iso) - m.now().date()).days) if day_iso else "sans date"
+
+    @Slot(int)
+    def setReminder(self, minutes):
+        """Délai du rappel avant un cours. Le service des rappels regarde déjà la date du fichier à chaque passage :
+        il prend le nouveau délai sans être relancé."""
+        if minutes not in m.RAPPELS or minutes == self.p.reminder_minutes:
+            return
+        self.p.reminder_minutes = minutes
+        self._commit(f"Rappel {minutes} min avant chaque cours" if minutes else "Plus de rappel avant les cours")
 
     @Slot(str)
     def deleteHomework(self, hid):
@@ -560,10 +607,14 @@ def main():
         if os.environ.get("SMOKY_PLANNER_ARMER"):          # premier « × » des devoirs armé (« Supprimer ? »)
             QTimer.singleShot(300, lambda: QMetaObject.invokeMethod(engine.rootObjects()[0], "armerSuppression"))
 
+        if os.environ.get("SMOKY_PLANNER_OUVRIR"):         # « ficheNotes », « modifierDevoir » ou « choisirRappel »
+            QTimer.singleShot(300, lambda: QMetaObject.invokeMethod(engine.rootObjects()[0],
+                                                                    os.environ["SMOKY_PLANNER_OUVRIR"]))
+
         def capture():
             try:
                 root = engine.rootObjects()[0]
-                for nom in ("boutonDevoirs", "panneauDroite", "coinMois", "conflits"):   # état du volet, pour les tests
+                for nom in ("boutonDevoirs", "panneauDroite", "coinMois", "conflits", "boutonRappel"):   # état du volet, pour les tests
                     o = root.findChild(QQuickItem, nom)
                     if o is not None:
                         print(f"objet : {nom} visible={o.isVisible()} largeur={round(o.width())}", file=sys.stderr)
@@ -585,6 +636,12 @@ def main():
                         print(f"cours propose : {it.property('modelData') or '(aucun)'}", file=sys.stderr)
                     elif nom == "supprimerDevoir" and it.property("armed"):
                         print(f"devoir arme : largeur={it.width():.0f}", file=sys.stderr)
+                    elif nom == "notesCours" and it.isVisible():
+                        print(f"notes : hauteur={it.height():.0f} contenu={it.property('contentHeight'):.0f}", file=sys.stderr)
+                    elif nom in ("devoirTitre", "devoirCours", "devoirDate") and it.isVisible():
+                        print(f"{nom} : {it.property('text')}", file=sys.stderr)
+                    elif nom == "delaiRappel" and it.isVisible():
+                        print(f"delai : {it.property('text')} actif={it.property('active')}", file=sys.stderr)
                     elif nom == "autreCours" and it.isVisible():
                         print(f"fiche : {it.property('modelData')['title']}", file=sys.stderr)
                 capture_ui.capturer(root, shot)        # défauts (tronqué, déborde, hors cadre, cible < 44) puis image
