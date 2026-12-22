@@ -1,6 +1,7 @@
 """SMOKY VISIONNEUSE — photos et PDF (cours, sujets, polycopiés), au doigt.
 
-Images : zoom à deux doigts / double toucher, glisser pour la suivante, rotation, corbeille.
+Images : zoom à deux doigts / double toucher, glisser pour la suivante, rotation à l'affichage seulement (le
+         fichier n'est jamais réécrit), diaporama, corbeille.
          Décodées en fond, orientées selon l'EXIF et réduites à ce que l'écran montre (v1.13) : une photo de
          50 Mpx n'occupe plus 200 Mo, un scan au-delà de la limite de Qt (256 Mo) ne donne plus un écran noir.
 PDF    : pages rendues par QtPdf (sinon par pdftoppm de poppler), défilement vertical, zoom, aller à une page.
@@ -210,6 +211,43 @@ class PhotoProvider(QQuickImageProvider):
         return charger_photo(path, w, h) if path else QImage()
 
 
+class EcranEveille:
+    """Empêche l'extinction et le verrouillage de l'écran tant que « tenir » n'est pas suivi de « lacher ».
+
+    org.freedesktop.ScreenSaver.Inhibit (Plasma le relaie à PowerDevil), sur une connexion D-Bus ouverte exprès :
+    la fermer rend la main, comme le ferait un plantage de l'appli. Aucun cookie à rendre, rien ne peut rester actif.
+    QtDBus n'est chargé qu'au premier diaporama."""
+    CONNEXION = "smoky-visionneuse-diaporama"
+
+    def __init__(self):
+        self.actif = False
+
+    def tenir(self):
+        if self.actif:
+            return
+        try:
+            from PySide6.QtDBus import QDBusConnection, QDBusMessage
+        except ImportError:                    # le diaporama marche quand même, l'écran suit ses réglages
+            print("SMOKY VISIONNEUSE : QtDBus absent, écran non gardé éveillé", file=sys.stderr)
+            return
+        bus = QDBusConnection.connectToBus(QDBusConnection.BusType.SessionBus, self.CONNEXION)
+        self.actif = True
+        if not bus.isConnected():
+            print("SMOKY VISIONNEUSE : bus de session absent, écran non gardé éveillé", file=sys.stderr)
+            return
+        m = QDBusMessage.createMethodCall("org.freedesktop.ScreenSaver", "/org/freedesktop/ScreenSaver",
+                                          "org.freedesktop.ScreenSaver", "Inhibit")
+        m.setArguments(["SMOKY VISIONNEUSE", "Diaporama en cours"])
+        bus.send(m)                            # sans attendre la réponse : l'interface ne fige pas
+
+    def lacher(self):
+        if not self.actif:
+            return
+        from PySide6.QtDBus import QDBusConnection
+        QDBusConnection.disconnectFromBus(self.CONNEXION)
+        self.actif = False
+
+
 class Viewer(QObject):
     changed = Signal()
     messageChanged = Signal()
@@ -219,6 +257,8 @@ class Viewer(QObject):
         self._path = ""
         self._siblings: list[str] = []
         self._rotation = 0
+        self._rotations: dict[str, int] = {}       # photos pivotées depuis l'ouverture de l'appli (jamais le fichier)
+        self._ecran = EcranEveille()
         self._message = ""
         self._doc_id = 0
         self._documents: dict[int, str] = {}       # n° de document → chemin (lu par le fil de décodage)
@@ -245,7 +285,7 @@ class Viewer(QObject):
             self.say("Fichier introuvable ou format non pris en charge")
             return
         self._path = str(p)
-        self._rotation = 0
+        self._rotation = self._rotations.get(self._path, 0)
         self._siblings = sorted((str(x) for x in p.parent.iterdir() if x.is_file() and self.kind_of(str(x))),
                                 key=lambda s: Path(s).name.casefold())
         self.pdf = None
@@ -309,6 +349,11 @@ class Viewer(QObject):
         return len(self._siblings)
 
     @Property(int, notify=changed)
+    def photoCount(self):
+        """Nombre de photos du dossier (les PDF ne passent pas dans le diaporama)."""
+        return sum(self.kind_of(s) == "image" for s in self._siblings)
+
+    @Property(int, notify=changed)
     def rotation(self):
         return self._rotation
 
@@ -347,20 +392,48 @@ class Viewer(QObject):
         return self._message
 
     # ------------------------------------------------------------------ actions
+    def _voisin(self, pas: int, accepte=lambda s: True) -> str:
+        """Fichier voisin dans le sens « pas », en boucle, sans ceux supprimés entre-temps ; "" si aucun."""
+        for i in range(1, self.total):
+            s = self._siblings[(self.index + pas * i) % self.total]
+            if os.path.isfile(s) and accepte(s):
+                return s
+        return ""
+
     @Slot()
     def next(self):
-        if self.total > 1:
-            self.load(self._siblings[(self.index + 1) % self.total])
+        s = self._voisin(1)
+        if s:
+            self.load(s)
 
     @Slot()
     def prev(self):
-        if self.total > 1:
-            self.load(self._siblings[(self.index - 1) % self.total])
+        s = self._voisin(-1)
+        if s:
+            self.load(s)
+
+    @Slot(result=bool)
+    def nextPhoto(self):
+        """Photo suivante du diaporama : ni PDF, ni image illisible. Faux s'il n'y en a pas d'autre."""
+        s = self._voisin(1, lambda f: self.kind_of(f) == "image" and not probleme_photo(f))
+        if s:
+            self.load(s)
+        return bool(s)
+
+    @Slot(int)
+    def rotateBy(self, quarts):
+        """Pivote l'affichage (quarts de tour, sens horaire) ; retenu par photo jusqu'à la fermeture de l'appli."""
+        self._rotation = (self._rotation + 90 * quarts) % 360
+        self._rotations[self._path] = self._rotation
+        self.changed.emit()
 
     @Slot()
     def rotate(self):
-        self._rotation = (self._rotation + 90) % 360
-        self.changed.emit()
+        self.rotateBy(1)
+
+    @Slot(bool)
+    def garderEcranEveille(self, oui):
+        self._ecran.tenir() if oui else self._ecran.lacher()
 
     @Slot()
     def showInFolder(self):
