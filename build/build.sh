@@ -20,6 +20,8 @@ dnf5 -y install --skip-unavailable maliit-keyboard powertop grub2-tools-extra ef
 # for fr_FR » mesuré sur le Z13 le 20 déc.) → suggestions de mots en français en mode tablette
 dnf5 -y install --skip-unavailable hunspell-fr
 dnf5 -y install --skip-unavailable kdialog   # boîtes « choisir un fichier » d'Ounce2NX (sinon chemins à taper)
+# v1.14 : police à empattements des formules de SMOKY Notes (Noto Serif d'abord, repli DejaVu/Liberation)
+dnf5 -y install --skip-unavailable google-noto-serif-vf-fonts
 python3 -c "import PySide6.QtQuick" # la fenêtre ne s'ouvrirait pas sans ça
 
 # Applis tierces

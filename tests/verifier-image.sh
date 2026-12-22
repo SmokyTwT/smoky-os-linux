@@ -514,6 +514,7 @@ check "v1.11 : smokyd relit la limite de la RTX et note le refus du pilote (diag
 check "v1.12 : BEAST choisi relâché sur batterie (smokyd) et annoncé (smoky_notify)" bash -c 'grep -aq "beast_released" /usr/bin/smokyd && grep -q "def avis_beast_relache" /usr/libexec/smoky-helper/smoky_notify.py'
 check "v1.13 : chaque veille mesurée (part S0ix, mode SMOKY) et montrée par le diag" bash -c 'test -x /usr/lib/systemd/system-sleep/smoky-veille && grep -q "smoky-veille" /usr/libexec/smoky/diag'
 check "v1.13 : Budget, page Épargne (objectifs dans epargne.json, à part)" bash -c 'grep -q "def add_goal" /usr/lib/smoky-budget/smoky_budget/model.py && grep -q "epargne.json" /usr/lib/smoky-budget/smoky_budget/model.py && grep -q "\"epargne\"" /usr/lib/smoky-budget/smoky_budget/main.qml'
+check "v1.14 : police à empattements pour les formules de Notes" bash -c 'fc-list : family | grep -qiE "^(Noto Serif|DejaVu Serif|Liberation Serif)" && test -f /usr/lib/smoky-notes/smoky_notes/formule.py'
 # Informations (ne bloquent pas) : l'unité de bootupd existe-t-elle dans la base, et qui signe le shim de l'image ?
 echo "  info  bootloader-update.service dans la base : $([ -e /usr/lib/systemd/system/bootloader-update.service ] && echo oui || echo 'non (drop-in sans effet)')"
 SMOKY_EFIVARS=/nulle-part /usr/libexec/smoky/unites-connues etat 2>/dev/null | grep "^shim de l'image" | sed 's/^/  info  /'
