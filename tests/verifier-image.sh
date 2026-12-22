@@ -558,6 +558,19 @@ check "v1.17 : smoky-sauvegarde installé, minuteur désactivé par défaut" bas
 check "v1.17 : Notes, vue des pages et recherche" bash -c 'grep -rq "class VuePages\|vue des pages\|Vue des pages" /usr/lib/smoky-notes/smoky_notes/'
 check "v1.17 : Fichiers, Ouvrir avec sans shell" bash -c 'test -s /usr/lib/smoky-fichiers/smoky_fichiers/applis.py && ! grep -q "shell=True" /usr/lib/smoky-fichiers/smoky_fichiers/applis.py'
 check "v1.17 : smoky-notify démarre avec la bibliothèque standard seule" bash -c 'cd /usr/libexec/smoky-helper && python3 -S -c "import smoky_notify"'
+# v1.17 : recherche unique (KRunner et menu) : cahiers, formules, cours, devoirs, échéances, réglages
+if [[ -d /tests/krunner ]]; then
+  tmp=$(mktemp -d)
+  if (cd "$tmp" && HOME="$tmp" SMOKY_USR=/usr PYTHONDONTWRITEBYTECODE=1 \
+        timeout 180 python3 -m unittest discover -s /tests/krunner) >"$tmp/log" 2>&1 && { ! command -v dbus-run-session >/dev/null || ! grep -q skipped "$tmp/log"; }; then
+    ok "v1.17 : recherche SMOKY : $(grep -o 'Ran [0-9]* tests' "$tmp/log")"
+  else
+    ko "v1.17 : recherche SMOKY : tests (sauts permis seulement sans dbus-run-session)"; tail -25 "$tmp/log"
+  fi
+  rm -rf "$tmp"
+fi
+check "v1.17 : recherche, greffon et service D-Bus en place" bash -c 'test -x /usr/libexec/smoky/recherche && grep -q "^X-Plasma-DBusRunner-Service=org.smoky.recherche$" /usr/share/krunner/dbusplugins/smoky-recherche.desktop && grep -q "^Exec=/usr/libexec/smoky/recherche$" /usr/share/dbus-1/services/org.smoky.recherche.service'
+check "v1.17 : recherche, PyGObject présent" /usr/bin/python3 -IBc "from gi.repository import Gio, GLib"
 # Informations (ne bloquent pas) : l'unité de bootupd existe-t-elle dans la base, et qui signe le shim de l'image ?
 echo "  info  bootloader-update.service dans la base : $([ -e /usr/lib/systemd/system/bootloader-update.service ] && echo oui || echo 'non (drop-in sans effet)')"
 SMOKY_EFIVARS=/nulle-part /usr/libexec/smoky/unites-connues etat 2>/dev/null | grep "^shim de l'image" | sed 's/^/  info  /'
