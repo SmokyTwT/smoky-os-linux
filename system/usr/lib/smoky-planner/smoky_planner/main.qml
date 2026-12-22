@@ -611,6 +611,7 @@ ApplicationWindow {
     // ---------------------------------------------------------------- fiche d'un cours
     Loader { id: detailsL; active: false; sourceComponent: Component { Popup {
         id: details
+        focus: true                          // Échap ferme celle-ci, pas celle du dessous
         property var ev: ({})
         onEvChanged: notesCours.contentY = 0
         function show(e) { ev = e; open() }
@@ -736,6 +737,7 @@ ApplicationWindow {
     // ---------------------------------------------------------------- ajout / modification
     Loader { id: editorL; active: false; sourceComponent: Component { Popup {
         id: editor
+        focus: true                          // Échap ferme celle-ci, pas celle du dessous
         property string sid: ""
         property int dayIdx: 0
         property string kind: "CM"
@@ -830,6 +832,7 @@ ApplicationWindow {
     // ---------------------------------------------------------------- modification d'un devoir (v1.15)
     Loader { id: editeurDevoirL; active: false; sourceComponent: Component { Popup {
         id: editeurDevoir
+        focus: true                          // Échap ferme celle-ci, pas celle du dessous
         objectName: "editeurDevoir"
         property string hid: ""
         property string jour: ""             // « 2026-12-16 », vide = sans date
@@ -898,6 +901,7 @@ ApplicationWindow {
     // ---------------------------------------------------------------- délai du rappel avant un cours (v1.15)
     Loader { id: choixRappelL; active: false; sourceComponent: Component { Popup {
         id: choixRappel
+        focus: true                          // Échap ferme celle-ci, pas celle du dessous
         objectName: "choixRappel"
         anchors.centerIn: Overlay.overlay
         width: Math.min(400, win.width - 40)
@@ -937,6 +941,7 @@ ApplicationWindow {
     // ---------------------------------------------------------------- cours d'un devoir
     Loader { id: choixCoursL; active: false; sourceComponent: Component { Popup {
         id: choixCours
+        focus: true                          // Échap ferme celle-ci, pas celle du dessous
         objectName: "choixCours"
         property Item cible: hwCours         // puce qui reçoit le cours : nouveau devoir, ou devoir en modification
         function ouvrir(puce) { cible = puce; open() }
@@ -1001,6 +1006,7 @@ ApplicationWindow {
 
     Loader { id: importerL; active: false; sourceComponent: Component { Popup {
         id: importer
+        focus: true                          // Échap ferme celle-ci, pas celle du dessous
         anchors.centerIn: Overlay.overlay
         width: Math.min(620, win.width - 40)
         modal: true
