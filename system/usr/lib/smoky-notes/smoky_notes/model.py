@@ -27,6 +27,7 @@ import json
 import math
 import os
 import re
+import shutil
 import time
 import uuid
 from dataclasses import dataclass, field
@@ -234,6 +235,7 @@ class Notebook:
         self.paper = paper
         self.pages: list[Page] = pages or []
         self.modified = time.time()
+        self._retirees: list[Page] = []       # pages supprimées pendant la séance : fichiers gardés (voir purger)
 
     # -- création / ouverture
     @staticmethod
@@ -255,27 +257,24 @@ class Notebook:
     @staticmethod
     def open(path: Path) -> "Notebook":
         path = Path(path)
-        meta = json.loads((path / "notebook.json").read_text())
+        meta = lire_cahier(path)
         nb = Notebook(path, meta.get("name", path.name), paper=meta.get("paper", "lignes"))
         for p in meta.get("pages", []):
             page = Page(p["id"], p.get("bg", nb.paper))
             f = path / f"page-{page.id}.json"
-            if f.exists():
-                try:
-                    data = json.loads(f.read_text())
-                    page.strokes = [Stroke.from_json(s) for s in data.get("strokes", [])]
-                except ValueError:
-                    # Fichier abîmé : on garde la copie de sécurité si elle existe.
-                    bak = f.with_suffix(".json.bak")
-                    if bak.exists():
-                        data = json.loads(bak.read_text())
-                        page.strokes = [Stroke.from_json(s) for s in data.get("strokes", [])]
+            for candidate in (f, f.with_suffix(".json.bak")):
+                if candidate.exists():
+                    try:
+                        page.strokes = [Stroke.from_json(s) for s in json.loads(candidate.read_text()).get("strokes", [])]
+                        break
+                    except ValueError:
+                        continue      # fichier abîmé (ou absent) : on prend la copie de sécurité si elle existe
             page.formulas = Notebook._read_formulas(path / f"formules-{page.id}.json")
             nb.pages.append(page)
         Notebook._read_infinite(path, nb.pages)
         if not nb.pages:
             nb.add_page()
-        nb.modified = (path / "notebook.json").stat().st_mtime
+        nb.modified = date_cahier(path)
         return nb
 
     @staticmethod
@@ -346,13 +345,52 @@ class Notebook:
                 if f.exists():
                     f.unlink()
 
+    # Vue des pages : l'ordre des pages est celui de notebook.json (connu de toutes les versions) ; les traits, les
+    # formules et la taille infinie suivent la page par son identifiant, aucun fichier de page n'est déplacé.
+    def deplacer(self, page: Page, index: int):
+        """Met `page` au rang `index` (compté une fois la page retirée de sa place). Page inconnue : rien."""
+        if any(p is page for p in self.pages):
+            self.pages = [p for p in self.pages if p is not page]
+            self.pages.insert(max(0, min(index, len(self.pages))), page)
+
+    def retirer(self, page: Page) -> bool:
+        """Enlève la page du cahier sans effacer ses fichiers (« Annuler » la remet). La dernière page reste."""
+        if len(self.pages) < 2 or not any(p is page for p in self.pages):
+            return False
+        self.pages = [p for p in self.pages if p is not page]
+        self._retirees.append(page)
+        return True
+
+    def remettre(self, page: Page, index: int):
+        """Annule `retirer` : la page revient à son rang, et ses fichiers seront réécrits."""
+        self._retirees = [p for p in self._retirees if p is not page]
+        if not any(p is page for p in self.pages):
+            self.pages.insert(max(0, min(index, len(self.pages))), page)
+            page.dirty = True
+
+    def purger(self):
+        """Efface les fichiers des pages supprimées. À la fermeture du cahier seulement, après un enregistrement
+        réussi : plus rien ne peut alors être annulé, et notebook.json ne liste plus ces pages."""
+        for page in self._retirees:
+            for f in (self.path / f"page-{page.id}.json", self.path / f"formules-{page.id}.json"):
+                f.unlink(missing_ok=True)
+        self._retirees = []
+
     # -- enregistrement (atomique : fichier temporaire puis renommage, et copie de sécurité)
     @staticmethod
     def _write(path: Path, data):
+        """`path` existe à tout instant : la copie de sécurité est un second nom de l'ancien fichier, puis le nouveau
+        le remplace d'un coup (avant, une coupure entre deux renommages laissait un cahier sans notebook.json)."""
         tmp = path.with_suffix(path.suffix + ".tmp")
         tmp.write_text(json.dumps(data, ensure_ascii=False, separators=(",", ":")))
         if path.exists():
-            path.replace(path.with_suffix(path.suffix + ".bak"))
+            bak, btmp = path.with_suffix(path.suffix + ".bak"), path.with_suffix(path.suffix + ".bak.tmp")
+            btmp.unlink(missing_ok=True)
+            try:
+                os.link(path, btmp)
+            except OSError:                       # disque sans liens (clé USB, partage réseau) : vraie copie
+                shutil.copyfile(path, btmp)
+            btmp.replace(bak)
         tmp.replace(path)
 
     def save(self, only_dirty=True):
@@ -386,6 +424,30 @@ class Notebook:
             self.pages.clear()
         new = [self.add_page(f"pdf:{dest.name}#{i}") for i in range(page_count)]
         return new
+
+
+def est_cahier(path: Path) -> bool:
+    return (path / "notebook.json").exists() or (path / "notebook.json.bak").exists()
+
+
+def lire_cahier(path: Path) -> dict:
+    """notebook.json, ou sa copie de sécurité s'il est absent ou abîmé : un cahier ne disparaît jamais de la liste
+    à cause d'une coupure de courant. Lève l'erreur du premier fichier si aucun n'est lisible."""
+    erreur = None
+    for nom in ("notebook.json", "notebook.json.bak"):
+        try:
+            meta = json.loads((path / nom).read_text())
+            if isinstance(meta, dict):
+                return meta
+            raise ValueError(f"{nom} : contenu inattendu")
+        except (OSError, ValueError) as e:
+            erreur = erreur or e
+    raise erreur
+
+
+def date_cahier(path: Path) -> float:
+    f = path / "notebook.json"
+    return (f if f.exists() else path / "notebook.json.bak").stat().st_mtime
 
 
 class Folders:
@@ -423,7 +485,7 @@ class Folders:
         Notebook._write(self.root / self.FILE, {
             "format": FORMAT, "dossiers": self.folders,
             "rangement": {k: v for k, v in sorted(self.places.items())
-                          if v in ids and (self.root / k / "notebook.json").exists()}})
+                          if v in ids and est_cahier(self.root / k)}})
 
     def get(self, folder_id):
         return next((d for d in self.folders if d["id"] == folder_id), None)
@@ -479,11 +541,10 @@ def list_notebooks(root: Path | None = None):
         return []
     books = []
     for d in root.iterdir():
-        if (d / "notebook.json").exists():
+        if est_cahier(d):
             try:
-                meta = json.loads((d / "notebook.json").read_text())
-                books.append((d, meta.get("name", d.name), len(meta.get("pages", [])),
-                              (d / "notebook.json").stat().st_mtime))
+                meta = lire_cahier(d)
+                books.append((d, meta.get("name", d.name), len(meta.get("pages", [])), date_cahier(d)))
             except (OSError, ValueError):
                 continue
     return sorted(books, key=lambda b: -b[3])
@@ -495,7 +556,8 @@ class History:
     """Pile d'actions : ("ajout", page, trait) · ("suppr", page, [(index, trait)]) ·
     ("deplace", page, idx, dx, dy[, idx_formules]) · ("groupe", page, [actions…]) pour un seul geste de gomme ·
     formules : ("ajout_f", page, formule) · ("suppr_f", page, [(index, formule)]) · ("modif_f", page, i, avant, après) ·
-    redimensionnement : ("remplace", page, [(i, trait avant, après)], [(i, formule avant, après)])."""
+    redimensionnement : ("remplace", page, [(i, trait avant, après)], [(i, formule avant, après)]) ·
+    vue des pages : ("page_suppr", page, cahier, rang) · ("page_deplace", page, cahier, rang avant, rang après)."""
 
     def __init__(self, limit=300):
         self.undo_stack, self.redo_stack, self.limit = [], [], limit
@@ -508,6 +570,12 @@ class History:
     @staticmethod
     def _apply(action, reverse):
         kind, page = action[0], action[1]
+        if kind == "page_suppr":
+            action[2].remettre(page, action[3]) if reverse else action[2].retirer(page)
+            return page
+        if kind == "page_deplace":
+            action[2].deplacer(page, action[3] if reverse else action[4])
+            return page
         if kind == "groupe":
             for sub in (reversed(action[2]) if reverse else action[2]):
                 History._apply(sub, reverse)

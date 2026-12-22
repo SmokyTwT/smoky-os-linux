@@ -10,6 +10,10 @@ Lasso (v1.13) : au-dessus de la sélection, une barre flottante (Dupliquer, Copi
 et une poignée de 44 px au coin bas-droit pour agrandir / réduire ; un simple appui du lasso, quand quelque chose
 a été copié, propose « Coller ici ». Ces boutons répondent aussi au doigt.
 
+Paume : tant que le stylet est là (il écrit, survole, ou vient de partir), un contact de la main ne dessine rien, ne
+termine pas le trait en cours et, côté fenêtre (NotesWindow), ne fait ni défiler ni zoomer la page. L'état du stylet
+est commun à toutes les pages (ToolState) : la main est souvent posée sur la page suivante.
+
 Outil « Formule » : un appui sur la page demande une formule (signal formula_requested) ; un appui sur une
 formule existante la modifie, la glisser la déplace. Le lasso sélectionne traits et formules ensemble.
 
@@ -90,6 +94,17 @@ class ToolState:
         self.jetons = {"raised": "#1A1C22", "strokeStrong": "#33363E", "ink": "#F2F2F4", "glacier": "#9FB8FF"}
         self.icones = {}
         self.tuiles = TileCache()      # rendu des traits, mémoire bornée pour toutes les pages
+        self.stylet_jusqua = 0.0       # le stylet est « là » jusqu'à cet instant (time.monotonic)
+        self.stylet_pose = False       # sa pointe touche l'écran
+
+    REPOS_STYLET = 0.6                 # s sans événement du stylet avant de rendre la page au doigt
+
+    def stylet_ecrit(self):
+        """La pointe touche l'écran (un appui dont le lever se serait perdu est oublié au bout de 4 s)."""
+        return self.stylet_pose and time.monotonic() < self.stylet_jusqua + 4.0
+
+    def stylet_la(self):
+        return time.monotonic() < self.stylet_jusqua or self.stylet_ecrit()
 
 
 def is_light_page(page: m.Page, dark_theme: bool) -> bool:
@@ -215,6 +230,7 @@ def draw_paper(p: QPainter, page: m.Page, rect: QRectF, scale: float, dark_theme
 class PageWidget(QWidget):
     changed = Signal(object)      # la page a été modifiée (sauvegarde automatique)
     formula_requested = Signal(object, float, float, int)   # (page, x, y, indice de la formule ou -1)
+    stylet_arrive = Signal()      # le stylet s'approche alors qu'il n'était pas là : la main ne doit plus rien faire
     notice = Signal(str)          # court message pour la barre d'état (« Sélection copiée »…)
 
     CIBLE = 44                    # px écran : boutons flottants et poignée, comme le reste de SMOKY
@@ -242,7 +258,7 @@ class PageWidget(QWidget):
         self._paste_at = None           # (x, y) : bulle « Coller ici »
         self._drag_from = None
         self._drag = (0.0, 0.0)
-        self._pen_until = 0.0
+        self._geste_stylet = False      # le geste en cours est fait par le stylet (sinon souris ou doigt)
         self.setAttribute(Qt.WA_OpaquePaintEvent)
         self.setAttribute(Qt.WA_TabletTracking)
         self.setMouseTracking(False)
@@ -787,25 +803,42 @@ class PageWidget(QWidget):
     def tabletEvent(self, e):
         eraser = e.pointerType() == QPointingDevice.PointerType.Eraser
         t = e.type()
-        self._pen_until = time.monotonic() + 0.6
+        tools, maintenant = self.tools, time.monotonic()
+        if not tools.stylet_la():
+            self.stylet_arrive.emit()
+        tools.stylet_jusqua = maintenant + tools.REPOS_STYLET
         if t == e.Type.TabletPress:
+            tools.stylet_pose = self._geste_stylet = True
             self._press(e.position(), e.pressure(), eraser)
         elif t == e.Type.TabletMove and self._live_tool is not None:
             self._move(e.position(), e.pressure())
-        elif t == e.Type.TabletRelease and self._live_tool is not None:
-            self._move(e.position(), e.pressure())
-            self._release()
+        elif t == e.Type.TabletRelease:
+            tools.stylet_pose = False
+            if self._live_tool is not None:
+                self._move(e.position(), e.pressure())
+                self._release()
         e.accept()
+
+    def annuler_geste_main(self):
+        """Oublie, sans rien changer à la page, un geste commencé à la main (souris ou doigt) : le stylet arrive, ou
+        un second doigt se pose pour zoomer. Un geste du stylet n'est jamais touché."""
+        if self._live_tool is None or self._geste_stylet:
+            return
+        if self._erase_group:
+            m.History._apply(("groupe", self.page, self._erase_group), True)
+        self._live_tool = self._live = self._lasso = self._scale = self._drag_from = self._formula_press = None
+        self._erase_group, self._drag = [], (0.0, 0.0)
+        self.invalidate()
 
     # ------------------------------------------------------------ souris (et doigt si autorisé)
     def _mouse_ok(self, e):
-        if time.monotonic() < self._pen_until:
-            return False          # le stylet vient d'écrire : on ignore les clics imités
+        if self.tools.stylet_la():
+            return False          # le stylet écrit ou vient d'écrire : on ignore les clics imités (paume)
         synthetic = e.source() != Qt.MouseEventSource.MouseEventNotSynthesized
         return self.tools.finger_draws or not synthetic
 
     def mousePressEvent(self, e):
-        if (e.button() == Qt.LeftButton and time.monotonic() >= self._pen_until and self.tools.tool == "lasso"
+        if (e.button() == Qt.LeftButton and not self.tools.stylet_la() and self.tools.tool == "lasso"
                 and self._overlay_hit(e.position()) not in (None, "poignee")):
             # boutons flottants (Dupliquer, Copier, Supprimer, Coller ici) : le doigt aussi
             self._overlay_action(self._overlay_hit(e.position()), e.position())
@@ -813,16 +846,17 @@ class PageWidget(QWidget):
         if e.button() != Qt.LeftButton or not self._mouse_ok(e):
             e.ignore()
             return
+        self._geste_stylet = False
         self._press(e.position(), 0.5)
 
     def mouseMoveEvent(self, e):
-        if self._live_tool is None or not self._mouse_ok(e):
+        if self._live_tool is None or self._geste_stylet or not self._mouse_ok(e):
             e.ignore()
             return
         self._move(e.position(), 0.5)
 
     def mouseReleaseEvent(self, e):
-        if self._live_tool is None:
+        if self._live_tool is None or self._geste_stylet:      # une paume qui se lève ne coupe pas le trait du stylet
             e.ignore()
             return
         self._release()

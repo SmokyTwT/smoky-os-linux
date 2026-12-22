@@ -6,6 +6,7 @@ import bisect
 import os
 import re
 import sys
+import time
 from pathlib import Path
 
 from PySide6.QtCore import QByteArray, QEvent, QMarginsF, QPointF, QRectF, QSize, Qt, QTimer
@@ -13,15 +14,18 @@ from PySide6.QtGui import (QAction, QColor, QIcon, QImage, QKeySequence, QPageSi
                            QPdfWriter, QPixmap, QShortcut)
 from PySide6.QtGui import Qt as QtTexte
 from PySide6.QtWidgets import (QApplication, QButtonGroup, QFileDialog, QFrame, QHBoxLayout,
-                               QInputDialog, QLabel, QListWidget, QListWidgetItem, QMainWindow,
+                               QInputDialog, QLabel, QLineEdit, QListWidget, QListWidgetItem, QMainWindow,
                                QMenu, QMessageBox, QPinchGesture, QScrollArea, QScroller,
                                QSizePolicy, QSpacerItem, QToolButton, QVBoxLayout, QWidget)
 
 from . import formule as fm
 from . import model as m
+from . import recherche
 from .canvas import PageWidget, ToolState, draw_formula, draw_paper, draw_stroke, formula_box
 from .dialogue_dossiers import DialogueDossiers
 from .dialogue_formule import DialogueFormule
+from .vignettes import Vignettes
+from .vue_pages import VuePages
 
 try:
     from PySide6.QtPdf import QPdfDocument
@@ -54,6 +58,9 @@ _ICONS = {
     "ferme": '<path d="M10 7l5 5-5 5"/>',
     "dupliquer": '<path d="M9 9h10v10H9zM5 15V5h10"/>',
     "copier": '<path d="M8 4h8v3H8zM6 6H5v14h14V6h-1M9 12h6M9 16h4"/>',
+    "pages": '<path d="M5 4h5v6H5zM14 4h5v6h-5zM5 14h5v6H5zM14 14h5v6h-5z"/>',
+    "menu": '<path d="M12 5.5v.01M12 12v.01M12 18.5v.01" stroke-width="3"/>',
+    "fermer": '<path d="M7 7l10 10M17 7L7 17"/>',
     "coller": '<path d="M8 4h8v3H8zM6 6H5v14h14V6h-1M12 10v7M9 14l3 3 3-3"/>',
 }
 
@@ -63,7 +70,16 @@ def icon(name, color="#E6E6EA"):
            'stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">%s</svg>') % (color, _ICONS[name])
     pm = QPixmap()
     pm.loadFromData(QByteArray(svg.encode()), "SVG")
-    return QIcon(pm)
+    ic = QIcon(pm)
+    # outil sans effet pour l'instant : le même trait, estompé (Qt ne le grisait presque pas)
+    eteint = QPixmap(pm.size())
+    eteint.fill(Qt.transparent)
+    p = QPainter(eteint)
+    p.setOpacity(0.3)
+    p.drawPixmap(0, 0, pm)
+    p.end()
+    ic.addPixmap(eteint, QIcon.Disabled)
+    return ic
 
 
 class ChromeLabel(QWidget):
@@ -130,6 +146,39 @@ class ElidedLabel(QLabel):
         return QSize(min(260, self.fontMetrics().horizontalAdvance(self._full) + 8), super().sizeHint().height())
 
 
+class ChampRecherche(QLineEdit):
+    """Champ avec un bouton « Effacer » de 44 px (celui de Qt en fait 22) ; Échap efface aussi."""
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setObjectName("recherche")
+        self.setPlaceholderText("Rechercher")
+        self.setMinimumHeight(44)
+        self.effacer = QToolButton(self, icon=icon("fermer"), toolTip="Effacer la recherche")
+        self.effacer.setAccessibleName("Effacer la recherche")
+        self.effacer.setFixedSize(44, 44)
+        self.effacer.setIconSize(QSize(18, 18))
+        self.effacer.setCursor(Qt.ArrowCursor)
+        self.effacer.setFocusPolicy(Qt.NoFocus)
+        self.effacer.hide()
+        self.effacer.clicked.connect(self.clear)
+        self.textChanged.connect(self._montrer_effacer)
+
+    def _montrer_effacer(self, texte):
+        self.effacer.setVisible(bool(texte))
+        self.setTextMargins(0, 0, 36 if texte else 0, 0)
+
+    def resizeEvent(self, e):
+        super().resizeEvent(e)
+        self.effacer.move(self.width() - 44, (self.height() - 44) // 2)
+
+    def keyPressEvent(self, e):
+        if e.key() == Qt.Key_Escape and self.text():
+            self.clear()
+            return
+        super().keyPressEvent(e)
+
+
 def theme_tokens() -> dict:
     """Jetons de couleur du système de design SMOKY, lus dans Theme.qml (une seule source de vérité)."""
     # charte « Chrome liquide sombre » (valeurs de secours si Theme.qml est introuvable)
@@ -160,6 +209,8 @@ QFrame#cote {{ background: rgba(20,22,28,0.62); border-right: 1px solid {t['stro
 QToolButton {{ background: transparent; border: 1px solid transparent; border-radius: 12px; padding: 6px; }}
 QToolButton:hover {{ background: {t['hover']}; }}
 QToolButton:checked {{ background: {sel}; border: 1px solid {sel_line}; }}
+QToolButton:disabled {{ color: {t['faint']}; }}
+QToolButton:checked:disabled {{ background: transparent; border: 1px solid {t['stroke']}; }}
 QToolButton#couleur {{ border-radius: 14px; margin: 7px; }}
 QToolButton#couleur:checked {{ border: 2px solid {t['ink']}; }}
 QLabel#titre {{ font-size: 15px; font-weight: 600; }}
@@ -168,6 +219,9 @@ QListWidget {{ background: transparent; border: none; outline: none; }}
 QListWidget::item {{ padding: 12px 12px; border-radius: 12px; margin: 2px 4px; color: {t['silver']}; border-left: 3px solid transparent; }}
 QListWidget::item:selected {{ background: rgba(255,255,255,0.08); color: {t['ink']}; border-left: 3px solid {t['glacier']}; }}
 QListWidget::item:hover {{ background: rgba(255,255,255,0.04); }}
+QListWidget::item:disabled {{ color: {t['dim']}; }}
+QListView#grillePages {{ background: transparent; border: none; outline: none; }}
+QFrame#message {{ background: {t['raised']}; border: 1px solid {t['strokeStrong']}; border-radius: 16px; }}
 QScrollArea {{ background: {t['bg']}; border: none; }}
 QScrollBar:vertical {{ background: transparent; width: 10px; margin: 4px; }}
 QScrollBar::handle:vertical {{ background: {t['strokeStrong']}; border-radius: 3px; min-height: 40px; }}
@@ -338,6 +392,10 @@ class NotesWindow(QMainWindow):
         self.tools.icones = {n: icon(n) for n in ("dupliquer", "copier", "coller", "suppr")}
         self.history = m.History()
         self.pdf_cache = PdfCache()
+        self.vignettes = Vignettes(self.pdf_cache, parent=self)
+        self.index_formules = recherche.IndexFormules()
+        self._pincement_ignore = False       # pincement commencé avec le stylet sur la page : c'était la paume
+        self._touche_ignoree = False         # suite de contacts commencée par la paume : rien n'en est transmis
         self.nb = None
         self.pages = []
         self.zoom = 1.0
@@ -371,10 +429,23 @@ class NotesWindow(QMainWindow):
         lab = QLabel("CAHIERS", objectName="sous")
         lab.setContentsMargins(5, 0, 0, 6)
         sl.addWidget(lab)
+        self.recherche = ChampRecherche()
+        self.recherche.setAccessibleName("Rechercher un cahier, un dossier ou une formule")
+        self.recherche.setToolTip("Noms des cahiers et des dossiers, texte des formules tapées (Ctrl+F)")
+        self.recherche.textChanged.connect(lambda _t: self._chercher_bientot.start())
+        self.recherche.returnPressed.connect(self._ouvrir_premier_resultat)
+        self.recherche.installEventFilter(self)
+        self._chercher_bientot = QTimer(self, singleShot=True, interval=120, timeout=self._lancer_recherche)
+        self._lire_formules = QTimer(self, interval=0, timeout=self._avancer_index)
+        sl.addWidget(self.recherche)
+        sl.addSpacing(4)
         self.folders = m.Folders.load()
         self.list = QListWidget()
         self.list.setIconSize(QSize(self.ICONE_LISTE, self.ICONE_LISTE))
         self.list.itemClicked.connect(self.list_clicked)
+        for touche in (Qt.Key_Return, Qt.Key_Enter):       # au clavier : même effet qu'un appui
+            QShortcut(QKeySequence(touche), self.list, activated=lambda: self.list_clicked(self.list.currentItem()),
+                      context=Qt.WidgetShortcut)
         self.list.setContextMenuPolicy(Qt.CustomContextMenu)
         self.list.customContextMenuRequested.connect(self.notebook_menu)
         # au doigt : appui long = même menu que le clic droit (renommer, ranger dans un dossier)
@@ -421,6 +492,14 @@ class NotesWindow(QMainWindow):
         self.col_layout.setAlignment(Qt.AlignHCenter | Qt.AlignTop)
         self.scroll.setWidget(self.column)
         main.addWidget(self.scroll, 1)
+        self.vue = VuePages(self.vignettes, self.tools.jetons, {"menu": icon("menu")})
+        self.vue.hide()
+        self.vue.aller.connect(self.aller_page)
+        self.vue.deplacer.connect(self.deplacer_page)
+        self.vue.supprimer.connect(self.supprimer_page)
+        self.vue.annuler.connect(self.undo)
+        self.vue.fermer.connect(self.fermer_vue)
+        main.addWidget(self.vue, 1)
         # Doigt : défilement « à l'inertie » et pincement pour zoomer
         QScroller.grabGesture(self.scroll.viewport(), QScroller.TouchGesture)
         self.scroll.viewport().grabGesture(Qt.PinchGesture)
@@ -431,7 +510,8 @@ class NotesWindow(QMainWindow):
                           (QKeySequence.ZoomIn, lambda: self.set_zoom(self.zoom * 1.15, False)),
                           (QKeySequence.ZoomOut, lambda: self.set_zoom(self.zoom / 1.15, False)),
                           (QKeySequence("Ctrl+E"), self.export), (QKeySequence.Copy, self.copy_selection),
-                          (QKeySequence.Paste, self.paste), (QKeySequence("Ctrl+D"), self.duplicate_selection)):
+                          (QKeySequence.Paste, self.paste), (QKeySequence("Ctrl+D"), self.duplicate_selection),
+                          (QKeySequence("Ctrl+G"), self.basculer_vue), (QKeySequence.Find, self.focus_recherche)):
             QShortcut(seq, self, activated=slot)
 
         # barre d'état seulement le temps d'un message (sinon elle mange 20 px de page en permanence)
@@ -471,6 +551,10 @@ class NotesWindow(QMainWindow):
             rangees.addLayout(r)
         lay = self.rangees[0]
         lay.addWidget(self._btn("cahiers", "Afficher / masquer les cahiers", self.toggle_side))
+        self.pages_btn = self._btn("pages", "Pages du cahier : aller, déplacer, supprimer (Ctrl+G)", self.basculer_vue,
+                                   checkable=True)
+        lay.addWidget(self.pages_btn)
+        lay.addSpacing(4)
         self.title = ElidedLabel(objectName="titre")
         self.title.setProperty("libre", True)          # nom du cahier, choisi par l'utilisateur : peut s'élider
         self.title.setMaximumWidth(260)
@@ -529,7 +613,8 @@ class NotesWindow(QMainWindow):
         lay.setSpacing(4)
         lay.addWidget(self._btn("annuler", "Annuler (Ctrl+Z)", self.undo))
         lay.addWidget(self._btn("retablir", "Rétablir (Ctrl+Maj+Z)", self.redo))
-        lay.addWidget(self._btn("suppr", "Supprimer la sélection", self.delete_selection))
+        self.suppr_btn = self._btn("suppr", "Supprimer la sélection", self.delete_selection)
+        lay.addWidget(self.suppr_btn)
         lay.addSpacing(12)
         lay.addWidget(self._btn("zoomout", "Dézoomer", lambda: self.set_zoom(self.zoom / 1.15, False)))
         lay.addWidget(self._btn("zoomin", "Zoomer", lambda: self.set_zoom(self.zoom * 1.15, False)))
@@ -602,7 +687,7 @@ class NotesWindow(QMainWindow):
 
     def _largeurs(self):
         """(début de la 1re ligne, outils, actions) en px, d'après les tailles réelles (police comprise)."""
-        debut = 10 + 14 + 44 + 4 + self.title.minimumSizeHint().width() + 4
+        debut = 10 + 14 + 2 * (44 + 4) + 8 + self.title.minimumSizeHint().width() + 4
         return debut, self.tb_outils.sizeHint().width(), self.tb_actions.sizeHint().width()
 
     def _adapter(self):
@@ -632,6 +717,7 @@ class NotesWindow(QMainWindow):
             self._volet_force = True                         # rouvert à la main en fenêtre étroite : il reste
         self.side.setVisible(self._volet_voulu)
         self._adapter()
+        QTimer.singleShot(0, self._fit)                     # la page se remet à la largeur qui reste
 
     def _paint_colors(self):
         hl = self.tools.tool == "surligneur"
@@ -639,7 +725,8 @@ class NotesWindow(QMainWindow):
         current = self.tools.highlight_color if hl else self.tools.color
         for b, (c, label) in zip(self.color_buttons, palette):
             shown = "#F2F2F4" if c == "auto" else c
-            b.setStyleSheet(f"QToolButton#couleur {{ background: {shown}; }}")
+            b.setStyleSheet(f"QToolButton#couleur {{ background: {shown}; }}"
+                            f"QToolButton#couleur:disabled {{ background: {self.tools.jetons['strokeStrong']}; }}")
             b.setToolTip(label)
             b.setAccessibleName(label)
             b.setChecked(c == current)
@@ -677,6 +764,19 @@ class NotesWindow(QMainWindow):
     def _after_history(self, page):
         if page is None:
             return
+        self.vignettes.oublier(page)
+        if [w.page for w in self.pages] != self.nb.pages:      # page déplacée, supprimée ou remise
+            self._ranger_pages()
+            remise = any(p is page for p in self.nb.pages)
+            if not self.vue.isHidden():
+                self.vue.taire()
+                self._remplir_vue(page if remise else None)
+            elif remise:
+                self.aller_page(self.nb.pages.index(page))    # on voit ce qui vient de revenir
+            self.schedule_save()
+            return
+        if not self.vue.isHidden():
+            self.vue.grille.demander_visibles()
         for w in self.pages:
             if w.page is page:
                 w.clear_selection()
@@ -685,6 +785,10 @@ class NotesWindow(QMainWindow):
         self.schedule_save()
 
     def delete_selection(self):
+        if not self.vue.isHidden():                 # Suppr dans la vue des pages : la page choisie
+            if self.vue.grille.hasFocus() and self.vue.grille.currentIndex().isValid():
+                self.supprimer_page(self.vue.grille.currentIndex().row())
+            return
         for w in self.pages:
             if w.delete_selection():
                 return
@@ -701,7 +805,7 @@ class NotesWindow(QMainWindow):
 
     def paste(self):
         """Ctrl+V : sur la page où « Coller ici » est proposé, sinon au milieu de ce qu'on voit."""
-        if not self.tools.clipboard or not self.pages:
+        if not self.tools.clipboard or not self.pages or not self.vue.isHidden():
             return
         for w in self.pages:
             if w._paste_at is not None:
@@ -725,7 +829,13 @@ class NotesWindow(QMainWindow):
     ICONE_LISTE = 18          # chevron des dossiers, et retrait des cahiers rangés dedans
     ROLE_DOSSIER = Qt.UserRole + 1
 
+    ROLE_PAGE = Qt.UserRole + 2
+    MAX_FORMULES = 40         # formules montrées au plus par recherche (une requête trop courte en trouve des centaines)
+
     def refresh_list(self):
+        if self.recherche.text().strip():
+            self._montrer_resultats()
+            return
         self.list.clear()
         # nom élidé « … » à la largeur du volet (Qt le coupait net, sans « … ») ; nom complet en bulle et pour
         # le lecteur d'écran. Volet de largeur fixe : marges du volet 20, de l'élément 30 + 8, barre de défilement 12 ;
@@ -762,7 +872,75 @@ class NotesWindow(QMainWindow):
                 if self.nb and Path(path) == self.nb.path:
                     it.setSelected(True)
 
+    # -- recherche (noms des cahiers et des dossiers, texte des formules)
+    def focus_recherche(self):
+        if self.side.isHidden():
+            self.toggle_side()
+        self.recherche.setFocus(Qt.ShortcutFocusReason)
+        self.recherche.selectAll()
+
+    def _lancer_recherche(self):
+        self._lire_formules.stop()
+        if self.recherche.text().strip():
+            self.save()                              # une formule tapée à l'instant se trouve aussi
+            if self.index_formules.preparer(m.list_notebooks()):
+                self._lire_formules.start()
+        self.refresh_list()
+
+    def _avancer_index(self):
+        """Lit les formules par tranches de quelques ms, puis complète les résultats."""
+        fin = time.perf_counter() + 0.006
+        while time.perf_counter() < fin:
+            if not self.index_formules.avancer():
+                self._lire_formules.stop()
+                self.refresh_list()
+                return
+
+    def _montrer_resultats(self):
+        self.list.clear()
+        place = self.VOLET - 20 - 38 - 12
+        fm = self.list.fontMetrics()
+        retrait = QPixmap(self.ICONE_LISTE, self.ICONE_LISTE)
+        retrait.fill(Qt.transparent)
+        reste = self.MAX_FORMULES
+        for (path, name, n, _), folder, formules in recherche.chercher(
+                m.list_notebooks(), self.folders, self.index_formules, self.recherche.text()):
+            pages = f"{n} page{'s' if n > 1 else ''}"
+            sous = f"{pages} · {folder['nom']}" if folder else pages
+            it = QListWidgetItem(f"{fm.elidedText(name, Qt.ElideRight, place)}\n{fm.elidedText(sous, Qt.ElideRight, place)}")
+            it.setToolTip(bulle(name))
+            it.setData(Qt.AccessibleTextRole, f"{name}, {sous}")
+            it.setData(Qt.UserRole, str(path))
+            self.list.addItem(it)
+            if self.nb and Path(path) == self.nb.path:
+                it.setSelected(True)
+            for rang, source in formules[:reste]:
+                clair = recherche.texte_clair(source)
+                it = QListWidgetItem(QIcon(retrait), f"{fm.elidedText(clair, Qt.ElideRight, place - self.ICONE_LISTE - 8)}"
+                                                     f"\nPage {rang + 1}")
+                it.setToolTip(bulle(clair))
+                it.setData(Qt.AccessibleTextRole, f"Formule {clair}, page {rang + 1} de {name}")
+                it.setData(Qt.UserRole, str(path))
+                it.setData(self.ROLE_PAGE, rang)
+                self.list.addItem(it)
+            reste -= len(formules[:reste])
+        if not self.list.count():
+            texte = "Recherche…" if self._lire_formules.isActive() else "Aucun résultat"
+            it = QListWidgetItem(f"{texte}\nNoms et formules tapées")
+            it.setFlags(Qt.NoItemFlags)
+            self.list.addItem(it)
+
+    def _ouvrir_premier_resultat(self):
+        if self._chercher_bientot.isActive():        # Entrée tapée avant la fin du délai de frappe
+            self._chercher_bientot.stop()
+            self._lancer_recherche()
+        it = self.list.item(0)
+        if self.recherche.text().strip() and it is not None and it.flags() & Qt.ItemIsEnabled:
+            self.list_clicked(it)
+
     def list_clicked(self, it):
+        if it is None:
+            return
         fid = it.data(self.ROLE_DOSSIER)
         if fid:
             d = self.folders.get(fid)
@@ -770,7 +948,13 @@ class NotesWindow(QMainWindow):
                 self.folders.set_open(fid, not d["ouvert"])     # un appui replie / déplie le dossier
                 self.save_folders()
             return
-        self.open_notebook(Path(it.data(Qt.UserRole)))
+        if not it.data(Qt.UserRole):
+            return
+        path, rang = Path(it.data(Qt.UserRole)), it.data(self.ROLE_PAGE)      # lus avant : la liste va être refaite
+        if self.nb is None or path != self.nb.path or rang is None:
+            self.open_notebook(path)
+        if rang is not None and rang < len(self.pages):
+            self.aller_page(rang)
 
     def save_folders(self):
         try:
@@ -789,6 +973,8 @@ class NotesWindow(QMainWindow):
         """Menu d'un élément du volet (clic droit ou appui long)."""
         menu = QMenu(self)
         fid = it.data(self.ROLE_DOSSIER)
+        if not fid and not it.data(Qt.UserRole):        # « Aucun résultat »
+            return menu
         if fid:
             menu.addAction("Gérer les dossiers…", self.manage_folders)
             return menu
@@ -822,7 +1008,9 @@ class NotesWindow(QMainWindow):
         it = self.list.itemAt(pos)
         if not it:
             return
-        self.build_item_menu(it).exec(self.list.mapToGlobal(pos))
+        menu = self.build_item_menu(it)
+        if menu.actions():
+            menu.exec(self.list.mapToGlobal(pos))
 
     def rename_notebook(self, path):
         nb = self.nb if self.nb and self.nb.path == path else m.Notebook.open(path)
@@ -842,12 +1030,17 @@ class NotesWindow(QMainWindow):
             self.open_notebook(nb.path)
 
     def open_notebook(self, path: Path):
-        self.save()
+        if self.save() and self.nb is not None:
+            self.nb.purger()                        # l'historique est oublié : une page supprimée ne reviendra plus
         self.nb = m.Notebook.open(path)
         self.history = m.History()
+        self.vignettes.ouvrir(self.nb)
         self._set_title()
         self._rebuild_pages()
+        self.scroll.verticalScrollBar().setValue(0)
         self.refresh_list()
+        if not self.vue.isHidden():
+            self._remplir_vue()                     # la vue des pages reste ouverte, sur le nouveau cahier
 
     def _rebuild_pages(self):
         for w in self.pages:
@@ -860,7 +1053,8 @@ class NotesWindow(QMainWindow):
 
     def _add_widget(self, page, index=None):
         w = PageWidget(self.nb, page, self.tools, self.history, self.pdf_cache)
-        w.changed.connect(lambda _p: self.schedule_save())
+        w.changed.connect(self._page_changee)
+        w.stylet_arrive.connect(self._stylet_arrive)
         w.notice.connect(lambda texte: self.statusBar().showMessage(texte, 4000))
         # en différé : la fenêtre de saisie ne s'ouvre pas au milieu de l'événement du stylet
         w.formula_requested.connect(self.edit_formula, Qt.QueuedConnection)
@@ -871,23 +1065,136 @@ class NotesWindow(QMainWindow):
         else:
             self.col_layout.insertWidget(index, w, 0, Qt.AlignHCenter)
             self.pages.insert(index, w)
+        w.show()                            # tout de suite : sa place dans la colonne est connue avant l'affichage
         return w
+
+    def _page_changee(self, page):
+        self.vignettes.oublier(page)
+        self.schedule_save()
+
+    # ------------------------------------------------------------ vue des pages
+    def basculer_vue(self):
+        self.fermer_vue() if not self.vue.isHidden() else self.ouvrir_vue()
+
+    def position(self):
+        """(page au milieu de l'écran, fraction de sa hauteur en haut de l'écran) : de quoi revenir au même endroit,
+        même si la fenêtre a changé de taille entre-temps."""
+        y = self.scroll.verticalScrollBar().value()
+        milieu = y + self.scroll.viewport().height() / 2
+        i = max(0, bisect.bisect_right([w.y() for w in self.pages], milieu) - 1)
+        return self.pages[i].page, (y - self.pages[i].y()) / max(1, self.pages[i].height())
+
+    def ouvrir_vue(self):
+        if not self.pages:
+            return
+        for w in self.pages:
+            w.clear_selection()
+        self._retour = self.position()
+        self.scroll.hide()
+        self.vue.show()
+        self._mode_vue(True)
+        self._remplir_vue()
+        self.vue.grille.setFocus(Qt.OtherFocusReason)
+
+    def _mode_vue(self, vue):
+        """Dans la vue des pages, les outils d'écriture n'agissent sur rien : ils sont grisés."""
+        self.pages_btn.setChecked(vue)
+        for w in (self.tb_outils, self.suppr_btn, self.formula_btn, self.finger_btn):
+            w.setEnabled(not vue)
+
+    def _remplir_vue(self, selection=None):
+        """Grille à jour ; si la page où on écrivait n'est plus là, la courante devient la première de la vue."""
+        if not any(p is self._retour[0] for p in self.nb.pages):
+            self._retour = (selection or self.nb.pages[0], 0.0)
+        self.vue.montrer(self.nb.pages, self._retour[0], selection)
+
+    def fermer_vue(self):
+        self._montrer_ecriture(*self._retour)
+
+    def aller_page(self, rang):
+        page = self.nb.pages[max(0, min(rang, len(self.nb.pages) - 1))]
+        self._montrer_ecriture(page, None)
+
+    def _montrer_ecriture(self, page, fraction):
+        """Zone d'écriture, sur `page` : son haut (fraction None), ou l'endroit où on en était."""
+        if not self.vue.isHidden():
+            self.vignettes.arreter()
+            self.vue.taire()
+            self.vue.hide()
+            self.scroll.show()
+            self._mode_vue(False)
+            self.centralWidget().layout().activate()
+            self._fit()
+        self.column.resize(self.column.width(), max(self.column.height(), self.col_layout.sizeHint().height()))
+        self.col_layout.activate()
+        w = next((w for w in self.pages if w.page is page), None)
+        if w is not None:
+            y = w.y() - 12 if fraction is None else w.y() + round(fraction * w.height())
+            barre = self.scroll.verticalScrollBar()
+            barre.setMaximum(max(barre.maximum(), self.column.height() - self.scroll.viewport().height()))
+            QScroller.scroller(self.scroll.viewport()).stop()
+            barre.setValue(y)
+
+    def _ranger_pages(self):
+        """Feuilles à l'écran dans l'ordre du cahier : chaque feuille est gardée (son rendu aussi), seules celles qui
+        ont changé de place bougent ; une page supprimée perd la sienne, une page remise en reçoit une neuve."""
+        feuilles = {w.page.id: w for w in self.pages}
+        gardees = {p.id for p in self.nb.pages}
+        for w in self.pages:
+            if w.page.id not in gardees:
+                self.col_layout.removeWidget(w)
+                w.invalidate()
+                w.setParent(None)
+                w.deleteLater()
+        self.pages = [w for w in self.pages if w.page.id in gardees]
+        for i, page in enumerate(self.nb.pages):
+            w = feuilles.get(page.id)
+            if w is None:
+                self._add_widget(page, i)
+            elif self.pages[i] is not w:
+                self.pages = [x for x in self.pages if x is not w]
+                self.pages.insert(i, w)
+                self.col_layout.removeWidget(w)
+                self.col_layout.insertWidget(i, w, 0, Qt.AlignHCenter)
+
+    def deplacer_page(self, de, vers):
+        page = self.nb.pages[de]
+        action = ("page_deplace", page, self.nb, de, vers)
+        m.History._apply(action, False)
+        self.history.push(action)
+        self._ranger_pages()
+        self._remplir_vue(page)
+        self.vue.dire(f"Page {de + 1} déplacée au numéro {vers + 1}")
+        self.schedule_save()
+
+    def supprimer_page(self, rang):
+        if len(self.nb.pages) < 2:
+            self.vue.dire("Un cahier garde toujours au moins une page", annulable=False)
+            return
+        page = self.nb.pages[rang]
+        action = ("page_suppr", page, self.nb, rang)
+        m.History._apply(action, False)
+        self.history.push(action)
+        self._ranger_pages()
+        voisine = self.nb.pages[min(rang, len(self.nb.pages) - 1)]
+        if not self.vue.isHidden():
+            self._remplir_vue(voisine)
+            self.vue.dire(f"Page {rang + 1} supprimée")
+        self.schedule_save()
 
     def add_page(self, kind, infinite=False):
         page = self.nb.add_page(kind, infinite=infinite)
         w = self._add_widget(page)
         self.schedule_save()
+        if not self.vue.isHidden():
+            self._remplir_vue(page)
+            return
         # la page peut avoir été retirée entre-temps (« Supprimer la dernière page vide »)
         QTimer.singleShot(50, lambda: any(x is w for x in self.pages) and self.scroll.ensureWidgetVisible(w, 0, 40))
 
     def remove_last_empty_page(self):
         if len(self.nb.pages) > 1 and self.nb.pages[-1].empty:
-            page = self.nb.pages[-1]
-            self.nb.remove_page(page)
-            w = self.pages.pop()
-            w.setParent(None)
-            w.deleteLater()
-            self.schedule_save()
+            self.supprimer_page(len(self.nb.pages) - 1)          # « Annuler » la remet
 
     def import_pdf(self):
         if QPdfDocument is None:
@@ -954,7 +1261,7 @@ class NotesWindow(QMainWindow):
         self.history.push(action)
         widget.invalidate()
         widget.grow()                       # page infinie : une formule posée près du bord l'agrandit
-        self.schedule_save()
+        self._page_changee(page)
 
     # ------------------------------------------------------------ zoom et gestes
     def _fit(self):
@@ -968,16 +1275,62 @@ class NotesWindow(QMainWindow):
         z = max(0.4, min(3.0, z))
         if abs(z - self.zoom) < 1e-3 and self.pages and self.pages[0].zoom == z:
             return
+        ici = self.position() if self.pages and not self.scroll.isHidden() else None
         self.zoom = z
         for w in self.pages:
             w.set_zoom(z)
+        if ici is not None:
+            self._montrer_ecriture(*ici)       # fenêtre tournée ou passée en demi-écran : on reste à la même ligne
 
     def resizeEvent(self, e):
         super().resizeEvent(e)
         self._adapter()
         QTimer.singleShot(0, self._fit)
 
+    def showEvent(self, e):
+        super().showEvent(e)
+        if self.windowHandle() is not None:
+            self.windowHandle().installEventFilter(self)          # une seule fois : Qt remplace un filtre déjà posé
+
+    # -- paume : le stylet d'abord
+    def _stylet_arrive(self):
+        """Le stylet s'approche. Un geste de la main en cours sur une page (paume posée avant la pointe) est oublié,
+        et le défilement qu'elle avait commencé s'arrête : la page ne bouge plus sous la pointe."""
+        self._pincement_ignore = True
+        for w in self.pages:
+            w.annuler_geste_main()
+        sc = QScroller.scroller(self.scroll.viewport())
+        if sc.state() != QScroller.State.Inactive:
+            sc.stop()
+
+    def _filtrer_touche(self, ev):
+        """Contacts arrivant à la fenêtre. Une suite de contacts qui commence sur la page quand le stylet est là, ou
+        n'importe où quand sa pointe écrit (paume sur le volet, la barre de défilement), est la paume : rien n'en est
+        transmis jusqu'à ce que la main se lève. Le stylet seulement en survol, les boutons répondent à l'autre main."""
+        t = ev.type()
+        if t == QEvent.TouchBegin:
+            page = not self.scroll.isHidden() and any(
+                self.scroll.viewport().rect().contains(self.scroll.viewport().mapFrom(self, p.position().toPoint()))
+                for p in ev.points())
+            self._touche_ignoree = self.tools.stylet_ecrit() or (page and self.tools.stylet_la())
+        ignoree = self._touche_ignoree
+        if t in (QEvent.TouchEnd, QEvent.TouchCancel):
+            self._touche_ignoree = False
+        if ignoree:
+            ev.accept()                 # accepté : Qt n'en fait pas non plus un clic imité
+        return ignoree
+
+    TOUCHES = (QEvent.TouchBegin, QEvent.TouchUpdate, QEvent.TouchEnd, QEvent.TouchCancel)
+
     def eventFilter(self, obj, ev):
+        if obj is self.windowHandle():
+            return ev.type() in self.TOUCHES and self._filtrer_touche(ev)
+        if obj is self.recherche:
+            if ev.type() == QEvent.KeyPress and ev.key() == Qt.Key_Down and self.list.count():
+                self.list.setCurrentRow(max(0, self.list.currentRow()))
+                self.list.setFocus(Qt.TabFocusReason)
+                return True
+            return False
         if obj is self.list.viewport() and ev.type() == QEvent.Gesture:
             hold = ev.gesture(Qt.TapAndHoldGesture)
             if hold is not None and hold.state() == Qt.GestureFinished:
@@ -985,11 +1338,22 @@ class NotesWindow(QMainWindow):
             return hold is not None
         if obj is self.list.viewport():
             return super().eventFilter(obj, ev)
+        if ev.type() == QEvent.ScrollPrepare:
+            # la page ne défile pas sous la paume, ni sous le doigt qui dessine (« Dessiner au doigt »)
+            feuille = isinstance(self.scroll.viewport().childAt(ev.startPos().toPoint()), PageWidget)
+            if self.tools.stylet_la() or (self.tools.finger_draws and feuille):
+                ev.ignore()
+                return True
         if ev.type() == QEvent.Gesture:
             pinch = ev.gesture(Qt.PinchGesture)
             if pinch is not None:
+                if pinch.state() == Qt.GestureStarted:
+                    self._pincement_ignore = False
+                    for w in self.pages:
+                        w.annuler_geste_main()              # « Dessiner au doigt » : le 1er doigt avait commencé un trait
+                self._pincement_ignore = self._pincement_ignore or self.tools.stylet_la()
                 f = pinch.scaleFactor()
-                if f > 0:
+                if f > 0 and not self._pincement_ignore:
                     self.set_zoom(self.zoom * f, False)
                 return True
         if ev.type() == QEvent.Wheel and ev.modifiers() & Qt.ControlModifier:
@@ -1001,7 +1365,8 @@ class NotesWindow(QMainWindow):
     def schedule_save(self):
         self.save_timer.start()
 
-    def save(self):
+    def save(self) -> bool:
+        """Enregistre ce qui a changé ; faux si le disque a refusé (rien n'est alors effacé)."""
         if self.nb is not None:
             try:
                 changed = any(p.dirty for p in self.nb.pages)
@@ -1009,12 +1374,18 @@ class NotesWindow(QMainWindow):
                 self.nb.save()
                 if changed or n_before != len(self.nb.pages):
                     self._listed_pages = len(self.nb.pages)
-                    self.refresh_list()
+                    if self.recherche.text().strip():
+                        self._chercher_bientot.start()       # une formule a pu changer : la recherche est refaite
+                    else:
+                        self.refresh_list()
             except OSError as e:
                 self.statusBar().showMessage(f"Enregistrement impossible : {e}", 8000)
+                return False
+        return True
 
     def closeEvent(self, e):
-        self.save()
+        if self.save() and self.nb is not None:
+            self.nb.purger()
         super().closeEvent(e)
 
 
