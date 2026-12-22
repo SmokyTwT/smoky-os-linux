@@ -185,7 +185,11 @@ ApplicationWindow {
         }
     }
 
+    // Résultat d'une sauvegarde ou d'une restauration (les erreurs restent dans leur carte)
+    Toast { text: helper.sauvegarde.avis }
+
     ScrollView {
+        id: page
         anchors.fill: parent
         contentWidth: availableWidth
         ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
@@ -689,6 +693,18 @@ ApplicationWindow {
                             color: win.ink; font.pixelSize: 14
                             horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter
                         }
+                    }
+                }
+
+                // Copie locale des cours, du budget, de l'emploi du temps et des réglages (v1.17)
+                // Par son nom de fichier : lue après la première image, elle ne retarde pas l'ouverture de la fenêtre.
+                Loader {
+                    Layout.fillWidth: true
+                    source: "CarteSauvegarde.qml"
+                    readonly property bool aLEcran: {
+                        const f = page.contentItem
+                        // contentY, tailles et y : seulement pour refaire ce calcul quand la page défile ou change
+                        return f.contentY + f.contentHeight + y + height > 0 && mapToItem(null, 0, 0).y < win.height
                     }
                 }
 

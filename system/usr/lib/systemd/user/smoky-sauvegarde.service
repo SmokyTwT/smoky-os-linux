@@ -1,0 +1,15 @@
+[Unit]
+Description=SMOKY Sauvegarde : copie quotidienne des données des applis SMOKY
+Documentation=file:///usr/lib/smoky-sauvegarde/smoky_sauvegarde/app.py
+# Rien n'est lancé tant qu'aucun dossier n'est choisi ou que la clé est absente : ce lien (posé par
+# « smoky-sauvegarde auto oui ») mène au dossier de sauvegarde, et systemd le suit sans lancer Python.
+# %E = $XDG_CONFIG_HOME du compte (~/.config par défaut).
+ConditionPathIsDirectory=%E/smoky/sauvegarde-dossier
+
+[Service]
+Type=oneshot
+# --auto : ne fait rien non plus sur batterie basse (< 40 % sans chargeur) ni si aucun fichier n'a changé
+ExecStart=/usr/bin/smoky-sauvegarde faire --auto
+UMask=0077
+Nice=10
+IOSchedulingClass=idle

@@ -1,0 +1,14 @@
+[Unit]
+Description=SMOKY Sauvegarde : une fois par jour
+# Désactivé par défaut (aucun preset, jamais dans « systemctl --global enable ») : s'active dans SMOKY Helper ou par
+# « smoky-sauvegarde auto oui ».
+
+[Timer]
+OnCalendar=*-*-* 12:40
+# PC éteint ou en veille à cette heure-là : rattrapé à la session suivante. Ne réveille jamais le PC (pas de WakeSystem).
+Persistent=true
+# Autonomie : systemd peut décaler le passage pour le grouper avec d'autres réveils
+AccuracySec=1h
+
+[Install]
+WantedBy=timers.target

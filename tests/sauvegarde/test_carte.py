@@ -1,0 +1,296 @@
+"""Carte « Sauvegarde » de SMOKY Helper, dans la vraie fenêtre et avec la vraie commande (faux compte) : sauvegarder, choisir
+la clé, voir puis restaurer, annuler, erreurs, clavier, noms lus par le lecteur d'écran, fenêtre jamais figée, rien de coupé.
+    QT_QPA_PLATFORM=offscreen python3 -m unittest discover -s tests/sauvegarde
+SMOKY_CAPTURES=<dossier> : y enregistre les captures.
+"""
+import json, os, subprocess, sys, unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from bac import LIBS, SYSTEME, Bac, executable          # noqa: E402
+
+HELPER = Path(os.environ.get("SMOKY_HELPER_DIR", SYSTEME / "usr/libexec/smoky-helper"))
+CAPTURES = os.environ.get("SMOKY_CAPTURES", "")
+
+PILOTE = r"""
+import json, os, sys, time
+from pathlib import Path
+helper_dir, ui, scenario, largeur = sys.argv[1:5]
+sys.path[:0] = [helper_dir, ui]
+from PySide6.QtCore import QPointF, Qt, QTimer, QUrl
+from PySide6.QtGui import QAccessible, QFont, QFontDatabase, QGuiApplication
+from PySide6.QtQml import QQmlApplicationEngine
+from PySide6.QtTest import QTest
+import smoky_helper as h
+from smoky_ui import capture
+app = QGuiApplication([])
+for f in sorted(Path(os.environ.get("SMOKY_FONTS_DIR", "/usr/share/fonts/smoky")).glob("*.ttf")):
+    QFontDatabase.addApplicationFont(str(f))
+app.setFont(QFont(os.environ.get("POLICE", "Inter")))
+QAccessible.setActive(True)
+helper = h.Helper()
+sv = helper.sauvegarde
+engine = QQmlApplicationEngine()
+engine.addImportPath(ui + "/qml")
+engine.rootContext().setContextProperty("helper", helper)
+engine.rootContext().setContextProperty("logoUrl", "")
+engine.load(QUrl.fromLocalFile(helper_dir + "/main.qml"))
+w = capture.fenetre(engine.rootObjects()[0])
+w.setWidth(int(largeur)); w.setHeight(int(os.environ.get("HAUTEUR", "2400")))
+w.requestActivate()
+QTest.qWaitForWindowExposed(w)
+s = {"defauts": []}
+
+def tous(nom):
+    return [i for i in capture._tous(w.contentItem()) if i.objectName() == nom and i.isVisible()]
+
+def attendre(condition, delai=20):
+    fin = time.monotonic() + delai
+    while not condition():
+        if time.monotonic() > fin:
+            raise SystemExit("délai dépassé : " + repr((sv.occupe, sv.erreur, sv.etat)))
+        QTest.qWait(20)
+
+def libre():
+    return sv.etat["pret"] and not sv.occupe and not sv._lecture
+
+def clic(nom, i=0):
+    b = tous(nom)[i]
+    QTest.mouseClick(w, Qt.LeftButton, Qt.NoModifier, b.mapToScene(QPointF(b.width() / 2, b.height() / 2)).toPoint())
+    QTest.qWait(30)
+    return b
+
+def texte(nom):
+    return next((i.property("text") for i in tous(nom)), None)
+
+def lisibles():
+    return [i.property("text") for i in capture._tous(tous("carteSauvegarde")[0]) if i.isVisible() and i.metaObject().indexOfProperty("truncated") >= 0]
+
+def nom(it):
+    return QAccessible.queryAccessibleInterface(it).text(QAccessible.Name)
+
+def image(n):
+    QTest.qWait(350)
+    s["defauts"] += capture.defauts_qml(w, open(os.devnull, "w"))
+    if os.environ.get("SMOKY_CAPTURES"):
+        c = tous("carteSauvegarde")[0]
+        p = c.mapToScene(QPointF(0, 0))
+        r = w.grabWindow()
+        k = r.devicePixelRatio()
+        r.copy(0, int((p.y() - 14) * k), r.width(), int((c.height() + 28) * k)).save(f"{os.environ['SMOKY_CAPTURES']}/sauvegarde-{n}-{largeur}.png")
+
+exec(open(sys.argv[5]).read())
+print("RESULTAT " + json.dumps(s, ensure_ascii=False), flush=True)
+os._exit(0)
+"""
+
+
+class Carte(Bac):
+    def setUp(self):
+        super().setUp()
+        self.remplir()
+        lib = LIBS / "smoky-sauvegarde"
+        self.commande = executable(self.d / "commande", f'#!/bin/sh\nPYTHONPATH="{lib}" exec "{sys.executable}" -m smoky_sauvegarde.app "$@"\n')
+
+    def piloter(self, scenario, largeur=460, erreurs_qml=True, **env):
+        (self.d / "pilote.py").write_text(PILOTE)
+        (self.d / "scenario.py").write_text(scenario)
+        fontes = SYSTEME / "usr/share/fonts/smoky"
+        e = {**os.environ, "QT_QPA_PLATFORM": "offscreen", "SMOKY_RUN_DIR": str(self.d / "run"), "SMOKY_NOUVEAUTES": "/dev/null",
+             "SMOKY_ESSAIS": "/dev/null", "SMOKY_SAUVEGARDE_CMD": str(self.commande), "SMOKY_FONTS_DIR": str(fontes),
+             "SMOKY_CAPTURES": CAPTURES, **env}
+        r = subprocess.run([sys.executable, str(self.d / "pilote.py"), str(HELPER), str(LIBS / "smoky-ui"), "-", str(largeur),
+                            str(self.d / "scenario.py")], env=e, capture_output=True, text=True, timeout=120)
+        self.assertEqual([l for l in r.stderr.splitlines() if ".qml" in l and ("Error" in l or "loop" in l)], [])
+        ligne = next((l for l in r.stdout.splitlines() if l.startswith("RESULTAT ")), None)
+        self.assertIsNotNone(ligne, r.stdout + r.stderr[-2500:])
+        return json.loads(ligne[9:])
+
+    PARCOURS = r"""
+attendre(libre)
+s["vide"] = [texte("sauvegardeTitre"), len(tous("ouvrirRestauration"))]
+image("vide")
+clic("sauvegardeCle")
+attendre(lambda: libre() and sv.etat["cle"])
+s["cle"] = [sv.etat["cle"], tous("sauvegardeCle")[0].property("active"), tous("sauvegardeIci")[0].property("active"), sv.avis]
+clic("sauvegarderMaintenant")
+s["en_cours"] = [sv.occupe, texte("sauvegarderMaintenant"), tous("sauvegarderMaintenant")[0].isEnabled()]
+attendre(lambda: libre() and sv.etat["sauvegardes"])
+s["faite"] = [texte("sauvegardeTitre")[:14], sv.avis[:26], tous("sauvegarderMaintenant")[0].isEnabled()]
+image("faite")
+# quelque chose change, puis on restaure : aperçu, premier toucher (arme), second (fait)
+budget = Path(os.environ["HOME"], ".local/share/smoky-budget/budget.json")
+avant = budget.read_bytes()
+budget.write_text('{"operations": []}')
+clic("ouvrirRestauration")
+s["liste"] = len(tous("sauvegardeDatee"))
+clic("sauvegardeDatee")
+attendre(lambda: libre() and "nom" in sv.apercu)
+s["apercu"] = [l for l in lisibles() if l.startswith("•  ")]
+image("apercu")
+clic("restaurerSauvegarde")
+s["arme"] = [budget.read_text(), nom(tous("restaurerSauvegarde")[0])]
+image("confirmer")
+clic("restaurerSauvegarde")
+attendre(lambda: libre() and sv.etat["annuler"])
+s["restaure"] = [budget.read_bytes() == avant, sv.avis, len(tous("sauvegardeApercu"))]
+image("restauree")
+if os.environ.get("SMOKY_CAPTURES"):
+    w.grabWindow().save(f"{os.environ['SMOKY_CAPTURES']}/sauvegarde-fenetre-{largeur}.png")
+clic("annulerRestauration"); clic("annulerRestauration")
+attendre(lambda: libre() and not sv.etat["annuler"])
+s["annule"] = [budget.read_text(), sv.avis]
+clic("sauvegardeExclus")
+image("exclus")
+s["exclus"] = [l for l in lisibles() if "trousseau" in l]
+s["non_chiffree"] = texte("sauvegardeNonChiffree")
+"""
+
+    def parcours(self, largeur):
+        self.cle("CLÉ <b>USB")
+        s = self.piloter(self.PARCOURS, largeur)
+        self.assertEqual(s["vide"], ["Aucune sauvegarde", 0])
+        self.assertEqual(s["cle"], ["CLÉ <b>USB", True, False, "Dossier de sauvegarde changé"])
+        self.assertEqual(s["en_cours"], ["faire", "Sauvegarde en cours…", False])
+        self.assertEqual(s["faite"], ["Aujourd'hui à ", "Sauvegarde faite et relue ", True])
+        self.assertEqual(s["liste"], 1)
+        self.assertTrue(any(l.startswith("•  Budget : 1 fichier remplacé") for l in s["apercu"]), s["apercu"])
+        self.assertEqual(s["arme"], ['{"operations": []}', "Toucher encore : remplacer les fichiers"])
+        self.assertEqual(s["restaure"], [True, "Restauré", 0])
+        self.assertEqual(s["annule"], ['{"operations": []}', "Restauration annulée : tout est comme avant"])
+        self.assertEqual(len(s["exclus"]), 1)
+        self.assertIn("n'est pas chiffrée", s["non_chiffree"])
+        self.assertEqual(s["defauts"], [])
+
+    def test_parcours_complet_400(self):
+        self.parcours(400)
+
+    def test_parcours_complet_460(self):
+        self.parcours(460)
+
+    def test_parcours_complet_770(self):
+        self.parcours(770)
+
+    def test_erreurs_en_francais_dans_la_carte(self):
+        """Clé retirée, appli ouverte, police classique : dit en toutes lettres, rien de coupé."""
+        self.cle()
+        self.cli("dossier", str(self.d / "medias/MA CLÉ"))
+        self.cli("faire")
+        (self.home / "Documents/SMOKY Notes/Physique/notebook.json").write_text('{"name": "Physique", "pages": []}')
+        self.appli_ouverte("/usr/bin/python3", "-m", "smoky_notes.main")
+        s = self.piloter(r"""
+attendre(libre)
+clic("ouvrirRestauration"); clic("sauvegardeDatee")
+attendre(lambda: libre() and "nom" in sv.apercu)
+s["ouverte"] = [[l for l in lisibles() if l.startswith("Ferme d")], len(tous("restaurerSauvegarde"))]
+image("appli-ouverte")
+Path(os.environ["SMOKY_MOUNTS"]).write_text("")
+clic("sauvegarderMaintenant")
+attendre(libre)
+s["retiree"] = [texte("sauvegardeProbleme"), texte("sauvegardeTitre")[:12]]
+image("cle-retiree")
+""", POLICE="Nunito")
+        self.assertEqual(s["ouverte"], [["Ferme d'abord : Notes"], 0])
+        self.assertIn("« MA CLÉ » n'est pas branché", s["retiree"][0])
+        self.assertEqual(s["retiree"][1], "Aujourd'hui ")          # la dernière sauvegarde reste connue sans la clé
+        self.assertEqual(s["defauts"], [])
+
+    def test_fenetre_jamais_figee(self):
+        """Une clé qui met 2 s à répondre : la fenêtre continue de vivre."""
+        executable(self.d / "lente", f'#!/bin/sh\nsleep 2\nexec "{self.commande}" "$@"\n')
+        s = self.piloter(r"""
+attendre(libre)
+trous, dernier = [], [time.monotonic()]
+t = QTimer()
+def battre():
+    n = time.monotonic(); trous.append(n - dernier[0]); dernier[0] = n
+t.timeout.connect(battre); t.start(10)
+debut = time.monotonic()
+clic("sauvegarderMaintenant")
+attendre(lambda: not sv.occupe)
+s["duree"], s["trou"] = time.monotonic() - debut, max(trous)
+""", SMOKY_SAUVEGARDE_CMD=str(self.d / "lente"))
+        self.assertGreater(s["duree"], 2)
+        self.assertLess(s["trou"], 0.8)
+
+    def test_clavier_et_lecteur_d_ecran(self):
+        self.cle()
+        self.cli("faire")
+        s = self.piloter(r"""
+attendre(libre)
+def tab():
+    QTest.keyClick(w, Qt.Key_Tab); QTest.qWait(15)
+    return nom(w.activeFocusItem())
+s["noms"] = []
+for _ in range(40):
+    n = tab()
+    if n in s["noms"]:
+        break
+    s["noms"].append(n)
+for _ in range(40):
+    if tab() == "Sauvegarde automatique chaque jour":
+        break
+QTest.keyClick(w, Qt.Key_Return)
+attendre(lambda: libre() and sv.etat["auto"])
+i = w.activeFocusItem()
+s["auto"] = [i is not None and i.objectName(), bool(QAccessible.queryAccessibleInterface(tous("sauvegardeAuto")[0]).state().checked)]
+""")
+        for n in ("Sauvegarder maintenant", "Sauvegarder sur : ce PC, dossier Documents", "Sauvegarder sur : MA CLÉ",
+                  "Sauvegarder dans un autre dossier", "Sauvegarde automatique chaque jour", "Restaurer une sauvegarde",
+                  "Voir ce qui n'est pas sauvegardé"):
+            self.assertIn(n, s["noms"])
+        self.assertEqual(s["auto"], ["sauvegardeAuto", True])      # Entrée l'a basculée, le focus est resté
+        self.assertIn("enable --now smoky-sauvegarde.timer", self.journal.read_text())
+
+    def test_autre_dossier(self):
+        """Le sélecteur de dossier (chargé au premier usage) s'ouvre, et son choix devient le dossier de sauvegarde."""
+        (self.home / "Disque externe").mkdir()
+        s = self.piloter(r"""
+from PySide6.QtCore import QMetaObject
+from PySide6.QtQuick import QQuickItem
+attendre(libre)
+charge = [i for i in capture._tous(tous("carteSauvegarde")[0]) if i.metaObject().indexOfProperty("sourceComponent") >= 0][0]
+s["avant"] = charge.property("item") is None
+clic("sauvegardeAutreDossier")
+d = charge.property("item")
+s["ouvert"] = bool(d.property("visible"))
+d.setProperty("selectedFolder", QUrl.fromLocalFile(os.environ["HOME"] + "/Disque externe"))
+QTest.qWait(200)
+QMetaObject.invokeMethod(d, "accept")
+attendre(lambda: libre() and not sv.etat["defaut"])
+s["dossier"] = [sv.etat["dossier"], tous("sauvegardeAutreDossier")[0].property("active")]
+""")
+        self.assertEqual(s, {"avant": True, "ouvert": True, "defauts": [],
+                             "dossier": ["~/Disque externe/SMOKY Sauvegardes", True]})
+
+    def test_lue_seulement_a_l_ecran_et_outil_absent(self):
+        """Rien n'est lancé tant que la carte est sous le bas de la fenêtre ; sans l'outil, elle le dit."""
+        executable(self.d / "commande", f'#!/bin/sh\necho appel >> "{self.d}/appels"\nexit 1\n')
+        (self.d / "run").mkdir()
+        (self.d / "run/state.json").write_text('{"mode": "SECTEUR", "on_ac": true, "battery": {"percent": 60}, "helper": {}}')
+        s = self.piloter(r"""
+QTest.qWait(700)
+s["avant"] = Path(sys.argv[5]).with_name("appels").exists()
+f = tous("carteSauvegarde")[0].parentItem()
+while f.metaObject().indexOfProperty("flickableDirection") < 0: f = f.parentItem()
+f.setProperty("contentY", f.property("contentHeight") - f.height())
+attendre(lambda: sv.erreur)
+s["apres"] = [Path(sys.argv[5]).with_name("appels").exists(), sv.erreur]
+""", HAUTEUR="600")
+        self.assertEqual((s["avant"], s["apres"]), (False, [True, "La sauvegarde s'est arrêtée sans répondre"]))
+        s = self.piloter("attendre(lambda: sv.erreur); s['e'] = [texte('sauvegardeTitre'), texte('sauvegardeProbleme')]\nimage('absent')",
+                         SMOKY_SAUVEGARDE_CMD=str(self.d / "nulle-part"))
+        self.assertEqual((s["e"], s["defauts"]), (["Indisponible", "Outil de sauvegarde introuvable"], []))
+
+    def test_dates(self):
+        r = subprocess.run([sys.executable, "-c", (
+            "import sys; sys.path.insert(0, sys.argv[1]); import sauvegarde as s; from datetime import datetime\n"
+            "n = datetime.fromisoformat('2026-12-22T09:00:00').astimezone()\n"
+            "f = lambda d: s.depuis(datetime.fromisoformat(d).astimezone().isoformat(), n)\n"
+            "print(f('2026-12-22T08:05:00'), f('2026-12-21T23:50:00'), f('2026-12-02T10:00:00'), s.depuis('?'), s.taille(3 << 20), sep='|')"),
+            str(HELPER)], capture_output=True, text=True)
+        self.assertEqual(r.stdout.strip(), "Aujourd'hui à 08:05|Hier à 23:50|Il y a 20 jours|Date inconnue|3,0 Mo", r.stderr)
+
+
+if __name__ == "__main__":
+    unittest.main()

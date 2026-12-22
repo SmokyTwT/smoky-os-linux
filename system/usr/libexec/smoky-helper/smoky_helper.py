@@ -21,6 +21,7 @@ from PySide6.QtQml import QQmlApplicationEngine
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import essais  # noqa: E402  (parcours « À essayer »)
+import sauvegarde  # noqa: E402  (carte « Sauvegarde »)
 
 RUN_DIR = Path(os.environ.get("SMOKY_RUN_DIR", "/run/smoky"))
 HERE = Path(__file__).resolve().parent
@@ -83,6 +84,8 @@ class Helper(QObject):
         self._animations = self._read_animations()
         self._nouveautes = lire_nouveautes(self._version)
         self._essais = essais.liste(self._version)
+        self._sauvegarde = sauvegarde.Sauvegarde(self)
+        self._sauvegarde.restauree.connect(self._apres_restauration)
         self._diag_busy = False
         self._diagDone.connect(self._diag_finished)
         self._timer = QTimer(self)
@@ -136,6 +139,18 @@ class Helper(QObject):
         return self._essais
 
     essais = Property("QVariantList", _get_essais, notify=essaisChanged)
+
+    # ---------------------------------------------------------------- sauvegarde des données (smoky-sauvegarde)
+    def _get_sauvegarde(self):
+        return self._sauvegarde
+
+    sauvegarde = Property(QObject, _get_sauvegarde, constant=True)
+
+    def _apres_restauration(self):
+        """Réponses « À essayer » et choix de l'écran : relus, ils ont pu revenir de la sauvegarde."""
+        self._essais = essais.liste(self._version)
+        self.essaisChanged.emit()
+        self.refreshDisplay()
 
     @Slot(str, str)
     def marquerEssai(self, ident, etat):

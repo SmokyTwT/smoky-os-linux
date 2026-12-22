@@ -1,0 +1,584 @@
+"""smoky-sauvegarde : ce qui entre dans l'archive (vraies données de chaque appli), et surtout ce qui arrive quand ça se
+passe mal : disque plein, clé retirée, coupure, archive abîmée ou piégée, appli ouverte, restauration interrompue.
+    python3 -m unittest discover -s tests/sauvegarde
+"""
+import errno, hashlib, json, os, random, re, shutil, signal, subprocess, sys, threading, unittest, warnings, zipfile
+from datetime import datetime, timedelta
+from pathlib import Path
+from unittest import mock
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from bac import LIBS, PDF, ROOT, SECRETS, SYSTEME, Bac, executable          # noqa: E402
+from smoky_sauvegarde import archive, restauration, sources                 # noqa: E402
+from smoky_sauvegarde.sources import Erreur                                 # noqa: E402
+
+DONNEES = ("Documents/SMOKY Notes", ".local/share/smoky-budget", ".local/share/smoky-planner", ".local/share/smoky-campus",
+           ".config")
+
+
+def decalee(secondes):
+    """Horloge de l'archive décalée : plusieurs sauvegardes à des heures différentes sans attendre."""
+    class Date(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return datetime.now(tz) + timedelta(seconds=secondes)
+    return mock.patch.object(archive, "datetime", Date)
+
+
+class Ecrire(Bac):
+    def setUp(self):
+        super().setUp()
+        self.remplir()
+
+    def archive(self, r):
+        return Path(r["dossier"]) / r["nom"]
+
+    def test_aller_retour_complet(self):
+        avant = self.photo()
+        r = archive.faire()
+        self.assertEqual((r["abimes"], r["laisses"]), ([], ["Campus : « sso.json » peut contenir un secret"]))
+        a = self.archive(r)
+        self.assertEqual(archive.verifier(a)["nom"], r["nom"])
+        for x in DONNEES:                                       # PC neuf : plus rien
+            shutil.rmtree(self.home / x)
+        res = restauration.restaurer(a)
+        self.assertEqual([x["appli"] for x in res["applis"]], ["notes", "budget", "planner", "campus", "reglages"])
+        self.assertEqual(res["sans_adresse"], ["Fac"])           # la clé n'était pas dans l'archive : à redonner
+        apres = self.photo()
+        # à l'octet près, sauf les fichiers dont un secret a été retiré et ceux qu'on ne prend pas
+        changes = {k for k in avant if apres.get(k) != avant[k]}
+        self.assertEqual(changes, {
+            ".local/share/smoky-planner/planner.json", ".local/share/smoky-planner/planner.json.bak",
+            ".local/share/smoky-campus/cache.json", ".local/share/smoky-campus/sso.json", ".config/smoky/nas.json",
+            ".config/smoky/police"})
+        self.assertEqual(set(apres) - set(avant), set())
+        # relu par les vraies applis
+        from smoky_budget.model import Budget
+        from smoky_campus import store
+        from smoky_nas import core as nas
+        from smoky_notes.model import Folders, Notebook, list_notebooks
+        from smoky_planner.model import Planner
+        nb = Notebook.open(self.cahier)
+        self.assertEqual((len(nb.pages), len(nb.pages[0].strokes), nb.pages[0].formulas[0].source, nb.pages[1].infinite),
+                         (4, 1, r"\int_0^1 x^2", True))
+        self.assertEqual((self.cahier / "source-1.pdf").read_bytes(), PDF)
+        self.assertEqual(len(list_notebooks()), 2)
+        self.assertEqual(Folders.load().get(Folders.load().folder_of(self.cahier))["nom"], "Semestre 1")
+        b = Budget.load()
+        self.assertEqual((len(b.operations), [x.name for x in b.accounts][1], len(b.transfers), b.goals[0].name),
+                         (2, "Livret A", 1, "Vélo"))
+        p = Planner()
+        self.assertEqual((p.sessions[0].notes, p.homework[0].title), ("https://zoom.us/j/123?pwd=lienducours", "DM 3"))
+        self.assertEqual({s.name: s.url.split("?")[-1] for s in p.sources}, {"Fac": "", "ADE": "resources=12,45&projectId=3"})
+        self.assertEqual(store.Cache().data["courses"][0]["files"][0]["url"],
+                         "https://moodle.fac.fr/pluginfile.php/9/TD1.pdf?forcedownload=1")
+        self.assertEqual(nas.load_config()["adresse"], "192.168.1.20")
+
+    def test_aucun_secret_dans_l_archive(self):
+        (self.cahier / "mots de passe.json").write_text('{"x": "JETONMOODLE"}')
+        a = self.archive(archive.faire())
+        with zipfile.ZipFile(a) as z:
+            noms = z.namelist()
+            tout = a.read_bytes() + b"".join(z.read(n) for n in noms)
+        for s in SECRETS:
+            self.assertNotIn(s.encode(), tout, s)
+        self.assertFalse((self.d / "secret-tool.log").exists())  # le trousseau n'est jamais interrogé
+        self.assertEqual([n for n in noms if re.search(r"sso|passe|police|\.tmp|\.lock|Campus/", n)], [])
+        self.assertIn(b"N'EST PAS CHIFFR", zipfile.ZipFile(a).read("LISEZ-MOI.txt"))
+
+    def test_adresses_a_cle(self):
+        for u in ("https://calendar.google.com/calendar/ical/moi%40gmail.com/private-0123456789abcdef/basic.ics",
+                  "https://outlook.office365.com/owa/calendar/6f1b2c3d-1111-2222-3333-444455556666@fac.fr/x/calendar.ics",
+                  "https://moi:secret@fac.fr/edt.ics", "https://fac.fr/edt.ics?token=x", "https://fac.fr/cal/a8f5f167f44f4964e6c998dee827110c.ics"):
+            self.assertTrue(sources.adresse_secrete(u), u)
+        for u in ("https://ade.fac.fr/jsp/custom/modules/plannings/anonymous_cal.jsp?data=8241fc3873200214&nbWeeks=4",
+                  "https://www.fac.fr/emploi-du-temps-licence-informatique-2026/groupe-3.ics", "webcal://fac.fr/l1.ics?groupe=2"):
+            self.assertFalse(sources.adresse_secrete(u), u)
+
+    def test_droits_et_nom(self):
+        r = archive.faire()
+        a = self.archive(r)
+        self.assertEqual((a.stat().st_mode & 0o777, a.parent.stat().st_mode & 0o777), (0o600, 0o700))
+        self.assertEqual(a.parent, self.home / "Documents/SMOKY Sauvegardes")
+        self.assertRegex(a.name, r"^SMOKY-\d{4}-\d\d-\d\d-\d{6}\.zip$")
+        self.assertEqual([f.name for f in a.parent.iterdir()], [a.name])
+
+    def test_disque_plein(self):
+        bonne = self.archive(archive.faire())
+        sommes = hashlib.sha256(bonne.read_bytes()).digest()
+        ecrits = 0
+        vrai = zipfile.ZipFile.writestr
+
+        def plein(z, *a, **k):                                   # plein en pleine écriture
+            nonlocal ecrits
+            ecrits += 1
+            if ecrits > 4:
+                raise OSError(errno.ENOSPC, "No space left on device")
+            return vrai(z, *a, **k)
+        with mock.patch.object(zipfile.ZipFile, "writestr", plein), self.assertRaisesRegex(Erreur, "plus assez de place"):
+            archive.faire()
+        with mock.patch.object(archive.os, "fsync", side_effect=OSError(errno.ENOSPC, "x")), \
+                self.assertRaisesRegex(Erreur, "plus assez de place"):
+            archive.faire()                                      # … ou seulement au moment de vider le cache
+        self.assertEqual([f.name for f in bonne.parent.iterdir()], [bonne.name])      # pas de reste, l'ancienne intacte
+        self.assertEqual(hashlib.sha256(bonne.read_bytes()).digest(), sommes)
+
+    def test_disque_vraiment_plein(self):
+        """Un vrai petit disque (tmpfs de 100 ko) : l'erreur vient du noyau."""
+        cle = self.cle()
+        script = (f'mount -t tmpfs -o size=100k petit "{cle}" && "{sys.executable}" -m smoky_sauvegarde.app dossier "{cle}" && '
+                  f'"{sys.executable}" -m smoky_sauvegarde.app faire; code=$?; ls -A "{cle}/SMOKY Sauvegardes"; exit $code')
+        essai = subprocess.run(["unshare", "-rm", "sh", "-c", f'mount -t tmpfs petit "{cle}"'], capture_output=True)
+        if essai.returncode:
+            self.skipTest("montage isolé interdit ici")
+        r = subprocess.run(["unshare", "-rm", "sh", "-c", script], capture_output=True, text=True, timeout=60,
+                           env={**os.environ, "PYTHONPATH": str(LIBS / "smoky-sauvegarde")})
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        self.assertIn("plus assez de place", r.stderr)
+        self.assertEqual(len(r.stdout.splitlines()), 1, r.stdout)        # seulement « Dossier de… » : aucun reste sur la clé
+
+    def test_cle_retiree_pendant_la_copie(self):
+        cle = self.cle()
+        archive.choisir(str(cle))
+        vrai = archive._remplir
+
+        def retirer(*a):
+            r = vrai(*a)
+            shutil.rmtree(cle)
+            self.montages()
+            return r
+        with mock.patch.object(archive, "_remplir", retirer), self.assertRaisesRegex(Erreur, "clé ou le disque a été retiré"):
+            archive.faire()
+        with self.assertRaisesRegex(Erreur, "« MA CLÉ » n'est pas branché"):
+            archive.faire()
+        cle.mkdir()                                              # dossier resté après un arrachage : toujours pas la clé
+        with self.assertRaisesRegex(Erreur, "n'est pas branché"):
+            archive.faire()
+        self.assertEqual(list(cle.iterdir()), [])                # jamais écrit sur le disque interne à la place
+        for n, texte in ((errno.EIO, "retiré"), (errno.EROFS, "lecture seule"), (errno.EFBIG, "FAT32"), (errno.EACCES, "droit")):
+            self.assertIn(texte, archive.en_clair(OSError(n, "x")))
+
+    def test_coupure_au_milieu(self):
+        """Courant coupé (SIGKILL) pendant l'écriture, puis juste avant le renommage : jamais une sauvegarde de plus."""
+        self.archive(archive.faire())
+        d = archive.dossier_defaut()
+        for ou in ("_entree", "verifier"):
+            code = (f"import os, signal\nfrom smoky_sauvegarde import archive\nvrai, n = archive.{ou}, [0]\n"
+                    f"def coupe(*a):\n n[0] += 1\n if n[0] == {5 if ou == '_entree' else 1}: os.kill(os.getpid(), signal.SIGKILL)\n"
+                    f" return vrai(*a)\narchive.{ou} = coupe\narchive.faire()\n")
+            r = subprocess.run([sys.executable, "-c", code], env={**os.environ, "PYTHONPATH": str(LIBS / "smoky-sauvegarde")})
+            self.assertEqual(r.returncode, -signal.SIGKILL)
+            self.assertEqual(len(list(d.glob(".SMOKY-*.tmp"))), 1)
+            self.assertEqual(len(archive.liste(d)), 1)
+        (d / ".SMOKY-autrecompte0-ab.tmp").write_text("pas à nous")
+        with decalee(5):
+            archive.faire()
+        self.assertEqual([f.name for f in d.glob(".*")], [".SMOKY-autrecompte0-ab.tmp"])    # nos restes balayés, pas ceux d'un autre
+        self.assertEqual(len(archive.liste(d)), 2)
+
+    def test_copie_relue_mauvaise_jetee(self):
+        """La clé rend autre chose que ce qu'on lui a donné : vu à la relecture, rien n'est gardé."""
+        vrai = archive.verifier
+
+        def abime(p):
+            b = bytearray(p.read_bytes())
+            b[len(b) // 3] ^= 0xFF
+            p.write_bytes(b)
+            return vrai(p)
+        with mock.patch.object(archive, "verifier", abime), self.assertRaisesRegex(Erreur, "elle a été jetée"):
+            archive.faire()
+        self.assertEqual(list(archive.dossier_defaut().iterdir()), [])
+
+    def test_appli_qui_enregistre_pendant_la_copie(self):
+        """Notes enregistre sans arrêt (renommages successifs) : l'archive contient toujours un cahier entier."""
+        from smoky_notes.model import Notebook
+        nb, fin = Notebook.open(self.cahier), threading.Event()
+
+        def ecrire():
+            while not fin.wait(0.15):
+                nb.add_page()
+                nb.save(only_dirty=False)
+        t = threading.Thread(target=ecrire)
+        t.start()
+        try:
+            a = self.archive(archive.faire())
+        finally:
+            fin.set()
+            t.join()
+        with zipfile.ZipFile(a) as z:
+            base = f"notes/{self.cahier.name}/"
+            pages = json.loads(z.read(base + "notebook.json"))["pages"]
+            self.assertEqual([p["id"] for p in pages if base + f"page-{p['id']}.json" not in z.namelist()], [])
+
+    def test_garde_les_dernieres_et_rien_d_autre(self):
+        archive.reglages()
+        c = {**archive.lire_json(archive.chemin_reglages()), "garder": 3}
+        archive.ecrire_json(archive.chemin_reglages(), c)
+        premiere = self.archive(archive.faire())
+        d = premiere.parent
+        # dans le même dossier : l'archive d'un autre PC, une copie abîmée, un fichier au nom ressemblant
+        autre = d / "SMOKY-2020-01-01-000000.zip"
+        with mock.patch.object(archive, "reglages", lambda: {**c, "identifiant": "0" * 12, "dossier": "", "montage": "", "auto": False}):
+            self.archive(archive.faire()).rename(autre)
+        (d / "SMOKY-2020-01-02-000000.zip").write_bytes(b"PK abime")
+        (d / "SMOKY-notes.zip").write_text("à moi")
+        etrangers = {autre.name, "SMOKY-2020-01-02-000000.zip", "SMOKY-notes.zip"}
+        noms = [premiere.name]
+        for i in range(1, 6):
+            with decalee(10 * i):
+                noms.append(archive.faire()["nom"])
+        self.assertEqual({f.name for f in d.iterdir()} - etrangers, set(noms[-3:]))
+        # horloge revenue en arrière : la nouvelle, seule vérifiée à l'instant, n'est pas celle qu'on efface
+        with decalee(-86400 * 40):
+            vieille = archive.faire()["nom"]
+        self.assertTrue((d / vieille).exists())
+        self.assertTrue(etrangers <= {f.name for f in d.iterdir()})
+        # un fichier déjà abîmé avant la copie : aucune ancienne n'est poussée dehors
+        (self.home / ".local/share/smoky-budget/budget.json").write_text('{"operations": [')
+        n = len(list(d.iterdir()))
+        with decalee(100):
+            r = archive.faire()
+        self.assertEqual((r["abimes"], r["effacees"], len(list(d.iterdir()))), (["Budget : budget.json"], [], n + 1))
+
+    def test_dossier_choisi(self):
+        cle = self.cle()
+        c = archive.choisir(str(cle))
+        self.assertEqual((c["dossier"], c["montage"]), (str(cle / "SMOKY Sauvegardes"), str(cle)))
+        self.assertEqual(archive.cles(), [{"nom": "MA CLÉ", "chemin": str(cle)}])
+        self.assertEqual(os.readlink(archive.lien_dossier()), c["dossier"])
+        self.assertEqual(Path(archive.faire()["dossier"]), cle / "SMOKY Sauvegardes")
+        self.assertEqual(archive.choisir(c["dossier"])["dossier"], c["dossier"])          # pas de dossier dans le dossier
+        for mauvais in ("relatif", str(self.d / "absent"), str(self.home / "Documents/SMOKY Notes"), str(self.cahier)):
+            with self.assertRaises(Erreur):
+                archive.choisir(mauvais)
+        self.assertEqual(archive.reglages()["dossier"], c["dossier"])
+        self.assertEqual(archive.choisir("")["dossier"], "")
+
+    def test_lien_dans_un_cahier_jamais_suivi(self):
+        (self.d / "ailleurs.json").write_text('{"prive": 1}')
+        (self.cahier / "page-lien.json").symlink_to(self.d / "ailleurs.json")
+        r = archive.faire()
+        self.assertIn(f"Notes : « {self.cahier.name}/page-lien.json » est un lien", r["laisses"])
+        self.assertNotIn(b"prive", b"".join(zipfile.ZipFile(self.archive(r)).read(n) for n in zipfile.ZipFile(self.archive(r)).namelist()))
+
+
+class Restaurer(Bac):
+    def setUp(self):
+        super().setUp()
+        self.remplir()
+        r = archive.faire()
+        self.a = Path(r["dossier"]) / r["nom"]
+
+    def modifier(self):
+        from smoky_budget.model import Budget
+        from smoky_notes.model import Notebook
+        nb = Notebook.open(self.cahier)
+        nb.pages[0].strokes.clear()
+        nb.pages[0].dirty = True
+        self.nouvelle = nb.add_page().id
+        nb.save()
+        Notebook.create("Chimie")
+        b = Budget.load()
+        b.add("depense", 999, "Courses", "Après", "2026-12-14")
+        b.save()
+
+    def test_montrer_remplacer_annuler(self):
+        self.modifier()
+        avant = self.photo()
+        p = restauration.apercu(self.a)
+        self.assertEqual(self.photo(), avant)                    # montrer n'écrit rien
+        r = {x["appli"]: x for x in p["applis"]}
+        self.assertEqual((r["notes"]["cahiers"], r["notes"]["retires"] > 0, r["budget"]["remplaces"] > 0),
+                         (["Maths L1 : é & œ"], True, True))
+        self.assertEqual([r[k]["remplaces"] + r[k]["ajoutes"] + r[k]["retires"] for k in ("planner", "campus", "reglages")],
+                         [0, 0, 0])                              # secrets absents de l'archive : pas une différence
+        restauration.restaurer(self.a)
+        self.assertFalse((self.cahier / f"page-{self.nouvelle}.json").exists())
+        self.assertTrue((self.home / "Documents/SMOKY Notes/Chimie/notebook.json").exists())     # créé depuis : gardé
+        from smoky_planner.model import Planner
+        self.assertIn("CLEPERSO", Planner().sources[0].url)      # l'adresse à clé du PC est gardée
+        self.assertEqual(restauration.annulable()["archive"], self.a.name)
+        restauration.annuler()
+        self.assertEqual(self.photo(), avant)
+        self.assertIsNone(restauration.annulable())
+        self.assertEqual(restauration.restaurer(self.a, ["budget"])["applis"][0]["appli"], "budget")
+        self.assertEqual({k for k, v in self.photo().items() if avant.get(k) != v} - {
+            f".local/share/smoky-budget/{n}.json" for n in ("budget", "comptes", "epargne")} - {
+            f".local/share/smoky-budget/{n}.json.bak" for n in ("budget", "comptes", "epargne")}, set())
+        self.assertIn(b"MOTDEPASSENAS", self.photo()[".config/smoky/nas.json"])        # et le fichier du PC n'est pas appauvri
+
+    def test_annuler_ne_perd_pas_ce_qui_a_ete_ecrit_depuis(self):
+        self.modifier()
+        restauration.restaurer(self.a)
+        f = self.home / ".local/share/smoky-budget/budget.json"
+        f.write_text('{"ecrit": "depuis"}')
+        restauration.annuler()
+        self.assertNotIn("depuis", f.read_text())
+        restauration.annuler()                                   # annuler l'annulation : tout revient
+        self.assertEqual(f.read_text(), '{"ecrit": "depuis"}')
+
+    def test_refuse_si_l_appli_est_ouverte(self):
+        self.modifier()
+        avant = self.photo()
+        self.appli_ouverte("/usr/bin/python3", "-m", "smoky_planner.reminders", pid=1)       # relit le fichier : ne gêne pas
+        self.appli_ouverte("/usr/bin/python3", "-m", "smoky_campus.app", "smokycampus://token=x", pid=2)
+        self.appli_ouverte("/usr/bin/python3", "-m", "smoky_nas.app", "sync", pid=3)
+        self.appli_ouverte("/usr/bin/python3", "-m", "smoky_notes.main", pid=4)
+        self.assertEqual(restauration.apercu(self.a)["ouvertes"], ["Notes", "la synchro du NAS"])
+        with self.assertRaisesRegex(Erreur, "ferme d'abord Notes et la synchro du NAS"):
+            restauration.restaurer(self.a)
+        with self.assertRaisesRegex(Erreur, "ferme d'abord la synchro du NAS"):
+            restauration.restaurer(self.a, ["budget"])
+        self.assertEqual(self.photo(), avant)
+        self.assertEqual(list(restauration.dossier_avant().iterdir()), [])
+        self.assertEqual(sources.applis_ouvertes([("campus", "cache.json"), ("reglages", "smoky/nas.json")]), ["Campus", "NAS"])
+
+    def test_vrai_processus_vu(self):
+        """Reconnu dans le vrai /proc, tel que le lance /usr/bin/smoky-notes."""
+        (self.d / "smoky_notes").mkdir()
+        (self.d / "smoky_notes/main.py").write_text("print('pret', flush=True)\nimport time; time.sleep(60)\n")
+        p = subprocess.Popen([sys.executable, "-m", "smoky_notes.main"], cwd=self.d, stdout=subprocess.PIPE)
+        self.addCleanup(lambda: (p.kill(), p.wait(), p.stdout.close()))
+        p.stdout.readline()
+        with mock.patch.dict(os.environ, SMOKY_PROC="/proc"):
+            self.assertIn("Notes", sources.applis_ouvertes([("notes", "a/notebook.json")]))
+
+    def test_erreur_en_plein_remplacement(self):
+        """Le disque se remplit au 3e fichier remplacé : tout est remis, à l'octet près."""
+        self.modifier()
+        avant = self.photo()
+        vrai, n = restauration._poser, [0]
+
+        def plein(source, dest, mtime):
+            if "smoky-sauvegarde" not in str(dest):              # pas les copies mises de côté : les vrais fichiers
+                n[0] += 1
+                if n[0] == 3:
+                    raise OSError(errno.ENOSPC, "x")
+            return vrai(source, dest, mtime)
+        with mock.patch.object(restauration, "_poser", plein), self.assertRaisesRegex(Erreur, "tout a été remis comme avant"):
+            restauration.restaurer(self.a)
+        self.assertEqual(self.photo(), avant)
+        self.assertIsNone(restauration.interrompue())
+
+    def test_coupure_en_pleine_restauration(self):
+        """Courant coupé au 3e remplacement : la sauvegarde s'arrête (elle copierait un mélange), « annuler » remet tout."""
+        self.modifier()
+        avant = self.photo()
+        code = ("import os, signal\nfrom pathlib import Path\nfrom smoky_sauvegarde import restauration as r\nvrai, n = r._poser, [0]\n"
+                "def coupe(s, d, m):\n if 'smoky-sauvegarde' not in str(d):\n  n[0] += 1\n"
+                "  if n[0] == 3: os.kill(os.getpid(), signal.SIGKILL)\n return vrai(s, d, m)\nr._poser = coupe\n"
+                f"r.restaurer(Path({str(self.a)!r}))\n")
+        r = subprocess.run([sys.executable, "-c", code], env={**os.environ, "PYTHONPATH": str(LIBS / "smoky-sauvegarde")})
+        self.assertEqual(r.returncode, -signal.SIGKILL)
+        self.assertNotEqual(self.photo(), avant)
+        self.assertTrue(restauration.annulable()["interrompue"])
+        for f in (archive.faire, lambda: restauration.restaurer(self.a)):
+            with self.assertRaisesRegex(Erreur, "restauration a été interrompue"):
+                f()
+        restauration.annuler()
+        self.assertEqual(self.photo(), avant)
+        self.assertIsNone(restauration.interrompue())
+
+    def test_archive_abimee(self):
+        """Tronquée ou modifiée n'importe où : refusée, ou (octet sans effet) contenu exactement identique."""
+        self.modifier()
+        avant, bon = self.photo(), self.a.read_bytes()
+        m = archive.verifier(self.a)
+        alea, refus = random.Random(7), 0
+        essais = [bon[:n] for n in (0, 10, len(bon) // 2, len(bon) - 1)]
+        for _ in range(150):
+            b = bytearray(bon)
+            b[alea.randrange(len(b))] ^= 1 << alea.randrange(8)
+            essais.append(bytes(b))
+        for b in essais:
+            self.a.write_bytes(b)
+            try:
+                self.assertEqual(archive.verifier(self.a), m)
+            except Erreur:
+                refus += 1
+        self.assertGreater(refus, 130)
+        self.a.write_bytes(bon[:len(bon) // 3] + bytes(400) + bon[len(bon) // 3 + 400:])
+        (self.cahier / "source-1.pdf").unlink()                  # le trou est dans le PDF : il faut maintenant le relire
+        avant = self.photo()
+        with self.assertRaisesRegex(Erreur, "source-1.pdf"):
+            restauration.restaurer(self.a)
+        self.assertEqual(self.photo(), avant)
+        self.assertEqual(list(restauration.dossier_avant().iterdir()), [])
+        self.assertIn("INUTILISABLE", (self.a.write_bytes(bon[:-30]), self.cli("liste"))[1])
+
+    def pieger(self, fichiers, comment=None, extra=(), attr=0o100600, taille=None):
+        """Archive bien formée (sommaire juste), au contenu hostile."""
+        p = self.d / "piege.zip"
+        p.unlink(missing_ok=True)
+        m = {"format": 1, "createur": "smoky-sauvegarde", "identifiant": "a" * 12, "nom": p.name, "quand": "2026-12-22T10:00:00+01:00",
+             "laisses": [], "abimes": [], "adresses_retirees": [], "fichiers": [
+                 {"appli": a, "rel": r, "taille": len(c) if taille is None else taille, "mtime": 1, "sha256": hashlib.sha256(c).hexdigest()}
+                 for a, r, c in fichiers]}
+        brut = json.dumps(m).encode()
+        with zipfile.ZipFile(p, "w") as z:
+            for n, c in [(f"{a}/{r}", c) for a, r, c in fichiers] + list(extra) + [("LISEZ-MOI.txt", b"")]:
+                i = zipfile.ZipInfo(n)
+                i.external_attr = attr << 16
+                z.writestr(i, c)
+            z.writestr("manifeste.json", brut)
+            z.comment = comment if comment is not None else hashlib.sha256(brut).hexdigest().encode()
+        return p
+
+    def test_archive_piegee(self):
+        x = b'{"name": "x"}'
+        self.assertEqual(restauration.apercu(self.pieger([("notes", "Bien/notebook.json", x)]))["change"], 1)     # témoin
+        avant = self.photo()
+        pieges = {f"{a}/{r}": ([(a, r, x)], {}) for a, r in (
+            ("notes", "../../.bashrc.json"), ("notes", "a/../../x.json"), ("notes", "/etc/x.json"), ("notes", "a/b/c.json"),
+            ("notes", "..\\x.json"), ("notes", "a/.cache.json"), ("notes", "a/x.desktop"), ("notes", "a//x.json"), ("notes", "a\x07/x.json"),
+            ("budget", "../autostart/x.json"), ("campus", "sso.json"), ("reglages", "autostart/x.desktop"), ("reglages", "smoky/police"),
+            ("reglages", "smoky/../kdeglobals"), ("systeme", "x.json"), ("../notes", "x.json"))}
+        pieges["lien"] = ([("notes", "a/page-1.json", b"/etc/passwd")], {"attr": 0o120777})
+        pieges["en trop"] = ([("notes", "a/x.json", x)], {"extra": [("notes/a/cache.json", x)]})
+        pieges["en trop, dehors"] = ([("notes", "a/x.json", x)], {"extra": [("../../x", x)]})
+        pieges["doublon"] = ([("notes", "a/x.json", x)] * 2, {})
+        pieges["sommaire modifié"] = ([("notes", "a/x.json", x)], {"comment": b"0" * 64})
+        pieges["taille menteuse"] = ([("notes", "a/x.json", x)], {"taille": 5})
+        for nom, (fichiers, k) in pieges.items():
+            with self.subTest(nom):
+                with warnings.catch_warnings():
+                    warnings.simplefilter("ignore")              # zipfile signale le doublon
+                    p = self.pieger(fichiers, **k)
+                for f in (archive.verifier, restauration.apercu, restauration.restaurer):
+                    with self.assertRaises(Erreur):
+                        f(p)
+        lien = self.d / "SMOKY-lien.zip"
+        lien.symlink_to(self.a)
+        with self.assertRaises(Erreur):
+            archive.verifier(lien)
+        self.assertEqual(self.photo(), avant)
+        self.assertEqual(sorted(p.name for p in self.d.iterdir() if p.name in ("x", "x.json", "autostart")), [])
+
+    def test_lien_sur_le_chemin_de_la_restauration(self):
+        """Le cahier est devenu un lien vers un autre dossier : on n'écrit pas au bout."""
+        ailleurs = self.d / "ailleurs"
+        ailleurs.mkdir()
+        shutil.rmtree(self.cahier)
+        self.cahier.symlink_to(ailleurs)
+        with self.assertRaisesRegex(Erreur, "est un lien"):
+            restauration.restaurer(self.a)
+        self.assertEqual(list(ailleurs.iterdir()), [])
+
+    def test_planner_verrouille(self):
+        """Les rappels importent l'emploi du temps : on attend leur verrou, puis on renonce sans rien changer."""
+        import fcntl
+        f = self.home / ".local/share/smoky-planner/planner.json"
+        f.write_text('{"sessions": []}')
+        with open(f.with_suffix(".lock"), "w") as v:
+            fcntl.flock(v, fcntl.LOCK_EX)
+            vrai = archive.verrou_planner
+            with mock.patch.object(archive, "verrou_planner", lambda: vrai(0.3)), \
+                    self.assertRaisesRegex(Erreur, "réessaie dans une minute"):
+                restauration.restaurer(self.a, ["planner"])
+        self.assertEqual(f.read_text(), '{"sessions": []}')
+
+    def test_commande(self):
+        self.modifier()
+        self.assertIn(self.a.name, self.cli("liste"))
+        self.assertIn("toutes les sommes sont justes", self.cli("verifier", self.a.name))
+        avant = self.photo()
+        t = self.cli("restaurer", self.a.name)
+        self.assertIn("Budget : ", t)
+        self.assertIn("Pour restaurer : ajoute --oui", t)
+        self.assertEqual(self.photo(), avant)
+        self.assertIn("Restauré", self.cli("restaurer", str(self.a), "--oui", "--appli", "budget"))
+        self.assertIn("remis comme avant", self.cli("annuler"))
+        self.assertEqual(self.photo(), avant)
+        self.assertIn("n'existe pas", self.cli("verifier", "SMOKY-2000-01-01-000000.zip", code=1))
+        self.assertIn("appli inconnue", self.cli("restaurer", self.a.name, "--appli", "jeux", code=1))
+        self.assertIn("n'est PAS chiffrée", self.cli("--aide"))
+        r = json.loads(self.cli("etat", "--json"))
+        self.assertEqual((r["derniere"]["nom"], r["auto"], r["annulable"]), (self.a.name, False, None))
+
+
+class Automatique(Bac):
+    def setUp(self):
+        super().setUp()
+        self.remplir()
+        self.unites = SYSTEME / "usr/lib/systemd/user"
+
+    def test_desactive_par_defaut(self):
+        self.assertIn("désactivée", archive.faire(auto=True)["saute"])
+        self.assertFalse(archive.dossier_defaut().exists())
+        if (ROOT / "build/build.sh").is_file():
+            for l in (ROOT / "build/build.sh").read_text().splitlines():
+                self.assertFalse("enable" in l and "smoky-sauvegarde" in l, l)
+
+    def test_ne_fait_rien_pour_rien(self):
+        archive.regler_auto(True)
+        self.assertEqual(self.journal.read_text(), "--user enable --now smoky-sauvegarde.timer\n")
+        self.batterie(39, False)
+        self.assertIn("batterie sous 40 %", archive.faire(auto=True)["saute"])
+        self.batterie(39, True)                                  # branché : oui, et la batterie du stylet (3 %) ne compte pas
+        self.assertIn("nom", archive.faire(auto=True))
+        self.batterie(80, False)
+        self.assertIn("rien n'a changé", archive.faire(auto=True)["saute"])
+        self.assertEqual(len(archive.liste(archive.dossier_defaut())), 1)
+        (self.home / ".config/smoky/hz-auto").write_text("oui\n")
+        self.assertIn("nom", archive.faire(auto=True))
+        for f in archive.dossier_defaut().iterdir():
+            f.unlink()                                           # sauvegardes effacées : on en refait une même sans changement
+        self.assertIn("nom", archive.faire(auto=True))
+        archive.choisir(str(self.cle()))
+        self.montages()
+        self.assertIn("n'est pas branché", archive.faire(auto=True)["saute"])
+        archive.regler_auto(False)
+        self.assertIn("désactivée", archive.faire(auto=True)["saute"])
+        self.assertIn("disable --now", self.journal.read_text())
+
+    def test_echec_note_et_dit(self):
+        archive.regler_auto(True)
+        d = archive.dossier_defaut()
+        d.rmdir()
+        d.write_text("un fichier à la place du dossier")
+        self.cli("faire", "--auto", code=1)
+        e = json.loads(self.cli("etat", "--json"))
+        self.assertTrue(e["echec"]["message"])
+        self.assertIn("Sauvegarde automatique échouée", (self.d / "notify-send.log").read_text())
+        d.unlink()
+        self.cli("faire")
+        self.assertIsNone(json.loads(self.cli("etat", "--json"))["echec"])
+
+    def test_minuteur_refuse(self):
+        with mock.patch.dict(os.environ, FAUX_CODE="1"), self.assertRaisesRegex(Erreur, "n'a pas pu être activé"):
+            archive.regler_auto(True)
+        self.assertFalse(archive.reglages()["auto"])
+
+    def test_unites_systemd(self):
+        s, t = ((self.unites / f"smoky-sauvegarde.{x}").read_text() for x in ("service", "timer"))
+        self.assertIn("\nConditionPathIsDirectory=%E/smoky/sauvegarde-dossier\n", s)
+        self.assertIn("\nExecStart=/usr/bin/smoky-sauvegarde faire --auto\n", s)
+        self.assertIn("\nPersistent=true\n", t)
+        self.assertNotRegex(t, r"(?m)^WakeSystem")               # ne réveille jamais le PC
+        self.assertRegex(t, r"(?m)^OnCalendar=\*-\*-\* \d\d:\d\d$")
+        lien = archive.lien_dossier()
+        self.assertEqual(lien.relative_to(sources.config()).as_posix(), "smoky/sauvegarde-dossier")
+        if not shutil.which("systemd-analyze"):
+            self.skipTest("systemd-analyze absent")
+        # la condition suit le lien : vraie avec la clé, fausse sans (systemd ne lance alors même pas Python)
+        condition = lambda: subprocess.run(["systemd-analyze", "condition", f"ConditionPathIsDirectory={lien}"],
+                                           capture_output=True).returncode == 0
+        self.assertFalse(condition())
+        cle = self.cle("CLE")
+        archive.choisir(str(cle))
+        self.assertTrue(condition())
+        shutil.rmtree(cle)
+        self.assertFalse(condition())
+        os.makedirs(self.d / "run", exist_ok=True)
+        r = subprocess.run(["systemd-analyze", "verify", "--user", str(self.unites / "smoky-sauvegarde.timer")], capture_output=True,
+                           text=True, env={**os.environ, "XDG_RUNTIME_DIR": str(self.d / "run")})
+        self.assertEqual([l for l in r.stderr.splitlines() if "smoky-sauvegarde." in l and "is not executable" not in l], [])
+
+    def test_lanceur(self):
+        f = SYSTEME / "usr/bin/smoky-sauvegarde"
+        self.assertIn("-m smoky_sauvegarde.app", f.read_text())
+        self.assertEqual(subprocess.run(["sh", "-n", str(f)]).returncode, 0)
+
+
+if __name__ == "__main__":
+    unittest.main()
