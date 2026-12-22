@@ -218,11 +218,49 @@ def disque() -> dict:
     return {"total": 0, "utilise": 0, "pourcent": 0}
 
 
-def mode() -> str:
+# Avis de smokyd (clé « hint » de state.json, smokyd/src/lib.rs) → titre court ; le détail est « hint_message ».
+AVIS = {
+    "beast_released": "BEAST arrêté sur batterie",
+    "xg_detected": "XG Mobile détecté",
+    "xg_enabled_but_absent": "XG Mobile absent",
+}
+AVIS_ALERTE = {"xg_enabled_but_absent"}          # à corriger (braise) ; les autres informent (glacier)
+
+
+def smokyd() -> dict:
+    """Ce que smokyd publie dans /run/smoky/state.json (fichier déjà écrit par lui : aucune mesure en plus).
+    Clés absentes, null ou mal formées → None ; fichier absent ou illisible → present False."""
     try:
-        return str(json.loads(_lire(_p("/run/smoky/state.json"), "{}")).get("mode", "")).upper()
-    except (ValueError, AttributeError):
-        return ""
+        etat = json.loads(_lire(_p("/run/smoky/state.json"), "") or "null")
+    except ValueError:
+        etat = None
+    if not isinstance(etat, dict):
+        etat = {}
+
+    def nombre(v):
+        return float(v) if isinstance(v, (int, float)) and not isinstance(v, bool) and v >= 0 else None
+
+    bat = etat.get("battery") if isinstance(etat.get("battery"), dict) else {}
+    minutes = nombre(bat.get("minutes_left"))
+    pl1 = nombre(etat.get("cpu_pl1_w"))
+    avis = etat.get("hint") if isinstance(etat.get("hint"), str) and etat.get("hint") != "none" else ""
+    message = etat.get("hint_message") if isinstance(etat.get("hint_message"), str) else ""
+    return {
+        "present": bool(etat),
+        "mode": str(etat.get("mode") or "").upper(),
+        "choisi": etat["forced"] if isinstance(etat.get("forced"), bool) else None,   # profil choisi dans Helper
+        "cpu_watts": nombre(etat.get("cpu_watts")),                                  # RAPL, lu par smokyd
+        "cpu_pl1_w": round(pl1) if pl1 is not None else None,                        # limite longue en vigueur
+        "minutes_left": round(minutes) if minutes is not None else None,
+        "avis": avis,
+        "avis_titre": AVIS.get(avis, "Avis de smokyd") if (avis or message) else "",
+        "avis_message": message,
+        "avis_alerte": avis in AVIS_ALERTE,
+    }
+
+
+def mode() -> str:
+    return smokyd()["mode"]
 
 
 # ------------------------------------------------------------------ processus
@@ -296,6 +334,7 @@ class Moniteur:
         self._proc_avant, self._t_avant = procs, maintenant
 
         mem = memoire()
+        sd = smokyd()
         bat = batterie()
         sur_secteur = secteur()
         if bat and bat["watts"] is not None:
@@ -303,7 +342,9 @@ class Moniteur:
         watts = round(sum(self._watts) / len(self._watts), 1) if self._watts else None
         if bat is not None:
             bat["watts"] = watts
-            if watts and watts > 0.5 and bat["etat"] == "Discharging" and bat["energie"]:
+            if bat["etat"] == "Discharging" and sd["minutes_left"] is not None:
+                bat["reste"] = _duree(sd["minutes_left"] * 60)   # même chiffre que la barre et le widget Énergie
+            elif watts and watts > 0.5 and bat["etat"] == "Discharging" and bat["energie"]:
                 bat["reste"] = _duree(bat["energie"] / watts * 3600)
             elif watts and watts > 0.5 and bat["etat"] == "Charging" and bat["plein"]:
                 cible = bat["plein"] * (bat["limite"] or 100) / 100
@@ -320,7 +361,7 @@ class Moniteur:
             "cpu": {"total": total_cpu, "coeurs": coeurs[1:], "mhz": _cpu_freq_mhz()},
             "memoire": mem, "batterie": bat, "secteur": sur_secteur,
             "capteurs": cap, "chaleur": chaud, "cartes": cartes_graphiques(self._rtx, maintenant),
-            "disque": disque(), "mode": mode(), "processus": top[:8],
+            "disque": disque(), "mode": sd["mode"], "smokyd": sd, "processus": top[:8],
             "histo": {k: list(v) for k, v in self.histo.items()},
         }
 
@@ -346,6 +387,20 @@ def texte(r: dict) -> str:
         if b.get("reste"):
             l += f" · {b['reste']}"
         lignes.append(l)
+    sd = r.get("smokyd") or {}
+    if sd.get("present"):
+        l = "smokyd : " + (sd["mode"] or "mode inconnu")
+        if sd["choisi"] is not None:
+            l += " · " + ("choisi dans Helper" if sd["choisi"] else "automatique")
+        if sd["cpu_watts"] is not None:
+            l += f" · processeur {sd['cpu_watts']:.1f} W".replace(".", ",")
+        if sd["cpu_pl1_w"] is not None:
+            l += f" · PL1 {sd['cpu_pl1_w']} W"
+        lignes.append(l)
+        if sd["avis_titre"]:
+            lignes.append(f"Avis : {sd['avis_titre']}" + (f" ({sd['avis_message']})" if sd["avis_message"] else ""))
+    else:
+        lignes.append("smokyd : ne répond pas (/run/smoky/state.json absent)")
     for t in r["capteurs"]["temperatures"]:
         lignes.append(f"Température {t['nom']} : {t['degres']} °C")
     for f in r["capteurs"]["ventilateurs"]:

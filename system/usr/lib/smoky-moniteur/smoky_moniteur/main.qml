@@ -1,6 +1,6 @@
 // SMOKY Moniteur : ce que fait le Z13 en ce moment, style SMOKY.
 // Ligne du haut : 4 grands chiffres en chrome (processeur, mémoire, énergie, chaleur) avec leur courbe sur 2 min.
-// Dessous : cartes graphiques (la RTX endormie ou réveillée), capteurs, programmes les plus actifs.
+// Dessous : cartes graphiques (la RTX endormie ou réveillée), capteurs, pilotage de smokyd, programmes les plus actifs.
 import QtQuick
 import QtQuick.Controls.Basic
 import QtQuick.Layouts
@@ -22,6 +22,7 @@ ApplicationWindow {
 
     function go(n) { return n === undefined || n === null ? "" : (n / 1073741824).toFixed(1).replace(".", ",") + " Go" }
     function chiffre(v, dec) { return v === undefined || v === null ? "—" : Number(v).toFixed(dec || 0).replace(".", ",") }
+    function watts(v, dec) { return v === undefined || v === null ? "—" : chiffre(v, dec) + " W" }
     function couleurChaleur(t) { return t >= 90 ? Theme.ember : (t >= 75 ? Theme.amber : Theme.mint) }
 
     // ---------------------------------------------------------------- courbe sur 2 minutes
@@ -251,52 +252,126 @@ ApplicationWindow {
                 }
             }
 
-            // ======================================================== programmes
-            Glass {
+            // ======================================================== smokyd (v1.13)
+            // Ce que smokyd publie dans /run/smoky/state.json (déjà relu pour le mode : aucune mesure en plus).
+            // Colonne de droite : la liste des programmes rétrécit (elle coupe proprement), la colonne de gauche non.
+            ColumnLayout {
                 Layout.fillWidth: true
                 Layout.fillHeight: true
-                ColumnLayout {
-                    anchors.fill: parent; anchors.margins: Theme.space4
-                    spacing: Theme.space2
-                    // Titre sur sa ligne, en-têtes de colonnes en dessous (v0.97 : les trois titres en capitales se
-                    // chevauchaient sous 1180 px, « PROCESSEUR » ne tenait pas dans sa colonne de 110 px)
-                    Caption { text: "PROGRAMMES LES PLUS ACTIFS"; Layout.fillWidth: true; wrapMode: Text.WordWrap }
-                    RowLayout {
-                        Layout.fillWidth: true
-                        Item { Layout.fillWidth: true }
-                        Text { text: "Processeur"; color: Theme.dim; font.family: Theme.text; font.pixelSize: Theme.sizeSmall; Layout.preferredWidth: 110; horizontalAlignment: Text.AlignRight }
-                        Text { text: "Mémoire"; color: Theme.dim; font.family: Theme.text; font.pixelSize: Theme.sizeSmall; Layout.preferredWidth: 90; horizontalAlignment: Text.AlignRight }
-                    }
-                    ListView {
-                        id: liste
-                        objectName: "listeProcessus"
-                        Layout.fillWidth: true
-                        Layout.fillHeight: true
-                        clip: true
-                        interactive: false
-                        model: d.processus || []
-                        delegate: Item {
-                            width: liste.width
-                            height: 40
-                            Rectangle {
-                                anchors.left: parent.left; anchors.verticalCenter: parent.verticalCenter
-                                height: 30; radius: 10
-                                width: Math.max(0, parent.width - 200) * Math.min(1, modelData.cpu / 100)
-                                color: Theme.alpha(win.accent, 0.10)
-                                Behavior on width { NumberAnimation { duration: Theme.base } }
-                            }
+                spacing: Theme.space4
+
+                Glass {
+                    id: carteSd
+                    objectName: "carteSmokyd"
+                    Layout.fillWidth: true
+                    Layout.preferredHeight: sdCol.implicitHeight + 2 * Theme.space4
+                    readonly property var sd: d.smokyd || ({})
+                    ColumnLayout {
+                        id: sdCol
+                        anchors.fill: parent; anchors.margins: Theme.space4
+                        spacing: Theme.space2
+                        Caption { text: "PILOTAGE · SMOKYD"; Layout.fillWidth: true; wrapMode: Text.WordWrap }
+                        Repeater {
+                            model: [
+                                { nom: "Mode", valeur: !carteSd.sd.present ? "—"
+                                      : (carteSd.sd.mode || "—") + (carteSd.sd.choisi === true ? " · choisi dans Helper"
+                                      : carteSd.sd.choisi === false ? " · automatique" : "") },
+                                { nom: "Puissance du processeur", valeur: win.watts(carteSd.sd.cpu_watts, 1) },
+                                { nom: "Limite longue (PL1)", valeur: win.watts(carteSd.sd.cpu_pl1_w, 0) }
+                            ]
                             RowLayout {
-                                anchors.fill: parent; anchors.leftMargin: 10
-                                Text { objectName: "libelleLibre"; text: modelData.nom; color: Theme.ink; font.family: Theme.text; font.pixelSize: Theme.sizeBody; elide: Text.ElideRight; Layout.fillWidth: true }
-                                Text { text: chiffre(modelData.cpu, 1) + " %"; color: modelData.cpu >= 50 ? Theme.amber : Theme.dim; font.family: Theme.display; font.pixelSize: Theme.sizeBody; font.features: ({ "tnum": 1 }); Layout.preferredWidth: 110; horizontalAlignment: Text.AlignRight }
-                                Text { text: modelData.memoire >= 1073741824 ? go(modelData.memoire) : Math.round(modelData.memoire / 1048576) + " Mo"; color: Theme.dim; font.family: Theme.display; font.pixelSize: Theme.sizeBody; font.features: ({ "tnum": 1 }); Layout.preferredWidth: 90; horizontalAlignment: Text.AlignRight }
+                                objectName: "ligneSmokyd"
+                                Layout.fillWidth: true
+                                spacing: Theme.space3
+                                Text { text: modelData.nom; color: Theme.ink; font.family: Theme.text; font.pixelSize: Theme.sizeBody; wrapMode: Text.WordWrap; Layout.fillWidth: true }
+                                Text { text: modelData.valeur; color: Theme.dim; font.family: Theme.display; font.pixelSize: Theme.sizeBody; font.features: ({ "tnum": 1 }); horizontalAlignment: Text.AlignRight }
+                            }
+                        }
+                        Text {
+                            objectName: "smokydAbsent"
+                            visible: !(d.smokyd && d.smokyd.present)
+                            Layout.fillWidth: true; wrapMode: Text.WordWrap
+                            text: "smokyd ne répond pas : mode et puissance inconnus."
+                            color: Theme.faint; font.family: Theme.text; font.pixelSize: Theme.sizeSmall
+                        }
+                        // avis de smokyd (ex. v1.12 : BEAST arrêté sur batterie) : titre court, détail en dessous
+                        RowLayout {
+                            objectName: "avisSmokyd"
+                            visible: !!(d.smokyd && d.smokyd.avis_titre)
+                            Layout.fillWidth: true
+                            Layout.topMargin: Theme.space1
+                            spacing: Theme.space3
+                            Rectangle {
+                                Layout.preferredWidth: 3; Layout.fillHeight: true; radius: 1.5
+                                color: d.smokyd && d.smokyd.avis_alerte ? Theme.ember : Theme.glacier
+                            }
+                            ColumnLayout {
+                                Layout.fillWidth: true
+                                spacing: 2
+                                Text {
+                                    Layout.fillWidth: true; wrapMode: Text.WordWrap
+                                    text: d.smokyd ? d.smokyd.avis_titre || "" : ""
+                                    color: d.smokyd && d.smokyd.avis_alerte ? Theme.ember : Theme.glacier
+                                    font.family: Theme.text; font.pixelSize: Theme.sizeBody; font.weight: Font.DemiBold
+                                }
+                                Text {
+                                    Layout.fillWidth: true; wrapMode: Text.WordWrap
+                                    visible: text !== ""
+                                    text: d.smokyd ? d.smokyd.avis_message || "" : ""
+                                    color: Theme.dim; font.family: Theme.text; font.pixelSize: Theme.sizeSmall
+                                }
                             }
                         }
                     }
-                    Text {
-                        Layout.fillWidth: true
-                        text: "Mesuré chaque seconde, en pause quand la fenêtre est cachée · watts moyennés sur 10 s"; wrapMode: Text.WordWrap
-                        color: Theme.faint; font.family: Theme.text; font.pixelSize: Theme.sizeSmall
+                }
+
+                // ======================================================== programmes
+                Glass {
+                    Layout.fillWidth: true
+                    Layout.fillHeight: true
+                    ColumnLayout {
+                        anchors.fill: parent; anchors.margins: Theme.space4
+                        spacing: Theme.space2
+                        // Titre sur sa ligne, en-têtes de colonnes en dessous (v0.97 : les trois titres en capitales se
+                        // chevauchaient sous 1180 px, « PROCESSEUR » ne tenait pas dans sa colonne de 110 px)
+                        Caption { text: "PROGRAMMES LES PLUS ACTIFS"; Layout.fillWidth: true; wrapMode: Text.WordWrap }
+                        RowLayout {
+                            Layout.fillWidth: true
+                            Item { Layout.fillWidth: true }
+                            Text { text: "Processeur"; color: Theme.dim; font.family: Theme.text; font.pixelSize: Theme.sizeSmall; Layout.preferredWidth: 110; horizontalAlignment: Text.AlignRight }
+                            Text { text: "Mémoire"; color: Theme.dim; font.family: Theme.text; font.pixelSize: Theme.sizeSmall; Layout.preferredWidth: 90; horizontalAlignment: Text.AlignRight }
+                        }
+                        ListView {
+                            id: liste
+                            objectName: "listeProcessus"
+                            Layout.fillWidth: true
+                            Layout.fillHeight: true
+                            clip: true
+                            interactive: false
+                            model: d.processus || []
+                            delegate: Item {
+                                width: liste.width
+                                height: 40
+                                Rectangle {
+                                    anchors.left: parent.left; anchors.verticalCenter: parent.verticalCenter
+                                    height: 30; radius: 10
+                                    width: Math.max(0, parent.width - 200) * Math.min(1, modelData.cpu / 100)
+                                    color: Theme.alpha(win.accent, 0.10)
+                                    Behavior on width { NumberAnimation { duration: Theme.base } }
+                                }
+                                RowLayout {
+                                    anchors.fill: parent; anchors.leftMargin: 10
+                                    Text { objectName: "libelleLibre"; text: modelData.nom; color: Theme.ink; font.family: Theme.text; font.pixelSize: Theme.sizeBody; elide: Text.ElideRight; Layout.fillWidth: true }
+                                    Text { text: chiffre(modelData.cpu, 1) + " %"; color: modelData.cpu >= 50 ? Theme.amber : Theme.dim; font.family: Theme.display; font.pixelSize: Theme.sizeBody; font.features: ({ "tnum": 1 }); Layout.preferredWidth: 110; horizontalAlignment: Text.AlignRight }
+                                    Text { text: modelData.memoire >= 1073741824 ? go(modelData.memoire) : Math.round(modelData.memoire / 1048576) + " Mo"; color: Theme.dim; font.family: Theme.display; font.pixelSize: Theme.sizeBody; font.features: ({ "tnum": 1 }); Layout.preferredWidth: 90; horizontalAlignment: Text.AlignRight }
+                                }
+                            }
+                        }
+                        Text {
+                            Layout.fillWidth: true
+                            text: "Mesuré chaque seconde, en pause quand la fenêtre est cachée · watts moyennés sur 10 s"; wrapMode: Text.WordWrap
+                            color: Theme.faint; font.family: Theme.text; font.pixelSize: Theme.sizeSmall
+                        }
                     }
                 }
             }
