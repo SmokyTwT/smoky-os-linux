@@ -145,11 +145,12 @@ ApplicationWindow {
         }
     }
 
-    // messages et copie en cours : pilule flottante (reste affichée pendant la copie), plus de pied de 30 px (v1.02)
+    // messages et opération en cours (copie, ouverture ou éjection d'un disque) : pilule flottante, qui reste
+    // affichée tant que l'opération dure ; plus de pied de 30 px (v1.02)
     Toast {
         id: toast
         objectName: "toast"
-        text: files.busy ? "Copie en cours…" : files.message
+        text: files.busy ? files.busyText : files.message
         garder: files.busy
         Connections { target: files; function onMessageChanged() { toast.montrer() } }
     }
@@ -189,7 +190,8 @@ ApplicationWindow {
                             label: modelData.label
                             icon: "image://icone/" + (modelData.fs.indexOf("ntfs") === 0 ? "drive-harddisk" : "drive-removable-media")
                             path: modelData.mountpoint
-                            detail: modelData.size + (modelData.readonly ? " · lecture seule" : "") + (modelData.mountpoint === "" ? " · toucher pour ouvrir" : "")
+                            detail: files.ejecting === modelData.dev ? "Éjection…"
+                                    : modelData.size + (modelData.readonly ? " · lecture seule" : "") + (modelData.mountpoint === "" ? " · toucher pour ouvrir" : "")
                             drive: modelData
                         }
                     }
@@ -533,6 +535,23 @@ ApplicationWindow {
                     text: "✕"; color: pma.containsMouse ? Theme.silver : Theme.faint; font.pixelSize: 12
                 }
                 MouseArea { anchors.fill: parent; onClicked: files.unpin(pr.path) }
+            }
+            // Éjecter un disque ouvert (clé USB, carte microSD, disque externe) avant de le retirer : il est
+            // démonté (ce qui reste à écrire est écrit), puis une clé USB est mise hors tension.
+            // Toujours visible et 44 px sous le doigt, comme « ✕ » des favoris.
+            Item {
+                objectName: "ejecter"
+                readonly property bool enCours: pr.drive !== null && files.ejecting === pr.drive.dev
+                visible: pr.drive !== null && pr.drive.mountpoint !== ""
+                Layout.preferredWidth: Theme.touch; Layout.preferredHeight: Theme.touch; Layout.rightMargin: -8
+                Accessible.role: Accessible.Button
+                Accessible.name: (pr.drive && pr.drive.removable ? "Éjecter « " : "Démonter « ") + pr.label + " »"
+                Text {
+                    anchors.centerIn: parent
+                    text: "⏏"; font.pixelSize: 18
+                    color: parent.enCours ? Theme.faint : (ema.containsMouse ? Theme.ink : Theme.silver)
+                }
+                MouseArea { id: ema; anchors.fill: parent; hoverEnabled: true; enabled: !parent.enCours && !files.busy; onClicked: files.eject(pr.drive) }
             }
         }
         MouseArea { id: pma; anchors.fill: parent; hoverEnabled: true; onClicked: pr.drive ? files.openDrive(pr.drive) : files.go(pr.path); z: -1 }

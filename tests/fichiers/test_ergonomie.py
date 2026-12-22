@@ -26,11 +26,16 @@ NOMS = ("Compte_rendu_TP_electronique_numerique_groupe_B_version_finale_corrigee
 # Disques affichés : un faux lsblk, pour ne pas dépendre de la machine qui lance le test (en CI, un disque
 # « 220,7 Go · toucher pour ouvrir » du runner sortait de sa ligne). Pire cas : NTFS non monté (lecture seule
 # + toucher pour ouvrir) au nom long, et une grande partition non montée comme le /var de 951 Go du Z13.
+# Et une clé USB montée au nom long : son bouton « ⏏ » (éjecter) partage la ligne avec le nom (v1.12).
 LSBLK = {"blockdevices": [{"name": "nvme0n1", "type": "disk", "children": [
     {"name": "nvme0n1p4", "path": "/dev/nvme0n1p4", "label": "Sauvegarde des cours et projets", "fstype": "ntfs",
      "mountpoints": [None], "size": 999_653_638_144, "type": "part", "parttypename": "Microsoft basic data"},
     {"name": "nvme0n1p5", "path": "/dev/nvme0n1p5", "label": None, "fstype": "ext4",
-     "mountpoints": [None], "size": 1_021_313_069_056, "type": "part", "parttypename": "Linux filesystem"}]}]}
+     "mountpoints": [None], "size": 1_021_313_069_056, "type": "part", "parttypename": "Linux filesystem"}]},
+    {"name": "sdb", "path": "/dev/sdb", "type": "disk", "rm": True, "hotplug": True, "tran": "usb", "children": [
+        {"name": "sdb1", "path": "/dev/sdb1", "label": "Clé USB de cours – semestre 3 (sauvegardes)", "fstype": "exfat",
+         "mountpoints": ["/run/media/smoky/COURS"], "size": 64_000_000_000, "type": "part",
+         "parttypename": "Microsoft basic data"}]}]}
 
 
 class Ergonomie(unittest.TestCase):
@@ -57,6 +62,38 @@ class Ergonomie(unittest.TestCase):
         self.assertTrue(shot.is_file(), r.stderr[-1500:])
         self.assertNotIn("lsblk", r.stderr)                  # le faux lsblk a bien été lu
         return [l for l in r.stderr.splitlines() if l.startswith(DEFAUTS)]
+
+    def test_ejection_en_cours_sans_defaut(self):
+        """Pendant l'éjection d'une clé ouverte : retour à l'Accueil, « Éjection… » sur sa ligne, « ⏏ » inactif,
+        pilule « Éjection de « … »… » ; aucun défaut, aux deux polices (colonne des emplacements visible)."""
+        sys.path.insert(0, str(Path(__file__).resolve().parent))
+        from test_fichiers import _faux_outils
+        for largeur, police in ((770, "maquette"), (1180, "classique")):
+            with self.subTest(largeur=largeur, police=police):
+                d = Path(tempfile.mkdtemp())
+                montage, home = d / "media" / "COURS", d / "home"
+                (montage / "TP réseaux").mkdir(parents=True)
+                for n in ("Documents", "Images", "Téléchargements"):
+                    (home / n).mkdir(parents=True)
+                (home / "Emploi du temps S3.pdf").write_bytes(b"x" * 180_000)
+                b = _faux_outils(d, montage, attente=4)              # outils et journal hors du dossier personnel
+                shot = Path(os.environ.get("SMOKY_FICHIERS_CAPTURE_EJECTION", d / "e.png"))
+                if largeur != 1180:
+                    shot = d / "e.png"
+                env = dict(os.environ, QT_QPA_PLATFORM="offscreen", PYTHONPATH=LIB, HOME=str(home),
+                           XDG_CONFIG_HOME=str(d / "cfg"), XDG_DATA_HOME=str(d / "data"),
+                           PATH=f"{b}:{os.environ.get('PATH', '/usr/bin')}", SMOKY_MULTI_INSTANCE="1",
+                           SMOKY_FICHIERS_SCREENSHOT=str(shot), SMOKY_FICHIERS_DELAY="900",
+                           SMOKY_FICHIERS_WIDTH=str(largeur), SMOKY_POLICE=police, **FONTS)
+                r = subprocess.run([sys.executable, str(Path(__file__).with_name("ejection_en_cours.py")),
+                                    str(montage / "TP réseaux")], env=env, capture_output=True, text=True, timeout=90)
+                self.assertTrue(shot.is_file(), r.stderr[-1500:])
+                etat = next((l for l in r.stderr.splitlines() if l.startswith("ÉTAT")), r.stderr[-1500:])
+                self.assertIn("occupé=True éjection=/dev/sdb1", etat)
+                self.assertIn(f"dossier={home.resolve()} ", etat)              # la clé n'est plus ouverte
+                self.assertIn("bouton=oui en_cours=True", etat)
+                self.assertIn("pilule=Éjection de « Clé USB de cours – semestre 3 (sauvegardes) »…", etat)
+                self.assertEqual([l for l in r.stderr.splitlines() if l.startswith(DEFAUTS)], [])
 
     def test_noms_longs_sans_defaut(self):
         for largeur in (MINI, 770, 960, 1180):

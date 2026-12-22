@@ -115,6 +115,168 @@ class Disques(unittest.TestCase):
         self.assertNotIn("-o", core.mount_command(core.drives_from_lsblk(LSBLK)[1]))
 
 
+# SSD USB externe, clé USB (support amovible), carte microSD du lecteur intégré et disque interne, tels que les
+# donne « lsblk -o …,RM,HOTPLUG,TRAN » (RM en booléen JSON comme util-linux récent, ou en « 1 » comme les anciens).
+AMOVIBLES = {"blockdevices": [
+    {"name": "sdb", "path": "/dev/sdb", "type": "disk", "size": 64000000000, "rm": False, "hotplug": True, "tran": "usb",
+     "fstype": None, "mountpoints": [None], "children": [
+        {"name": "sdb1", "path": "/dev/sdb1", "label": "COURS", "fstype": "exfat", "type": "part", "size": 64000000000,
+         "mountpoints": ["/run/media/smoky/COURS"], "parttypename": "Microsoft basic data", "rm": False, "hotplug": True, "tran": None}]},
+    {"name": "sdc", "path": "/dev/sdc", "type": "disk", "size": 32000000000, "rm": "1", "hotplug": "1", "tran": "usb",
+     "fstype": "vfat", "label": "CLE", "mountpoints": ["/run/media/smoky/CLE"]},
+    {"name": "mmcblk0", "path": "/dev/mmcblk0", "type": "disk", "size": 128000000000, "rm": "0", "hotplug": "0", "tran": None,
+     "fstype": None, "mountpoints": [None], "children": [
+        {"name": "mmcblk0p1", "path": "/dev/mmcblk0p1", "label": "PHOTOS", "fstype": "exfat", "type": "part",
+         "size": 128000000000, "mountpoints": ["/run/media/smoky/PHOTOS"], "parttypename": None, "rm": "0", "hotplug": "0"}]},
+    {"name": "nvme0n1", "path": "/dev/nvme0n1", "type": "disk", "size": 1024209543168, "rm": False, "hotplug": False, "tran": "nvme",
+     "fstype": None, "mountpoints": [None], "children": [
+        {"name": "nvme0n1p3", "path": "/dev/nvme0n1p3", "label": "Archives", "fstype": "ext4", "type": "part",
+         "size": 161061273600, "mountpoints": ["/run/media/smoky/Archives"], "parttypename": "Linux filesystem"}]}]}
+
+
+class Faux:
+    """Remplace subprocess.run pour core.eject : note chaque commande, répond selon `reponses`."""
+    def __init__(self, *reponses):
+        self.reponses, self.cmds = list(reponses), []
+
+    def __call__(self, cmd):
+        self.cmds.append(cmd)
+        code, sortie = self.reponses.pop(0) if self.reponses else (0, "")
+        return subprocess.CompletedProcess(cmd, code, "", sortie)
+
+
+class Ejection(unittest.TestCase):
+    def setUp(self):
+        self.cle, self.cle_rm, self.sd, self.interne = core.drives_from_lsblk(AMOVIBLES)
+
+    def test_origine_des_disques(self):
+        self.assertEqual((self.cle["disk"], self.cle["removable"], self.cle["eteignable"]), ("/dev/sdb", True, True))
+        # clé sans table de partitions (système de fichiers sur le disque entier), support amovible : pas éteinte
+        self.assertEqual((self.cle_rm["disk"], self.cle_rm["removable"], self.cle_rm["usb"], self.cle_rm["eteignable"]),
+                         ("/dev/sdc", True, True, False))
+        self.assertEqual((self.sd["disk"], self.sd["removable"], self.sd["eteignable"]), ("/dev/mmcblk0", True, False))
+        self.assertEqual((self.interne["removable"], self.interne["eteignable"]), (False, False))
+        # anciens lsblk (sans RM/HOTPLUG/TRAN) : rien d'amovible, rien n'est éteint
+        self.assertFalse(any(d["removable"] for d in core.drives_from_lsblk(LSBLK) if d["label"] == "OS"))
+
+    def test_cle_usb_demontee_puis_eteinte(self):
+        run = Faux((0, "Unmounted /dev/sdb1."), (0, ""))
+        ok, msg = core.eject(self.cle, run=run)
+        self.assertTrue(ok)
+        self.assertEqual(run.cmds, [["udisksctl", "unmount", "--no-user-interaction", "-b", "/dev/sdb1"],
+                                    ["udisksctl", "power-off", "--no-user-interaction", "-b", "/dev/sdb"]])
+        self.assertEqual(msg, "« COURS » est éjecté : tu peux le retirer")
+
+    def test_microsd_et_cle_seulement_demontees(self):
+        # un lecteur de cartes éteint disparaîtrait jusqu'au redémarrage : démontage seul (tout est écrit)
+        for disque, nom in ((self.sd, "PHOTOS"), (self.cle_rm, "CLE")):
+            run = Faux((0, ""))
+            ok, msg = core.eject(disque, run=run)
+            self.assertTrue(ok)
+            self.assertEqual([c[1] for c in run.cmds], ["unmount"])
+            self.assertEqual(msg, f"« {nom} » est démonté : tu peux le retirer")
+
+    def test_disque_interne_demonte_jamais_eteint(self):
+        run = Faux((0, ""))
+        self.assertEqual(core.eject(self.interne, run=run), (True, "« Archives » est démonté"))
+        self.assertEqual(len(run.cmds), 1)
+
+    def test_disque_occupe_jamais_force(self):
+        run = Faux((1, "Error unmounting /dev/sdb1: GDBus.Error:org.freedesktop.UDisks2.Error.DeviceBusy: "
+                       "Error unmounting /dev/sdb1: target is busy"))
+        ok, msg = core.eject(self.cle, run=run)
+        self.assertFalse(ok)
+        self.assertIn("encore utilisé", msg)
+        self.assertEqual(len(run.cmds), 1)                               # ni seconde tentative, ni extinction
+        self.assertFalse(any("-f" in c or "--force" in c for c in run.cmds[0]))
+
+    def test_autorisation_demandee_seulement_si_refusee(self):
+        run = Faux((1, "GDBus.Error:org.freedesktop.UDisks2.Error.NotAuthorizedCanObtain: Not authorized"), (0, ""), (0, ""))
+        ok, _ = core.eject(self.cle, run=run)
+        self.assertTrue(ok)
+        self.assertEqual(run.cmds[1], ["udisksctl", "unmount", "-b", "/dev/sdb1"])     # polkit peut demander
+        self.assertEqual(run.cmds[2][1], "power-off")
+
+    def test_deja_demonte_ailleurs(self):
+        run = Faux((1, "GDBus.Error:org.freedesktop.UDisks2.Error.NotMounted: Device `/dev/sdb1' is not mounted"), (0, ""))
+        self.assertTrue(core.eject(self.cle, run=run)[0])
+        self.assertEqual(run.cmds[1][1], "power-off")
+
+    def test_extinction_refusee_ou_autre_partition_montee(self):
+        run = Faux((0, ""), (1, "Error powering off drive: not supported"))
+        self.assertEqual(core.eject(self.cle, run=run), (True, "« COURS » est démonté : tu peux le retirer"))
+        run = Faux((0, ""))
+        self.assertTrue(core.eject(self.cle, eteindre=False, run=run)[0])
+        self.assertEqual(len(run.cmds), 1)
+
+    def test_autre_erreur_expliquee(self):
+        run = Faux((1, "Error looking up object for device /dev/sdb1"))
+        self.assertEqual(core.eject(self.cle, run=run),
+                         (False, "Impossible d'éjecter « COURS » : Error looking up object for device /dev/sdb1"))
+
+
+def _faux_outils(d: Path, montage: Path, attente=0.0) -> Path:
+    """Faux lsblk (une clé USB montée sur `montage`, tant qu'elle n'est pas éteinte) et faux udisksctl (note ses
+    arguments, attend `attente` s, puis « éteint » la clé). Jamais le vrai matériel de la machine qui teste."""
+    b = d / "bin"
+    b.mkdir(exist_ok=True)
+    cle = {"blockdevices": [{"name": "sdb", "path": "/dev/sdb", "type": "disk", "size": 64000000000, "rm": False,
+                             "hotplug": True, "tran": "usb", "fstype": None, "mountpoints": [None], "children": [
+        {"name": "sdb1", "path": "/dev/sdb1", "label": "Clé USB de cours – semestre 3 (sauvegardes)", "fstype": "exfat",
+         "type": "part", "size": 64000000000, "mountpoints": [str(montage)], "parttypename": "Microsoft basic data"}]}]}
+    (b / "lsblk").write_text(f"#!/bin/sh\n[ -e '{d}/eteinte' ] && echo '{{\"blockdevices\": []}}' && exit 0\n"
+                             f"cat <<'FIN'\n{json.dumps(cle)}\nFIN\n")
+    (b / "udisksctl").write_text(f"#!/bin/sh\necho \"$*\" >> '{d}/udisksctl.log'\nsleep {attente}\n"
+                                 f"[ \"$1\" = power-off ] && touch '{d}/eteinte'\nexit 0\n")
+    for f in ("lsblk", "udisksctl"):
+        (b / f).chmod(0o755)
+    return b
+
+
+class EjectionFenetre(unittest.TestCase):
+    """Files.eject : on quitte le disque avant de le démonter, rien pendant une copie, la colonne suit."""
+    def test_ejecter_depuis_le_disque_ouvert(self):
+        from PySide6.QtCore import QCoreApplication, QElapsedTimer
+        from smoky_fichiers.app import Files, maison
+        qapp = QCoreApplication.instance() or QCoreApplication([])
+        d = Path(tempfile.mkdtemp())
+        home, montage = d / "home", d / "media/COURS"
+        (montage / "TP").mkdir(parents=True)
+        home.mkdir()
+        b = _faux_outils(d, montage)
+        anciens = {k: os.environ.get(k) for k in ("HOME", "PATH", "XDG_CONFIG_HOME")}
+        os.environ.update(HOME=str(home), XDG_CONFIG_HOME=str(home / ".config"), PATH=f"{b}:{anciens['PATH']}")
+        try:
+            f = Files(str(montage / "TP"))
+            cle = f.drives[0]
+            self.assertEqual(cle["mountpoint"], str(montage))
+            f._busy = True                                   # une copie en cours : on n'éjecte pas
+            f.eject(cle)
+            self.assertIn("Attends la fin", f.message)
+            self.assertFalse((d / "udisksctl.log").exists())
+            f._busy = False
+            f.eject(cle)
+            self.assertEqual(f.path, str(maison()))          # on a quitté le disque avant de le démonter
+            self.assertTrue(f.busy)
+            self.assertEqual(f.busyText, "Éjection de « Clé USB de cours – semestre 3 (sauvegardes) »…")
+            self.assertEqual(f.ejecting, "/dev/sdb1")
+            t = QElapsedTimer(); t.start()
+            while f.busy and t.elapsed() < 10000:
+                qapp.processEvents()
+            self.assertFalse(f.busy)
+            self.assertEqual(f.ejecting, "")
+            self.assertEqual(f.message, "« Clé USB de cours – semestre 3 (sauvegardes) » est éjecté : tu peux le retirer")
+            self.assertEqual((d / "udisksctl.log").read_text().split("\n")[:2],
+                             ["unmount --no-user-interaction -b /dev/sdb1", "power-off --no-user-interaction -b /dev/sdb"])
+            self.assertEqual(f.drives, [])                   # la clé éteinte quitte la colonne
+        finally:
+            for k, v in anciens.items():
+                if v is None:
+                    os.environ.pop(k, None)
+                else:
+                    os.environ[k] = v
+
+
 class Accueil(unittest.TestCase):
     # Sur SMOKY, /home est un lien vers /var/home : HOME=/home/smoky mais le chemin réel est /var/home/smoky.
     # v0.88 affichait alors « Système / var / home / smoky » au lieu de « Accueil ».

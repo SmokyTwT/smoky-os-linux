@@ -66,6 +66,7 @@ class Files(QObject):
     placesChanged = Signal()
     _transferDone = Signal(str, list)        # message, nouveaux chemins (depuis le fil de copie)
     _mounted = Signal(bool, str)             # résultat du montage (depuis le fil de montage)
+    _ejected = Signal(bool, str)             # résultat de l'éjection (depuis le fil d'éjection)
 
     def __init__(self, start: str | None = None):
         super().__init__()
@@ -75,6 +76,8 @@ class Files(QObject):
         self._query = ""
         self._message = ""
         self._busy = False
+        self._busy_text = ""                 # ce que dit la pilule pendant une opération longue
+        self._ejecting = ""                  # disque (/dev/…) en cours d'éjection
         self._clip, self._clip_move = [], False
         cfg = self._load_cfg()
         self._hidden = bool(cfg.get("hidden", False))
@@ -86,6 +89,7 @@ class Files(QObject):
         self._debounce = QTimer(self, singleShot=True, interval=250, timeout=self.refresh)
         self._transferDone.connect(self._after_transfer)
         self._mounted.connect(self._after_mount)
+        self._ejected.connect(self._after_eject)
         self._drives = self._scan_drives()
         self._drive_timer = QTimer(self, interval=4000, timeout=self._poll_drives)
         self._drive_timer.start()
@@ -270,7 +274,7 @@ class Files(QObject):
     def _scan_drives(self):
         import subprocess
         try:
-            r = subprocess.run(["lsblk", "-J", "-b", "-o", "NAME,PATH,LABEL,FSTYPE,MOUNTPOINTS,SIZE,TYPE,PARTTYPENAME"],
+            r = subprocess.run(["lsblk", "-J", "-b", "-o", core.LSBLK_COLONNES],
                                capture_output=True, text=True, timeout=5)
             return core.drives_from_lsblk(json.loads(r.stdout or "{}"))
         except (OSError, ValueError, subprocess.SubprocessError):
@@ -295,9 +299,7 @@ class Files(QObject):
         if drive.get("mountpoint"):
             self._set_path(drive["mountpoint"])
             return
-        self._busy = True
-        self.busyChanged.emit()
-        self.say(f"Ouverture de « {drive.get('label')} »…")
+        self._set_busy(f"Ouverture de « {drive.get('label')} »…")
 
         def work():
             cmd = core.mount_command(drive)
@@ -310,8 +312,7 @@ class Files(QObject):
         threading.Thread(target=work, daemon=True).start()
 
     def _after_mount(self, ok, out):
-        self._busy = False
-        self.busyChanged.emit()
+        self._set_busy("")
         self._drives = self._scan_drives()
         self.placesChanged.emit()
         if not ok:
@@ -321,6 +322,53 @@ class Files(QObject):
         if mp and os.path.isdir(mp):
             self._set_path(mp)
             self.say("Disque ouvert")
+
+    @Slot("QVariantMap")
+    def eject(self, drive):
+        """Éjecte un disque amovible (ou démonte un disque interne ouvert) avant qu'on le retire.
+        Jamais pendant une copie : elle écrit peut-être dessus. Si on regarde ce disque, on revient à l'Accueil."""
+        if self._busy:
+            self.say("Attends la fin de l'opération en cours avant d'éjecter")
+            return
+        mp = drive.get("mountpoint") or ""
+        if not mp:
+            return
+        if self._path == mp or self._path.startswith(mp.rstrip("/") + "/"):
+            self._set_path(str(maison()))            # la surveillance du dossier quitte aussi ce disque
+        # une clé à plusieurs partitions n'est mise hors tension que si les autres ne sont plus montées
+        eteindre = not any(d.get("disk") == drive.get("disk") and d.get("dev") != drive.get("dev")
+                           and d.get("mountpoint") for d in self._drives)
+        self._ejecting = drive.get("dev", "")
+        self._set_busy(f"Éjection de « {drive.get('label')} »…")
+        self.placesChanged.emit()
+
+        def work():
+            try:
+                ok, msg = core.eject(dict(drive), eteindre=eteindre)
+            except Exception as e:  # noqa: BLE001 (udisksctl absent, délai dépassé…) : on le dit, sans planter
+                ok, msg = False, f"Impossible d'éjecter « {drive.get('label')} » : {e}"
+            self._ejected.emit(ok, msg)
+
+        threading.Thread(target=work, daemon=True).start()
+
+    def _after_eject(self, ok, msg):
+        self._ejecting = ""
+        self._set_busy("")
+        self._drives = self._scan_drives()
+        self.placesChanged.emit()
+        self.say(msg)
+
+    @Property(str, notify=placesChanged)
+    def ejecting(self):
+        return self._ejecting
+
+    def _set_busy(self, text):
+        self._busy, self._busy_text = bool(text), text
+        self.busyChanged.emit()
+
+    @Property(str, notify=busyChanged)
+    def busyText(self):
+        return self._busy_text
 
     @Property(bool, notify=changed)
     def showHidden(self):
@@ -433,8 +481,7 @@ class Files(QObject):
         if not self._clip or self._busy:
             return
         paths, move, dest = list(self._clip), self._clip_move, self._path
-        self._busy = True
-        self.busyChanged.emit()
+        self._set_busy("Déplacement en cours…" if move else "Copie en cours…")
 
         def work():
             try:
@@ -450,8 +497,7 @@ class Files(QObject):
         if self._clip_move and done:
             self._clip = []
             self.clipboardChanged.emit()
-        self._busy = False
-        self.busyChanged.emit()
+        self._set_busy("")
         self.say(msg)
         self.refresh()
 

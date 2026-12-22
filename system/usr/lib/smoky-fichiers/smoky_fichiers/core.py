@@ -4,7 +4,9 @@ Règles :
   - rien n'est supprimé définitivement : « supprimer » = corbeille (spécification freedesktop, via Qt) ;
   - jamais d'écrasement : un collage sur un nom existant donne « nom (2).ext » ;
   - un nom ne peut pas contenir « / », ni être « . » ou « .. » ;
-  - copier un dossier dans lui-même est refusé.
+  - copier un dossier dans lui-même est refusé ;
+  - un disque amovible s'éjecte proprement (démontage, qui écrit ce qui reste en attente, puis mise hors
+    tension d'une clé USB) avant qu'on le retire : jamais « arraché » pendant une écriture.
 """
 from __future__ import annotations
 
@@ -274,14 +276,27 @@ SYSTEM_MOUNTS = ("/", "/boot", "/boot/efi", "/sysroot", "/var", "/etc", "/usr")
 READ_ONLY_FS = {"ntfs", "ntfs3", "bitlocker"}      # disques NTFS (externes) : lecture seule, toujours
 
 
+LSBLK_COLONNES = "NAME,PATH,LABEL,FSTYPE,MOUNTPOINTS,SIZE,TYPE,PARTTYPENAME,RM,HOTPLUG,TRAN"
+
+
+def _vrai(v) -> bool:
+    """Colonnes RM / HOTPLUG de lsblk : booléen JSON (util-linux récent) ou « 0 » / « 1 » (ancien)."""
+    return v is True or str(v).strip() in ("1", "true")
+
+
 def drives_from_lsblk(data: dict) -> list[dict]:
-    """Partitions qu'on peut proposer d'ouvrir, d'après « lsblk -J -b -o NAME,PATH,LABEL,FSTYPE,MOUNTPOINTS,SIZE,TYPE,PARTTYPENAME ».
-    Exclut : système (/, /boot…), partition EFI, swap, partitions sans système de fichiers, Microsoft « réservée »."""
+    """Partitions qu'on peut proposer d'ouvrir, d'après « lsblk -J -b -o LSBLK_COLONNES ».
+    Exclut : système (/, /boot…), partition EFI, swap, partitions sans système de fichiers, Microsoft « réservée ».
+    Chaque disque dit aussi d'où il vient : « disk » (le disque qui le porte), « removable » (clé USB, carte
+    microSD, disque externe : on peut l'éjecter), « usb », et « eteignable » : disque USB à support fixe (SSD ou
+    disque dur externe), qu'on met aussi hors tension. Jamais une clé ou un lecteur de cartes (support amovible,
+    RM=1) : un lecteur microSD interne branché en USB, une fois éteint, disparaîtrait jusqu'au redémarrage."""
     out = []
 
-    def walk(nodes):
+    def walk(nodes, parent=None):
         for n in nodes or []:
-            walk(n.get("children"))
+            disque = parent if parent is not None else n
+            walk(n.get("children"), disque)
             if n.get("type") not in ("part", "disk") or not n.get("fstype"):
                 continue
             fs = n["fstype"].lower()
@@ -296,9 +311,15 @@ def drives_from_lsblk(data: dict) -> list[dict]:
             if "recovery" in ptype or (n.get("label") or "").lower() in ("recovery", "winre"):
                 continue
             label = n.get("label") or ("Disque NTFS" if fs.startswith("ntfs") else n.get("name"))
+            usb = (disque.get("tran") or n.get("tran") or "") == "usb"
+            amovible = (usb or any(_vrai(x.get(c)) for x in (n, disque) for c in ("rm", "hotplug"))
+                        or str(disque.get("name") or "").startswith("mmcblk"))       # lecteur microSD intégré
             out.append({"dev": n.get("path") or "/dev/" + n["name"], "label": label, "fs": fs,
                         "size": human_size(int(n.get("size") or 0)), "mountpoint": mps[0] if mps else "",
-                        "readonly": fs in READ_ONLY_FS})
+                        "readonly": fs in READ_ONLY_FS,
+                        "disk": disque.get("path") or "/dev/" + str(disque.get("name")),
+                        "removable": amovible, "usb": usb,
+                        "eteignable": usb and not _vrai(disque.get("rm"))})
     walk(data.get("blockdevices"))
     return out
 
@@ -309,3 +330,52 @@ def mount_command(drive: dict) -> list[str]:
     if drive.get("readonly"):
         cmd += ["-o", "ro"]
     return cmd
+
+
+def unmount_command(drive: dict, interactif=False) -> list[str]:
+    """Démontage via udisks : il écrit sur le disque tout ce qui attend encore en mémoire avant de rendre la main."""
+    cmd = ["udisksctl", "unmount", "-b", drive["dev"]]
+    return cmd if interactif else cmd[:2] + ["--no-user-interaction"] + cmd[2:]
+
+
+def power_off_command(drive: dict) -> list[str] | None:
+    """Mise hors tension du disque entier (SSD ou disque USB externe : il s'arrête avant qu'on le débranche).
+    Rien pour une clé, une carte microSD ou un disque interne : le démontage a déjà tout écrit, c'est suffisant."""
+    if not drive.get("eteignable") or not drive.get("disk"):
+        return None
+    return ["udisksctl", "power-off", "--no-user-interaction", "-b", drive["disk"]]
+
+
+def _derniere_ligne(sortie: str) -> str:
+    lignes = [l.strip() for l in (sortie or "").splitlines() if l.strip()]
+    return lignes[-1] if lignes else "erreur inconnue"
+
+
+def eject(drive: dict, eteindre=True, run=None) -> tuple[bool, str]:
+    """Éjecte un disque : démontage (avec demande d'autorisation polkit seulement si udisks la réclame), puis
+    mise hors tension d'un disque USB externe si `eteindre` (aucune autre de ses partitions n'est encore montée).
+    Renvoie (réussi, message en français). Un disque encore utilisé n'est jamais forcé."""
+    import subprocess
+    run = run or (lambda cmd: subprocess.run(cmd, capture_output=True, text=True, timeout=120))
+    nom = drive.get("label") or drive.get("dev")
+    r = run(unmount_command(drive))
+    sortie = (r.stdout or "") + (r.stderr or "")
+    if r.returncode != 0 and "NotMounted" in sortie:
+        r, sortie = None, ""                     # déjà démonté ailleurs (Plasma, autre appli) : on continue
+    elif r.returncode != 0 and ("NotAuthorized" in sortie or "not authorized" in sortie.lower()):
+        r = run(unmount_command(drive, interactif=True))
+        sortie = (r.stdout or "") + (r.stderr or "")
+    if r is not None and r.returncode != 0:
+        if "DeviceBusy" in sortie or "target is busy" in sortie:
+            return False, (f"« {nom} » est encore utilisé : ferme les fichiers ouverts depuis ce disque, "
+                           "puis réessaie")
+        return False, f"Impossible d'éjecter « {nom} » : {_derniere_ligne(sortie)}"
+    if not drive.get("removable"):
+        return True, f"« {nom} » est démonté"
+    cmd = power_off_command(drive) if eteindre else None
+    if cmd:
+        p = run(cmd)
+        if p.returncode == 0:
+            return True, f"« {nom} » est éjecté : tu peux le retirer"
+    # clé, carte microSD, ou extinction refusée : le démontage a déjà tout écrit, le retirer est sans risque
+    return True, f"« {nom} » est démonté : tu peux le retirer"
