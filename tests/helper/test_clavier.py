@@ -44,12 +44,15 @@ def fini():
   try:
     carte = win.findChild(QQuickItem, "carteClavier")
     choix = win.findChild(QQuickItem, "choixClavier")
-    boutons = [b for b in tous(choix) if b.property("modelData") is not None and "key" in b.property("modelData")]
+    def donnees(b):                 # une valeur JS (QJSValue) ou déjà un dict, selon la version de PySide
+        v = b.property("modelData")
+        return (v.toVariant() if hasattr(v, "toVariant") else v) or {}
+    boutons = [b for b in tous(choix) if "key" in donnees(b)]
     res = {"visible": bool(carte.property("visible")), "current": choix.property("current"),
-           "labels": [b.property("modelData")["label"] for b in boutons]}
+           "labels": [donnees(b)["label"] for b in boutons]}
     cible = sys.argv[3]
     if cible:
-        b = next(b for b in boutons if b.property("modelData")["key"] == cible)
+        b = next(b for b in boutons if donnees(b)["key"] == cible)
         QMetaObject.invokeMethod(b, "clicked")
         res["message"] = helper._message
     print(json.dumps(res, ensure_ascii=False))

@@ -24,6 +24,34 @@ ApplicationWindow {
     readonly property color dim: Theme.dim
     readonly property bool online: st.mode !== undefined
 
+    // Vrai dès la première image affichée (jamais remis à faux) : la suite de la page se crée alors (v1.17,
+    // test tests/helper/test_demarrage.py)
+    property bool premiereImage: false
+    function creerLaSuite() { premiereImage = true }
+    Connections { target: win; enabled: !win.premiereImage; function onFrameSwapped() { Qt.callLater(win.creerLaSuite) } }
+
+    // Focus arrivé au clavier (Tab) : la page défile pour montrer l'élément. Sans effet au toucher et à la souris.
+    onActiveFocusItemChanged: Qt.callLater(win.suivreLeFocus)
+    function suivreLeFocus() {
+        const it = activeFocusItem
+        if (!it || it.visualFocus !== true) return
+        let f = it.parent
+        while (f && f.flickableDirection === undefined) f = f.parent
+        if (!f || f.contentHeight <= f.height) return
+        const y = it.mapToItem(f.contentItem, 0, 0).y, air = 12
+        const voulu = Math.max(y + it.height + air - f.height, Math.min(f.contentY, y - air))
+        f.contentY = Math.max(f.originY, Math.min(voulu, f.originY + f.contentHeight - f.height))
+    }
+
+    // Bouton de la charte, à fond libre : Entrée l'active comme Espace (applis KDE), le lecteur d'écran lit son texte.
+    // L'anneau de focus (clavier seulement) se met dans son fond : FocusRing { control: leBouton }
+    component Bouton: Button {
+        Accessible.role: Accessible.Button
+        Accessible.name: contentItem && contentItem.text !== undefined ? contentItem.text : text
+        Keys.onReturnPressed: click()
+        Keys.onEnterPressed: click()
+    }
+
     // Carte en verre fumé
     component Card: Rectangle {
         default property alias content: inner.data
@@ -55,6 +83,7 @@ ApplicationWindow {
     // « performances » ou « Silencieux » (audit v0.93) ; au-delà de 104 px par bouton, une seule ligne.
     component Segmented: GridLayout {
         id: seg
+        property string titre: ""       // le réglage, pour le lecteur d'écran (« Ventilateurs : Auto, suit le mode »)
         property var options: []        // [{key, label, sub, enabled}]
         property string current: ""
         property bool needsDaemon: true   // false : marche même si smokyd ne répond pas (police, écran)
@@ -63,10 +92,13 @@ ApplicationWindow {
         columns: options.length > 2 && width < options.length * 104 ? 2 : Math.max(1, options.length)
         columnSpacing: 8; rowSpacing: 8
         Repeater {
-            model: seg.options
-            delegate: Button {
+            // le nombre de choix, pas la liste : elle est recalculée à chaque état de smokyd (toutes les 2 s), et des
+            // boutons recréés perdraient le focus du clavier
+            model: seg.options.length
+            delegate: Bouton {
                 id: b
-                required property var modelData
+                required property int index
+                readonly property var modelData: seg.options[index] || ({})
                 readonly property bool active: modelData.key === seg.current
                 Layout.fillWidth: true
                 Layout.preferredWidth: 1                 // largeurs égales, quel que soit le libellé
@@ -76,7 +108,8 @@ ApplicationWindow {
                 leftPadding: 8; rightPadding: 8
                 enabled: modelData.enabled !== false && (win.online || !seg.needsDaemon)
                 onClicked: seg.picked(modelData.key)
-                Accessible.name: modelData.label
+                checked: active                          // lu « coché » par Orca (sans checkable, un clic n'y touche pas)
+                Accessible.name: (seg.titre ? seg.titre + " : " : "") + modelData.label + (modelData.sub ? ", " + modelData.sub : "")
                 background: Rectangle {
                     radius: Theme.radiusMd
                     color: b.active ? Qt.rgba(win.accent.r, win.accent.g, win.accent.b, 0.16)
@@ -84,6 +117,7 @@ ApplicationWindow {
                     border.width: b.active ? 1.5 : 1
                     border.color: b.active ? win.accent : Theme.strokeStrong
                     Behavior on color { ColorAnimation { duration: 180 } }
+                    FocusRing { control: b }
                 }
                 contentItem: Item {
                     implicitHeight: textes.implicitHeight
@@ -95,7 +129,7 @@ ApplicationWindow {
                         Text {
                             width: parent.width; horizontalAlignment: Text.AlignHCenter
                             wrapMode: Text.WordWrap; maximumLineCount: 2
-                            text: b.modelData.label
+                            text: b.modelData.label || ""
                             color: b.enabled ? win.ink : Theme.faint
                             font.pixelSize: 14; font.weight: b.active ? Font.DemiBold : Font.Normal
                         }
@@ -203,7 +237,7 @@ ApplicationWindow {
                         Layout.fillWidth: true
                         spacing: 8
                         Caption { text: "Nouveautés"; Layout.fillWidth: true }
-                        Button {
+                        Bouton {
                             id: luBtn
                             objectName: "boutonNouveautesLues"
                             Layout.preferredHeight: Theme.touch
@@ -212,6 +246,7 @@ ApplicationWindow {
                                 radius: Theme.radiusMd
                                 color: luBtn.hovered ? Theme.hover : Theme.raised
                                 border.color: Theme.strokeStrong
+                                FocusRing { control: luBtn }
                             }
                             contentItem: Text {
                                 text: "Compris"
@@ -293,6 +328,7 @@ ApplicationWindow {
                     title: "Mode"
                     visible: win.online
                     Segmented {
+                        titre: "Mode"
                         current: win.hp.profile || "auto"
                         options: [
                             { key: "auto", label: "Auto", sub: "selon la prise" },
@@ -319,6 +355,7 @@ ApplicationWindow {
                     title: "Carte graphique"
                     visible: win.online
                     Segmented {
+                        titre: "Carte graphique"
                         current: win.hp.gpu_target || win.hp.gpu_current || ""
                         options: [
                             { key: "eco", label: "Éco", sub: "3050 Ti coupée", enabled: win.has(win.hp.gpu_supported, "eco") },
@@ -337,14 +374,13 @@ ApplicationWindow {
                             text: "Changement prêt : il se fera au prochain redémarrage, avant l'écran de connexion."
                             color: win.accent; font.pixelSize: 12
                         }
-                        Button {
+                        Bouton {
                             id: rebootBtn
                             Layout.preferredHeight: Theme.touch          // était 89 × 28 px : trop petit au doigt
                             Layout.minimumWidth: Theme.touch
                             leftPadding: 14; rightPadding: 14
                             onClicked: helper.reboot()
-                            Accessible.name: "Redémarrer"
-                            background: Rectangle { radius: Theme.radiusMd; color: rebootBtn.hovered ? Theme.hover : Theme.raised; border.color: win.accent }
+                            background: Rectangle { radius: Theme.radiusMd; color: rebootBtn.hovered ? Theme.hover : Theme.raised; border.color: win.accent; FocusRing { control: rebootBtn } }
                             contentItem: Text {
                                 text: "Redémarrer"; color: win.ink; font.pixelSize: 14
                                 horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter
@@ -385,6 +421,7 @@ ApplicationWindow {
                     title: "Écran"
                     visible: helper.display.rates.length > 1
                     Segmented {
+                        titre: "Écran"
                         objectName: "choixFrequence"
                         needsDaemon: false
                         current: helper.display.auto ? "auto" : String(helper.display.current)
@@ -405,6 +442,7 @@ ApplicationWindow {
                     title: "Clavier"
                     visible: win.online && max >= 1 && max <= 3
                     Segmented {
+                        titre: "Clavier"
                         objectName: "choixClavier"
                         current: clavierCard.kb ? String(clavierCard.kb.level) : ""
                         options: (clavierCard.max === 1 ? ["Éteint", "Allumé"]
@@ -423,6 +461,7 @@ ApplicationWindow {
                     title: "Limite de charge"
                     visible: win.online
                     Segmented {
+                        titre: "Limite de charge"
                         current: String(win.hp.charge_limit || 100)
                         options: [
                             { key: "60", label: "60 %", sub: "toujours branché" },
@@ -433,10 +472,22 @@ ApplicationWindow {
                     }
                 }
 
+                // Suite de la page (ventilateurs, police, animations, essais, système) : sous le bas de la fenêtre au
+                // lancement, elle est créée juste après la première image, puis gardée. La fenêtre s'affiche plus tôt
+                // et rien ne change au défilement. Sans smokyd, ces cartes sont visibles d'emblée : créées tout de suite.
+                Loader {
+                    id: suiteL
+                    objectName: "suiteDeLaPage"
+                    Layout.fillWidth: true
+                    active: win.premiereImage || !win.online
+                    sourceComponent: Component { ColumnLayout {
+                spacing: 14
+
                 Card {
                     title: "Ventilateurs"
                     visible: win.online
                     Segmented {
+                        titre: "Ventilateurs"
                         current: win.hp.fans || "auto"
                         options: [
                             { key: "auto", label: "Auto", sub: "suit le mode", enabled: win.hp.fan_curves === true },
@@ -456,6 +507,7 @@ ApplicationWindow {
                 Card {
                     title: "Police du système"
                     Segmented {
+                        titre: "Police du système"
                         objectName: "choixPolice"
                         needsDaemon: false
                         current: helper.police
@@ -475,6 +527,7 @@ ApplicationWindow {
                 Card {
                     title: "Animations"
                     Segmented {
+                        titre: "Animations"
                         objectName: "choixAnimations"
                         needsDaemon: false
                         current: helper.animations
@@ -499,10 +552,11 @@ ApplicationWindow {
                     visible: helper.essais.length > 0
                     title: "À essayer · " + faits + " / " + helper.essais.length
                     Repeater {
-                        model: helper.essais
+                        model: helper.essais.length          // un essai coché garde le focus du clavier
                         ColumnLayout {
                             id: essai
-                            required property var modelData
+                            required property int index
+                            readonly property var modelData: helper.essais[index] || ({})
                             Layout.fillWidth: true
                             spacing: 6
                             RowLayout {
@@ -524,12 +578,14 @@ ApplicationWindow {
                                 Chip {
                                     objectName: "essaiOk_" + essai.modelData.id
                                     text: "OK"; accent: Theme.mint
+                                    Accessible.name: "OK : " + essai.modelData.titre
                                     active: essai.modelData.etat === "ok"
                                     onClicked: helper.marquerEssai(essai.modelData.id, "ok")
                                 }
                                 Chip {
                                     objectName: "essaiProbleme_" + essai.modelData.id
                                     text: "Problème"; accent: Theme.ember
+                                    Accessible.name: "Problème : " + essai.modelData.titre
                                     active: essai.modelData.etat === "probleme"
                                     onClicked: helper.marquerEssai(essai.modelData.id, "probleme")
                                 }
@@ -585,13 +641,13 @@ ApplicationWindow {
                             spacing: 8
                             Repeater {
                                 model: [{ k: "garder", t: "Garder cette version" }, { k: "reessayer", t: "Réessayer la mise à jour" }]
-                                delegate: Button {
+                                delegate: Bouton {
                                     id: sb
                                     required property var modelData
                                     Layout.fillWidth: true
                                     Layout.preferredHeight: 44
                                     onClicked: helper.send("sante " + modelData.k)
-                                    background: Rectangle { radius: Theme.radiusMd; color: sb.hovered ? Theme.hover : Theme.raised; border.color: Theme.strokeStrong }
+                                    background: Rectangle { radius: Theme.radiusMd; color: sb.hovered ? Theme.hover : Theme.raised; border.color: Theme.strokeStrong; FocusRing { control: sb } }
                                     contentItem: Text {
                                         text: sb.modelData.t; color: win.ink; font.pixelSize: 13; wrapMode: Text.WordWrap
                                         horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter
@@ -600,7 +656,7 @@ ApplicationWindow {
                             }
                         }
                     }
-                    Button {
+                    Bouton {
                         id: majBtn
                         Layout.fillWidth: true
                         Layout.preferredHeight: 44
@@ -612,6 +668,7 @@ ApplicationWindow {
                             color: majBtn.ready ? Theme.alpha(Theme.glacier, 0.12) : (majBtn.hovered ? Theme.hover : Theme.raised)
                             border.color: majBtn.ready ? Theme.glacier : Theme.strokeStrong
                             opacity: majBtn.enabled ? 1 : 0.5
+                            FocusRing { control: majBtn }
                         }
                         contentItem: Text {
                             text: majBtn.ready ? "Redémarrer pour installer" : "Chercher une mise à jour"
@@ -620,13 +677,13 @@ ApplicationWindow {
                         }
                     }
                     // Rapport de diagnostic (lecture seule) : à envoyer tel quel pour valider le Z13
-                    Button {
+                    Bouton {
                         id: diagBtn
                         objectName: "boutonDiagnostic"
                         Layout.fillWidth: true
                         Layout.preferredHeight: 44
                         onClicked: helper.diagnostic()
-                        background: Rectangle { radius: Theme.radiusMd; color: diagBtn.hovered ? Theme.hover : Theme.raised; border.color: Theme.strokeStrong }
+                        background: Rectangle { radius: Theme.radiusMd; color: diagBtn.hovered ? Theme.hover : Theme.raised; border.color: Theme.strokeStrong; FocusRing { control: diagBtn } }
                         contentItem: Text {
                             text: "Créer un rapport de diagnostic"
                             color: win.ink; font.pixelSize: 14
@@ -643,6 +700,7 @@ ApplicationWindow {
                     color: win.dim; font.pixelSize: 12
                 }
                 Item { Layout.preferredHeight: 10 }
+                } } }
             }
         }
     }
