@@ -13,6 +13,7 @@ from __future__ import annotations
 import os
 import re
 import shutil
+import unicodedata
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
@@ -34,6 +35,26 @@ class Entry:
     mtime: float
     hidden: bool
     link: bool
+
+
+def nom_visible(nom: str) -> str:
+    """Le nom tel qu'il est montré, jamais utilisé pour agir sur le fichier. Les caractères qui trompent l'œil sont écrits
+    en clair : « photo‹U+202E›gpj.exe » au lieu de « photoexe.jpg » (sens d'écriture inversé), de même les caractères
+    invisibles, de contrôle, et les octets qui ne sont pas de l'UTF-8. Accents, arabe, hébreu, émojis : inchangés."""
+    if nom.isascii() and nom.isprintable():
+        return nom
+    out = []
+    for c in nom:
+        genre = unicodedata.category(c)
+        if c == "\n":
+            out.append("⏎")
+        elif genre == "Cs" and 0xDC80 <= ord(c) <= 0xDCFF:            # octet non UTF-8 (surrogateescape)
+            out.append(f"‹octet {ord(c) - 0xDC00:02X}›")
+        elif genre in ("Cc", "Cf", "Cs", "Zl", "Zp") and c not in "\u200c\u200d":     # liants : persan, émojis composés
+            out.append(f"‹U+{ord(c):04X}›")
+        else:
+            out.append(c)
+    return "".join(out)
 
 
 def human_size(n: int) -> str:

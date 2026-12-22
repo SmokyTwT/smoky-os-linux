@@ -26,6 +26,12 @@ class Operations(Base):
         self.assertEqual(names, ["Cours", "b.txt", "rapport.pdf"])
         self.assertIn(".cache", [e.name for e in core.list_dir(str(self.home / "Docs"), show_hidden=True)])
 
+    def test_nom_visible(self):
+        for nom, vu in (("cours.pdf", "cours.pdf"), ("Été d'œuvre 漢字 שלום.txt", "Été d'œuvre 漢字 שלום.txt"),
+                        ("👩\u200d🎓.png", "👩\u200d🎓.png"), ("a\u202egpj.exe", "a‹U+202E›gpj.exe"), ("a\nb", "a⏎b"),
+                        ("a\u200b\u2066\x07", "a‹U+200B›‹U+2066›‹U+0007›"), (os.fsdecode(b"\xe9t\xe9"), "‹octet E9›t‹octet E9›")):
+            self.assertEqual(core.nom_visible(nom), vu)
+
     def test_noms_interdits(self):
         for bad in ("", "  ", ".", "..", "a/b"):
             with self.assertRaises(core.FileError):

@@ -193,6 +193,11 @@ ApplicationWindow {
         else if (it.focusReason === Qt.MouseFocusReason) clavier = false
         Qt.callLater(rattraper)
     }
+    // boîte ou menu refermé au clavier : Qt rend le focus à l'élément d'avant, on lui rend aussi son anneau
+    function rendreAnneau() {
+        const it = activeFocusItem
+        if (clavier && it && it.visualFocus === false) it.focusReason = Qt.TabFocusReason
+    }
     // un bouton caché garde le focus dans Qt : on le lui reprend
     readonly property bool focusCache: activeFocusItem !== null && !activeFocusItem.visible
     onFocusCacheChanged: if (focusCache) Qt.callLater(rattraper)
@@ -222,6 +227,11 @@ ApplicationWindow {
     Shortcut { sequences: [StandardKey.Delete]; enabled: win.selecting && !files.inTrash; onActivated: { files.trash(win.selectedPaths); win.clearSel() } }
     Shortcut { sequence: "F2"; enabled: win.selCount === 1; onActivated: renameDlg.openFor(win.firstSelected()) }
     Shortcut { sequence: "Escape"; onActivated: { if (search.text !== "") { search.text = ""; files.search("") } else win.clearSel() } }
+    // Propriétés : la sélection, sinon l'élément désigné au clavier, sinon le dossier ouvert
+    Shortcut {
+        sequences: ["Alt+Return", "Alt+Enter"]
+        onActivated: proprietesDlg.montrer(win.selecting ? win.selectedPaths : (win.courant !== "" && win.designe(win.vue()) ? [win.courant] : [files.path]))
+    }
     Shortcut { sequence: "Ctrl+Shift+N"; onActivated: newDlg.open() }
     Shortcut { sequences: [StandardKey.Refresh]; onActivated: files.refresh() }
     Shortcut { sequences: [StandardKey.Undo]; enabled: annuler.montre && !search.activeFocus; onActivated: annuler.annuler() }
@@ -286,15 +296,11 @@ ApplicationWindow {
             Accessible.name: "Plus d'options"
             Menu {
                 id: moreMenu
+                onClosed: win.rendreAnneau()
                 y: moreBtn.height + 6
                 x: moreBtn.width - width
                 background: Rectangle { implicitWidth: 240; radius: Theme.radiusMd; color: Theme.raised; border.color: Theme.strokeStrong }
-                delegate: MenuItem {
-                    id: mi
-                    implicitHeight: 40
-                    contentItem: Text { text: mi.text; color: Theme.ink; font.pixelSize: 14; leftPadding: 8; verticalAlignment: Text.AlignVCenter }
-                    background: Rectangle { radius: Theme.radiusSm; color: mi.highlighted ? Theme.hover : "transparent" }
-                }
+                delegate: LigneMenu {}
                 Action { text: "Nouveau dossier…"; onTriggered: newDlg.open() }
                 Action { text: files.showHidden ? "Masquer les fichiers cachés" : "Afficher les fichiers cachés"; onTriggered: files.setShowHidden(!files.showHidden) }
                 Action { text: "Trier par nom" + (files.sort === "nom" ? "  ✓" : ""); onTriggered: files.setSort("nom") }
@@ -302,6 +308,7 @@ ApplicationWindow {
                 Action { text: "Trier par taille" + (files.sort === "taille" ? "  ✓" : ""); onTriggered: files.setSort("taille") }
                 Action { text: "Ajouter ce dossier aux favoris"; onTriggered: files.pin(files.path) }
                 Action { text: "Ouvrir un terminal ici"; onTriggered: files.terminalHere(files.path) }
+                Action { text: "Propriétés de ce dossier"; onTriggered: proprietesDlg.montrer([files.path]) }
             }
         }
     }
@@ -693,6 +700,7 @@ ApplicationWindow {
     // ---------------------------------------------------------------- barre d'actions (sélection)
     Rectangle {
         id: selBar
+        readonly property bool dossierSeul: win.selCount === 1 && !files.inTrash && win.firstSelected() !== null && win.firstSelected().dir
         anchors.horizontalCenter: parent.horizontalCenter
         anchors.bottom: parent.bottom
         anchors.bottomMargin: win.selecting ? 24 : 4
@@ -721,7 +729,7 @@ ApplicationWindow {
             Chip { text: "Renommer"; visible: win.selCount === 1 && !files.inTrash; onClicked: renameDlg.openFor(win.firstSelected()) }
             Chip {
                 text: "Favori"
-                visible: win.selCount === 1 && !files.inTrash && win.firstSelected() !== null && win.firstSelected().dir
+                visible: selBar.dossierSeul && !win.narrow          // fenêtre étroite : dans le menu « ⋯ »
                 onClicked: { files.pin(win.firstSelected().path); win.clearSel() }
             }
             Chip {
@@ -730,6 +738,32 @@ ApplicationWindow {
                 accent: Theme.ember
                 active: true
                 onClicked: { files.trash(win.selectedPaths); win.clearSel() }
+            }
+            Chip {
+                id: autresBtn
+                objectName: "autresActions"
+                text: "⋯"
+                Layout.preferredWidth: 44
+                onClicked: autresMenu.open()
+                Accessible.name: "Autres actions"
+                Menu {
+                    id: autresMenu
+                    onClosed: win.rendreAnneau()
+                    y: -height - 6
+                    x: autresBtn.width - width
+                    background: Rectangle { implicitWidth: 240; radius: Theme.radiusMd; color: Theme.raised; border.color: Theme.strokeStrong }
+                    LigneMenu {
+                        text: "Ouvrir avec…"
+                        montree: win.selCount === 1 && !files.inTrash && !selBar.dossierSeul
+                        onTriggered: avecDlg.montrer(win.selectedPaths[0])
+                    }
+                    LigneMenu {
+                        text: "Ajouter aux favoris"
+                        montree: selBar.dossierSeul && win.narrow
+                        onTriggered: { files.pin(win.selectedPaths[0]); win.clearSel() }
+                    }
+                    LigneMenu { text: "Propriétés"; onTriggered: proprietesDlg.montrer(win.selectedPaths) }
+                }
             }
             Chip { text: "✕"; Layout.preferredWidth: 44; onClicked: win.clearSel(); Accessible.name: "Annuler la sélection" }
         }
@@ -746,6 +780,7 @@ ApplicationWindow {
         anchors.centerIn: Overlay.overlay
         width: 420
         padding: 22
+        onClosed: win.rendreAnneau()
         onOpened: { nameField.forceActiveFocus(); nameField.selectAll() }
         background: Rectangle { radius: Theme.radiusLg; color: Theme.surface; border.color: Theme.strokeStrong }
         Overlay.modal: Rectangle { color: Qt.rgba(0, 0, 0, 0.55) }
@@ -772,14 +807,257 @@ ApplicationWindow {
     NameDialog {
         id: renameDlg
         property string target: ""
+        property string depart: ""
         heading: "Renommer"
         action: "Renommer"
-        function openFor(entry) { if (!entry) return; target = entry.path; value = entry.name; open() }
+        function openFor(entry) { if (!entry) return; target = entry.path; value = entry.brut; depart = value; open() }
         onValidated: (name) => {
+            if (name === depart) { close(); return }       // rien de changé : un nom à caractères cachés reste intact
             const avant = win.courant
             if (avant === target)              // l'élément courant change de nom : il reste le courant
                 win.courant = target.slice(0, target.lastIndexOf("/") + 1) + name.trim()
             if (files.rename(target, name)) { close(); win.clearSel() } else win.courant = avant
+        }
+    }
+
+    // ligne de menu : 44 px sous le doigt ; « montree: false » la retire sans laisser de trou
+    component LigneMenu: MenuItem {
+        id: lm
+        property bool montree: true
+        implicitHeight: montree ? Theme.touch : 0
+        visible: montree
+        contentItem: Text { text: lm.text; textFormat: Text.PlainText; color: Theme.ink; font.pixelSize: 14; leftPadding: 8; verticalAlignment: Text.AlignVCenter }
+        background: Rectangle { radius: Theme.radiusSm; color: lm.highlighted ? Theme.hover : "transparent" }
+    }
+
+    // ---------------------------------------------------------------- « Propriétés », « Ouvrir avec », confirmation
+    component Boite: Popup {
+        modal: true
+        anchors.centerIn: Overlay.overlay
+        width: Math.min(520, win.width - 48)
+        onClosed: win.rendreAnneau()
+        padding: 22
+        background: Rectangle { radius: Theme.radiusLg; color: Theme.surface; border.color: Theme.strokeStrong }
+        Overlay.modal: Rectangle { color: Qt.rgba(0, 0, 0, 0.55) }
+    }
+
+    // Lecture seule. La taille d'un dossier se compte dans un fil ; « Arrêter » ou fermer la boîte l'interrompt.
+    Boite {
+        id: proprietesDlg
+        objectName: "proprietes"
+        function montrer(chemins) { if (files.proprietes(chemins)) open() }
+        onOpened: fermerProp.forceActiveFocus(win.clavier ? Qt.TabFocusReason : Qt.OtherFocusReason)
+        onClosed: files.infos.fermer()
+        component Ligne: RowLayout {
+            id: lp
+            property string nom: ""
+            property string valeur: ""
+            property string copie: ""
+            Layout.fillWidth: true
+            spacing: 12
+            Text { text: lp.nom; textFormat: Text.PlainText; color: Theme.dim; font.pixelSize: 13; Layout.preferredWidth: 150; Layout.alignment: Qt.AlignTop; wrapMode: Text.Wrap }
+            Text {
+                Layout.fillWidth: true; Layout.alignment: Qt.AlignTop
+                text: lp.valeur; textFormat: Text.PlainText; color: Theme.ink; font.pixelSize: 13; wrapMode: Text.WrapAtWordBoundaryOrAnywhere
+                Accessible.role: Accessible.StaticText
+                Accessible.name: lp.nom + " : " + lp.valeur
+            }
+            Chip {
+                id: copier
+                objectName: "copierEmplacement"
+                property bool fait: false
+                visible: lp.copie !== ""
+                Layout.alignment: Qt.AlignTop
+                text: fait ? "Copié ✓" : "Copier"
+                Accessible.name: fait ? "Copié" : "Copier l'emplacement"
+                onClicked: { files.infos.copier(lp.copie); fait = true; retour.restart() }
+                Timer { id: retour; interval: 1500; onTriggered: copier.fait = false }
+            }
+        }
+        contentItem: ColumnLayout {
+            spacing: 14
+            Keys.onUpPressed: lignesProp.contentY = Math.max(0, lignesProp.contentY - 60)
+            Keys.onDownPressed: lignesProp.contentY = Math.max(0, Math.min(lignesProp.contentHeight - lignesProp.height, lignesProp.contentY + 60))
+            Text {
+                objectName: "libelleLibre"                 // nom du fichier : 2 lignes, puis « … »
+                Layout.fillWidth: true
+                text: files.infos ? files.infos.titre : ""; textFormat: Text.PlainText
+                color: Theme.ink; font.family: Theme.display; font.pixelSize: 18
+                wrapMode: Text.WrapAtWordBoundaryOrAnywhere; maximumLineCount: 2; elide: Text.ElideRight
+                Accessible.role: Accessible.Heading
+                Accessible.name: "Propriétés de " + text
+            }
+            Flickable {
+                id: lignesProp
+                Layout.fillWidth: true
+                Layout.preferredHeight: Math.min(colProp.implicitHeight, win.height - 220)
+                contentHeight: colProp.implicitHeight
+                clip: true
+                boundsBehavior: Flickable.StopAtBounds
+                ScrollBar.vertical: ScrollBar {}
+                ColumnLayout {
+                    id: colProp
+                    width: parent.width - 12
+                    spacing: 8
+                    Ligne { visible: files.infos !== null && files.infos.compte; nom: "Taille"; valeur: files.infos ? files.infos.taille : "" }
+                    Ligne { visible: files.infos !== null && files.infos.compte; nom: "Contenu"; valeur: files.infos ? files.infos.contenu : "" }
+                    Repeater {
+                        model: files.infos ? files.infos.lignes : []
+                        delegate: Ligne {
+                            required property var modelData
+                            nom: modelData.nom; valeur: modelData.valeur; copie: modelData.copie
+                        }
+                    }
+                }
+            }
+            RowLayout {
+                Layout.fillWidth: true
+                Item { Layout.fillWidth: true }
+                Chip {
+                    objectName: "arreterTaille"
+                    visible: files.infos !== null && files.infos.calcul
+                    text: "Arrêter le calcul"
+                    onClicked: { files.infos.arreter(); fermerProp.forceActiveFocus(focusReason) }
+                }
+                Chip { id: fermerProp; text: "Fermer"; active: true; onClicked: proprietesDlg.close() }
+            }
+        }
+    }
+
+    Boite {
+        id: avecDlg
+        objectName: "ouvrirAvec"
+        property string cible: ""
+        property string nom: ""
+        property bool toutes: false
+        property var applis: []
+        function montrer(chemin) { cible = chemin; nom = files.nomVisible(chemin.slice(chemin.lastIndexOf("/") + 1)); charger(false); if (applis.length === 0) charger(true); open() }
+        function charger(tout) { toutes = tout; applis = files.applisPour(cible, tout) }
+        onOpened: viser()
+        function viser() {
+            const but = listeApplis.children.find((x) => x.activeFocusOnTab) || annulerAvec
+            but.forceActiveFocus(win.clavier ? Qt.TabFocusReason : Qt.OtherFocusReason)
+        }
+        contentItem: ColumnLayout {
+            spacing: 14
+            Text {
+                objectName: "libelleLibre"
+                Layout.fillWidth: true
+                text: "Ouvrir « " + avecDlg.nom + " » avec"; textFormat: Text.PlainText
+                color: Theme.ink; font.family: Theme.display; font.pixelSize: 18
+                wrapMode: Text.WrapAtWordBoundaryOrAnywhere; maximumLineCount: 2; elide: Text.ElideRight
+                Accessible.role: Accessible.Heading
+                Accessible.name: text
+            }
+            Text { visible: avecDlg.applis.length === 0; text: "Aucune appli installée"; color: Theme.dim; font.pixelSize: 13 }
+            Flickable {
+                id: defileApplis
+                Layout.fillWidth: true
+                Layout.preferredHeight: Math.min(listeApplis.implicitHeight, 360, win.height - 220)
+                contentHeight: listeApplis.implicitHeight
+                clip: true
+                boundsBehavior: Flickable.StopAtBounds
+                ScrollBar.vertical: ScrollBar {}
+                Column {
+                    id: listeApplis
+                    width: parent.width - 12
+                    Repeater {
+                        model: avecDlg.applis
+                        delegate: NavItem {                // Tab ou flèches, Entrée ou Espace, anneau au clavier
+                            id: ligneAppli
+                            required property var modelData
+                            width: listeApplis.width
+                            text: modelData.name + (modelData.defaut ? "  ·  par défaut" : "")
+                            Accessible.role: Accessible.Button
+                            onActiveFocusChanged: if (activeFocus) {
+                                if (y < defileApplis.contentY) defileApplis.contentY = y
+                                else if (y + height > defileApplis.contentY + defileApplis.height) defileApplis.contentY = y + height - defileApplis.height
+                            }
+                            onClicked: { avecDlg.close(); files.ouvrirAvec(avecDlg.cible, modelData.id); win.clearSel() }
+                            contentItem: RowLayout {
+                                spacing: 12
+                                Image { source: ligneAppli.modelData.icon; Layout.preferredWidth: 24; Layout.preferredHeight: 24; sourceSize: Qt.size(48, 48) }
+                                Text { objectName: "libelleLibre"; Layout.fillWidth: true; text: ligneAppli.text; textFormat: Text.PlainText; color: Theme.ink; font.family: Theme.text; font.pixelSize: 14; elide: Text.ElideRight }
+                            }
+                        }
+                    }
+                }
+            }
+            RowLayout {
+                Layout.fillWidth: true
+                Chip { visible: !avecDlg.toutes; text: "Toutes les applis"; onClicked: { avecDlg.charger(true); avecDlg.viser() } }
+                Item { Layout.fillWidth: true }
+                Chip { id: annulerAvec; text: "Annuler"; onClicked: avecDlg.close() }
+            }
+        }
+    }
+
+    // Un programme ne part jamais d'un simple toucher : ce qu'il est, ce qui serait lancé, et « Annuler » en premier.
+    Boite {
+        id: lancerDlg
+        objectName: "confirmerLancement"
+        property var demande: ({ nom: "", texte: "", detail: "", bouton: "", genre: "", chemin: "" })
+        property bool oui: false
+        Connections { target: files; function onConfirmationDemandee(d) { lancerDlg.demande = d; lancerDlg.oui = false; lancerDlg.open() } }
+        onOpened: annulerLancer.forceActiveFocus(win.clavier ? Qt.TabFocusReason : Qt.OtherFocusReason)
+        onClosed: files.confirmer(oui)
+        contentItem: ColumnLayout {
+            spacing: 14
+            Keys.onUpPressed: commande.contentY = Math.max(0, commande.contentY - 40)
+            Keys.onDownPressed: commande.contentY = Math.max(0, Math.min(commande.contentHeight - commande.height, commande.contentY + 40))
+            Text {
+                objectName: "libelleLibre"
+                Layout.fillWidth: true
+                text: "Lancer « " + lancerDlg.demande.nom + " » ?"; textFormat: Text.PlainText
+                color: Theme.ink; font.family: Theme.display; font.pixelSize: 18
+                wrapMode: Text.WrapAtWordBoundaryOrAnywhere; maximumLineCount: 3; elide: Text.ElideMiddle
+                Accessible.role: Accessible.Heading
+                Accessible.name: text
+            }
+            Text {
+                id: texteLancer
+                Layout.fillWidth: true
+                text: lancerDlg.demande.texte + " Continue seulement si tu sais d'où il vient."
+                      + (commande.visible && commande.longue ? " Commande longue : fais-la défiler jusqu'au bout." : ""); textFormat: Text.PlainText
+                color: Theme.silver; font.pixelSize: 14; wrapMode: Text.WordWrap
+            }
+            Flickable {
+                id: commande                         // la commande entière (elle défile, jamais coupée : rien de caché)
+                readonly property bool longue: texteCommande.implicitHeight > height
+                visible: lancerDlg.demande.detail !== ""
+                Layout.fillWidth: true
+                Layout.preferredHeight: Math.min(texteCommande.implicitHeight, 140)
+                contentHeight: texteCommande.implicitHeight
+                clip: true
+                boundsBehavior: Flickable.StopAtBounds
+                ScrollBar.vertical: ScrollBar { policy: commande.longue ? ScrollBar.AlwaysOn : ScrollBar.AlwaysOff }
+                Text {
+                    id: texteCommande
+                    objectName: "commandeALancer"
+                    width: parent.width - 12
+                    text: lancerDlg.demande.detail; textFormat: Text.PlainText
+                    color: Theme.emberSoft; font.family: "monospace"; font.pixelSize: 13
+                    wrapMode: Text.WrapAnywhere
+                }
+            }
+            RowLayout {
+                Layout.fillWidth: true
+                Item { Layout.fillWidth: true }
+                Chip { id: annulerLancer; text: "Annuler"; Accessible.description: texteLancer.text + " " + lancerDlg.demande.detail; onClicked: lancerDlg.close() }
+                Chip {
+                    visible: lancerDlg.demande.genre === "programme" && lancerDlg.demande.bouton === "Lancer"
+                    text: "Ouvrir avec…"
+                    onClicked: { const c = lancerDlg.demande.chemin; lancerDlg.close(); avecDlg.montrer(c) }
+                }
+                Chip {
+                    objectName: "lancerQuandMeme"
+                    libre: true
+                    Layout.maximumWidth: 240
+                    text: lancerDlg.demande.bouton
+                    active: true; accent: Theme.ember
+                    onClicked: { lancerDlg.oui = true; lancerDlg.close() }
+                }
+            }
         }
     }
 

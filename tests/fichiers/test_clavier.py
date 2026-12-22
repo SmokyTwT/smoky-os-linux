@@ -4,8 +4,10 @@ gardé quand le dossier ou les disques se rafraîchissent ; aucun anneau à la s
 par QAccessible comme Orca les lit ; dossier de 5 000 fichiers (éléments affichés seulement, rien de quadratique).
     QT_QPA_PLATFORM=offscreen python3 -m unittest discover -s tests/fichiers
 """
-import io, json, os, sys, tempfile, time, unittest
+import gc, io, json, os, sys, tempfile, time, unittest
 from pathlib import Path
+from types import SimpleNamespace
+from unittest import mock
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -80,6 +82,8 @@ class Fenetre(unittest.TestCase):
         self.w.close()
         self.engine.deleteLater()
         QCoreApplication.sendPostedEvents(None, 52)       # DeferredDelete : la fenêtre part avant « files »
+        self.files = self.engine = self.w = None
+        gc.collect()                                      # ici, pas plus tard dans le fil d'un autre test (QTimer)
         A.Files._scan_drives = self._scan
         for k, v in self._env.items():
             os.environ.pop(k, None) if v is None else os.environ.__setitem__(k, v)
@@ -574,6 +578,218 @@ class Liste(Fenetre):
         self.aller("f12.txt")
         self.files.setView("grille")
         self.assertTrue(self.attendre(lambda: self.nom() == "f12.txt" and len(self.anneau()) == 1), self.nom())
+
+
+class Boites(Fenetre):
+    """« Propriétés », « Ouvrir avec », confirmation avant tout programme : au clavier, à la souris, sans rien couper."""
+    N = 3
+
+    def setUp(self):
+        self.d2 = Path(tempfile.mkdtemp()).resolve()
+        applis = self.d2 / "applications"
+        applis.mkdir()
+        self.journal = self.d2 / "journal"
+        self.outil = self.d2 / "outil"
+        self.outil.write_text(f"#!{sys.executable}\nimport json, sys\n"
+                              f"open({str(self.journal)!r}, 'a').write(json.dumps(sys.argv[1:]) + '\\n')\n")
+        self.outil.chmod(0o755)
+        for ident, nom, mime in (("note", "Bloc-notes d'essai", "text/plain"), ("dessin", "Dessin", "image/png")):
+            (applis / f"{ident}.desktop").write_text(f"[Desktop Entry]\nType=Application\nName={nom}\n"
+                                                     f"Exec={self.outil} {ident} %f\nMimeType={mime};\n")
+        p = mock.patch.dict(os.environ, XDG_DATA_DIRS=str(self.d2), XDG_CONFIG_DIRS=str(self.d2 / "xdg"))
+        p.start()
+        self.addCleanup(p.stop)
+        self.ouverts = []
+        q = mock.patch.object(A, "QDesktopServices", SimpleNamespace(openUrl=lambda u: self.ouverts.append(u.toLocalFile()) or True))
+        q.start()
+        self.addCleanup(q.stop)
+        super().setUp()
+
+    def boite(self, nom):
+        return self.w.findChild(QObject, nom)
+
+    def dans(self, boite, texte):
+        """Le bouton ou texte `texte`, visible, d'une boîte."""
+        return next(x for x in tous(boite.property("contentItem")) if x.isVisible() and x.property("text") == texte)
+
+    def fichier(self, nom, contenu="x", x=False):
+        f = self.docs / nom
+        f.write_text(contenu)
+        f.chmod(0o755 if x else 0o644)
+        self.files.refresh()
+        QTest.qWait(20)
+        return f
+
+    def lances(self):
+        return [json.loads(l) for l in self.journal.read_text().splitlines()] if self.journal.exists() else []
+
+    def sans_defaut(self, nom):
+        QTest.qWait(60)
+        self.assertEqual(capture.defauts_qml(self.w, io.StringIO()), [])
+        if os.environ.get("SMOKY_FICHIERS_CAPTURES_BOITES"):
+            self.w.grabWindow().save(f"{os.environ['SMOKY_FICHIERS_CAPTURES_BOITES']}/{nom}.png")
+
+    def test_proprietes_au_clavier(self):
+        self.aller("f01.txt")
+        self.touche(Qt.Key_Return, mod=Qt.AltModifier)
+        b = self.boite("proprietes")
+        self.assertTrue(self.attendre(lambda: b.property("opened")))
+        self.assertEqual((self.nom(), len(self.anneau())), ("Fermer", 1))
+        self.assertEqual(self.ouverts, [])                         # Alt+Entrée n'ouvre pas le fichier
+        self.dans(b, "f01.txt")
+        self.dans(b, str(self.docs / "f01.txt"))
+        self.sans_defaut("proprietes-fichier")
+        self.tab_jusqua("Copier l'emplacement")
+        self.touche(Qt.Key_Space)
+        self.assertEqual(QGuiApplication.clipboard().text(), str(self.docs / "f01.txt"))
+        self.assertEqual(self.nom(), "Copié")
+        self.touche(Qt.Key_Escape)
+        self.assertTrue(self.attendre(lambda: not b.property("visible")))
+        self.assertEqual((self.nom(), len(self.anneau())), ("f01.txt", 1))      # retour là où on était
+
+    def test_proprietes_d_un_dossier_arret_et_etroit(self):
+        from smoky_fichiers import infos
+
+        def sans_fin(_c, compte, stop):
+            compte.octets, compte.fichiers = 3_000_000, 12
+            while not stop():
+                time.sleep(0.005)
+            return False
+        self.w.setProperty("width", 770)
+        self.w.setProperty("height", 560)
+        with mock.patch.object(infos, "compter", sans_fin):
+            self.cliquer(self.tuile("Cours"), bouton=Qt.RightButton)
+            self.assertEqual(capture.defauts_qml(self.w, io.StringIO()), [])      # barre de sélection, avec « ⋯ »
+            self.cliquer(self.w.findChild(QObject, "autresActions"))
+            QTest.qWait(200)
+            menu = [x for x in tous(self.w.contentItem()) if x.isVisible() and x.property("montree") is not None]
+            self.assertEqual([x.property("text") for x in menu if x.property("montree")], ["Ajouter aux favoris", "Propriétés"])
+            self.sans_defaut("menu-autres")
+            self.cliquer(next(x for x in menu if x.property("text") == "Propriétés"))
+            b = self.boite("proprietes")
+            self.assertTrue(self.attendre(lambda: b.property("opened")))
+            self.assertTrue(self.attendre(lambda: self.files.infos.taille.startswith("Calcul… 2,9 Mo")), self.files.infos.taille)
+            self.sans_defaut("proprietes-dossier")
+            self.cliquer(self.dans(b, "Arrêter le calcul"))
+            self.assertFalse(self.files.infos.calcul)
+            self.dans(b, self.files.infos.taille)
+            self.assertTrue(self.files.infos.taille.startswith("Au moins"))
+            self.assertEqual((self.nom(), len(self.anneau())), ("Fermer", 0))
+            self.cliquer(self.dans(b, "Fermer"))
+            self.assertTrue(self.attendre(lambda: not b.property("visible")))
+
+    def test_ouvrir_avec_nom_hostile(self):
+        f = self.fichier("-x \"a\" $(touch PIEGE)\n<b>é.txt")
+        self.touche(Qt.Key_Minus)                                  # premier nom en « - »
+        self.touche(Qt.Key_Space)
+        self.assertEqual(self.selection(), [f.name])
+        self.tab_jusqua("Autres actions")
+        self.touche(Qt.Key_Space)
+        QTest.qWait(200)
+        self.touche(Qt.Key_Down)
+        self.touche(Qt.Key_Return)
+        b = self.boite("ouvrirAvec")
+        self.assertTrue(self.attendre(lambda: b.property("opened")))
+        self.assertEqual((self.nom(), len(self.anneau())), ("Bloc-notes d'essai", 1))
+        self.sans_defaut("ouvrir-avec")
+        self.touche(Qt.Key_Return)
+        self.assertTrue(self.attendre(lambda: self.lances(), 8000))
+        self.assertEqual(self.lances(), [["note", str(f)]])
+        self.assertFalse(list(self.home.rglob("PIEGE")))
+        self.assertEqual(self.selection(), [])
+
+    def test_toutes_les_applis(self):
+        self.fichier("f.txt")
+        self.cliquer(self.tuile("f.txt"), bouton=Qt.RightButton)
+        self.cliquer(self.w.findChild(QObject, "autresActions"))
+        QTest.qWait(200)
+        self.cliquer(next(x for x in tous(self.w.contentItem()) if x.isVisible() and x.property("text") == "Ouvrir avec…"))
+        b = self.boite("ouvrirAvec")
+        self.assertTrue(self.attendre(lambda: b.property("opened")))
+        self.cliquer(self.dans(b, "Toutes les applis"))
+        self.assertEqual((self.nom(), self.anneau()), ("Bloc-notes d'essai", []))
+        self.cliquer(self.dans(b, "Dessin"))
+        self.assertTrue(self.attendre(lambda: self.lances(), 8000))
+        self.assertEqual(self.lances()[0][0], "dessin")
+
+    def test_programme_jamais_sans_confirmation(self):
+        self.fichier("a-script", f"#!/bin/sh\necho '[\"script\"]' >> {self.journal}\n", True)
+        b = self.boite("confirmerLancement")
+        self.aller("a-script")
+        self.touche(Qt.Key_Return)
+        self.assertTrue(self.attendre(lambda: b.property("opened")))
+        self.assertEqual((self.nom(), len(self.anneau())), ("Annuler", 1))      # Entrée répétée : rien ne part
+        self.sans_defaut("confirmer-programme")
+        self.touche(Qt.Key_Return)
+        self.assertTrue(self.attendre(lambda: not b.property("visible")))
+        self.assertEqual((self.nom(), len(self.anneau())), ("a-script", 1))
+        self.cliquer(self.tuile("a-script"))
+        self.assertTrue(self.attendre(lambda: b.property("opened")))
+        self.touche(Qt.Key_Escape)
+        self.assertTrue(self.attendre(lambda: not b.property("visible")))
+        self.files.confirmer(True)                                 # la demande annulée ne sert plus
+        QTest.qWait(200)
+        self.assertEqual((self.lances(), self.ouverts), ([], []))
+        self.cliquer(self.tuile("a-script"))
+        self.assertTrue(self.attendre(lambda: b.property("opened")))
+        self.cliquer(self.dans(b, "Lancer"))
+        self.assertTrue(self.attendre(lambda: self.lances(), 8000))
+        self.assertEqual((self.lances(), self.ouverts), ([["script"]], []))
+
+    def test_raccourci_montre_sa_commande_entiere(self):
+        longue = "x" * 900
+        self.fichier("Facture.desktop", f"[Desktop Entry]\nType=Application\nName=Facture.pdf\nIcon=application-pdf\n"
+                                        f"Exec={self.outil} {longue} fin\n")
+        b = self.boite("confirmerLancement")
+        self.cliquer(self.tuile("Facture.desktop"))
+        self.assertTrue(self.attendre(lambda: b.property("opened")))
+        t = self.w.findChild(QObject, "commandeALancer")
+        self.assertEqual(t.property("text"), f"{self.outil} {longue} fin")
+        self.assertFalse(t.property("truncated"))
+        self.assertTrue(any("jusqu'au bout" in str(x.property("text")) for x in tous(b.property("contentItem"))))
+        cadre = t.parentItem().parentItem()
+        for _ in range(12):
+            self.touche(Qt.Key_Down)                               # la fin se lit aussi au clavier
+        self.assertAlmostEqual(cadre.property("contentY"), cadre.property("contentHeight") - cadre.height(), delta=1)
+        self.sans_defaut("confirmer-raccourci")
+        self.cliquer(self.dans(b, "Annuler"))
+        QTest.qWait(200)
+        self.assertEqual((self.lances(), self.ouverts), ([], []))
+
+    def test_document_marque_executable_s_ouvre_normalement(self):
+        f = self.fichier("cours.pdf", "%PDF-1.7", True)            # clé exFAT : tout est « exécutable »
+        self.cliquer(self.tuile("cours.pdf"))
+        self.assertEqual(self.ouverts, [str(f)])
+
+    def test_sens_d_ecriture_inverse_visible(self):
+        """« photo<U+202E>gpj.exe » s'affiche « photoexe.jpg » : le caractère caché est écrit, le fichier pas touché."""
+        f = self.fichier("photo\u202egpj.exe", "MZ")
+        (self.docs / "sous\u202e").mkdir()
+        self.files.refresh()
+        vu = "photo‹U+202E›gpj.exe"
+        for vue in ("grille", "liste"):
+            self.files.setView(vue)
+            QTest.qWait(60)
+            it = self.tuile(vu)
+            self.assertEqual(QAccessible.queryAccessibleInterface(it).text(QAccessible.Name), vu)
+            self.assertFalse([x.property("text") for x in tous(self.w.contentItem()) if "\u202e" in str(x.property("text"))])
+        self.cliquer(self.tuile(vu))                               # .exe : confirmation, avec le vrai nom
+        b = self.boite("confirmerLancement")
+        self.assertTrue(self.attendre(lambda: b.property("opened")))
+        self.dans(b, f"Lancer « {vu} » ?")
+        self.sans_defaut("nom-inverse")
+        self.touche(Qt.Key_Escape)
+        self.assertTrue(self.attendre(lambda: not b.property("visible")))
+        self.cliquer(self.tuile(vu), bouton=Qt.RightButton)        # Renommer sans rien changer : le fichier reste intact
+        QTest.qWait(300)                                           # la barre d'actions apparaît en fondu
+        self.cliquer(next(x for x in tous(self.w.contentItem()) if x.isVisible() and x.property("text") == "Renommer"))
+        QTest.qWait(200)
+        self.touche(Qt.Key_Return)
+        self.assertTrue(f.exists())
+        self.files.go(str(self.docs / "sous\u202e"))
+        QTest.qWait(30)
+        self.assertEqual((self.files.title, self.files.crumbs[-1]["name"]), ("sous‹U+202E›",) * 2)
+        self.assertEqual(self.files.path, str(self.docs / "sous\u202e"))
 
 
 class GrosDossier(Fenetre):

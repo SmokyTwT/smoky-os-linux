@@ -34,7 +34,7 @@ class IconProvider(QQuickImageProvider):
 
     def requestPixmap(self, name, size, requested):
         s = requested if requested.isValid() and requested.width() > 0 else QSize(64, 64)
-        icon = QIcon.fromTheme(name)
+        icon = QIcon(name) if name.startswith("/") else QIcon.fromTheme(name)     # une appli peut donner un chemin
         if icon.isNull() and "-" in name:
             icon = QIcon.fromTheme(name.split("-")[0] + "-x-generic")
         if not icon.isNull():
@@ -65,6 +65,8 @@ class Files(QObject):
     clipboardChanged = Signal()
     busyChanged = Signal()
     placesChanged = Signal()
+    infosPretes = Signal()                   # premier usage de la boîte « Propriétés »
+    confirmationDemandee = Signal("QVariantMap")    # lancer un programme : main.qml demande d'abord
     trashUndoChanged = Signal()              # une mise à la corbeille peut être annulée (ou ne peut plus l'être)
     _transferDone = Signal(str, list)        # message, nouveaux chemins (depuis le fil de copie)
     _mounted = Signal(bool, str)             # résultat du montage (depuis le fil de montage)
@@ -92,6 +94,8 @@ class Files(QObject):
         self._undo: list[str] = []           # chemins DANS la corbeille de la dernière mise à la corbeille
         self._undo_text = ""
         self._clip, self._clip_move = [], False
+        self._infos = None                   # créé à la première ouverture de « Propriétés »
+        self._a_confirmer = None             # ce qui sera lancé si Smoky confirme
         cfg = self._load_cfg()
         self._hidden = bool(cfg.get("hidden", False))
         self._view = cfg.get("view", "grille")
@@ -125,7 +129,7 @@ class Files(QObject):
         os.replace(tmp, p)
 
     def say(self, text):
-        self._message = text
+        self._message = core.nom_visible(text)
         self.messageChanged.emit()
 
     # ------------------------------------------------------------------ navigation
@@ -274,7 +278,7 @@ class Files(QObject):
         home = str(maison())
         if self._path == home:
             return "Accueil"
-        return Path(self._path).name or "/"
+        return core.nom_visible(Path(self._path).name) or "/"
 
     @Property("QVariantList", notify=changed)
     def crumbs(self):
@@ -291,7 +295,7 @@ class Files(QObject):
             cur = Path("/")
         for r in rel:
             cur = cur / r
-            parts.append({"name": r, "path": str(cur)})
+            parts.append({"name": core.nom_visible(r), "path": str(cur)})
         return parts
 
     @Property(bool, notify=changed)
@@ -326,11 +330,11 @@ class Files(QObject):
             kind = mt.comment() or "Fichier"
         ext = os.path.splitext(e.name)[1].lower()
         thumb = QUrl.fromLocalFile(e.path).toString() if (ext in core.IMAGE_EXT and e.size < 25_000_000) else ""
-        return {"name": e.name, "path": e.path, "dir": e.is_dir, "hidden": e.hidden,
+        return {"name": core.nom_visible(e.name), "brut": e.name, "path": e.path, "dir": e.is_dir, "hidden": e.hidden,
                 "size": "" if e.is_dir else core.human_size(e.size),
                 "date": core.human_date(e.mtime) if e.mtime else "",
                 "icon": "image://icone/" + icon, "thumb": thumb, "kind": kind,
-                "where": str(Path(e.path).parent) if self._query else ""}
+                "where": core.nom_visible(str(Path(e.path).parent)) if self._query else ""}
 
     @Property(int, notify=changed)
     def count(self):
@@ -352,7 +356,7 @@ class Files(QObject):
         seen = {o["path"] for o in out}
         for p in self._pins:
             if p not in seen:
-                out.append({"name": Path(p).name, "path": p, "icon": "image://icone/folder", "pin": True})
+                out.append({"name": core.nom_visible(Path(p).name), "path": p, "icon": "image://icone/folder", "pin": True})
         t = core.trash_dir()
         out.append({"name": "Corbeille", "path": str(t), "icon": "image://icone/user-trash", "pin": False})
         return out
@@ -389,7 +393,7 @@ class Files(QObject):
     @Property("QVariantList", notify=placesChanged)
     def drives(self):
         """Partitions non système (clés USB, disques externes…), montées ou non."""
-        return self._drives
+        return [{**d, "label": core.nom_visible(str(d.get("label") or ""))} for d in self._drives]
 
     @Slot("QVariantMap")
     def openDrive(self, drive):
@@ -462,7 +466,7 @@ class Files(QObject):
         return self._ejecting
 
     def _set_busy(self, text):
-        self._busy, self._busy_text = bool(text), text
+        self._busy, self._busy_text = bool(text), core.nom_visible(text)
         self.busyChanged.emit()
 
     @Property(str, notify=busyChanged)
@@ -527,8 +531,101 @@ class Files(QObject):
     def open(self, path):
         if os.path.isdir(path):
             self._set_path(path)
-        elif not QDesktopServices.openUrl(QUrl.fromLocalFile(path)):
+        else:
+            from . import applis
+            genre = applis.nature(path)
+            if genre:
+                self._demander(path, genre)
+            else:
+                self._ouvrir_document(path)
+
+    def _ouvrir_document(self, path):
+        if not QDesktopServices.openUrl(QUrl.fromLocalFile(path)):
             self.say("Aucune appli ne sait ouvrir ce fichier")
+
+    # ------------------------------------------------------------------ programmes et « Ouvrir avec »
+    def _demander(self, path, genre, appli=None):
+        """Un programme n'est jamais lancé sur un simple toucher : on dit ce que c'est, ce qui serait lancé, et on attend."""
+        import shlex
+        from . import applis
+        nom, detail = os.path.basename(path), ""
+        texte = {"programme": "Ce fichier est un programme : il pourra lire, modifier et supprimer tes fichiers.",
+                 "raccourci": "Ce fichier est un raccourci : l'ouvrir lance la commande ci-dessous.",
+                 "windows": "Ce fichier est un programme Windows : il pourra lire et modifier tes fichiers.",
+                 "java": "Ce fichier est un programme Java : il pourra lire et modifier tes fichiers."}[genre]
+        if appli:
+            action, texte = (lambda: applis.ouvrir_avec(appli["id"], [path])), texte + f" {appli['name']} peut l'exécuter."
+        elif genre in ("programme", "raccourci"):
+            try:
+                detail = shlex.join(applis.commande_de(path)[0]) if genre == "raccourci" else ""
+            except applis.LancementImpossible as e:
+                self.say(str(e))
+                return
+            action = lambda: applis.lancer(path)
+        else:
+            action = lambda: self._ouvrir_document(path)
+        self._a_confirmer = action
+        self.confirmationDemandee.emit({"nom": core.nom_visible(nom), "chemin": path, "texte": texte,
+                                        "detail": core.nom_visible(detail), "genre": genre,
+                                        "bouton": f"Ouvrir avec {appli['name']}" if appli else "Lancer"})
+
+    @Slot(bool)
+    def confirmer(self, oui):
+        """Réponse à la confirmation : c'est la seule voie vers le lancement d'un programme."""
+        action, self._a_confirmer = self._a_confirmer, None
+        if oui and action:
+            self._essayer(action)
+
+    def _essayer(self, action):
+        from . import applis
+        try:
+            nom = action()
+        except applis.LancementImpossible as e:
+            self.say(str(e))
+            return False
+        if nom:
+            self.say(f"Ouverture de {nom}…")
+        return True
+
+    @Slot(str, bool, result="QVariantList")
+    def applisPour(self, path, toutes):
+        from urllib.parse import quote
+        from . import applis
+        return [{"id": a["id"], "name": a["name"], "defaut": a["defaut"],
+                 "icon": "image://icone/" + quote(a["icon"] or "application-x-executable", safe="")}
+                for a in applis.applis_pour(path, toutes)]
+
+    @Slot(str, str)
+    def ouvrirAvec(self, path, ident):
+        from . import applis
+        genre = applis.nature(path)
+        appli = applis.applis().get(ident)
+        # un éditeur qui déclare ce type l'ouvre comme un document ; un .exe, un .jar, ou un programme donné à une appli
+        # qui ne le déclare pas (un terminal, par exemple) pourrait être exécuté : on demande
+        if appli and genre and (genre in ("windows", "java") or not set(appli["mimes"]) & set(applis.types_de(path))):
+            self._demander(path, genre, appli)
+        else:
+            self._essayer(lambda: applis.ouvrir_avec(ident, [path]))
+
+    @Slot(str, result=str)
+    def nomVisible(self, nom):
+        return core.nom_visible(nom)
+
+    @Property(QObject, notify=infosPretes)
+    def infos(self):
+        return self._infos
+
+    @Slot("QVariantList", result=bool)
+    def proprietes(self, paths):
+        """Remplit la boîte « Propriétés » (infos.py, chargé au premier usage)."""
+        if self._infos is None:
+            from .infos import Infos
+            self._infos = Infos(self)
+            self.infosPretes.emit()
+        if self._infos.ouvrir(paths):
+            return True
+        self.say("Cet élément n'existe plus")
+        return False
 
     @Slot(str, result=bool)
     def newFolder(self, name):

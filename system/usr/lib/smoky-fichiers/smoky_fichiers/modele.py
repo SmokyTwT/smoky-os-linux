@@ -29,7 +29,7 @@ def _suites(rangs) -> list[tuple[int, int]]:
 def simplifier(texte: str) -> str:
     """« Éléments » → « elements » : ni accents ni majuscules, pour trouver un nom en tapant ses premières lettres."""
     t = unicodedata.normalize("NFKD", texte.casefold().replace("œ", "oe").replace("æ", "ae"))
-    return "".join(c for c in t if not unicodedata.combining(c))
+    return "".join(c for c in t if not unicodedata.combining(c) and unicodedata.category(c) != "Cf")
 
 
 class Modele(QAbstractListModel):
