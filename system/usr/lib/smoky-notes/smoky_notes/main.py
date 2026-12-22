@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import bisect
 import os
 import re
 import sys
@@ -17,7 +18,7 @@ from PySide6.QtWidgets import (QApplication, QButtonGroup, QFileDialog, QFrame, 
 
 from . import formule as fm
 from . import model as m
-from .canvas import PageWidget, ToolState, draw_formula, draw_paper, draw_stroke
+from .canvas import PageWidget, ToolState, draw_formula, draw_paper, draw_stroke, formula_box
 from .dialogue_dossiers import DialogueDossiers
 from .dialogue_formule import DialogueFormule
 
@@ -227,8 +228,54 @@ class PdfCache:
         return self.images[key]
 
 
+def bandes(boxes, hauteur):
+    """Découpe d'une page infinie en bandes (y0, y1) d'au plus `hauteur` unités, une page A4 du PDF chacune.
+    Chaque coupe remonte (d'un quart de page au plus) au-dessus de ce qui la traverserait, pour ne pas couper une
+    ligne d'écriture ou une formule en deux ; la dernière bande est celle qui contient le bas du contenu (pas de
+    page blanche à la fin)."""
+    # intervalles verticaux occupés, fusionnés : [(haut, bas)] triés
+    occupe = []
+    for _x0, y0, _x1, y1 in sorted(boxes, key=lambda b: b[1]):
+        if occupe and y0 <= occupe[-1][1]:
+            occupe[-1][1] = max(occupe[-1][1], y1)
+        else:
+            occupe.append([y0, y1])
+    hauts = [o[0] for o in occupe]
+    bas = occupe[-1][1] if occupe else 0.0
+    coupes, y0 = [], 0.0
+    while True:
+        y1 = y0 + hauteur
+        if y1 >= bas:
+            coupes.append((y0, y1))
+            return coupes
+        k = bisect.bisect_left(hauts, y1) - 1          # intervalle qui commence avant la coupe
+        if k >= 0 and occupe[k][0] < y1 < occupe[k][1] and occupe[k][0] - 2 > y0 + hauteur * 0.75:
+            y1 = occupe[k][0] - 2                       # juste au-dessus de la ligne traversée
+        coupes.append((y0, y1))
+        y0 = y1
+
+
+def _dessiner_contenu(p, page, scale, zone=None):
+    """Traits et formules d'une page (ceux qui touchent `zone` = (y0, y1) en unités page, si elle est donnée)."""
+    def dedans(b):
+        return zone is None or (b[3] >= zone[0] and b[1] <= zone[1])
+
+    for s in page.strokes:
+        if s.tool == "surligneur" and dedans(s.bbox()):
+            draw_stroke(p, s, scale, light=True)
+    for f in page.formulas:          # texte vectoriel : net à toutes les tailles, sélectionnable
+        if dedans(formula_box(f)):
+            draw_formula(p, f, scale, light=True)
+    for s in page.strokes:
+        if s.tool != "surligneur" and dedans(s.bbox()):
+            draw_stroke(p, s, scale, light=True)
+
+
 def export_pdf(nb: m.Notebook, out: Path, pdf_cache: PdfCache, dark_theme=True):
-    """Export vectoriel : papier clair, encre foncée (lisible et imprimable)."""
+    """Export vectoriel : papier clair, encre foncée (lisible et imprimable).
+    Page infinie : découpée en pages A4 successives (imprimable, même format que les autres pages du cahier, lu
+    de haut en bas comme à l'écran), coupée entre deux lignes d'écriture ; plus large que l'A4, elle est réduite à
+    la largeur de l'A4 (aucune ligne coupée en largeur)."""
     w = QPdfWriter(str(out))
     w.setPageSize(QPageSize(QPageSize.A4))
     w.setPageMargins(QMarginsF(0, 0, 0, 0))
@@ -239,23 +286,37 @@ def export_pdf(nb: m.Notebook, out: Path, pdf_cache: PdfCache, dark_theme=True):
     p.setRenderHint(QPainter.Antialiasing)
     vp = p.viewport()
     scale = min(vp.width() / m.PAGE_W, vp.height() / m.PAGE_H)
-    for i, page in enumerate(nb.pages):
-        if i:
+    premiere = True
+    for page in nb.pages:
+        if page.infinite:
+            k = min(1.0, m.PAGE_W / page.width)          # page élargie : réduite à la largeur de l'A4
+            s = scale * k
+            hauteur = m.PAGE_H / k
+            boxes = [st.bbox() for st in page.strokes if st.points] + [formula_box(f) for f in page.formulas]
+            for y0, y1 in bandes(boxes, hauteur):
+                if not premiere:
+                    w.newPage()
+                premiere = False
+                feuille = QRectF(0, y0 * s, page.width * s, hauteur * s)
+                p.save()
+                p.translate(0, -y0 * s)
+                p.setClipRect(feuille)
+                draw_paper(p, page, QRectF(0, 0, page.width * s, max(page.height, y0 + hauteur) * s), s,
+                           dark_theme=False, clip=feuille)
+                p.setClipRect(QRectF(0, y0 * s, page.width * s, (y1 - y0) * s))
+                _dessiner_contenu(p, page, s, (y0, y1))
+                p.restore()
+            continue
+        if not premiere:
             w.newPage()
+        premiere = False
         rect = QRectF(0, 0, m.PAGE_W * scale, m.PAGE_H * scale)
         img = None
         src = page.pdf_source
         if src:
             img = pdf_cache.image(nb.path / src[0], src[1], QSize(int(m.PAGE_W * 2.5), int(m.PAGE_H * 2.5)))
         draw_paper(p, page, rect, scale, dark_theme=False, pdf_image=img)
-        for s in page.strokes:
-            if s.tool == "surligneur":
-                draw_stroke(p, s, scale, light=True)
-        for f in page.formulas:          # texte vectoriel : net à toutes les tailles, sélectionnable
-            draw_formula(p, f, scale, light=True)
-        for s in page.strokes:
-            if s.tool != "surligneur":
-                draw_stroke(p, s, scale, light=True)
+        _dessiner_contenu(p, page, scale)
     p.end()
 
 
@@ -313,14 +374,23 @@ class NotesWindow(QMainWindow):
         self.list.viewport().grabGesture(Qt.TapAndHoldGesture)
         self.list.viewport().installEventFilter(self)
         sl.addWidget(self.list, 1)
-        for text, ic, slot in (("Nouveau cahier", "plus", self.new_notebook),
+        for text, ic, slot in (("Nouveau cahier", "plus", None),
                                ("Dossiers", "dossier", self.manage_folders),
                                ("Importer un PDF", "pdf", self.import_pdf)):
             b = QToolButton(text=text, icon=icon(ic))
             b.setToolButtonStyle(Qt.ToolButtonTextBesideIcon)
             b.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
             b.setMinimumHeight(44)
-            b.clicked.connect(slot)
+            if slot is None:
+                # format choisi à la création : pages A4, ou une page infinie qui s'agrandit quand on écrit
+                nmenu = QMenu(self)
+                nmenu.addAction("Cahier à pages A4…", lambda: self.new_notebook(False))
+                nmenu.addAction("Cahier à page infinie…", lambda: self.new_notebook(True))
+                b.setMenu(nmenu)
+                b.setPopupMode(QToolButton.InstantPopup)
+                self.new_btn = b
+            else:
+                b.clicked.connect(slot)
             if ic == "pdf" and QPdfDocument is None:
                 b.setEnabled(False)
                 b.setToolTip("Module QtPdf absent")
@@ -472,6 +542,11 @@ class NotesWindow(QMainWindow):
                             ("points", "Page à points"), ("blanc", "Page blanche")):
             pmenu.addAction(label, lambda k=kind: self.add_page(k))
         pmenu.addSeparator()
+        # page infinie : même fond, elle s'agrandit vers le bas (et à droite) quand on écrit près du bord
+        for kind, label in (("lignes", "Page infinie lignée"), ("quadrillage", "Page infinie quadrillée"),
+                            ("points", "Page infinie à points"), ("blanc", "Page infinie blanche")):
+            pmenu.addAction(label, lambda k=kind: self.add_page(k, True))
+        pmenu.addSeparator()
         pmenu.addAction("Supprimer la dernière page vide", self.remove_last_empty_page)
         pb.setMenu(pmenu)
         pb.setPopupMode(QToolButton.InstantPopup)
@@ -599,6 +674,7 @@ class NotesWindow(QMainWindow):
             if w.page is page:
                 w.clear_selection()
                 w.invalidate()
+                w.grow()                    # rétablir peut ramener un trait plus bas : la page infinie suit
         self.schedule_save()
 
     def delete_selection(self):
@@ -751,10 +827,11 @@ class NotesWindow(QMainWindow):
                 self._set_title()
             self.refresh_list()
 
-    def new_notebook(self):
-        name, ok = QInputDialog.getText(self, "Nouveau cahier", "Nom du cahier :", text="Nouveau cahier")
+    def new_notebook(self, infinite=False):
+        titre = "Nouveau cahier à page infinie" if infinite else "Nouveau cahier"
+        name, ok = QInputDialog.getText(self, titre, "Nom du cahier :", text="Nouveau cahier")
         if ok and name.strip():
-            nb = m.Notebook.create(name.strip())
+            nb = m.Notebook.create(name.strip(), infinite=infinite)
             self.open_notebook(nb.path)
 
     def open_notebook(self, path: Path):
@@ -789,11 +866,12 @@ class NotesWindow(QMainWindow):
             self.pages.insert(index, w)
         return w
 
-    def add_page(self, kind):
-        page = self.nb.add_page(kind)
+    def add_page(self, kind, infinite=False):
+        page = self.nb.add_page(kind, infinite=infinite)
         w = self._add_widget(page)
         self.schedule_save()
-        QTimer.singleShot(50, lambda: self.scroll.ensureWidgetVisible(w, 0, 40))
+        # la page peut avoir été retirée entre-temps (« Supprimer la dernière page vide »)
+        QTimer.singleShot(50, lambda: any(x is w for x in self.pages) and self.scroll.ensureWidgetVisible(w, 0, 40))
 
     def remove_last_empty_page(self):
         if len(self.nb.pages) > 1 and self.nb.pages[-1].empty:
@@ -862,12 +940,13 @@ class NotesWindow(QMainWindow):
             else:
                 # le point touché devient le milieu du bord gauche de la formule (elle s'écrit « ici »)
                 h = fm.dimensions(source, size)[1]
-                fx = max(0.0, min(x, m.PAGE_W - 40))
-                fy = max(0.0, min(y - h / 2, m.PAGE_H - h))
+                fx = max(0.0, min(x, page.width - 40))
+                fy = max(0.0, min(y - h / 2, page.height - h))
                 action = ("ajout_f", page, m.Formula(source, fx, fy, size, self.tools.color))
         m.History._apply(action, False)
         self.history.push(action)
         widget.invalidate()
+        widget.grow()                       # page infinie : une formule posée près du bord l'agrandit
         self.schedule_save()
 
     # ------------------------------------------------------------ zoom et gestes

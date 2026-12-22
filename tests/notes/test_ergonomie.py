@@ -20,7 +20,7 @@ CAHIERS = ("Analyse numérique et optimisation – cours magistral", "Algèbre l
 
 
 class Ergonomie(unittest.TestCase):
-    def ouvrir(self, police, largeur=1180, cote=None):
+    def ouvrir(self, police, largeur=1180, cote=None, infinie=False):
         d = Path(tempfile.mkdtemp())
         # v1.12 : chaque cahier porte aussi une formule (outil Formule), dessinée dans la capture
         prep = ("import sys; from pathlib import Path; sys.path.insert(0, sys.argv[1]); from smoky_notes import model as m\n"
@@ -30,7 +30,12 @@ class Ergonomie(unittest.TestCase):
                 # v1.13 : volet avec dossiers (nom long élidé, cahier rangé en retrait, dossier vide replié)
                 "fo = m.Folders.load(Path(sys.argv[2])); f = fo.create('Semestre 1 – Analyse, algèbre linéaire et probabilités')\n"
                 "v = fo.create('Archives'); fo.set_open(v, False)\n"
-                "fo.place(sorted(m.list_notebooks(Path(sys.argv[2])))[0][0], f); fo.save()")
+                "fo.place(sorted(m.list_notebooks(Path(sys.argv[2])))[0][0], f); fo.save()"
+                # v1.15 : le cahier ouvert (le plus récent) a une page infinie agrandie, élargie, écrite tout en bas
+                + ("\nimport time; time.sleep(0.05); nb = m.Notebook.create('Mécanique – page infinie', Path(sys.argv[2]), "
+                   "infinite=True); p = nb.pages[0]\n"
+                   "p.strokes.append(m.Stroke('stylo', 'auto', 2.6, [(80 + 9 * i, 2600, .5) for i in range(100)]))\n"
+                   "p.grow_to(980, 2610); p.dirty = True; nb.save()" if infinie else ""))
         subprocess.run([sys.executable, "-c", prep, LIB, str(d / "notes"), *CAHIERS], check=True, timeout=60)
         shot = d / "n.png"
         env = dict(os.environ, QT_QPA_PLATFORM="offscreen", PYTHONPATH=LIB, HOME=str(d), SMOKY_MULTI_INSTANCE="1",
@@ -68,6 +73,12 @@ class Ergonomie(unittest.TestCase):
                 for cote in (False, True):
                     with self.subTest(largeur=largeur, police=police, cote=cote):
                         self.assertEqual(self.ouvrir(police, largeur, cote), [])
+
+    def test_page_infinie_sans_defaut(self):
+        for largeur in (760, 960, 1180):
+            for police in ("maquette", "classique"):
+                with self.subTest(largeur=largeur, police=police):
+                    self.assertEqual(self.ouvrir(police, largeur, infinie=True), [])
 
     def test_volet_replie_seul_en_fenetre_etroite(self):
         d = self.ouvrir_brut(760)

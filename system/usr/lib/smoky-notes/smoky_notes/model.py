@@ -9,10 +9,16 @@ Un cahier est un dossier dans ~/Documents/SMOKY Notes/ :
     page-<id>.json       traits de la page
     formules-<id>.json   formules tapées de la page (v1.12) : fichier à part, qu'une version plus ancienne
                          de Notes (retour arrière ostree) ne lit ni ne réécrit, donc ne perd jamais
+    infinies.json        pages infinies (v1.15) et leur taille : {"pages": {id: {"l": largeur, "h": hauteur}}}.
+                         Fichier à part, lui aussi : une version plus ancienne ouvre la page en A4 avec tous ses
+                         traits (ceux d'au-delà de l'A4 sont gardés tels quels, simplement hors de sa feuille) et,
+                         ne connaissant pas ce fichier, ne l'efface jamais : la page redevient infinie au retour.
     source-<n>.pdf       PDF importés (les pages PDF servent de fond à annoter)
 
 Coordonnées : unités « page » d'une feuille A4 de 794 × 1123 (96 points par pouce),
-indépendantes du zoom à l'écran.
+indépendantes du zoom à l'écran. Une page infinie part de l'A4 et s'agrandit par paliers vers le bas (une demi-A4
+dès qu'on écrit à moins de MARGE_BAS du bord) et vers la droite (quand on écrit jusqu'au bord) ; elle ne rétrécit
+jamais toute seule.
 """
 
 from __future__ import annotations
@@ -28,6 +34,13 @@ from pathlib import Path
 
 PAGE_W, PAGE_H = 794.0, 1123.0
 FORMAT = 1
+
+# Pages infinies : paliers d'agrandissement, marges qui déclenchent un palier, et limites (taille d'un widget Qt)
+PALIER_H, PALIER_W = PAGE_H / 2, PAGE_W / 2
+MARGE_BAS = 300.0          # on écrit à moins de 300 unités du bas : la page gagne un palier, avant d'arriver au bord
+MARGE_DROITE = 16.0        # à droite, seulement quand on écrit jusqu'au bord (sinon chaque fin de ligne élargirait)
+LIMITE_H, LIMITE_W = 200 * PAGE_H, 4 * PAGE_W
+INFINIES = "infinies.json"
 
 
 def notes_root() -> Path:
@@ -179,10 +192,34 @@ class Page:
     strokes: list = field(default_factory=list)
     dirty: bool = False
     formulas: list = field(default_factory=list)
+    infinite: bool = False         # page infinie (jamais une page de PDF)
+    width: float = PAGE_W          # taille en unités page : l'A4, ou plus pour une page infinie agrandie
+    height: float = PAGE_H
 
     @property
     def empty(self):
         return not self.strokes and not self.formulas
+
+    def size_for(self, x1, y1):
+        """(largeur, hauteur) qu'il faut pour que le contenu qui va jusqu'à (x1, y1) ait de la place : inchangée
+        pour une page A4 ; pour une page infinie, agrandie par paliers entiers, jamais réduite, bornée."""
+        w, h = self.width, self.height
+        if not self.infinite:
+            return w, h
+        if y1 + MARGE_BAS > h:
+            h = PAGE_H + math.ceil((y1 + MARGE_BAS - PAGE_H) / PALIER_H) * PALIER_H
+        if x1 + MARGE_DROITE > w:
+            w = PAGE_W + math.ceil((x1 + MARGE_DROITE - PAGE_W) / PALIER_W) * PALIER_W
+        return min(max(w, self.width), LIMITE_W), min(max(h, self.height), LIMITE_H)
+
+    def grow_to(self, x1, y1) -> bool:
+        """Agrandit la page infinie pour un contenu qui va jusqu'à (x1, y1) ; vrai si la taille a changé."""
+        w, h = self.size_for(x1, y1)
+        if (w, h) == (self.width, self.height):
+            return False
+        self.width, self.height = w, h
+        self.dirty = True
+        return True
 
     @property
     def pdf_source(self):
@@ -200,7 +237,7 @@ class Notebook:
 
     # -- création / ouverture
     @staticmethod
-    def create(name: str, root: Path | None = None, paper="lignes") -> "Notebook":
+    def create(name: str, root: Path | None = None, paper="lignes", infinite=False) -> "Notebook":
         root = root or notes_root()
         root.mkdir(parents=True, exist_ok=True)
         base = re.sub(r"[^\w\- ]+", "", name).strip() or "Cahier"
@@ -211,7 +248,7 @@ class Notebook:
             n += 1
         path.mkdir(parents=True)
         nb = Notebook(path, name, paper=paper)
-        nb.add_page()
+        nb.add_page(infinite=infinite)
         nb.save()
         return nb
 
@@ -235,6 +272,7 @@ class Notebook:
                         page.strokes = [Stroke.from_json(s) for s in data.get("strokes", [])]
             page.formulas = Notebook._read_formulas(path / f"formules-{page.id}.json")
             nb.pages.append(page)
+        Notebook._read_infinite(path, nb.pages)
         if not nb.pages:
             nb.add_page()
         nb.modified = (path / "notebook.json").stat().st_mtime
@@ -251,9 +289,50 @@ class Notebook:
                     continue          # fichier abîmé : on essaie la copie de sécurité
         return []
 
+    @staticmethod
+    def _read_infinite(path: Path, pages):
+        """Pages infinies et leurs tailles (infinies.json, sinon sa copie de sécurité). Filet de sécurité : une page
+        dont un trait ou une formule est entièrement hors de l'A4 (fichier perdu) redevient infinie, à la taille de
+        son contenu : aucun trait ne reste caché hors de la feuille."""
+        tailles = {}
+        f = path / INFINIES
+        for candidate in (f, f.with_suffix(".json.bak")):
+            if candidate.exists():
+                try:
+                    data = json.loads(candidate.read_text())
+                    for pid, d in dict(data.get("pages", {})).items():
+                        w, h = float(d.get("l", PAGE_W)), float(d.get("h", PAGE_H))
+                        if math.isfinite(w) and math.isfinite(h):
+                            tailles[str(pid)] = (w, h)
+                    break
+                except (ValueError, AttributeError, TypeError):
+                    tailles = {}
+                    continue          # fichier abîmé : on essaie la copie de sécurité
+        for page in pages:
+            if page.pdf_source:
+                continue
+            x1, y1, dehors = 0.0, 0.0, False
+            for s in page.strokes:
+                if s.points:
+                    b = s.bbox()
+                    x1, y1 = max(x1, b[2]), max(y1, b[3])
+                    dehors = dehors or b[0] > PAGE_W or b[1] > PAGE_H
+            for fo in page.formulas:
+                # boîte approchée (le modèle ne mesure pas le texte) : la fenêtre l'ajuste à l'affichage
+                x1, y1 = max(x1, fo.x + fo.size), max(y1, fo.y + fo.size)
+                dehors = dehors or fo.x > PAGE_W or fo.y > PAGE_H
+            if page.id in tailles or dehors:
+                w, h = tailles.get(page.id, (PAGE_W, PAGE_H))
+                page.infinite = True
+                page.width = min(max(PAGE_W, w), LIMITE_W)
+                page.height = min(max(PAGE_H, h), LIMITE_H)
+                page.grow_to(x1, y1)
+                page.dirty = False
+
     # -- pages
-    def add_page(self, background=None, index=None) -> Page:
+    def add_page(self, background=None, index=None, infinite=False) -> Page:
         page = Page(uuid.uuid4().hex[:10], background or self.paper, dirty=True)
+        page.infinite = bool(infinite) and page.pdf_source is None
         if index is None:
             self.pages.append(page)
         else:
@@ -285,6 +364,11 @@ class Notebook:
                 if page.formulas or ff.exists():
                     self._write(ff, {"format": FORMAT, "formules": [f.to_json() for f in page.formulas]})
                 page.dirty = False
+        infinies = {p.id: {"l": round(p.width, 1), "h": round(p.height, 1)} for p in self.pages if p.infinite}
+        fi = self.path / INFINIES
+        if infinies or fi.exists():
+            # écrit avant notebook.json : une page infinie n'est jamais listée sans sa taille
+            self._write(fi, {"format": FORMAT, "pages": infinies})
         self._write(self.path / "notebook.json", {
             "format": FORMAT, "name": self.name, "paper": self.paper,
             "pages": [{"id": p.id, "bg": p.background} for p in self.pages],

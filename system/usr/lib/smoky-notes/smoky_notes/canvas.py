@@ -13,13 +13,21 @@ a été copié, propose « Coller ici ». Ces boutons répondent aussi au doigt.
 Outil « Formule » : un appui sur la page demande une formule (signal formula_requested) ; un appui sur une
 formule existante la modifie, la glisser la déplace. Le lasso sélectionne traits et formules ensemble.
 
-Rendu : les traits terminés sont dessinés une fois dans une image en cache ; pendant l'écriture,
-seul le dernier petit segment est redessiné, pour une latence minimale.
+Rendu : les traits terminés sont dessinés une fois dans des tuiles en cache (carrés de 512 pixels de l'écran,
+construits seulement quand ils deviennent visibles, en nombre borné pour toutes les pages : une très longue page
+infinie n'alloue jamais d'image à sa taille) ; pendant l'écriture, seul le dernier petit segment est redessiné, et
+le papier (lignes, quadrillage, points) n'est tracé que dans la zone à repeindre, pour une latence minimale.
+
+Page infinie (v1.15) : elle s'agrandit par paliers (model.Page.grow_to) au lever du stylet, après un déplacement,
+un collage, une formule ou « Annuler », jamais pendant le tracé ; s'agrandir ne redessine aucune tuile.
 """
 
 from __future__ import annotations
 
+import math
 import time
+from collections import OrderedDict
+from itertools import count
 
 from PySide6.QtCore import QPointF, QRectF, QSize, Qt, Signal
 from PySide6.QtGui import (QColor, QImage, QPainter, QPainterPath, QPen, QPointingDevice,
@@ -32,6 +40,37 @@ from . import model as m
 DARK_PAPER = QColor("#1A1C22")   # papier sombre = « raised » de la charte
 LIGHT_PAPER = QColor("#ffffff")
 INK_LIGHT, INK_DARK = "#f2f2f4", "#16161a"
+
+
+class TileCache:
+    """Tuiles de traits déjà rendus, partagées par toutes les pages d'une fenêtre, les moins récemment vues
+    oubliées d'abord : la mémoire est bornée (MAX tuiles de 512 × 512 pixels, 1 Mo chacune) quelles que soient la
+    longueur des pages et leur nombre."""
+    MAX = 48
+
+    def __init__(self, limit=None):
+        self.limit = limit or self.MAX
+        self.tiles = OrderedDict()            # (propriétaire, colonne, rangée) -> QImage
+
+    def get(self, key):
+        img = self.tiles.get(key)
+        if img is not None:
+            self.tiles.move_to_end(key)
+        return img
+
+    def put(self, key, img):
+        self.tiles[key] = img
+        self.tiles.move_to_end(key)
+        while len(self.tiles) > self.limit:
+            self.tiles.popitem(last=False)
+
+    def owned(self, owner):
+        return [(k, img) for k, img in self.tiles.items() if k[0] == owner]
+
+    def drop(self, owner, keep=None):
+        """Oublie les tuiles d'une page (toutes, ou celles que `keep(colonne, rangée)` refuse)."""
+        for k in [k for k in self.tiles if k[0] == owner and (keep is None or not keep(k[1], k[2]))]:
+            del self.tiles[k]
 
 
 class ToolState:
@@ -50,6 +89,7 @@ class ToolState:
         # jetons de la charte et icônes, fournis par la fenêtre (valeurs de secours pour les tests du canevas)
         self.jetons = {"raised": "#1A1C22", "strokeStrong": "#33363E", "ink": "#F2F2F4", "glacier": "#9FB8FF"}
         self.icones = {}
+        self.tuiles = TileCache()      # rendu des traits, mémoire bornée pour toutes les pages
 
 
 def is_light_page(page: m.Page, dark_theme: bool) -> bool:
@@ -117,9 +157,19 @@ def draw_formula(p: QPainter, f: m.Formula, scale: float, light: bool, dx=0.0, d
     fm.dessiner(p, f.source, f.x + dx, f.y + dy, f.size, scale, resolve_color(f.color, light))
 
 
-def draw_paper(p: QPainter, page: m.Page, rect: QRectF, scale: float, dark_theme: bool, pdf_image=None):
+def _pas(debut, step, bas):
+    """Premier multiple de `step` (compté depuis `debut`) qui n'est pas avant `bas`, au moins le premier."""
+    return debut + max(0, math.ceil((bas - debut) / step)) * step
+
+
+def draw_paper(p: QPainter, page: m.Page, rect: QRectF, scale: float, dark_theme: bool, pdf_image=None, clip=None):
+    """Papier de la page `rect` ; avec `clip`, seules les lignes et les points de cette zone sont tracés (la zone
+    repeinte pendant l'écriture, ou une bande d'une page infinie à l'export) : même dessin, beaucoup moins d'appels."""
     light = is_light_page(page, dark_theme)
-    p.fillRect(rect, LIGHT_PAPER if light else DARK_PAPER)
+    zone = rect if clip is None else rect.intersected(QRectF(clip).adjusted(-2, -2, 2, 2))
+    if zone.isEmpty():
+        return
+    p.fillRect(zone, LIGHT_PAPER if light else DARK_PAPER)
     if pdf_image is not None:
         p.drawImage(rect, pdf_image)
         return
@@ -128,31 +178,35 @@ def draw_paper(p: QPainter, page: m.Page, rect: QRectF, scale: float, dark_theme
     p.setPen(QPen(line, max(1.0, 0.8 * scale)))
     if kind == "lignes":
         step = 32 * scale
-        y = rect.top() + 96 * scale
-        while y < rect.bottom() - 24 * scale:
-            p.drawLine(QPointF(rect.left(), y), QPointF(rect.right(), y))
+        y = _pas(rect.top() + 96 * scale, step, zone.top())
+        fin = min(rect.bottom() - 24 * scale, zone.bottom() + 1)
+        while y < fin:
+            p.drawLine(QPointF(zone.left(), y), QPointF(zone.right(), y))
             y += step
         marge = QColor("#f2b8b0") if light else QColor("#4a2a26")
         p.setPen(QPen(marge, max(1.0, 0.8 * scale)))
         x = rect.left() + 72 * scale
-        p.drawLine(QPointF(x, rect.top()), QPointF(x, rect.bottom()))
+        if zone.left() - 2 <= x <= zone.right() + 2:
+            p.drawLine(QPointF(x, zone.top()), QPointF(x, zone.bottom()))
     elif kind == "quadrillage":
         step = 24 * scale
-        x = rect.left() + step
-        while x < rect.right():
-            p.drawLine(QPointF(x, rect.top()), QPointF(x, rect.bottom()))
+        x = _pas(rect.left() + step, step, zone.left())
+        while x < min(rect.right(), zone.right() + 1):
+            p.drawLine(QPointF(x, zone.top()), QPointF(x, zone.bottom()))
             x += step
-        y = rect.top() + step
-        while y < rect.bottom():
-            p.drawLine(QPointF(rect.left(), y), QPointF(rect.right(), y))
+        y = _pas(rect.top() + step, step, zone.top())
+        while y < min(rect.bottom(), zone.bottom() + 1):
+            p.drawLine(QPointF(zone.left(), y), QPointF(zone.right(), y))
             y += step
     elif kind == "points":
         step = 24 * scale
-        p.setPen(QPen(line.lighter(140) if not light else line.darker(115), max(1.5, 2.0 * scale), Qt.SolidLine, Qt.RoundCap))
-        y = rect.top() + step
-        while y < rect.bottom():
-            x = rect.left() + step
-            while x < rect.right():
+        r = max(1.5, 2.0 * scale)
+        p.setPen(QPen(line.lighter(140) if not light else line.darker(115), r, Qt.SolidLine, Qt.RoundCap))
+        y = _pas(rect.top() + step, step, zone.top() - r)
+        x0 = _pas(rect.left() + step, step, zone.left() - r)
+        while y < min(rect.bottom(), zone.bottom() + r):
+            x = x0
+            while x < min(rect.right(), zone.right() + r):
                 p.drawPoint(QPointF(x, y))
                 x += step
             y += step
@@ -165,6 +219,8 @@ class PageWidget(QWidget):
 
     CIBLE = 44                    # px écran : boutons flottants et poignée, comme le reste de SMOKY
     DECALAGE_DOUBLE = 24.0        # unités page : un double apparaît décalé, jamais pile sur l'original
+    TUILE = 512                   # côté d'une tuile du cache, en pixels réels de l'écran (bords sans couture)
+    _numeros = count(1)
 
     def __init__(self, notebook: m.Notebook, page: m.Page, tools: ToolState, history: m.History,
                  pdf_cache, dark_theme=True, parent=None):
@@ -172,7 +228,9 @@ class PageWidget(QWidget):
         self.nb, self.page, self.tools, self.history = notebook, page, tools, history
         self.pdf_cache, self.dark = pdf_cache, dark_theme
         self.zoom = 1.0
-        self._cache = None              # traits terminés, à l'échelle du zoom
+        self._uid = next(self._numeros)  # propriétaire de ses tuiles dans le cache partagé (tools.tuiles)
+        self._tiles_dpr = None
+        self._boxes = None              # boîtes des traits (unités page), dans l'ordre de page.strokes
         self._live = None               # trait en cours [(x, y, p)]
         self._live_tool = None
         self._erase_group = []
@@ -191,58 +249,139 @@ class PageWidget(QWidget):
         self.setFocusPolicy(Qt.NoFocus)
 
     # ------------------------------------------------------------ taille et cache
+    def _page_size(self):
+        return QSize(round(self.page.width * self.zoom), round(self.page.height * self.zoom))
+
     def set_zoom(self, z):
         self.zoom = z
-        self.setFixedSize(QSize(round(m.PAGE_W * z), round(m.PAGE_H * z)))
+        self.setFixedSize(self._page_size())
         self.invalidate()
 
     def sizeHint(self):
-        return QSize(round(m.PAGE_W * self.zoom), round(m.PAGE_H * self.zoom))
+        return self._page_size()
 
     def invalidate(self):
-        self._cache = None
+        self.tools.tuiles.drop(self._uid)
+        self._boxes = None
         self.update()
 
     @property
     def light(self):
         return is_light_page(self.page, self.dark)
 
-    def _build_cache(self):
+    def stroke_boxes(self):
+        """Boîtes des traits, calculées une fois par contenu (le lever du stylet ajoute la sienne)."""
+        if self._boxes is None or len(self._boxes) != len(self.page.strokes):
+            self._boxes = [s.bbox() for s in self.page.strokes]
+        return self._boxes
+
+    def content_box(self):
+        """(x0, y0, x1, y1) de tout le contenu (traits et formules), en unités page, ou None si la page est vide."""
+        boxes = [b for b, s in zip(self.stroke_boxes(), self.page.strokes) if s.points]
+        boxes += [formula_box(f) for f in self.page.formulas]
+        if not boxes:
+            return None
+        return (min(b[0] for b in boxes), min(b[1] for b in boxes), max(b[2] for b in boxes), max(b[3] for b in boxes))
+
+    def grow(self, box=None):
+        """Page infinie : agrandit la page par paliers pour que `box` (sinon tout le contenu) ait de la place.
+        Jamais pendant un tracé. Les tuiles déjà rendues restent valables (elles ne dépendent que du zoom)."""
+        if not self.page.infinite:
+            return False
+        box = box or self.content_box()
+        if box is None or not self.page.grow_to(box[2], box[3]):
+            return False
+        self.setFixedSize(self._page_size())
+        self.update()
+        self.changed.emit(self.page)
+        return True
+
+    def _tile_side(self):
+        """Côté d'une tuile en pixels logiques du widget (TUILE pixels réels : bords alignés au pixel)."""
         dpr = self.devicePixelRatioF()
-        img = QImage(round(self.width() * dpr), round(self.height() * dpr), QImage.Format_ARGB32_Premultiplied)
+        if dpr != self._tiles_dpr:
+            self._tiles_dpr = dpr
+            self.tools.tuiles.drop(self._uid)
+        return self.TUILE / dpr
+
+    def _tile(self, c, r, t):
+        key = (self._uid, c, r)
+        img = self.tools.tuiles.get(key)
+        if img is None:
+            img = self._build_tile(c, r, t)
+            self.tools.tuiles.put(key, img)
+        return img
+
+    def _build_tile(self, c, r, t):
+        dpr = self.devicePixelRatioF()
+        img = QImage(self.TUILE, self.TUILE, QImage.Format_ARGB32_Premultiplied)
         img.setDevicePixelRatio(dpr)
         img.fill(Qt.transparent)
         p = QPainter(img)
         p.setRenderHint(QPainter.Antialiasing)
+        p.translate(-c * t, -r * t)
+        z = self.zoom
+        # zone de la tuile en unités page (les boîtes des traits comptent déjà leur épaisseur ; marge d'arrondi)
+        x0, y0, x1, y1 = c * t / z - 4, r * t / z - 4, (c + 1) * t / z + 4, (r + 1) * t / z + 4
+
+        def dedans(b):
+            return b[2] >= x0 and b[0] <= x1 and b[3] >= y0 and b[1] <= y1
+
         actif = self._drag_from is not None or self._scale is not None
         moving = set(self._selection) if actif else set()
         moving_f = set(self._sel_formulas) if actif else set()
+        boxes = self.stroke_boxes()
         # Surligneur d'abord : il reste sous l'encre ; les formules entre les deux (on peut les annoter).
         for i, s in enumerate(self.page.strokes):
-            if s.tool == "surligneur" and i not in moving:
-                draw_stroke(p, s, self.zoom, self.light)
+            if s.tool == "surligneur" and i not in moving and dedans(boxes[i]):
+                draw_stroke(p, s, z, self.light)
         for i, f in enumerate(self.page.formulas):
-            if i not in moving_f:
-                draw_formula(p, f, self.zoom, self.light)
+            if i not in moving_f and dedans(formula_box(f)):
+                draw_formula(p, f, z, self.light)
         for i, s in enumerate(self.page.strokes):
-            if s.tool != "surligneur" and i not in moving:
-                draw_stroke(p, s, self.zoom, self.light)
+            if s.tool != "surligneur" and i not in moving and dedans(boxes[i]):
+                draw_stroke(p, s, z, self.light)
         p.end()
-        self._cache = img
+        return img
+
+    def _add_to_tiles(self, stroke, b):
+        """Trait d'encre ajouté : dessiné dans les seules tuiles déjà rendues qu'il touche (les autres le
+        dessineront quand elles deviendront visibles). Un surligneur doit repasser sous l'encre : ses tuiles
+        sont oubliées et refaites."""
+        t = self._tile_side()
+        z = self.zoom
+        c0, c1 = int(b[0] * z // t), int(b[2] * z // t)
+        r0, r1 = int(b[1] * z // t), int(b[3] * z // t)
+        if stroke.tool == "surligneur":
+            self.tools.tuiles.drop(self._uid, keep=lambda c, r: not (c0 <= c <= c1 and r0 <= r <= r1))
+            return
+        for (_u, c, r), img in self.tools.tuiles.owned(self._uid):
+            if c0 <= c <= c1 and r0 <= r <= r1:
+                p = QPainter(img)
+                p.setRenderHint(QPainter.Antialiasing)
+                p.translate(-c * t, -r * t)
+                draw_stroke(p, stroke, z, self.light)
+                p.end()
 
     # ------------------------------------------------------------ dessin
     def paintEvent(self, ev):
         p = QPainter(self)
         p.setRenderHint(QPainter.Antialiasing)
         rect = QRectF(0, 0, self.width(), self.height())
+        clip = QRectF(ev.rect())
         pdf = None
         src = self.page.pdf_source
         if src and self.pdf_cache is not None:
             pdf = self.pdf_cache.image(self.nb.path / src[0], src[1], self.size() * self.devicePixelRatioF())
-        draw_paper(p, self.page, rect, self.zoom, self.dark, pdf)
-        if self._cache is None:
-            self._build_cache()
-        p.drawImage(0, 0, self._cache)
+        draw_paper(p, self.page, rect, self.zoom, self.dark, pdf, clip)
+        if self.page.infinite:
+            self._paint_continue(p, clip)
+        t = self._tile_side()
+        zone = clip.intersected(rect)
+        if not zone.isEmpty():
+            for r in range(int(zone.top() // t), int((zone.bottom() - 1e-6) // t) + 1):
+                for c in range(int(zone.left() // t), int((zone.right() - 1e-6) // t) + 1):
+                    p.drawImage(QRectF(c * t, r * t, t, t), self._tile(c, r, t))
         if self._drag_from is not None or self._scale is not None:
             for s in self._preview_strokes():
                 draw_stroke(p, s, self.zoom, self.light)
@@ -269,6 +408,21 @@ class PageWidget(QWidget):
         elif self._paste_at is not None:
             self._paint_overlay(p)
         p.end()
+
+    def _paint_continue(self, p, clip):
+        """Page infinie : un chevron discret en bas de la feuille dit qu'elle continue quand on y écrit."""
+        z = self.zoom
+        cx, cy = self.width() / 2, self.height() - 36 * z
+        zone = QRectF(cx - 24 * z, cy - 12 * z, 48 * z, 24 * z)
+        if not zone.intersects(clip):
+            return
+        couleur = QColor(self.tools.jetons["strokeStrong"]) if not self.light else QColor("#c4c7d0")
+        p.save()
+        p.setPen(QPen(couleur, max(1.5, 2.0 * z), Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
+        for k in (0, 1):
+            y = cy - 6 * z + k * 9 * z
+            p.drawPolyline(QPolygonF([QPointF(cx - 14 * z, y), QPointF(cx, y + 7 * z), QPointF(cx + 14 * z, y)]))
+        p.restore()
 
     # ------------------------------------------------------------ barre flottante du lasso
     def _overlay_rects(self):
@@ -504,6 +658,7 @@ class PageWidget(QWidget):
                 m.History._apply(action, False)
                 self.history.push(action)
                 self.changed.emit(self.page)
+                self.grow()
             else:
                 self.formula_requested.emit(self, x, y, i)
             self._sel_formulas = []
@@ -520,6 +675,7 @@ class PageWidget(QWidget):
                     self.changed.emit(self.page)
                 self._scale = None
                 self.invalidate()
+                self.grow()
             elif self._drag_from is not None:
                 dx, dy = self._drag
                 if abs(dx) + abs(dy) > 0.5:
@@ -529,6 +685,7 @@ class PageWidget(QWidget):
                     self.changed.emit(self.page)
                 self._drag_from, self._drag = None, (0.0, 0.0)
                 self.invalidate()
+                self.grow()
             elif self._lasso is not None:
                 xs, ys = [p[0] for p in self._lasso], [p[1] for p in self._lasso]
                 if self.tools.clipboard and max(xs) - min(xs) < 8 and max(ys) - min(ys) < 8:
@@ -546,15 +703,12 @@ class PageWidget(QWidget):
             self.page.strokes.append(stroke)
             self.page.dirty = True
             self.history.push(("ajout", self.page, stroke))
-            if self._cache is not None:
-                if stroke.tool == "surligneur":
-                    self._cache = None      # le surligneur doit repasser sous l'encre
-                else:
-                    p = QPainter(self._cache)
-                    p.setRenderHint(QPainter.Antialiasing)
-                    draw_stroke(p, stroke, self.zoom, self.light)
-                    p.end()
+            box = stroke.bbox()
+            if self._boxes is not None and len(self._boxes) == len(self.page.strokes) - 1:
+                self._boxes.append(box)
+            self._add_to_tiles(stroke, box)
             self.update()
+            self.grow(box)                  # page infinie : un palier de plus si on a écrit près du bord
             self.changed.emit(self.page)
 
     def _erase(self, x, y):
@@ -593,6 +747,7 @@ class PageWidget(QWidget):
         self._sel_formulas = list(range(nf - len(formulas), nf))
         self._paste_at = None
         self.invalidate()
+        self.grow()
         self.changed.emit(self.page)
         return True
 
