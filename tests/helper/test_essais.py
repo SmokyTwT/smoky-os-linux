@@ -20,6 +20,26 @@ class Catalogue(unittest.TestCase):
             self.assertTrue(e["titre"] and e["comment"] and e["depuis"])
 
 
+    ANCIENS = {"beast": "0.53", "xg-retrait": "0.30", "veille": "0.39", "stylet": "0.20", "rotation": "0.70", "hz": "0.32",
+               "apparence": "0.62", "planner": "0.56", "nas": "0.25", "jeu": "0.45", "fortnite": "0.72", "chaleur": "0.77"}
+
+    def test_essais_deja_faits_intacts(self):
+        """Les réponses déjà données tiennent à l'identifiant et à « depuis » : les changer les effacerait."""
+        c = json.loads(CAT.read_text())
+        self.assertEqual({e["id"]: e["depuis"] for e in c[:12]}, self.ANCIENS)
+
+    def test_nouveaux_essais_courts_et_simples(self):
+        nouveaux = json.loads(CAT.read_text())[12:]
+        self.assertTrue(1 <= len(nouveaux) <= 6)
+        for e in nouveaux:
+            self.assertLessEqual(len(e["titre"]), 40, e["id"])
+            self.assertLessEqual(len(e["comment"]), 160, e["id"])
+            self.assertEqual(e["comment"].count(". ") + e["comment"].count("? "), 0, e["id"])      # une seule phrase
+            self.assertIn(" : ", e["comment"], e["id"])                                        # quoi faire : quoi regarder
+            for mot in ("smokyd", "SDDM", "PL1", "S0ix", "LED", "EC ", "tr/min", "veille matérielle"):
+                self.assertNotIn(mot, e["titre"] + e["comment"], e["id"])
+
+
 class Reponses(unittest.TestCase):
     def setUp(self):
         self.d = Path(tempfile.mkdtemp())
@@ -39,6 +59,17 @@ class Reponses(unittest.TestCase):
     def test_reponse_trop_ancienne_a_refaire(self):
         essais.marquer("beast", "ok", "SMOKY OS 0.50")             # avant la version de l'essai (0.53)
         self.assertEqual({e["id"]: e for e in essais.liste()}["beast"]["etat"], "")
+
+    def test_reponses_d_avant_gardees_et_nouveaux_a_faire(self):
+        """Compte de Smoky : 12 réponses données en 0.90 ; les nouveaux essais passent devant, rien n'est perdu."""
+        for i in Catalogue.ANCIENS:
+            essais.marquer(i, "probleme" if i == "fortnite" else "ok", "SMOKY OS 0.90 (Fedora 44)")
+        l = essais.liste()
+        n = len(l) - 12
+        self.assertEqual([e["etat"] for e in l], [""] * n + ["ok"] * 10 + ["probleme", "ok"])
+        r = essais.resume()                                          # ce que le rapport de diagnostic reprend
+        self.assertTrue(r.startswith(f"12 essai(s) sur {n + 12}"))
+        self.assertEqual(r.count("à faire "), n)
 
     def test_resume_pour_le_rapport(self):
         essais.marquer("stylet", "probleme", "SMOKY OS 0.66")

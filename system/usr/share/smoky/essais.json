@@ -70,5 +70,41 @@
   "titre": "Essai de chaleur (30 s à fond)",
   "comment": "Branché, en mode SECTEUR : ouvre Konsole et tape smoky-chaleur (refais-le après la 0.77 : limite à 35 W). Puis en BEAST. Les résultats vont dans le rapport.",
   "depuis": "0.77"
+ },
+ {
+  "id": "connexion-doigt",
+  "titre": "Se connecter au doigt, clavier détaché",
+  "comment": "Détache le clavier, ferme ta session et touche la case du mot de passe : un clavier s'ouvre à l'écran et tu entres sans rien brancher.",
+  "depuis": "1.15"
+ },
+ {
+  "id": "main-posee",
+  "titre": "Écrire dans Notes la main posée",
+  "comment": "Écris trois lignes au stylet, la main posée sur l'écran : la page ne bouge pas et la main ne laisse aucune trace.",
+  "depuis": "1.16"
+ },
+ {
+  "id": "ventilateurs-fn-f5",
+  "titre": "Ventilateurs après Fn+F5",
+  "comment": "Branché, en mode SECTEUR, attends que les ventilateurs tournent puis appuie sur Fn+F5 : s'ils s'arrêtent, ils repartent en quelques secondes.",
+  "depuis": "1.16"
+ },
+ {
+  "id": "clavier-lumiere",
+  "titre": "Lumière du clavier",
+  "comment": "Dans Helper, carte Clavier, essaie chaque niveau puis redémarre : les touches s'éclairent comme choisi et ton choix revient.",
+  "depuis": "1.15"
+ },
+ {
+  "id": "photo-pincer",
+  "titre": "Zoomer une photo à deux doigts",
+  "comment": "Ouvre une photo dans la Visionneuse et écarte deux doigts : l'endroit que tu touches reste sous tes doigts, sans à-coup.",
+  "depuis": "1.16"
+ },
+ {
+  "id": "veille-beast",
+  "titre": "Veille en BEAST, puis rapport",
+  "comment": "En BEAST, mets le PC en veille une heure, réveille-le et crée un rapport (Helper, Système) : regarde s'il est resté froid et combien la batterie a perdu.",
+  "depuis": "1.13"
  }
 ]
