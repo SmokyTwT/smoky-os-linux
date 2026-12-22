@@ -257,7 +257,12 @@ Source de vérité : `system/usr/lib/smoky-ui/qml/Smoky/Theme.qml` (Notes la rel
   accessibilité smoky-ui, NAS et panneau Énergie plus sobres. **LED mesurée (`clavier.txt`, 22 déc.)** :
   `asus::kbd_backlight` 0-3 vient de `asus-nb-wmi`, donc présente même clavier détaché : ne pas s'en servir pour savoir s'il
   est branché. L'effet réel sur la lumière reste à voir. Verr. maj jamais signalé par SDDM sous Wayland (limite de SDDM 0.21).
-- **`sudo tools/simuler-image.sh [suites]`** (et `--controles v1.N`) : lance ici les suites de `verifier-image.sh` comme dans
+- v1.16 (contient v1.14 et v1.15, jamais publiées seules ; pas encore vue sur le Z13) : smokyd relit `pwmN_enable` et remet
+  la courbe si le noyau la coupe (asus-wmi le fait à chaque changement de profil). **À mesurer** : après une veille en
+  SECTEUR, `fan1_input` et `pwm1_enable` (courbe perdue par l'EC ?) ; PL1 en SILENT après SECTEUR → débranché.
+  Texte externe : tout `Text` QML porte `textFormat: Text.PlainText` (test `tests/securite`). Dans les tests PySide, pas de
+  `obj.metaObject()` en boucle (échecs aléatoires) ; `SMOKY_MULTI_INSTANCE=1` pour lancer une appli.
+- **`sudo tools/simuler-image.sh [suites]`** (et `--controles v1.N`, ou `v` pour tous) : lance ici les suites de `verifier-image.sh` comme dans
   l'image. À passer avant de pousser. La CI n'a que DejaVu : un test qui mesure du texte charge les polices du dépôt.
 - **Règle des données (retour arrière ostree)** : une ancienne appli réécrit son fichier sans les clés qu'elle ne connaît
   pas. Toute donnée nouvelle va dans un **fichier à part** (écriture atomique + `.bak`) : `epargne.json`, `comptes.json`,

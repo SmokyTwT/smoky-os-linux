@@ -1,5 +1,17 @@
 [
   {
+    "version": "1.16",
+    "points": [
+      "Ventilateurs : la courbe SMOKY revient seule si Fn+F5 ou KDE la coupe. Un capteur illisible un instant n'efface plus BEAST, et tes réglages ont une copie de secours.",
+      "SMOKY Fichiers : les dossiers de plusieurs milliers de fichiers ne figent plus la fenêtre ; flèches, Entrée, Espace et Suppr (annulable) au clavier.",
+      "SMOKY Budget : touche une opération pour la corriger (montant, date, catégorie, compte) ; export CSV du mois ou de tout, avec les comptes et les virements au choix.",
+      "SMOKY Planner : délai du rappel au choix (aucun à 60 min), notes du cours dans sa fiche, devoir modifiable ; toucher un cours n'ouvre plus « Nouveau cours » en même temps.",
+      "SMOKY Visionneuse : le zoom à deux doigts reste sous tes doigts, photos pivotées sans toucher au fichier, et un diaporama qui se met en pause au toucher.",
+      "Sécurité : un nom de cours, de clé USB ou de Wi-Fi piégé ne peut plus charger d'image Internet, et Campus n'ouvre plus que des pages web.",
+      "SMOKY Campus : liste des cours au clavier. SMOKY Helper : cette carte montre 3 points, puis « Tout voir »."
+    ]
+  },
+  {
     "version": "1.15",
     "points": [
       "SMOKY Notes : pages infinies au choix (cahier ou page), qui s'agrandissent quand tu écris près du bord ; export PDF découpé en pages A4.",

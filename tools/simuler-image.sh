@@ -4,7 +4,8 @@
 # et les tests sont copiés ailleurs, sans « system/ » à côté. Un test qui dépend du dépôt échoue ici, pas en CI.
 #   sudo tools/simuler-image.sh                      toutes les suites, 4 à la fois
 #   sudo tools/simuler-image.sh notes budget         seulement celles-là
-#   sudo tools/simuler-image.sh --controles v1.15    les lignes « check » de cette version
+#   sudo tools/simuler-image.sh --controles v1.15    les lignes « check » de cette version (« v » : toutes ; celles qui
+#                                                    demandent rpm, KWin ou NVIDIA échouent ici, c'est normal)
 set -euo pipefail
 racine=$(cd "$(dirname "$0")/.." && pwd)
 if [[ ${SMOKY_SIMULATION:-} != 1 ]]; then
@@ -14,7 +15,9 @@ fi
 travail=$(mktemp -d); trap 'rm -rf "$travail"' EXIT
 mkdir "$travail/tests"
 tar -C "$racine/tests" --exclude=__pycache__ -cf - . | tar -C "$travail/tests" -xf -
-mount -t overlay image-usr -o "lowerdir=$racine/system/usr:/usr" /usr
+mkdir -p "$travail/construit/bin"                  # smokyd s'il est compilé (cd smokyd && cargo build --release)
+for b in smokyd smokyctl; do cp "$racine/smokyd/target/release/$b" "$travail/construit/bin/" 2>/dev/null || true; done
+mount -t overlay image-usr -o "lowerdir=$travail/construit:$racine/system/usr:/usr" /usr
 mount -t overlay image-etc -o "lowerdir=$racine/system/etc:/etc" /etc
 script="$travail/verifier.sh"
 sed "s#/tests/#$travail/tests/#g" "$racine/tests/verifier-image.sh" > "$script"
@@ -22,7 +25,7 @@ export QML_IMPORT_PATH=/usr/lib/smoky-ui/qml      # build.sh met le module Smoky
 cd "$travail"                                      # jamais dans le dépôt : un chemin relatif y trouverait system/
 entete='set -uo pipefail; echec=0; ok() { echo "  ok    $1"; }; ko() { echo "  ÉCHEC $1"; echec=1; }'
 if [[ ${1:-} = --controles ]]; then
-  { echo "$entete"; grep '^check() ' "$script"; awk -v v="check \"$2 " 'index($0, v) == 1 {p=1} !index($0, v) && /^(check |if [[][[]|#|$)/ {p=0} p' "$script"; echo 'exit $echec'; } > controles.sh
+  { echo "$entete"; grep '^check() ' "$script"; awk -v v="check \"$2$([[ $2 = v ]] || echo ' ')" 'index($0, v) == 1 {p=1} !index($0, v) && /^(check |if [[][[]|#|$)/ {p=0} p' "$script"; echo 'exit $echec'; } > controles.sh
   exec_code=0; bash controles.sh || exec_code=$?; exit "$exec_code"
 fi
 suites=("$@"); [[ ${#suites[@]} -gt 0 ]] || mapfile -t suites < <(grep -oP "^if \[\[ -d $travail/tests/\K[a-z]+" "$script" | sort -u)
