@@ -25,7 +25,9 @@ NOMS = ("Compte_rendu_TP_electronique_numerique_groupe_B_version_finale_corrigee
 
 # Disques affichés : un faux lsblk, pour ne pas dépendre de la machine qui lance le test (en CI, un disque
 # « 220,7 Go · toucher pour ouvrir » du runner sortait de sa ligne). Pire cas : NTFS non monté (lecture seule
-# + toucher pour ouvrir) au nom long, et une grande partition non montée comme le /var de 951 Go du Z13.
+# + toucher pour ouvrir) au nom long, et une grande partition ext4 de DONNÉES non montée (≈ 951 Go, la taille du
+# /var du Z13 : la plus longue ligne de taille). Le second membre du btrfs système (p4 du Z13), lui, n'apparaît
+# jamais dans DISQUES (v1.12, test_fichiers.Disques.test_z13_second_membre_du_btrfs_systeme_exclu).
 # Et une clé USB montée au nom long : son bouton « ⏏ » (éjecter) partage la ligne avec le nom (v1.12).
 LSBLK = {"blockdevices": [{"name": "nvme0n1", "type": "disk", "children": [
     {"name": "nvme0n1p4", "path": "/dev/nvme0n1p4", "label": "Sauvegarde des cours et projets", "fstype": "ntfs",

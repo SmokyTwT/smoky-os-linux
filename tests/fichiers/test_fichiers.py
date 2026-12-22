@@ -98,7 +98,66 @@ LSBLK = {"blockdevices": [{"name": "nvme0n1", "path": "/dev/nvme0n1", "fstype": 
     {"name": "sda1", "path": "/dev/sda1", "label": "CLE", "fstype": "exfat", "type": "part", "size": 32000000000, "mountpoints": ["/run/media/smoky/CLE"], "parttypename": "Microsoft basic data"}]}]}
 
 
+# Le Z13 tel qu'il est (v0.87) : /var = btrfs sur p6 + p4 (même UUID de système de fichiers, UUID_SUB différents) ;
+# lsblk ne rattache les montages qu'à p6, p4 (≈ 803 Go) semble « non montée ». Plus une clé et un NTFS externe.
+BTRFS = "7c0c6f4e-3b1a-4d55-9a8e-2f9e1c5b0a11"
+Z13 = {"blockdevices": [
+    {"name": "nvme0n1", "path": "/dev/nvme0n1", "type": "disk", "fstype": None, "size": 1024209543168, "rm": False,
+     "hotplug": False, "tran": "nvme", "mountpoints": [None], "children": [
+        {"name": "nvme0n1p1", "path": "/dev/nvme0n1p1", "label": "SYSTEM", "fstype": "vfat", "uuid": "A1B2-C3D4",
+         "type": "part", "size": 272629760, "mountpoints": ["/boot/efi"], "parttypename": "EFI System"},
+        {"name": "nvme0n1p2", "path": "/dev/nvme0n1p2", "label": "boot", "fstype": "ext4", "uuid": "5e2d-boot",
+         "type": "part", "size": 1073741824, "mountpoints": ["/boot"], "parttypename": "Linux filesystem"},
+        {"name": "nvme0n1p3", "path": "/dev/nvme0n1p3", "fstype": "swap", "uuid": "swap-uuid", "type": "part",
+         "size": 17179869184, "mountpoints": ["[SWAP]"], "parttypename": "Linux swap"},
+        {"name": "nvme0n1p4", "path": "/dev/nvme0n1p4", "label": "fedora", "fstype": "btrfs", "uuid": BTRFS,
+         "type": "part", "size": 862_000_000_000, "mountpoints": [None], "parttypename": "Linux filesystem"},
+        {"name": "nvme0n1p6", "path": "/dev/nvme0n1p6", "label": "fedora", "fstype": "btrfs", "uuid": BTRFS,
+         "type": "part", "size": 150_000_000_000, "mountpoints": ["/sysroot", "/var", "/etc", "/"],
+         "parttypename": "Linux filesystem"}]},
+    {"name": "sda", "path": "/dev/sda", "type": "disk", "fstype": None, "size": 32000000000, "rm": True, "hotplug": True,
+     "tran": "usb", "mountpoints": [None], "children": [
+        {"name": "sda1", "path": "/dev/sda1", "label": "CLE", "fstype": "exfat", "uuid": "1234-ABCD", "type": "part",
+         "size": 32000000000, "mountpoints": ["/run/media/smoky/CLE"], "parttypename": "Microsoft basic data"}]},
+    {"name": "sdb", "path": "/dev/sdb", "type": "disk", "fstype": None, "size": 2000398934016, "rm": False, "hotplug": True,
+     "tran": "usb", "mountpoints": [None], "children": [
+        {"name": "sdb1", "path": "/dev/sdb1", "label": "Sauvegardes", "fstype": "ntfs", "uuid": "01D9F0A1B2C3D4E5",
+         "type": "part", "size": 2000397885440, "mountpoints": [None], "parttypename": "Microsoft basic data"},
+        {"name": "sdb2", "path": "/dev/sdb2", "label": "Linux", "fstype": "ext4", "uuid": "9f1e-donnees", "type": "part",
+         "size": 1_000_000_000, "mountpoints": [None], "parttypename": "Linux filesystem"}]}]}
+
+
 class Disques(unittest.TestCase):
+    def test_z13_second_membre_du_btrfs_systeme_exclu(self):
+        d = core.drives_from_lsblk(Z13)
+        devs = [x["dev"] for x in d]
+        self.assertNotIn("/dev/nvme0n1p4", devs)          # ouvrir p4 remonterait /var une seconde fois
+        self.assertEqual(devs, ["/dev/sda1", "/dev/sdb1", "/dev/sdb2"])   # ni EFI, ni /boot, ni swap, ni p6
+        self.assertEqual(d[1]["mountpoint"], "")         # NTFS externe non monté : toujours proposé
+        self.assertTrue(d[1]["readonly"])
+
+    def test_btrfs_de_donnees_non_monte_garde(self):
+        # même structure, mais rien de monté sur ce btrfs : c'est un disque de données, on le propose
+        z = json.loads(json.dumps(Z13))
+        z["blockdevices"][0]["children"][4]["mountpoints"] = [None]
+        devs = [x["dev"] for x in core.drives_from_lsblk(z)]
+        self.assertIn("/dev/nvme0n1p4", devs)
+        # un ext4 de même UUID qu'un ext4 monté ailleurs (clone dd d'une clé) : seul le btrfs est concerné
+        z = json.loads(json.dumps(Z13))
+        z["blockdevices"][2]["children"][1]["uuid"] = "1234-ABCD"
+        self.assertIn("/dev/sdb2", [x["dev"] for x in core.drives_from_lsblk(z)])
+
+    def test_luks_raid_lvm_jamais_proposes(self):
+        z = {"blockdevices": [{"name": "sdc", "path": "/dev/sdc", "type": "disk", "children": [
+            {"name": f"sdc{i}", "path": f"/dev/sdc{i}", "fstype": fs, "uuid": f"u{i}", "type": "part",
+             "size": 50_000_000_000, "mountpoints": [None]}
+            for i, fs in enumerate(("crypto_LUKS", "linux_raid_member", "LVM2_member", "swap"), 1)]}]}
+        self.assertEqual(core.drives_from_lsblk(z), [])
+
+    def test_colonne_uuid_demandee(self):
+        self.assertIn("UUID", core.LSBLK_COLONNES.split(","))
+
+
     def test_disques_proposes(self):
         d = core.drives_from_lsblk(LSBLK)
         labels = [x["label"] for x in d]

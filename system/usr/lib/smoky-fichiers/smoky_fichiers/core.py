@@ -276,7 +276,7 @@ SYSTEM_MOUNTS = ("/", "/boot", "/boot/efi", "/sysroot", "/var", "/etc", "/usr")
 READ_ONLY_FS = {"ntfs", "ntfs3", "bitlocker"}      # disques NTFS (externes) : lecture seule, toujours
 
 
-LSBLK_COLONNES = "NAME,PATH,LABEL,FSTYPE,MOUNTPOINTS,SIZE,TYPE,PARTTYPENAME,RM,HOTPLUG,TRAN"
+LSBLK_COLONNES = "NAME,PATH,LABEL,FSTYPE,UUID,MOUNTPOINTS,SIZE,TYPE,PARTTYPENAME,RM,HOTPLUG,TRAN"
 
 
 def _vrai(v) -> bool:
@@ -286,12 +286,29 @@ def _vrai(v) -> bool:
 
 def drives_from_lsblk(data: dict) -> list[dict]:
     """Partitions qu'on peut proposer d'ouvrir, d'après « lsblk -J -b -o LSBLK_COLONNES ».
-    Exclut : système (/, /boot…), partition EFI, swap, partitions sans système de fichiers, Microsoft « réservée ».
+    Exclut : système (/, /boot…), partition EFI, swap, partitions sans système de fichiers, Microsoft « réservée »,
+    et le second membre d'un système de fichiers déjà monté (même UUID : sur le Z13, /var est un btrfs sur deux
+    partitions, p6 + p4, et lsblk ne rattache le montage qu'à p6 ; ouvrir p4 remonterait le système une seconde
+    fois). Une vraie partition de données non montée (NTFS, ext4 d'un disque externe…) reste proposée.
     Chaque disque dit aussi d'où il vient : « disk » (le disque qui le porte), « removable » (clé USB, carte
     microSD, disque externe : on peut l'éjecter), « usb », et « eteignable » : disque USB à support fixe (SSD ou
     disque dur externe), qu'on met aussi hors tension. Jamais une clé ou un lecteur de cartes (support amovible,
     RM=1) : un lecteur microSD interne branché en USB, une fois éteint, disparaîtrait jusqu'au redémarrage."""
     out = []
+    systeme, btrfs_montes = set(), set()          # UUID des systèmes de fichiers système / des btrfs montés
+
+    def releve(nodes):
+        for n in nodes or []:
+            releve(n.get("children"))
+            uuid = n.get("uuid") or n.get("fsuuid")
+            mps = [m for m in (n.get("mountpoints") or []) if m]
+            if not uuid or not mps:
+                continue
+            if any(m in SYSTEM_MOUNTS or m.startswith(("/sysroot", "/boot")) for m in mps):
+                systeme.add(uuid)
+            if (n.get("fstype") or "").lower() == "btrfs":
+                btrfs_montes.add(uuid)
+    releve(data.get("blockdevices"))
 
     def walk(nodes, parent=None):
         for n in nodes or []:
@@ -306,6 +323,9 @@ def drives_from_lsblk(data: dict) -> list[dict]:
                 continue
             if any(m in SYSTEM_MOUNTS or m.startswith(("/sysroot", "/boot")) for m in mps):
                 continue
+            uuid = n.get("uuid") or n.get("fsuuid")
+            if uuid and not mps and (uuid in systeme or (fs == "btrfs" and uuid in btrfs_montes)):
+                continue                                  # autre membre d'un système de fichiers déjà monté
             if fs == "vfat" and int(n.get("size") or 0) < 1_100_000_000:     # petites FAT = EFI/récupération
                 continue
             if "recovery" in ptype or (n.get("label") or "").lower() in ("recovery", "winre"):
