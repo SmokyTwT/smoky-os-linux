@@ -5,6 +5,7 @@
     centre wifi on|off     NetworkManager (nmcli)
     centre bt on|off       BlueZ (bluetoothctl ; rfkill débloqué si besoin)
     centre son <0-100>     volume de la sortie son par défaut (PipeWire, wpctl ; 0 = coupé)
+    centre muet on|off     coupe / rend le son sans toucher au volume (tuile Son) ; rendu à un volume nul → 30 %
     centre lum <0-100>     luminosité de l'écran via logind (autorisé pour l'utilisateur de la session)
     centre hz <n>          fréquence d'écran (même code que SMOKY Helper : smoky-helper --taux)
     centre tourner [sens]  tourne l'écran d'un quart de tour (ou vers paysage|portrait|inverse|portrait-inverse) ;
@@ -137,6 +138,10 @@ def main(argv):
         v = min(100, int(arg))
         rc, _ = run(["wpctl", "set-volume", "-l", "1.0", "@DEFAULT_AUDIO_SINK@", f"{v / 100:.2f}"])
         run(["wpctl", "set-mute", "@DEFAULT_AUDIO_SINK@", "1" if v == 0 else "0"])
+    elif cmd == "muet" and arg in ("on", "off"):
+        rc, _ = run(["wpctl", "set-mute", "@DEFAULT_AUDIO_SINK@", "1" if arg == "on" else "0"])
+        if arg == "off" and son().get("pct", 0) < 5:      # coupé par la glissière à 0 : sinon toujours rien
+            run(["wpctl", "set-volume", "-l", "1.0", "@DEFAULT_AUDIO_SINK@", "0.30"])
     elif cmd == "lum" and arg.isdigit():
         name, _, mx = backlight()
         if not name:

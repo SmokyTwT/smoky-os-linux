@@ -59,6 +59,25 @@ class Rotation(unittest.TestCase):
         r, log = self.lancer(1, "son", "0")
         self.assertIn("wpctl set-mute @DEFAULT_AUDIO_SINK@ 1", log)
 
+    def test_muet_garde_le_volume(self):
+        """Tuile Son du centre : couper puis rendre le son sans perdre le niveau réglé."""
+        r, log = self.lancer(1, "muet", "on")
+        self.assertEqual(r.stdout.strip(), "ok")
+        self.assertEqual(log.splitlines(), ["wpctl set-mute @DEFAULT_AUDIO_SINK@ 1"])
+        r, log = self.lancer(1, "muet", "off", volume="Volume: 0.45 [MUTED]")
+        self.assertEqual(log.splitlines(), ["wpctl set-mute @DEFAULT_AUDIO_SINK@ 0"])
+
+    def test_muet_off_apres_glissiere_a_zero_rend_un_son_audible(self):
+        """Glissière poussée à 0 (volume 0 + coupé) : rendre le son seul ne ferait rien entendre → 30 %."""
+        r, log = self.lancer(1, "muet", "off", volume="Volume: 0.00 [MUTED]")
+        self.assertEqual(log.splitlines(), ["wpctl set-mute @DEFAULT_AUDIO_SINK@ 0",
+                                            "wpctl set-volume -l 1.0 @DEFAULT_AUDIO_SINK@ 0.30"])
+
+    def test_muet_argument_inconnu_refuse(self):
+        r, log = self.lancer(1, "muet", "peut-etre")
+        self.assertEqual(r.returncode, 64)
+        self.assertEqual(log, "")
+
     def test_sens_explicite(self):
         r, log = self.lancer(2, "tourner", "paysage")
         self.assertEqual(log, "output.eDP-1.rotation.none")

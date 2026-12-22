@@ -179,7 +179,7 @@ class Widgets(unittest.TestCase):
         self.assertEqual(r.property("battery"), "Secteur · 100 %")
 
     def test_centre_de_controle(self):
-        v = self.check("org.smoky.centre", "desktop", 340, 600, "centre")
+        v = self.check("org.smoky.centre", "desktop", 340, 700, "centre")
         r = v.rootObject()
         QTest.qWait(150)
         for label, cmd in (("80 %", "smokyctl charge 80"), ("Wi-Fi", "/usr/libexec/smoky/centre wifi off"),
@@ -201,6 +201,124 @@ class Widgets(unittest.TestCase):
         QTest.mouseClick(v, Qt.LeftButton, Qt.NoModifier, c.toPoint())
         QTest.qWait(60)
         self.assertTrue(any(x.startswith("/usr/libexec/smoky/centre son ") for x in v._log.calls), v._log.calls)
+
+    # ---- centre de contrôle au doigt (Z13 en tablette : pas de survol, cibles ≥ 44 px, rien de coupé)
+    def zones(self, item, out=None):
+        """Zones tactiles visibles (MouseArea) sous un élément."""
+        out = [] if out is None else out
+        if item.metaObject().className().startswith("QQuickMouseArea") and item.isVisible() and item.isEnabled():
+            out.append(item)
+        for c in item.childItems():
+            self.zones(c, out)
+        return out
+
+    def test_centre_cibles_tactiles_44_px(self):
+        """Audit du 22 déc. : limite de charge en boutons de 30 px, glissières son/luminosité touchables sur 22 px."""
+        v, errors = load("org.smoky.centre", "desktop", 340, 700)
+        QTest.qWait(150)
+        zones = self.zones(v.rootObject())
+        self.assertGreaterEqual(len(zones), 11)              # 6 tuiles, 2 glissières, 3 limites de charge
+        petites = [(round(z.width()), round(z.height())) for z in zones if z.width() < 44 or z.height() < 44]
+        self.assertEqual(petites, [])
+
+    def test_centre_bouton_de_barre_assez_large(self):
+        from PySide6.QtQuick import QQuickItem
+        v, errors = load("org.smoky.centre", "panel", 120, 38)
+        self.assertEqual([e for e in errors if "propagateSizeHints" not in e], [])
+        bouton = v.rootObject().findChild(QQuickItem, "boutonCentre")
+        self.assertIsNotNone(bouton)
+        self.assertGreaterEqual(bouton.property("largeur"), 44)   # Layout.*Width ; la barre fait 38 px de haut
+        texte = (PLASMOIDS / "org.smoky.centre/contents/ui/main.qml").read_text()
+        for l in ("Layout.minimumWidth: largeur", "Layout.preferredWidth: largeur", "Layout.fillHeight: true"):
+            self.assertIn(l, texte)
+        zones = self.zones(bouton)
+        self.assertEqual(len(zones), 1)
+        self.assertEqual((zones[0].width(), zones[0].height()), (bouton.width(), bouton.height()))   # tout le bouton
+
+    def test_centre_aucun_texte_coupe(self):
+        """Audit du 22 déc. : « paysage · toucher pour tourner » coupé en « paysage · toucher p… »."""
+        global CENTRE
+        old = CENTRE
+        try:
+            for orientation in ("paysage", "portrait", "paysage inversé", "portrait inversé"):
+                for hz, muet in ((120, False), (60, True)):
+                    CENTRE = dict(old, screen=dict(old["screen"], orientation=orientation, hz=hz),
+                                  bt=dict(old["bt"], device="Clavier +1"),
+                                  sound=dict(old["sound"], muted=muet))
+                    v, errors = load("org.smoky.centre", "desktop", 340, 700)
+                    QTest.qWait(120)
+                    coupes = []
+
+                    def tour(it):
+                        if it.isVisible() and it.property("truncated"):
+                            coupes.append(it.property("text"))
+                        for c in it.childItems():
+                            tour(c)
+                    tour(v.rootObject())
+                    self.assertEqual(coupes, [], f"{orientation}, {hz} Hz")
+                    self.assertIsNotNone(find_text(v.rootObject(), orientation))
+        finally:
+            CENTRE = old
+
+    def test_centre_sans_couleur_en_dur(self):
+        """Charte : couleurs de Theme seulement (l'audit a trouvé #A4A4AC, #8E8E96, #6A6A72, #FFFFFF)."""
+        import re
+        texte = (PLASMOIDS / "org.smoky.centre/contents/ui/main.qml").read_text()
+        self.assertEqual(re.findall(r'"#[0-9A-Fa-f]{3,8}"', texte), [])
+
+    def test_centre_tuile_son_coupe_et_rend(self):
+        global CENTRE
+        old = CENTRE
+        try:
+            for muet, attendu, detail in ((False, "/usr/libexec/smoky/centre muet on", "40 %"),
+                                          (True, "/usr/libexec/smoky/centre muet off", "coupé")):
+                CENTRE = dict(old, sound=dict(old["sound"], muted=muet))
+                v, errors = load("org.smoky.centre", "desktop", 340, 700)
+                QTest.qWait(120)
+                r = v.rootObject()
+                self.assertIsNotNone(find_text(r, detail))
+                t = find_text(r, "Son")
+                c = t.mapToScene(QPointF(t.width() / 2, t.height() / 2))
+                QTest.mouseClick(v, Qt.LeftButton, Qt.NoModifier, c.toPoint())
+                QTest.qWait(60)
+                self.assertIn(attendu, v._log.calls)
+        finally:
+            CENTRE = old
+
+    def test_centre_limite_de_charge_choisie_tout_de_suite(self):
+        """Le choix se voit au toucher, sans attendre que smokyd réécrive son état (lu toutes les 5 s)."""
+        v, errors = load("org.smoky.centre", "desktop", 340, 700)
+        QTest.qWait(120)
+        r = v.rootObject()
+        self.assertEqual(r.property("chargeAffichee"), "60")
+        t = find_text(r, "80 %")
+        c = t.mapToScene(QPointF(t.width() / 2, t.height() / 2))
+        QTest.mouseClick(v, Qt.LeftButton, Qt.NoModifier, c.toPoint())
+        QTest.qWait(60)
+        self.assertIn("smokyctl charge 80", v._log.calls)
+        self.assertEqual(r.property("chargeAffichee"), "80")
+
+    def test_centre_glissiere_touchee_au_bord(self):
+        """La zone de la glissière dépasse la piste de 22 px : un doigt posé juste au-dessus règle quand même."""
+        from PySide6.QtQuick import QQuickItem
+        v, errors = load("org.smoky.centre", "desktop", 340, 700)
+        QTest.qWait(120)
+        piste = v.rootObject().findChild(QQuickItem, "pisteLum")
+        self.assertIsNotNone(piste)
+        c = piste.mapToScene(QPointF(piste.width() * 0.8, -8))
+        QTest.mouseClick(v, Qt.LeftButton, Qt.NoModifier, c.toPoint())
+        QTest.qWait(60)
+        self.assertTrue(any(x.startswith("/usr/libexec/smoky/centre lum ") for x in v._log.calls), v._log.calls)
+
+    def test_centre_ne_lit_smokyd_que_panneau_ouvert(self):
+        """Le bouton de la barre n'affiche rien de smokyd : pas de « cat state.json » toutes les 5 s pour rien."""
+        v, errors = load("org.smoky.centre", "panel", 120, 38)
+        QTest.qWait(100)
+        sources = [c.property("connectedSources") for c in v.rootObject().childItems()
+                   if c.objectName() in ("etatSmokyd", "etatCentre")]
+        self.assertEqual(len(sources), 2)
+        sources = [s.toVariant() if hasattr(s, "toVariant") else s for s in sources]
+        self.assertEqual([list(s) for s in sources], [[], []])
 
     def test_logo_smoky_ouvre_le_menu(self):
         v = self.check("org.smoky.logo", "panel", 120, 38, "logo")
