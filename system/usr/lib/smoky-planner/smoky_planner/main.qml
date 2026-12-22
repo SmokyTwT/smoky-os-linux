@@ -507,6 +507,8 @@ ApplicationWindow {
                         id: hwCours
                         objectName: "coursDevoir"
                         property string cours: ""
+                        // fenêtre basse : sa place va à la liste (elle n'avait plus de hauteur), il revient dès qu'on écrit un devoir
+                        visible: win.height >= 620 || cours !== "" || hwTitle.text !== ""
                         Layout.fillWidth: true
                         libre: cours !== ""
                         text: cours !== "" ? cours : "Cours : aucun (facultatif)"
