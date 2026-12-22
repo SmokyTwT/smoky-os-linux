@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import bisect
+import errno
 import os
 import re
+import shutil
 import sys
 import time
 from pathlib import Path
@@ -1214,9 +1216,17 @@ class NotesWindow(QMainWindow):
             QMessageBox.warning(self, APP_NAME, "Ce PDF n'a pas pu être ouvert.")
             return
         name = Path(f).stem
-        nb = m.Notebook.create(name)
-        nb.import_pdf_file(Path(f), n)
-        nb.save(only_dirty=False)
+        nb = None
+        try:
+            nb = m.Notebook.create(name)
+            nb.import_pdf_file(Path(f), n)
+            nb.save(only_dirty=False)
+        except OSError as e:
+            if nb is not None:
+                shutil.rmtree(nb.path, ignore_errors=True)       # créé à l'instant : rien d'autre que cet import
+            raison = "plus assez de place sur le disque" if e.errno in (errno.ENOSPC, errno.EDQUOT) else e.strerror or e
+            QMessageBox.warning(self, APP_NAME, f"Ce PDF n'a pas pu être importé : {raison}.")
+            return
         self.open_notebook(nb.path)
 
     def export(self):

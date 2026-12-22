@@ -251,7 +251,11 @@ class Notebook:
         path.mkdir(parents=True)
         nb = Notebook(path, name, paper=paper)
         nb.add_page(infinite=infinite)
-        nb.save()
+        try:
+            nb.save()
+        except OSError:                           # disque plein : pas de répertoire à moitié fait
+            shutil.rmtree(path, ignore_errors=True)
+            raise
         return nb
 
     @staticmethod

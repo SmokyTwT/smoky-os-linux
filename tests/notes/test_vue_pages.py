@@ -15,7 +15,7 @@ sys.path.insert(0, next((str(d) for d in (ROOT / "system/usr/lib/smoky-ui", Path
 from PySide6.QtCore import QEvent, QMarginsF, QPoint, QSize, Qt, QTimer
 from PySide6.QtGui import QKeyEvent, QPageSize, QPainter, QPdfWriter
 from PySide6.QtTest import QTest
-from PySide6.QtWidgets import QApplication, QMessageBox
+from PySide6.QtWidgets import QApplication, QFileDialog, QMessageBox
 
 app = QApplication.instance() or QApplication([])
 from smoky_notes import model as m
@@ -449,6 +449,23 @@ class Fenetre(unittest.TestCase):
         with mock.patch.object(m.Notebook, "_write", side_effect=OSError("disque plein")):
             win.close()
         self.assertFalse(win.isVisible())
+
+    def test_import_pdf_disque_plein_dit_et_sans_cahier_vide(self):
+        win = self.ouvrir()
+        chemin, pdf = win.nb.path, Path(self.tmp.name) / "Poly.pdf"
+        w = QPdfWriter(str(pdf))
+        QPainter(w).end()
+        racine = m.notes_root()
+        avant = sorted(p.name for p in racine.iterdir())
+        plein = OSError(28, "No space left on device")
+        for cible, nom in ((m.Path, "write_bytes"), (m.Path, "write_text")):      # à la copie du PDF, puis dès la création
+            with self.subTest(nom), mock.patch.object(cible, nom, side_effect=plein), \
+                    mock.patch.object(QFileDialog, "getOpenFileName", return_value=(str(pdf), "")), \
+                    mock.patch.object(QMessageBox, "warning") as dit:
+                win.import_pdf()
+                self.assertIn("plus assez de place", dit.call_args[0][2])
+                self.assertEqual(sorted(p.name for p in racine.iterdir()), avant)
+                self.assertEqual(win.nb.path, chemin)
 
     def test_cahier_efface_ailleurs_n_empeche_pas_d_en_ouvrir_un_autre(self):
         win = self.ouvrir()
