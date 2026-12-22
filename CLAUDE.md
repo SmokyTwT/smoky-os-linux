@@ -195,7 +195,7 @@ Source de vérité : `system/usr/lib/smoky-ui/qml/Smoky/Theme.qml` (Notes la rel
 ## État au 20 déc. 2026
 
 - Dernière version publiée : voir `git log origin/main`. v0.97 démarrée sur le Z13 le 20 déc. (smoky-sante ok).
-  v0.98 → v1.12 construites (**v1.11 vue sur le Z13 le 21 déc. 16 h 51**) (v1.09 démarrée sur le Z13 le 21 déc. vers 2 h) (v1.07 démarrée sur le Z13 le 20 déc. à 23 h) (v1.05 démarrée sur le Z13 le 20 déc. au soir) (signées cosign), **pas encore vues sur le Z13**. Smoky doit `sudo bootc upgrade` + redémarrer.
+  v0.98 → v1.14 construites (**v1.11 vue sur le Z13 le 21 déc. 16 h 51**) (v1.09 démarrée sur le Z13 le 21 déc. vers 2 h) (v1.07 démarrée sur le Z13 le 20 déc. à 23 h) (v1.05 démarrée sur le Z13 le 20 déc. au soir) (signées cosign), **pas encore vues sur le Z13**. Smoky doit `sudo bootc upgrade` + redémarrer.
 - v0.92 barre (un seul script), v0.93 textes tronqués Helper/Budget, v0.94 diag signal 6 + journaux Epic,
   v0.95 sécurité (SHA-256 OmniRCM/Prism, socket smokyd borné, jeton Campus à l'hôte exact), v0.96 autonomie
   (smokyd sur Condvar, `reveils`), v0.97 ergonomie des 9 applis (détecteur `smoky_ui.capture` + un test par appli),
@@ -246,6 +246,16 @@ Source de vérité : `system/usr/lib/smoky-ui/qml/Smoky/Theme.qml` (Notes la rel
   actif, profil remis à auto + avis `beast_released` (notification `smoky_notify.avis_beast_relache`, infobulle de
   la pastille). Choisi de nouveau sur batterie : respecté jusqu'au prochain débranchement. Commande : `smokyctl
   profil <auto|silent|secteur|beast>` (pas « mode »). Pas encore vu sur le Z13.
+- v1.13 (publiée sur main, pas encore vue sur le Z13) : chaque veille est mesurée (`system-sleep/smoky-veille`, lecture seule, diag « Veille ») et
+  Budget a une page Épargne. **Mesuré sur le Z13 (21-22 déc., `veille-nuit.txt`)** : veille en SILENT = 100 % de veille
+  matérielle (S0ix), les deux en BEAST ≈ 7 % (batterie 24 % → 10 %). Cause inconnue : lire `journalctl -t smoky-veille`
+  avant de toucher à un réglage.
+- v1.14 (pas encore vue sur le Z13) : Budget comptes et virements, Notes formules / dossiers / lasso, Planner cours simultanés,
+  Campus échéances et « Tout télécharger », Fichiers éjection / recherche en fond / annuler, Moniteur sobre, Visionneuse à
+  décodage borné, centre de contrôle et widgets au doigt, lanceurs tiers en HTTPS strict (plus de `curl | bash`).
+- **Règle des données (retour arrière ostree)** : une ancienne appli réécrit son fichier sans les clés qu'elle ne connaît
+  pas. Toute donnée nouvelle va dans un **fichier à part** (écriture atomique + `.bak`) : `epargne.json`, `comptes.json`,
+  `echeances.json`, `formules-<id>.json`, `dossiers.json`.
 - Mesures du Z13 : sessions Remote Control « smoky-jaunty-newell » (récente) et « smoky-goofy-firefly » ; elles
   répondent par `send_message` et des artefacts PRIVÉS « SMOKY mesures Z13 » (lecture seule, jamais de sudo).
 - `verifier-image.sh` : un contrôle en échec affiche la fin de sa sortie (lignes `| …`).
