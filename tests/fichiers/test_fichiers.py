@@ -58,6 +58,17 @@ class Operations(Base):
         with self.assertRaises(core.FileError):
             core.rename(str(self.home / "Docs/rapport.pdf"), "Cours")
 
+    def test_renommer_n_ecrase_jamais_un_nom_a_la_casse_pres(self):
+        d = self.home / "Docs"
+        (d / "Bilan.txt").write_text("important")
+        (d / "bilan.txt").write_text("autre")                     # deux fichiers distincts sur btrfs
+        (d / "lien").symlink_to(d / "disparu")                    # nom pris par un lien cassé
+        for nom in ("Bilan.txt", "lien"):
+            with self.assertRaises(core.FileError):
+                core.rename(str(d / "bilan.txt"), nom)
+        self.assertEqual(((d / "Bilan.txt").read_text(), (d / "bilan.txt").read_text()), ("important", "autre"))
+        self.assertTrue((d / "lien").is_symlink())
+
     def test_recherche(self):
         (self.home / "Docs/Cours/rapport-final.odt").write_text("x")
         names = {e.name for e in core.search(str(self.home), "RAPPORT")}

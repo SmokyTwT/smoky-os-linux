@@ -143,7 +143,8 @@ def rename(path: str, new_name: str) -> str:
     dst = src.with_name(new_name)
     if dst == src:
         return str(src)
-    if dst.exists() and dst.name.casefold() != src.name.casefold():
+    # déjà pris, sauf par le fichier lui-même (« b.txt » en « B.txt » sur une clé exFAT)
+    if os.path.lexists(dst) and not (dst.exists() and src.exists() and dst.samefile(src) and dst.name.casefold() == src.name.casefold()):
         raise FileError(f"« {new_name} » existe déjà")
     src.rename(dst)
     return str(dst)
