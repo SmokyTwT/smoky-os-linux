@@ -37,8 +37,8 @@ JETABLES = re.compile(r"(?:.*\.(?:tmp|lock)|rappels\.json|\.directory|\.~lock.*|
 SENSIBLES = re.compile(r"(?i)sso|token|jeton|secret|passw|mots?[ _-]?de[ _-]?passe|credential|keyring|trousseau"
                        r"|\.(?:key|pem|p12|pfx|gpg|kdbx)$|^id_(?:rsa|dsa|ecdsa|ed25519)")
 CLE_SECRETE = re.compile(r"(?i)token|jeton|passw|passport|mots?_?de_?passe|secret|private_?key|access_?key|api_?key|credential")
-PARAMETRE_SECRET = re.compile(r"(?i)token|auth|secret|passw|pwd|api_?key|signature|^(?:sig|key|cle|k)$")
-CHEMIN_SECRET = re.compile(r"/private-|[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-|(?<![A-Za-z0-9])(?=[A-Za-z]*\d)[A-Za-z0-9]{24,}")
+PARAMETRE_SECRET = re.compile(r"(?i)token|auth|secret|passw|pwd|api_?key|signature|idical|securi[sz]|^(?:sig|key|cle|k)$")
+CHEMIN_SECRET = re.compile(r"/private-|/public-calendars/|[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-|(?<![A-Za-z0-9])(?=[A-Za-z]*\d)[A-Za-z0-9]{24,}")
 NETTOYEES = ("planner", "campus", "reglages")
 
 EXCLUS = (

@@ -89,6 +89,9 @@ class Ecrire(Bac):
     def test_adresses_a_cle(self):
         for u in ("https://calendar.google.com/calendar/ical/moi%40gmail.com/private-0123456789abcdef/basic.ics",
                   "https://outlook.office365.com/owa/calendar/6f1b2c3d-1111-2222-3333-444455556666@fac.fr/x/calendar.ics",
+                  "https://edt.fac.fr/hp/Telechargements/ical/Edt_MOI.ics?version=2025.0.2&idICal=4F3A2B1C0D9E8F7A&param=643d5b31",
+                  "https://0750001a.index-education.net/pronote/ical/Edt.ics?icalsecurise=8A7B6C5D4E3F&version=2025.0.2",
+                  "https://nuage.fac.fr/remote.php/dav/public-calendars/AbCdEfGhIjKlMnOp?export",
                   "https://moi:secret@fac.fr/edt.ics", "https://fac.fr/edt.ics?token=x", "https://fac.fr/cal/a8f5f167f44f4964e6c998dee827110c.ics"):
             self.assertTrue(sources.adresse_secrete(u), u)
         for u in ("https://ade.fac.fr/jsp/custom/modules/plannings/anonymous_cal.jsp?data=8241fc3873200214&nbWeeks=4",
