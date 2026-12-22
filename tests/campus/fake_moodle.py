@@ -32,6 +32,30 @@ def server_state(base):
             {"itemname": "Partiel 1", "itemtype": "mod", "gradeformatted": "14,50", "grademax": 20, "percentageformatted": "72,50 %"},
             {"itemname": None, "itemtype": "course", "gradeformatted": "14,50", "grademax": 20}]}]},
         "gradereport_user_get_grade_items:9": {"usergrades": [{"courseid": 9, "gradeitems": []}]},
+        # v1.12 : état des dépôts (réponses de Moodle 4.x pour un étudiant)
+        "mod_assign_get_submission_status:501": {
+            "lastattempt": {"submission": {"id": 1, "status": "draft", "timemodified": now - 3600},
+                            "submissionsenabled": True, "canedit": True, "graded": False, "gradingstatus": "notgraded",
+                            "extensionduedate": None},
+            "warnings": []},
+        "mod_assign_get_submission_status:502": {
+            "lastattempt": {"submission": {"id": 2, "status": "submitted", "timemodified": now - 7200},
+                            "submissionsenabled": True, "canedit": False, "graded": True, "gradingstatus": "graded"},
+            "feedback": {"grade": {"grade": "16.00000"}, "gradefordisplay": "<span>16,00</span>&nbsp;/&nbsp;20,00"},
+            "warnings": []},
+        "core_calendar_get_action_events_by_timesort": {"events": [
+            {"id": 77, "name": "Quiz 1 ferme", "activityname": "Quiz 1", "modulename": "quiz", "eventtype": "close",
+             "timesort": now + 3 * 86400, "timestart": now + 3 * 86400,
+             "course": {"id": 7, "fullname": "Automatique L1", "shortname": "AUTO"},
+             "action": {"name": "Faire le test", "url": base + "/mod/quiz/view.php?id=40", "actionable": True},
+             "url": base + "/mod/quiz/view.php?id=40"},
+            {"id": 78, "name": "TD 1 à rendre est à remettre", "activityname": "TD 1 à rendre", "modulename": "assign",
+             "timesort": now + 2 * 86400, "course": {"id": 7, "fullname": "Automatique L1"},
+             "action": {"name": "Remettre le travail", "url": base + "/mod/assign/view.php?id=12"}},
+            {"id": 79, "name": "Leçon piégée", "activityname": "Leçon piégée", "modulename": "lesson",
+             "timesort": now + 9 * 86400, "course": {"id": 9, "fullname": "Allemand"},
+             "action": {"name": "Faire la leçon", "url": "file:///etc/passwd"}, "url": "https://ailleurs.example/x"}],
+            "firstid": 77, "lastid": 78},
     }
 
 
@@ -63,10 +87,21 @@ class Handler(BaseHTTPRequestHandler):
             if form.get("wstoken") != TOKEN:
                 return self._json({"exception": "moodle_exception", "errorcode": "invalidtoken", "message": "Invalid token"})
             fn = form.get("wsfunction")
+            self.server.appels.append(fn)
+            if fn in self.server.refus:        # fonction fermée par la Moodle (absente du service mobile)
+                return self._json({"exception": "webservice_access_exception", "errorcode": "accessexception",
+                                   "message": "Access control exception"})
+            if fn in self.server.pannes:
+                return self._json({"exception": "dml_read_exception", "errorcode": "dmlreadexception",
+                                   "message": "Error reading from database"})
             st = server_state(base)
             key = fn
             if fn in ("core_course_get_contents", "gradereport_user_get_grade_items"):
                 key = f"{fn}:{form.get('courseid')}"
+            if fn == "mod_assign_get_submission_status":
+                key = f"{fn}:{form.get('assignid')}"
+            if fn == "core_calendar_get_action_events_by_timesort":
+                assert int(form["timesortfrom"]) < time.time() and form.get("limitnum"), form
             if fn == "mod_assign_get_assignments":
                 assert form.get("courseids[0]") and form.get("courseids[1]"), form
             if key in st:
@@ -91,5 +126,8 @@ class Handler(BaseHTTPRequestHandler):
 def start(typeoflogin=1):
     srv = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
     srv.typeoflogin = typeoflogin
+    srv.appels = []          # fonctions appelées, dans l'ordre
+    srv.refus = set()        # fonctions refusées (« accessexception »)
+    srv.pannes = set()       # fonctions en erreur côté serveur
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     return srv, f"http://127.0.0.1:{srv.server_port}"

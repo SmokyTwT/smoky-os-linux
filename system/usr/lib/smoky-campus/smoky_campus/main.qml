@@ -46,7 +46,7 @@ ApplicationWindow {
         Chip {
             objectName: "boutonARendre"
             visible: win.narrow; active: win.asgOpen
-            text: campus.assignments.length > 0 ? "À rendre · " + campus.assignments.length : "À rendre"
+            text: campus.aFaire > 0 ? "À rendre · " + campus.aFaire : "À rendre"
             onClicked: win.asgOpen = !win.asgOpen
         }
         Chip { text: "Mettre à jour"; onClicked: campus.refresh() }
@@ -240,7 +240,8 @@ ApplicationWindow {
                 }
             }
 
-            // Devoirs
+            // Échéances (v1.12) : devoirs avec leur état (rendu, brouillon non envoyé, à rendre, en retard) et
+            // activités datées du calendrier Moodle, regroupés par date ; copie hors ligne echeances.json.
             Glass {
                 objectName: "colonneARendre"
                 visible: !win.narrow || win.asgOpen
@@ -248,34 +249,111 @@ ApplicationWindow {
                 Layout.preferredWidth: 300; Layout.maximumWidth: win.narrow ? 100000 : 300; Layout.fillHeight: true
                 ColumnLayout {
                     anchors.fill: parent; anchors.margins: 16; spacing: 8
-                    Label2 { text: "À RENDRE" }
+                    Label2 { text: "ÉCHÉANCES" }
                     ListView {
                         id: asgList
+                        objectName: "listeEcheances"
                         Layout.fillWidth: true; Layout.fillHeight: true; clip: true; spacing: 6
-                        model: campus.assignments
-                        delegate: Rectangle {
+                        model: campus.echeances
+                        ScrollBar.vertical: ScrollBar { width: 8 }
+                        delegate: Column {
+                            id: ech
                             required property var modelData
-                            width: asgList.width; height: asgCol.implicitHeight + 20; radius: Theme.radiusMd; color: Theme.raised
-                            border.color: modelData.late ? Qt.rgba(1, 0.42, 0.27, 0.6) : (modelData.soon ? Qt.rgba(0.94, 0.71, 0.43, 0.5) : "transparent")
-                            ColumnLayout {
-                                id: asgCol
-                                x: 12; y: 10; width: parent.width - 24; spacing: 4
-                                Text { objectName: "libelleLibre"; text: modelData.name; color: win.ink; font.pixelSize: 14; Layout.fillWidth: true; wrapMode: Text.WordWrap; maximumLineCount: 2; elide: Text.ElideRight }
-                                Text { objectName: "libelleLibre"; text: modelData.course; color: win.dim; font.pixelSize: 12; Layout.fillWidth: true; elide: Text.ElideRight }
-                                RowLayout {
-                                    Layout.fillWidth: true
-                                    Text { text: modelData.due; color: modelData.late ? win.ember : (modelData.soon ? Theme.amber : win.dim); font.pixelSize: 12; Layout.fillWidth: true }
-                                    Chip {
-                                        implicitHeight: Theme.touch
-                                        text: modelData.planned ? "Dans Planner ✓" : "→ Planner"
-                                        active: !modelData.planned
-                                        enabled: !modelData.planned
-                                        onClicked: campus.addToPlanner(modelData.id)
+                            width: asgList.width - 10
+                            spacing: 6
+                            readonly property bool peutPlanifier: modelData.genre === "devoir" && modelData.etat !== "rendu" && modelData.etat !== "sans_depot"
+                            // couleur de l'état : jetons de la charte uniquement
+                            readonly property color teinte: modelData.late ? Theme.ember
+                                : (modelData.etat === "rendu" ? Theme.mint
+                                : (modelData.etat === "brouillon" ? Theme.amber
+                                : (modelData.etat === "a_rendre" || modelData.etat === "a_faire" ? Theme.glacier : Theme.faint)))
+                            Item {                       // titre du groupe (« En retard · 1 », « Demain · 2 »…)
+                                visible: ech.modelData.premier
+                                width: parent.width; height: visible ? groupeTitre.implicitHeight + 10 : 0
+                                Label2 {
+                                    id: groupeTitre
+                                    objectName: "groupeEcheances"
+                                    anchors.bottom: parent.bottom; anchors.bottomMargin: 2
+                                    width: parent.width; wrapMode: Text.WordWrap
+                                    accent: ech.modelData.groupe === "En retard" ? Theme.emberSoft : Theme.dim
+                                    text: ech.modelData.groupe.toUpperCase() + " · " + ech.modelData.nbGroupe
+                                }
+                            }
+                            Rectangle {
+                                width: parent.width; height: asgCol.implicitHeight + 20; radius: Theme.radiusMd; color: Theme.raised
+                                border.color: ech.modelData.late ? Theme.alpha(Theme.ember, 0.6)
+                                    : (ech.modelData.etat === "brouillon" ? Theme.alpha(Theme.amber, 0.5)
+                                    : (ech.modelData.soon && ech.modelData.etat !== "rendu" ? Theme.alpha(Theme.amber, 0.35) : "transparent"))
+                                ColumnLayout {
+                                    id: asgCol
+                                    x: 12; y: 10; width: parent.width - 24; spacing: 6
+                                    Text { objectName: "libelleLibre"; text: ech.modelData.name; color: win.ink; font.pixelSize: 14; Layout.fillWidth: true; wrapMode: Text.WordWrap; maximumLineCount: 2; elide: Text.ElideRight }
+                                    Text { objectName: "libelleLibre"; text: ech.modelData.course; color: win.dim; font.pixelSize: 12; Layout.fillWidth: true; elide: Text.ElideRight; visible: text !== "" }
+                                    // état, date et note, puis les boutons : sur une ligne quand la colonne est large
+                                    // (volet « À rendre » ouvert en grand), l'un sous l'autre dans la colonne de 300 px
+                                    GridLayout {
+                                        Layout.fillWidth: true
+                                        columns: asgCol.width >= 460 ? 2 : 1
+                                        columnSpacing: 8; rowSpacing: 6
+                                        Flow {                   // une ligne si la place suffit, sinon plusieurs
+                                            id: etatFlow
+                                            Layout.fillWidth: true; spacing: 8
+                                            Rectangle {
+                                                objectName: "etatEcheance"
+                                                width: etatRow.implicitWidth + 18; height: 26; radius: 13
+                                                color: Theme.alpha(ech.teinte, 0.12); border.color: Theme.alpha(ech.teinte, 0.55)
+                                                Accessible.role: Accessible.StaticText; Accessible.name: ech.modelData.etatTexte
+                                                Row {
+                                                    id: etatRow; anchors.centerIn: parent; spacing: 6
+                                                    Rectangle { width: 6; height: 6; radius: 3; color: ech.teinte; anchors.verticalCenter: parent.verticalCenter }
+                                                    Text { text: ech.modelData.etatTexte; color: win.ink; font.pixelSize: 12; font.family: Theme.text }
+                                                }
+                                            }
+                                            Text {
+                                                height: 26; verticalAlignment: Text.AlignVCenter
+                                                text: ech.modelData.due; font.pixelSize: 12; font.features: { "tnum": 1 }
+                                                color: ech.modelData.late ? Theme.emberSoft : (ech.modelData.soon ? Theme.amber : win.dim)
+                                            }
+                                            Text {
+                                                objectName: "noteEcheance"
+                                                visible: ech.modelData.note !== ""
+                                                width: Math.min(implicitWidth, etatFlow.width); wrapMode: Text.WordWrap
+                                                height: Math.max(26, implicitHeight); verticalAlignment: Text.AlignVCenter
+                                                text: "Note : " + ech.modelData.note
+                                                color: win.ink; font.pixelSize: 13; font.weight: Font.DemiBold; font.features: { "tnum": 1 }
+                                            }
+                                        }
+                                        RowLayout {
+                                            Layout.alignment: Qt.AlignRight | Qt.AlignVCenter
+                                            spacing: 8
+                                            // (pas « ouvrirBtn.visible » : un enfant d'un parent caché se lit toujours caché)
+                                            visible: ech.modelData.url !== "" || ech.peutPlanifier
+                                            Chip {
+                                                id: ouvrirBtn
+                                                visible: ech.modelData.url !== ""
+                                                text: "Ouvrir"; implicitHeight: Theme.touch
+                                                Accessible.name: "Ouvrir dans Moodle : " + ech.modelData.name
+                                                onClicked: campus.openLink(ech.modelData.url)
+                                            }
+                                            Chip {
+                                                id: plannerBtn
+                                                visible: ech.peutPlanifier
+                                                implicitHeight: Theme.touch
+                                                text: ech.modelData.planned ? "Dans Planner ✓" : "→ Planner"
+                                                active: !ech.modelData.planned
+                                                enabled: !ech.modelData.planned
+                                                onClicked: campus.addToPlanner(ech.modelData.id)
+                                            }
+                                        }
                                     }
                                 }
                             }
                         }
-                        Text { anchors.centerIn: parent; visible: asgList.count === 0; text: "Rien à rendre"; color: win.dim; font.pixelSize: 13 }
+                        Text {
+                            anchors.centerIn: parent; width: parent.width - 24; visible: asgList.count === 0
+                            horizontalAlignment: Text.AlignHCenter; wrapMode: Text.WordWrap
+                            text: "Aucune échéance : rien à rendre pour le moment"; color: win.dim; font.pixelSize: 13
+                        }
                     }
                 }
             }

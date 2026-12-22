@@ -16,7 +16,7 @@ from PySide6.QtGui import QDesktopServices, QGuiApplication, QIcon
 from PySide6.QtNetwork import QLocalServer, QLocalSocket
 from PySide6.QtQml import QQmlApplicationEngine
 
-from . import store
+from . import echeances, store
 from .moodle import AuthError, Moodle, MoodleError
 
 HERE = Path(__file__).resolve().parent
@@ -68,6 +68,7 @@ class Backend(QObject):
         super().__init__()
         self.cache = store.Cache()
         self.keyring = store.Keyring()
+        self.ech = echeances.Echeances()        # états des devoirs : fichier à part (retour arrière sans risque)
         self.token = None
         self._page = "login"
         self._busy = ""
@@ -201,6 +202,19 @@ class Backend(QObject):
                         "planned": a["name"] in planned})
         return out
 
+    def _echeances(self):
+        return echeances.liste(self.cache.data.get("assignments", []), self.ech.pour(self.cache.site),
+                               self.cache.site, set(self._planner_titles()))
+
+    @Property("QVariantList", notify=changed)
+    def echeances(self):
+        """Colonne « Échéances » : devoirs (rendu, brouillon, à rendre…) et activités datées, par groupe de date."""
+        return self._echeances()
+
+    @Property(int, notify=changed)
+    def aFaire(self):
+        return echeances.a_faire(self._echeances())
+
     @Property("QVariantList", notify=changed)
     def grades(self):
         out = []
@@ -293,6 +307,7 @@ class Backend(QObject):
             self.keyring.clear(self.cache.site)
         self.token = None
         self.cache.clear()
+        self.ech.clear()
         self._course = None
         self._page = "login"
         self.changed.emit()
@@ -306,6 +321,10 @@ class Backend(QObject):
             return
         m = self._moodle()
 
+        def work():
+            store.sync(m, self.cache)               # cours, contenus, notes, devoirs (lève AuthError si refusé)
+            return echeances.synchroniser(m, self.cache, self.ech)    # ne lève rien : garde la copie précédente
+
         def done(res):
             if isinstance(res, AuthError):
                 self.token = None
@@ -317,9 +336,11 @@ class Backend(QObject):
                 courses = self.cache.data.get("courses", [])
                 if self._course not in [c["id"] for c in courses]:
                     self._course = courses[0]["id"] if courses else None
-                self.say("Cours à jour")
+                manque = res["erreurs"] + (0 if res["calendrier"] else 1)
+                self.say("Cours à jour" if not manque else
+                         "Cours à jour, mais certaines échéances n'ont pas pu être relues : copie précédente affichée")
             self.changed.emit()
-        self._run("Mise à jour des cours…", lambda: store.sync(m, self.cache), done)
+        self._run("Mise à jour des cours…", work, done)
 
     @Slot(int)
     def openCourse(self, cid):

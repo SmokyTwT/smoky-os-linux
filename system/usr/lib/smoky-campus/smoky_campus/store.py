@@ -3,6 +3,7 @@
 - Jeton Moodle : dans le trousseau chiffré du système (Secret Service, via `secret-tool`).
   Jamais dans un fichier. Sans trousseau, on reste connecté seulement le temps de la session.
 - Copie hors ligne des cours, devoirs et notes : ~/.local/share/smoky-campus/cache.json
+- États des devoirs et autres échéances (v1.12) : echeances.json à côté, fichier à part (voir echeances.py)
 - Fichiers téléchargés : ~/Documents/SMOKY Campus/<cours>/
 """
 
