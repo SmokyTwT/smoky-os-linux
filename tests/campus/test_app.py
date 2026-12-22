@@ -7,6 +7,7 @@ LIB = os.environ.get("SMOKY_CAMPUS_LIB", str(HERE.parents[1] / "system/usr/lib/s
 PLANNER = os.environ.get("SMOKY_PLANNER_LIB", str(HERE.parents[1] / "system/usr/lib/smoky-planner"))
 sys.path[:0] = [str(HERE), LIB, PLANNER]
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+os.environ.setdefault("SMOKY_MULTI_INSTANCE", "1")   # ne jamais passer la main à la fenêtre d'un autre test
 import fake_moodle
 from PySide6.QtGui import QGuiApplication
 from PySide6.QtTest import QTest

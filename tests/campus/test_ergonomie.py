@@ -77,7 +77,7 @@ class Ergonomie(unittest.TestCase):
     def ouvrir(self, largeur, police, connecte=True, volet=False, echeances=True):
         d = tempfile.mkdtemp()
         shot = Path(d) / "c.png"
-        env = dict(os.environ, QT_QPA_PLATFORM="offscreen", PYTHONPATH=LIB, HOME=d, XDG_CONFIG_HOME=str(Path(d) / "cfg"),
+        env = dict(os.environ, QT_QPA_PLATFORM="offscreen", SMOKY_MULTI_INSTANCE="1", PYTHONPATH=LIB, HOME=d, XDG_CONFIG_HOME=str(Path(d) / "cfg"),
                    SMOKY_CAMPUS_SCREENSHOT=str(shot), SMOKY_CAMPUS_WIDTH=str(largeur), SMOKY_POLICE=police,
                    SMOKY_CAMPUS_NO_SYNC="1", SMOKY_SECRET_TOOL="/nonexistent", SMOKY_CAMPUS_FILES=str(Path(d) / "docs"),
                    SMOKY_CAMPUS_DIR=str(copie_hors_ligne(d, echeances) if connecte else Path(d) / "vide"),

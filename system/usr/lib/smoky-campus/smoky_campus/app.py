@@ -601,16 +601,18 @@ def main():
 
     # Une seule fenêtre : le retour de connexion (nouveau lancement avec l'adresse) est transmis à la première.
     name = f"smoky-campus-{os.getuid()}"
-    sock = QLocalSocket()
-    sock.connectToServer(name)
-    if sock.waitForConnected(300):
-        sock.write((url_arg or "show").encode())
-        sock.waitForBytesWritten(1000)
-        sock.disconnectFromServer()
-        return 0
-    QLocalServer.removeServer(name)
-    server = QLocalServer()
-    server.listen(name)
+    server = None
+    if not os.environ.get("SMOKY_MULTI_INSTANCE"):  # tests : plusieurs fenêtres autorisées (comme les autres applis)
+        sock = QLocalSocket()
+        sock.connectToServer(name)
+        if sock.waitForConnected(300):
+            sock.write((url_arg or "show").encode())
+            sock.waitForBytesWritten(1000)
+            sock.disconnectFromServer()
+            return 0
+        QLocalServer.removeServer(name)
+        server = QLocalServer()
+        server.listen(name)
 
     backend = Backend()
     engine = QQmlApplicationEngine()
@@ -633,7 +635,8 @@ def main():
         if msg.startswith("smokycampus:"):
             backend.handleUrl(msg)
         engine.rootObjects()[0].requestActivate()
-    server.newConnection.connect(incoming)
+    if server is not None:
+        server.newConnection.connect(incoming)
     if url_arg:
         QTimer.singleShot(200, lambda: backend.handleUrl(url_arg))
 

@@ -8,6 +8,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+os.environ.setdefault("SMOKY_MULTI_INSTANCE", "1")   # ne jamais passer la main à la fenêtre d'un autre test
 LIB = Path(os.environ.get("SMOKY_CAMPUS_LIB", str(ROOT / "system/usr/lib/smoky-campus")))
 # dépôt : system/usr/lib/smoky-ui ; dans l'image (verifier-image.sh) : /usr/lib/smoky-ui
 UI = next((d for d in (ROOT / "system/usr/lib/smoky-ui", Path("/usr/lib/smoky-ui"))

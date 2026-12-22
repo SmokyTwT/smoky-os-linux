@@ -193,7 +193,7 @@ class FenetrePendantTelechargement(unittest.TestCase):
         shot = d / "c.png"
         if os.environ.get("SMOKY_CAMPUS_CAPTURE_TELECHARGEMENT") and largeur == 1180 and police == "maquette":
             shot = Path(os.environ["SMOKY_CAMPUS_CAPTURE_TELECHARGEMENT"])
-        env = dict(os.environ, QT_QPA_PLATFORM="offscreen", PYTHONPATH=LIB, HOME=str(d),
+        env = dict(os.environ, QT_QPA_PLATFORM="offscreen", SMOKY_MULTI_INSTANCE="1", PYTHONPATH=LIB, HOME=str(d),
                    XDG_CONFIG_HOME=str(d / "cfg"), SMOKY_CAMPUS_SCREENSHOT=str(shot), SMOKY_CAMPUS_WIDTH=str(largeur),
                    SMOKY_POLICE=police, SMOKY_CAMPUS_NO_SYNC="1", SMOKY_SECRET_TOOL=str(faux_trousseau(d)),
                    SMOKY_CAMPUS_FILES=str(d / "docs"), SMOKY_CAMPUS_DIR=str(data), SMOKY_PLANNER_DIR=str(d / "pl"),
