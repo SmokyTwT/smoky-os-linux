@@ -22,6 +22,9 @@ BEAST = {"mode": "BEAST", "on_ac": True, "cpu_watts": 64.3,
          "helper": {"profile": "beast", "gpu_current": "xg", "gpu_target": "xg", "gpu_pending_reboot": True,
                     "gpu_supported": ["eco", "standard", "ultimate", "xg"], "charge_limit": 60, "fans": "perf",
                     "fan_curves": True, "attributes": "asus-armoury"}}
+# v1.12 : BEAST relâché au débranchement, et BEAST choisi de nouveau sur batterie (une ligne d'explication de plus)
+RELACHE = dict(SILENT, hint="beast_released")
+BEAST_BATTERIE = dict(SILENT, mode="BEAST", helper=dict(SILENT["helper"], profile="beast", gpu_current="standard"))
 # dépôt : system/usr/lib/smoky-ui ; dans l'image (verifier-image.sh) : /usr/lib/smoky-ui
 sys.path.insert(0, next((str(d) for d in (ROOT / "system/usr/lib/smoky-ui", Path("/usr/lib/smoky-ui"))
                          if (d / "smoky_ui/capture.py").is_file()), str(ROOT / "system/usr/lib/smoky-ui")))
@@ -40,7 +43,7 @@ class Fenetre(unittest.TestCase):
         return [l for l in r.stderr.splitlines() if l.startswith(DEFAUTS)]
 
     def test_rien_de_coupe_ni_trop_petit(self):
-        for nom, etat in (("SILENT", SILENT), ("BEAST", BEAST)):
+        for nom, etat in (("SILENT", SILENT), ("BEAST", BEAST), ("RELACHE", RELACHE), ("BEAST_BATTERIE", BEAST_BATTERIE)):
             for largeur in (400, 460, 770):
                 for police in ("maquette", "classique"):
                     with self.subTest(mode=nom, largeur=largeur, police=police):

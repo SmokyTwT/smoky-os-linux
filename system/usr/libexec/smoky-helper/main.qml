@@ -275,6 +275,17 @@ ApplicationWindow {
                         ]
                         onPicked: (k) => helper.send("profil " + k)
                     }
+                    // v1.12 : un BEAST choisi ne suit pas sur batterie (smokyd le relâche au débranchement)
+                    Text {
+                        readonly property bool relache: win.st.hint === "beast_released"
+                        readonly property bool surBatterie: win.hp.profile === "beast" && win.st.on_ac === false
+                                                            && win.st.egpu_enabled !== true
+                        visible: relache || surBatterie
+                        Layout.fillWidth: true; wrapMode: Text.WordWrap
+                        text: relache ? "Chargeur débranché : BEAST arrêté pour l'autonomie. Choisis Beast pour le reprendre."
+                                      : "BEAST sur batterie : il tient jusqu'au prochain débranchement du chargeur."
+                        color: Theme.dim; font.pixelSize: 12
+                    }
                 }
 
                 Card {
