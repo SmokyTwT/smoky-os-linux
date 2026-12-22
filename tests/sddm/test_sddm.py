@@ -60,12 +60,13 @@ class Model(QStandardItemModel):
         return self._roles
 
 
-def load():
+def load(taille=(1280, 800), theme=THEME, comptes=("smoky",), preparer=None):
+    """preparer(moteur) : appelé avant le chargement (test_doigt.py y retire le clavier virtuel)."""
     v = QQuickView()
     v.setResizeMode(QQuickView.SizeRootObjectToView)
     ctx = v.rootContext()
     sddm = FakeSddm()
-    users = Model(["name", "realName", "homeDir", "icon", "needsPassword"], [{"name": "smoky", "realName": "Smoky", "icon": ""}])
+    users = Model(["name", "realName", "homeDir", "icon", "needsPassword"], [{"name": n, "realName": n.capitalize(), "icon": ""} for n in comptes])
     sessions = Model(["name", "file", "comment"], [{"name": "Plasma (Wayland)"}, {"name": "Plasma (X11)"}])
     cfg = QQmlPropertyMap()
     cfg.insert("background", WALL)
@@ -76,9 +77,11 @@ def load():
     v._keep = (sddm, users, sessions, cfg, kb)
     errors = []
     v.engine().warnings.connect(lambda ws: errors.extend(w.toString() for w in ws))
-    v.setSource(QUrl.fromLocalFile(str(THEME / "Main.qml")))
+    if preparer:
+        preparer(v.engine())
+    v.setSource(QUrl.fromLocalFile(str(Path(theme) / "Main.qml")))
     errors += [e.toString() for e in v.errors()]
-    v.resize(1280, 800)
+    v.resize(*taille)
     v.show()
     QTest.qWait(400)
     return v, sddm, errors
@@ -111,6 +114,13 @@ class Connexion(unittest.TestCase):
         QTest.qWait(100)
         self.assertEqual(root.property("error"), "Mot de passe incorrect")
         self.assertFalse(root.property("busy"))
+        self.assertEqual(find(root, "password").property("text"), "", "mot de passe refusé : le champ est vidé")
+        # second essai aussitôt, sans rien toucher
+        for ch in "bon":
+            QTest.keyClick(v, getattr(Qt, "Key_" + ch.upper()), Qt.NoModifier)
+        self.assertEqual(root.property("error"), "")
+        QTest.keyClick(v, Qt.Key_Return, Qt.NoModifier)
+        self.assertEqual(sddm.calls[-1], ("smoky", "bon", 0))
 
     def test_fichiers(self):
         meta = (THEME / "metadata.desktop").read_text()
