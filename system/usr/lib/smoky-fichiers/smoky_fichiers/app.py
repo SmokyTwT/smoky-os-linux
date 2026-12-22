@@ -14,6 +14,7 @@ from PySide6.QtQml import QQmlApplicationEngine
 from PySide6.QtQuick import QQuickImageProvider
 
 from . import core
+from .modele import Modele
 
 HERE = Path(__file__).resolve().parent
 LOGO = Path(os.environ.get("SMOKY_LOGO", "/usr/share/plymouth/themes/smoky/logo.png"))
@@ -75,6 +76,7 @@ class Files(QObject):
         self._path = str(Path(start or Path.home()).resolve())
         self._back, self._forward = [], []
         self._entries: list[core.Entry] = []
+        self._modele = Modele(self._fiche, self)     # ce que montrent la grille et la liste
         self._query = ""
         self._message = ""
         self._busy = False
@@ -180,7 +182,7 @@ class Files(QObject):
         if self._watch.directories():
             self._watch.removePaths(self._watch.directories())
         self._watch.addPath(self._path)
-        self.changed.emit()
+        self._montrer()
 
     @Slot(str)
     def search(self, text):
@@ -239,7 +241,7 @@ class Files(QObject):
             self._trouves.clear()
         if lot:
             self._entries.extend(lot)
-            self.changed.emit()
+            self._montrer()
 
     def _on_search_ended(self, gen, n, plein):
         if gen != self._gen:
@@ -300,25 +302,35 @@ class Files(QObject):
     def canForward(self):
         return bool(self._forward)
 
+    def _montrer(self):
+        """Le modèle d'abord, puis « changed » : QML lit alors un modèle à jour."""
+        self._modele.suivre(self._entries, (self._path, self._query, self._sort))
+        self.changed.emit()
+
+    @Property(QObject, constant=True)
+    def modele(self):
+        return self._modele
+
     @Property("QVariantList", notify=changed)
     def entries(self):
-        out = []
-        for e in self._entries:
-            if e.is_dir:
-                icon = "folder"
-                kind = "Dossier"
-            else:
-                mt = MIME.mimeTypeForFile(e.path, QMimeDatabase.MatchExtension)
-                icon = mt.iconName()
-                kind = mt.comment() or "Fichier"
-            ext = os.path.splitext(e.name)[1].lower()
-            thumb = QUrl.fromLocalFile(e.path).toString() if (ext in core.IMAGE_EXT and e.size < 25_000_000) else ""
-            out.append({"name": e.name, "path": e.path, "dir": e.is_dir, "hidden": e.hidden,
-                        "size": "" if e.is_dir else core.human_size(e.size),
-                        "date": core.human_date(e.mtime) if e.mtime else "",
-                        "icon": "image://icone/" + icon, "thumb": thumb, "kind": kind,
-                        "where": str(Path(e.path).parent) if self._query else ""})
-        return out
+        """Tout le dossier d'un coup (tests) ; l'interface passe par `modele`, jamais par cette liste."""
+        return [self._fiche(e) for e in self._entries]
+
+    def _fiche(self, e):
+        if e.is_dir:
+            icon = "folder"
+            kind = "Dossier"
+        else:
+            mt = MIME.mimeTypeForFile(e.path, QMimeDatabase.MatchExtension)
+            icon = mt.iconName()
+            kind = mt.comment() or "Fichier"
+        ext = os.path.splitext(e.name)[1].lower()
+        thumb = QUrl.fromLocalFile(e.path).toString() if (ext in core.IMAGE_EXT and e.size < 25_000_000) else ""
+        return {"name": e.name, "path": e.path, "dir": e.is_dir, "hidden": e.hidden,
+                "size": "" if e.is_dir else core.human_size(e.size),
+                "date": core.human_date(e.mtime) if e.mtime else "",
+                "icon": "image://icone/" + icon, "thumb": thumb, "kind": kind,
+                "where": str(Path(e.path).parent) if self._query else ""}
 
     @Property(int, notify=changed)
     def count(self):

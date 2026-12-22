@@ -1,5 +1,7 @@
 // SMOKY FICHIERS — gestionnaire de fichiers tactile (charte « Chrome liquide sombre », module Smoky)
 // Toucher = ouvrir ; appui long (ou clic droit, Ctrl+clic) = sélectionner ; barre d'actions en bas.
+// Clavier : flèches, Début/Fin, Page haut/bas = se déplacer ; Entrée = ouvrir ; Espace = sélectionner ;
+// Suppr = corbeille (annulable, comme à la souris). L'anneau de focus n'apparaît qu'au clavier.
 import QtQuick
 import QtQuick.Controls.Basic
 import QtQuick.Layouts
@@ -27,35 +29,145 @@ ApplicationWindow {
         selected = s
     }
     function clearSel() { selected = ({}) }
-    function selectAll() {
+    function selectionner(chemins) {
         var s = {}
-        for (var i = 0; i < files.entries.length; i++) s[files.entries[i].path] = true
+        for (var i = 0; i < chemins.length; i++) s[chemins[i]] = true
         selected = s
     }
+    function selectAll() { selectionner(files.modele.chemins()) }
     function activate(entry, mouse) {
         if (mouse && (mouse.modifiers & Qt.ControlModifier)) { toggle(entry.path); return }
         if (selecting) toggle(entry.path)
         else files.open(entry.path)
     }
-    function firstSelected() {
-        for (var i = 0; i < files.entries.length; i++)
-            if (selected[files.entries[i].path]) return files.entries[i]
-        return null
-    }
+    function firstSelected() { return selCount > 0 ? files.modele.fiche(selectedPaths[0]) : null }
 
     Connections {
         target: files
         function onChanged() {                  // la sélection ne survit pas à un changement de dossier
-            var keep = {}
-            for (var i = 0; i < files.entries.length; i++)
-                if (win.selected[files.entries[i].path]) keep[files.entries[i].path] = true
-            win.selected = keep
+            if (win.selecting) {
+                const la = files.modele.presents(win.selectedPaths)
+                if (la.length !== win.selCount) win.selectionner(la)
+            }
+            win.recaler()
         }
+        function onBusyChanged() { if (!files.searching) win.recaler() }     // fin d'une recherche
+    }
+
+    // ---------------------------------------------------------------- clavier dans les fichiers
+    // La grille et la liste sont des portées de focus : Tab entre sur l'élément courant, un seul arrêt même pour
+    // 5 000 fichiers (seuls les éléments affichés existent). Le courant est retenu par son CHEMIN : il ne bouge pas
+    // quand le dossier se rafraîchit, passe au voisin s'il disparaît, et en remontant c'est le dossier d'où l'on vient.
+    property string courant: ""                // chemin de l'élément courant
+    property int rang: 0                       // son dernier rang, pour prendre le voisin s'il disparaît
+    property string lieu: ""                   // dossier (et recherche) montré au dernier recalage
+    property string dossier: ""
+    property bool clavier: false               // le dernier focus vient-il du clavier ? (anneau visible)
+    function vue() { return files.view === "grille" ? grid : list }
+
+    function recaler() {
+        const m = files.modele, v = vue(), ici = files.path + "\n" + files.title
+        v.forceLayout()
+        let i = m.indexDe(courant)
+        if (ici !== lieu) {
+            if (i < 0) i = m.indexContenant(courant !== "" ? courant : dossier)
+            const debut = i < 0
+            lieu = ici; dossier = files.path
+            poser(Math.max(0, i))
+            if (debut || !clavier || !v.activeFocus) v.positionViewAtBeginning()
+        } else if (i >= 0) poser(i)
+        else if (files.searching) rang = Math.max(0, v.currentIndex)   // les résultats arrivent encore : attendre
+        else poser(rang)
+    }
+    // l'élément n° i devient le courant ; le focus et l'anneau le suivent s'ils étaient dans les fichiers
+    function poser(i) {
+        const v = vue()
+        i = Math.min(i, v.count - 1)
+        const bouge = i !== v.currentIndex || !v.currentItem || !v.currentItem.visualFocus
+        v.currentIndex = i
+        courant = files.modele.cheminDe(i)
+        rang = Math.max(0, i)
+        // dossier rafraîchi sans rien changer au courant : ne pas ramener une liste qu'on a fait défiler
+        if (i < 0 || !bouge || !v.activeFocus || !clavier) return
+        v.positionViewAtIndex(i, ItemView.Contain)
+        viser(v.currentItem, Qt.TabFocusReason)
+    }
+    // déjà en focus, forceActiveFocus ne change pas l'origine (souris, clavier) dont dépend l'anneau : on la donne
+    function viser(it, origine) { it.forceActiveFocus(origine); it.focusReason = origine }
+    // toucher ou clic : l'élément devient le courant, sans anneau (la recherche en cours de saisie garde le focus)
+    function pointer(i) {
+        const v = vue()
+        clavier = false
+        poser(i)
+        if (!search.activeFocus && v.currentItem) viser(v.currentItem, Qt.MouseFocusReason)
+    }
+    // l'anneau est-il à l'écran ? (focus au clavier, et élément pas parti en défilant)
+    function designe(v) {
+        const it = v.currentItem
+        return it !== null && it.visualFocus && it.y + it.height > v.contentY && it.y < v.contentY + v.height
+    }
+    function touche(e) {
+        const v = vue(), grille = v === grid
+        if (v.count === 0 || (e.modifiers & (Qt.ControlModifier | Qt.AltModifier | Qt.MetaModifier))) return
+        const colonnes = grille ? Math.max(1, Math.floor(v.width / v.cellWidth)) : 1
+        const page = colonnes * Math.max(1, Math.floor(v.height / (grille ? v.cellHeight : 54)))
+        const i = Math.max(0, v.currentIndex), dernier = v.count - 1
+        let but = i
+        switch (e.key) {
+        case Qt.Key_Left: if (!grille) return; but = Math.max(0, i - 1); break
+        case Qt.Key_Right: if (!grille) return; but = Math.min(dernier, i + 1); break
+        case Qt.Key_Up: but = i >= colonnes ? i - colonnes : i; break
+        // dernière rangée incomplète : on y va quand même, sur son dernier élément
+        case Qt.Key_Down: but = Math.floor(i / colonnes) < Math.floor(dernier / colonnes) ? Math.min(dernier, i + colonnes) : i; break
+        case Qt.Key_PageUp: but = Math.max(i % colonnes, i - page); break
+        case Qt.Key_PageDown: but = Math.min(dernier, i + page); break
+        case Qt.Key_Home: but = 0; break
+        case Qt.Key_End: but = dernier; break
+        case Qt.Key_Return: case Qt.Key_Enter: case Qt.Key_Space: case Qt.Key_Delete: break
+        default: return
+        }
+        e.accepted = true
+        // pas d'anneau à l'écran (focus venu de la souris, retour dans la fenêtre, liste défilée) : la première touche
+        // le montre seulement, pour ne jamais ouvrir ni jeter un fichier qu'on ne voit pas désigné
+        if (!designe(v)) { clavier = true; poser(i); v.positionViewAtIndex(i, ItemView.Contain); return }
+        if (but !== i) { poser(but); return }
+        if (e.isAutoRepeat) return             // touche gardée enfoncée : une seule ouverture, une seule corbeille
+        if (e.key === Qt.Key_Return || e.key === Qt.Key_Enter) files.open(courant)
+        else if (e.key === Qt.Key_Space) toggle(courant)
+        // avec une sélection, c'est le raccourci Suppr qui agit ; dans la corbeille, rien (« Vider » se confirme)
+        else if (e.key === Qt.Key_Delete && !files.inTrash && !selecting) files.trash([courant])
+    }
+
+    // Focus perdu (bouton qui disparaît ou se grise, barre d'actions refermée) ou pas encore donné (ouverture) :
+    // il va aux fichiers, sans anneau s'il ne venait pas du clavier.
+    Component.onCompleted: recaler()
+    onActiveChanged: if (active) Qt.callLater(rattraper)
+    onActiveFocusItemChanged: {
+        const it = activeFocusItem
+        if (!it) return
+        if (it.visualFocus === true) clavier = true
+        else if (it.focusReason === Qt.MouseFocusReason) clavier = false
+        Qt.callLater(rattraper)
+    }
+    // un bouton caché garde le focus dans Qt : on le lui reprend
+    readonly property bool focusCache: activeFocusItem !== null && !activeFocusItem.visible
+    onFocusCacheChanged: if (focusCache) Qt.callLater(rattraper)
+    onSelectingChanged: {                      // barre d'actions refermée, sans attendre la fin de son fondu
+        let it = selecting ? null : activeFocusItem
+        while (it && it !== selBar) it = it.parent
+        if (it) vue().forceActiveFocus(clavier ? Qt.TabFocusReason : Qt.OtherFocusReason)
+    }
+    function rattraper() {
+        const it = activeFocusItem
+        if (it && (it.parent === null || !it.visible || it === contentItem || it === crumbs || it.parent === crumbs.contentItem))
+            vue().forceActiveFocus(clavier ? Qt.TabFocusReason : Qt.OtherFocusReason)
     }
 
     // ---------------------------------------------------------------- raccourcis clavier
     Shortcut { sequence: "Backspace"; enabled: !search.activeFocus; onActivated: files.up() }
-    Shortcut { sequences: [StandardKey.Back]; onActivated: files.back() }
+    // (pas StandardKey.Back : hors du thème KDE il comprend aussi Retour arrière, et deux raccourcis pour une même
+    // touche s'annulent : elle ne faisait plus rien)
+    Shortcut { sequences: ["Alt+Left", "Back"]; onActivated: files.back() }
     Shortcut { sequences: [StandardKey.Forward]; onActivated: files.forward() }
     Shortcut { sequence: "Ctrl+H"; onActivated: files.setShowHidden(!files.showHidden) }
     Shortcut { sequences: [StandardKey.Find]; onActivated: search.forceActiveFocus() }
@@ -87,6 +199,7 @@ ApplicationWindow {
             orientation: ListView.Horizontal
             spacing: 4
             clip: true
+            keyNavigationEnabled: false         // Tab va de morceau en morceau ; les flèches sont aux fichiers
             model: files.crumbs
             // le dossier courant (dernier morceau) toujours en vue, aussi quand la largeur change
             onCountChanged: positionViewAtEnd()
@@ -117,6 +230,7 @@ ApplicationWindow {
             // recherche pendant la frappe (fil de fond, jamais bloquante) : chaque frappe arrête la précédente
             onAccepted: { frappe.stop(); files.search(text) }
             onTextChanged: if (text === "") { frappe.stop(); files.search("") } else frappe.restart()
+            Keys.onDownPressed: win.vue().forceActiveFocus(Qt.TabFocusReason)      // des mots cherchés aux résultats
             Timer { id: frappe; interval: 350; onTriggered: files.search(search.text) }
         }
         Chip { text: files.view === "grille" ? "Liste" : "Grille"; onClicked: files.setView(files.view === "grille" ? "liste" : "grille") }
@@ -200,7 +314,10 @@ ApplicationWindow {
             target: files
             function onTrashUndoChanged() {
                 annuler.montre = files.undoCount > 0
-                if (annuler.montre) minuteurAnnuler.restart()
+                if (!annuler.montre) return
+                minuteurAnnuler.restart()
+                if (typeof annuler.Accessible.announce === "function")      // comme Toast (Qt 6.8 et plus)
+                    annuler.Accessible.announce(files.undoText + ". Ctrl+Z pour annuler.")
             }
             function onMessageChanged() { annuler.montre = false }
         }
@@ -217,33 +334,69 @@ ApplicationWindow {
             Layout.preferredWidth: win.narrow ? 190 : 230
             Layout.fillHeight: true
             visible: win.width > 760
-            Flickable {
+            // Portée de focus : quand les lignes sont refaites (clé branchée, favori retiré, éjection), le focus
+            // revient à la même ligne, sinon à sa voisine.
+            FocusScope {
+                id: volet
                 anchors.fill: parent; anchors.margins: 12
-                contentHeight: side.implicitHeight
-                clip: true
-                ColumnLayout {
-                    id: side
-                    width: parent.width
-                    spacing: 4
-                    Caption { text: "EMPLACEMENTS"; Layout.leftMargin: 8; Layout.bottomMargin: 4 }
-                    Repeater {
-                        model: files.places
-                        delegate: PlaceRow {
-                            required property var modelData
-                            label: modelData.name; icon: modelData.icon; path: modelData.path; pinned: modelData.pin
+                property string cle: ""
+                property bool surBouton: false
+                property int rang: 0
+                function lignes() { return side.children.filter((x) => x.cle !== undefined) }
+                function retenir(ligne, bouton) {
+                    cle = ligne.cle; surBouton = bouton; rang = lignes().indexOf(ligne)
+                    const y = ligne.y
+                    if (y < defile.contentY) defile.contentY = y
+                    else if (y + ligne.height > defile.contentY + defile.height) defile.contentY = y + ligne.height - defile.height
+                }
+                function voisin(ligne, pas) {
+                    const l = lignes(), i = l.indexOf(ligne) + pas
+                    if (i >= 0 && i < l.length) l[i].forceActiveFocus(Qt.TabFocusReason)
+                }
+                function retrouver() {
+                    const l = lignes()
+                    if (win.activeFocusItem !== volet || l.length === 0) return
+                    const meme = l.find((x) => x.cle === cle)
+                    const b = meme && surBouton ? meme.bouton() : null
+                    const but = b ? b : (meme ? meme : l[Math.min(rang, l.length - 1)])
+                    but.forceActiveFocus(win.clavier ? Qt.TabFocusReason : Qt.OtherFocusReason)
+                }
+                Connections { target: files; function onPlacesChanged() { Qt.callLater(volet.retrouver) } }
+                Flickable {
+                    id: defile
+                    anchors.fill: parent
+                    contentHeight: side.implicitHeight
+                    clip: true
+                    ColumnLayout {
+                        id: side
+                        width: parent.width
+                        spacing: 4
+                        Caption { text: "EMPLACEMENTS"; Layout.leftMargin: 8; Layout.bottomMargin: 4 }
+                        Repeater {
+                            model: files.places
+                            delegate: PlaceRow {
+                                id: ligneLieu
+                                required property var modelData
+                                label: modelData.name; icon: modelData.icon; path: modelData.path; pinned: modelData.pin
+                                onRepere: (bouton) => volet.retenir(ligneLieu, bouton)
+                                onVoisin: (pas) => volet.voisin(ligneLieu, pas)
+                            }
                         }
-                    }
-                    Caption { text: "DISQUES"; visible: files.drives.length > 0; Layout.leftMargin: 8; Layout.topMargin: 12; Layout.bottomMargin: 4 }
-                    Repeater {
-                        model: files.drives
-                        delegate: PlaceRow {
-                            required property var modelData
-                            label: modelData.label
-                            icon: "image://icone/" + (modelData.fs.indexOf("ntfs") === 0 ? "drive-harddisk" : "drive-removable-media")
-                            path: modelData.mountpoint
-                            detail: files.ejecting === modelData.dev ? "Éjection…"
-                                    : modelData.size + (modelData.readonly ? " · lecture seule" : "") + (modelData.mountpoint === "" ? " · toucher pour ouvrir" : "")
-                            drive: modelData
+                        Caption { text: "DISQUES"; visible: files.drives.length > 0; Layout.leftMargin: 8; Layout.topMargin: 12; Layout.bottomMargin: 4 }
+                        Repeater {
+                            model: files.drives
+                            delegate: PlaceRow {
+                                id: ligneDisque
+                                required property var modelData
+                                label: modelData.label
+                                icon: "image://icone/" + (modelData.fs.indexOf("ntfs") === 0 ? "drive-harddisk" : "drive-removable-media")
+                                path: modelData.mountpoint
+                                detail: files.ejecting === modelData.dev ? "Éjection…"
+                                        : modelData.size + (modelData.readonly ? " · lecture seule" : "") + (modelData.mountpoint === "" ? " · toucher pour ouvrir" : "")
+                                drive: modelData
+                                onRepere: (bouton) => volet.retenir(ligneDisque, bouton)
+                                onVoisin: (pas) => volet.voisin(ligneDisque, pas)
+                            }
                         }
                     }
                 }
@@ -287,16 +440,28 @@ ApplicationWindow {
                 // ---- grille
                 GridView {
                     id: grid
+                    objectName: "grilleFichiers"
                     visible: files.view === "grille"
                     Layout.fillWidth: true; Layout.fillHeight: true
                     clip: true
                     cellWidth: Math.max(118, Math.floor(width / Math.max(1, Math.floor(width / 128))))
                     cellHeight: 138
-                    model: files.entries
+                    model: files.modele
                     boundsBehavior: Flickable.StopAtBounds
                     ScrollBar.vertical: ScrollBar {}
-                    delegate: Item {
+                    activeFocusOnTab: count > 0
+                    keyNavigationEnabled: false            // win.touche s'en charge (anneau, rangée incomplète, pages)
+                    highlightFollowsCurrentItem: false
+                    Keys.onPressed: (e) => win.touche(e)
+                    Accessible.role: Accessible.List
+                    Accessible.name: files.title
+                    delegate: Control {
+                        id: tuile
                         required property var modelData
+                        required property int index
+                        focusPolicy: Qt.NoFocus            // Tab s'arrête à la grille, pas à chaque tuile
+                        onVisualFocusChanged: if (visualFocus) grid.positionViewAtIndex(index, ItemView.Contain)
+                        hoverEnabled: false
                         width: grid.cellWidth; height: grid.cellHeight
                         readonly property bool sel: win.selected[modelData.path] === true
                         Rectangle {
@@ -306,6 +471,7 @@ ApplicationWindow {
                             border.color: sel ? Theme.glacier : "transparent"
                             border.width: 1.5
                             Behavior on color { ColorAnimation { duration: Theme.fast } }
+                            FocusRing { control: tuile; rayon: Theme.radiusMd }
                         }
                         Item {
                             id: tile
@@ -370,64 +536,93 @@ ApplicationWindow {
                             acceptedButtons: Qt.LeftButton | Qt.RightButton
                             pressAndHoldInterval: 450
                             onClicked: (mouse) => {
+                                win.pointer(index)
                                 if (mouse.button === Qt.RightButton) { if (!sel) win.toggle(modelData.path) }
                                 else win.activate(modelData, mouse)
                             }
-                            onPressAndHold: win.toggle(modelData.path)
+                            onPressAndHold: { win.pointer(index); win.toggle(modelData.path) }
                         }
                         Accessible.role: Accessible.ListItem
                         Accessible.name: modelData.name
+                        Accessible.description: [modelData.kind, modelData.size, modelData.date, modelData.where].filter((x) => x !== "").join(", ")
+                        Accessible.focusable: true
+                        Accessible.selectable: true
                         Accessible.selected: sel
+                        Accessible.onPressAction: win.activate(modelData, null)
                     }
                 }
 
                 // ---- liste
                 ListView {
                     id: list
+                    objectName: "listeFichiers"
                     visible: files.view === "liste"
                     Layout.fillWidth: true; Layout.fillHeight: true
                     clip: true
                     spacing: 2
-                    model: files.entries
+                    model: files.modele
                     boundsBehavior: Flickable.StopAtBounds
                     ScrollBar.vertical: ScrollBar {}
-                    delegate: Rectangle {
+                    activeFocusOnTab: count > 0
+                    keyNavigationEnabled: false
+                    highlightFollowsCurrentItem: false
+                    Keys.onPressed: (e) => win.touche(e)
+                    Accessible.role: Accessible.List
+                    Accessible.name: files.title
+                    delegate: Control {
+                        id: ligneFichier
                         required property var modelData
+                        required property int index
                         readonly property bool sel: win.selected[modelData.path] === true
+                        focusPolicy: Qt.NoFocus
+                        onVisualFocusChanged: if (visualFocus) list.positionViewAtIndex(index, ItemView.Contain)
+                        hoverEnabled: false
                         width: list.width; height: 52
-                        radius: Theme.radiusMd
-                        color: sel ? Theme.alpha(Theme.glacier, 0.16) : (lma.containsMouse ? Theme.hover : "transparent")
-                        border.color: sel ? Theme.glacier : "transparent"
-                        RowLayout {
-                            anchors.fill: parent; anchors.leftMargin: 10; anchors.rightMargin: 14
-                            spacing: 12
-                            Image {
-                                Layout.preferredWidth: 32; Layout.preferredHeight: 32
-                                source: modelData.thumb !== "" ? modelData.thumb : modelData.icon
-                                sourceSize: Qt.size(64, 64)
-                                fillMode: Image.PreserveAspectCrop
-                                asynchronous: true
-                            }
-                            Column {
-                                Layout.fillWidth: true
-                                // nom et dossier du fichier : élidés au milieu, l'extension reste visible
-                                Text { objectName: "libelleLibre"; width: parent.width; text: modelData.name; color: modelData.hidden ? Theme.dim : Theme.ink; font.pixelSize: 14; elide: Text.ElideMiddle }
-                                Text { objectName: modelData.where !== "" ? "libelleLibre" : ""; width: parent.width; text: modelData.where !== "" ? modelData.where : modelData.kind; color: Theme.faint; font.pixelSize: 12; elide: Text.ElideMiddle }
-                            }
-                            Text { text: modelData.size; color: Theme.dim; font.pixelSize: 13; Layout.preferredWidth: 80; horizontalAlignment: Text.AlignRight }
-                            Text { text: modelData.date; color: Theme.dim; font.pixelSize: 13; Layout.preferredWidth: 130; horizontalAlignment: Text.AlignRight; visible: !win.narrow }
-                        }
-                        MouseArea {
-                            id: lma
+                        Accessible.role: Accessible.ListItem
+                        Accessible.name: modelData.name
+                        Accessible.description: [modelData.kind, modelData.size, modelData.date, modelData.where].filter((x) => x !== "").join(", ")
+                        Accessible.focusable: true
+                        Accessible.selectable: true
+                        Accessible.selected: sel
+                        Accessible.onPressAction: win.activate(modelData, null)
+                        Rectangle {
                             anchors.fill: parent
-                            hoverEnabled: true
-                            acceptedButtons: Qt.LeftButton | Qt.RightButton
-                            pressAndHoldInterval: 450
-                            onClicked: (mouse) => {
-                                if (mouse.button === Qt.RightButton) { if (!sel) win.toggle(modelData.path) }
-                                else win.activate(modelData, mouse)
+                            radius: Theme.radiusMd
+                            color: sel ? Theme.alpha(Theme.glacier, 0.16) : (lma.containsMouse ? Theme.hover : "transparent")
+                            border.color: sel ? Theme.glacier : "transparent"
+                            RowLayout {
+                                anchors.fill: parent; anchors.leftMargin: 10; anchors.rightMargin: 14
+                                spacing: 12
+                                Image {
+                                    Layout.preferredWidth: 32; Layout.preferredHeight: 32
+                                    source: modelData.thumb !== "" ? modelData.thumb : modelData.icon
+                                    sourceSize: Qt.size(64, 64)
+                                    fillMode: Image.PreserveAspectCrop
+                                    asynchronous: true
+                                }
+                                Column {
+                                    Layout.fillWidth: true
+                                    // nom et dossier du fichier : élidés au milieu, l'extension reste visible
+                                    Text { objectName: "libelleLibre"; width: parent.width; text: modelData.name; color: modelData.hidden ? Theme.dim : Theme.ink; font.pixelSize: 14; elide: Text.ElideMiddle }
+                                    Text { objectName: modelData.where !== "" ? "libelleLibre" : ""; width: parent.width; text: modelData.where !== "" ? modelData.where : modelData.kind; color: Theme.faint; font.pixelSize: 12; elide: Text.ElideMiddle }
+                                }
+                                Text { text: modelData.size; color: Theme.dim; font.pixelSize: 13; Layout.preferredWidth: 80; horizontalAlignment: Text.AlignRight }
+                                Text { text: modelData.date; color: Theme.dim; font.pixelSize: 13; Layout.preferredWidth: 130; horizontalAlignment: Text.AlignRight; visible: !win.narrow }
                             }
-                            onPressAndHold: win.toggle(modelData.path)
+                            MouseArea {
+                                id: lma
+                                anchors.fill: parent
+                                hoverEnabled: true
+                                acceptedButtons: Qt.LeftButton | Qt.RightButton
+                                pressAndHoldInterval: 450
+                                onClicked: (mouse) => {
+                                    win.pointer(index)
+                                    if (mouse.button === Qt.RightButton) { if (!sel) win.toggle(modelData.path) }
+                                    else win.activate(modelData, mouse)
+                                }
+                                onPressAndHold: { win.pointer(index); win.toggle(modelData.path) }
+                            }
+                            FocusRing { control: ligneFichier; rayon: Theme.radiusMd }
                         }
                     }
                 }
@@ -541,11 +736,17 @@ ApplicationWindow {
         heading: "Renommer"
         action: "Renommer"
         function openFor(entry) { if (!entry) return; target = entry.path; value = entry.name; open() }
-        onValidated: (name) => { if (files.rename(target, name)) { close(); win.clearSel() } }
+        onValidated: (name) => {
+            const avant = win.courant
+            if (avant === target)              // l'élément courant change de nom : il reste le courant
+                win.courant = target.slice(0, target.lastIndexOf("/") + 1) + name.trim()
+            if (files.rename(target, name)) { close(); win.clearSel() } else win.courant = avant
+        }
     }
 
     // ligne d'emplacement de la colonne de gauche
-    component PlaceRow: Rectangle {
+    // Au clavier : Tab ou flèches haut/bas d'une ligne à l'autre, Entrée ou Espace pour ouvrir, Tab pour aller à son bouton.
+    component PlaceRow: Control {
         id: pr
         property string label: ""
         property string icon: ""
@@ -553,61 +754,107 @@ ApplicationWindow {
         property string detail: ""
         property bool pinned: false
         property var drive: null
+        readonly property string cle: drive ? drive.dev : path      // retrouve la ligne quand le volet est refait
         readonly property bool here: path !== "" && files.path === path
+        signal repere(bool bouton)             // le focus vient d'arriver sur la ligne, ou sur son bouton
+        signal voisin(int pas)
+        function ouvrir() { if (drive) files.openDrive(drive); else files.go(path) }
+        function bouton() { return retirer.visible ? retirer : (ejecteur.visible ? ejecteur : null) }
         Layout.fillWidth: true
         // 44 px au moins ; plus haute si le détail d'un disque passe à la ligne
         implicitHeight: Math.max(44, prCol.implicitHeight + 12)
-        radius: Theme.radiusSm
-        // entrée de navigation de la charte : fond clair + trait glacier à gauche quand on y est
-        color: here ? Qt.rgba(1, 1, 1, 0.08) : (pma.containsMouse ? Qt.rgba(1, 1, 1, 0.04) : "transparent")
-        Accessible.checked: here
-        Rectangle { visible: pr.here; width: 3; height: parent.height - 16; radius: 1.5; color: Theme.glacier; anchors.verticalCenter: parent.verticalCenter }
-        RowLayout {
-            anchors.fill: parent; anchors.leftMargin: 12; anchors.rightMargin: 8
-            spacing: 10
-            Image { source: pr.icon; Layout.preferredWidth: 22; Layout.preferredHeight: 22; sourceSize: Qt.size(44, 44) }
-            Column {
-                id: prCol
-                Layout.fillWidth: true
-                Text { objectName: pr.pinned || pr.drive ? "libelleLibre" : ""; width: parent.width; text: pr.label; color: pr.here ? Theme.ink : Theme.silver; font.pixelSize: 14; font.weight: pr.here ? Font.DemiBold : Font.Normal; elide: Text.ElideRight }
-                // taille · lecture seule · toucher pour ouvrir : à la ligne, jamais hors de la ligne du volet
-                // (v0.97 : « 931 Go · lecture seule · toucher pour ouvrir » sortait du volet)
-                Text { visible: pr.detail !== ""; width: parent.width; text: pr.detail; color: Theme.faint; font.pixelSize: 12
-                       wrapMode: Text.WordWrap; maximumLineCount: 3; elide: Text.ElideRight }
-            }
-            // Retirer un favori : toujours là (au doigt, pas de survol) et 44 px sous le doigt
-            // (v0.97 : visible seulement au survol de la souris, zone de 28 px)
-            Item {
-                objectName: "retirerFavori"
-                visible: pr.pinned
-                Layout.preferredWidth: Theme.touch; Layout.preferredHeight: Theme.touch; Layout.rightMargin: -8
-                Accessible.role: Accessible.Button; Accessible.name: "Retirer « " + pr.label + " » des favoris"
-                Text {
-                    anchors.centerIn: parent
-                    text: "✕"; color: pma.containsMouse ? Theme.silver : Theme.faint; font.pixelSize: 12
-                }
-                MouseArea { anchors.fill: parent; onClicked: files.unpin(pr.path) }
-            }
-            // Éjecter un disque ouvert (clé USB, carte microSD, disque externe) avant de le retirer : il est
-            // démonté (ce qui reste à écrire est écrit), puis une clé USB est mise hors tension.
-            // Toujours visible et 44 px sous le doigt, comme « ✕ » des favoris.
-            Item {
-                objectName: "ejecter"
-                readonly property bool enCours: pr.drive !== null && files.ejecting === pr.drive.dev
-                visible: pr.drive !== null && pr.drive.mountpoint !== ""
-                Layout.preferredWidth: Theme.touch; Layout.preferredHeight: Theme.touch; Layout.rightMargin: -8
-                Accessible.role: Accessible.Button
-                Accessible.name: (pr.drive && pr.drive.removable ? "Éjecter « " : "Démonter « ") + pr.label + " »"
-                Text {
-                    anchors.centerIn: parent
-                    text: "⏏"; font.pixelSize: 18
-                    color: parent.enCours ? Theme.faint : (ema.containsMouse ? Theme.ink : Theme.silver)
-                }
-                MouseArea { id: ema; anchors.fill: parent; hoverEnabled: true; enabled: !parent.enCours && !files.busy; onClicked: files.eject(pr.drive) }
-            }
+        focusPolicy: Qt.TabFocus               // au clavier seulement : un clic ne change pas le focus
+        hoverEnabled: false
+        onActiveFocusChanged: if (activeFocus) repere(false)
+        Keys.onUpPressed: voisin(-1)
+        Keys.onDownPressed: voisin(1)
+        Keys.onPressed: (e) => {
+            if (e.key !== Qt.Key_Return && e.key !== Qt.Key_Enter && e.key !== Qt.Key_Space) return
+            e.accepted = true
+            if (!e.isAutoRepeat) ouvrir()
         }
-        MouseArea { id: pma; anchors.fill: parent; hoverEnabled: true; onClicked: pr.drive ? files.openDrive(pr.drive) : files.go(pr.path); z: -1 }
         Accessible.role: Accessible.Link
         Accessible.name: pr.label
+        Accessible.description: pr.detail
+        Accessible.focusable: true
+        Accessible.checked: here
+        Accessible.onPressAction: ouvrir()
+        Rectangle {
+            anchors.fill: parent
+            radius: Theme.radiusSm
+            // entrée de navigation de la charte : fond clair + trait glacier à gauche quand on y est
+            color: pr.here ? Qt.rgba(1, 1, 1, 0.08) : (pma.containsMouse ? Qt.rgba(1, 1, 1, 0.04) : "transparent")
+            Rectangle { visible: pr.here; width: 3; height: parent.height - 16; radius: 1.5; color: Theme.glacier; anchors.verticalCenter: parent.verticalCenter }
+            RowLayout {
+                anchors.fill: parent; anchors.leftMargin: 12; anchors.rightMargin: 8
+                spacing: 10
+                Image { source: pr.icon; Layout.preferredWidth: 22; Layout.preferredHeight: 22; sourceSize: Qt.size(44, 44) }
+                Column {
+                    id: prCol
+                    Layout.fillWidth: true
+                    Text { objectName: pr.pinned || pr.drive ? "libelleLibre" : ""; width: parent.width; text: pr.label; color: pr.here ? Theme.ink : Theme.silver; font.pixelSize: 14; font.weight: pr.here ? Font.DemiBold : Font.Normal; elide: Text.ElideRight }
+                    // taille · lecture seule · toucher pour ouvrir : à la ligne, jamais hors de la ligne du volet
+                    // (v0.97 : « 931 Go · lecture seule · toucher pour ouvrir » sortait du volet)
+                    Text { visible: pr.detail !== ""; width: parent.width; text: pr.detail; color: Theme.faint; font.pixelSize: 12
+                           wrapMode: Text.WordWrap; maximumLineCount: 3; elide: Text.ElideRight }
+                }
+                // Retirer un favori : toujours là (au doigt, pas de survol) et 44 px sous le doigt
+                // (v0.97 : visible seulement au survol de la souris, zone de 28 px)
+                BoutonLigne {
+                    id: retirer
+                    objectName: "retirerFavori"
+                    visible: pr.pinned
+                    signe: "✕"; taille: 12
+                    encre: pma.containsMouse ? Theme.silver : Theme.faint
+                    Accessible.name: "Retirer « " + pr.label + " » des favoris"
+                    onRepere: pr.repere(true)
+                    onChoisi: files.unpin(pr.path)
+                }
+                // Éjecter un disque ouvert (clé USB, carte microSD, disque externe) avant de le retirer : il est
+                // démonté (ce qui reste à écrire est écrit), puis une clé USB est mise hors tension.
+                // Toujours visible et 44 px sous le doigt, comme « ✕ » des favoris.
+                BoutonLigne {
+                    id: ejecteur
+                    objectName: "ejecter"
+                    readonly property bool enCours: pr.drive !== null && files.ejecting === pr.drive.dev
+                    visible: pr.drive !== null && pr.drive.mountpoint !== ""
+                    actif: !enCours && !files.busy
+                    signe: "⏏"; taille: 18
+                    encre: enCours ? Theme.faint : (survol ? Theme.ink : Theme.silver)
+                    Accessible.name: (pr.drive && pr.drive.removable ? "Éjecter « " : "Démonter « ") + pr.label + " »"
+                    onRepere: pr.repere(true)
+                    onChoisi: files.eject(pr.drive)
+                }
+            }
+            FocusRing { control: pr; rayon: Theme.radiusSm }
+        }
+        MouseArea { id: pma; anchors.fill: parent; hoverEnabled: true; onClicked: pr.ouvrir(); z: -1 }
+    }
+
+    // signe de 44 px au bout d'une ligne du volet (« ✕ », « ⏏ ») ; inactif, il garde le focus mais ne fait rien
+    component BoutonLigne: Control {
+        id: bl
+        property string signe: ""
+        property int taille: 12
+        property color encre: Theme.faint
+        property bool actif: true
+        readonly property alias survol: bma.containsMouse
+        signal repere()
+        signal choisi()
+        Layout.preferredWidth: Theme.touch; Layout.preferredHeight: Theme.touch; Layout.rightMargin: -8
+        focusPolicy: Qt.TabFocus
+        hoverEnabled: false
+        onActiveFocusChanged: if (activeFocus) repere()
+        Keys.onPressed: (e) => {
+            if (e.key !== Qt.Key_Return && e.key !== Qt.Key_Enter && e.key !== Qt.Key_Space) return
+            e.accepted = true
+            if (actif && !e.isAutoRepeat) choisi()
+        }
+        Accessible.role: Accessible.Button
+        Accessible.focusable: true
+        Accessible.onPressAction: if (actif) choisi()
+        Text { anchors.centerIn: parent; text: bl.signe; font.pixelSize: bl.taille; color: bl.encre }
+        MouseArea { id: bma; anchors.fill: parent; hoverEnabled: true; enabled: bl.actif; onClicked: bl.choisi() }
+        FocusRing { control: bl; rayon: Theme.radiusSm }
     }
 }
