@@ -7,7 +7,8 @@
 - Arrivée en mode BEAST → courte notification de confirmation.
 - Mise à jour de SMOKY OS téléchargée (/run/smoky/update.json) → « Redémarrer pour installer ».
 - Écran à 60 Hz sur batterie (SILENT), 120 Hz sinon, au branchement et au débranchement
-  (« Auto » dans Helper → Écran ; choisir 60 ou 120 Hz là-bas le désactive).
+  (« Auto » dans Helper → Écran ; choisir 60 ou 120 Hz là-bas le désactive). Un taux choisi depuis la tuile du
+  centre de contrôle tient jusqu'au prochain branchement ou débranchement.
 - Indexation des fichiers (Baloo) en pause sur batterie, reprise sur secteur.
 - Barre et dock qui suivent le mode : liseré chrome, ou braise en BEAST (thème Plasma « smoky-braise »).
 - Fond d'écran qui suit le mode : chrome « Smoky » en SILENT, « Smoky Braise » en BEAST,
@@ -359,9 +360,39 @@ def sync_theme(mode):
     return want
 
 
+def hz_fichier():
+    return Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config")) / "smoky/hz-auto"
+
+
+def hz_provisoire(on_ac):
+    """Taux choisi depuis la tuile Écran (écrit par « centre hz », dossier du service, effacé avec la session) :
+    (toujours valable ?, taux de Helper à rendre ou None). Fini dès que le chargeur change ou que Helper choisit."""
+    f = Path(os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}") / "smoky-notify/hz"
+    try:
+        d = json.loads(f.read_text())
+    except FileNotFoundError:
+        return False, None
+    except (OSError, ValueError):
+        d = None
+    d = d if isinstance(d, dict) else {}
+    try:
+        date = hz_fichier().stat().st_mtime_ns
+    except OSError:
+        date = 0
+    meme_reglage = d.get("reglage") == date
+    if meme_reglage and d.get("secteur") == on_ac:
+        return True, None
+    try:
+        f.unlink()
+    except OSError:
+        pass
+    avant = d.get("avant")
+    return False, avant if meme_reglage and isinstance(avant, int) else None
+
+
 def hz_auto_on():
     """Fréquence automatique, sauf si tu as choisi 60 ou 120 Hz toi-même dans Helper (« non »)."""
-    reglage = Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config")) / "smoky/hz-auto"
+    reglage = hz_fichier()
     try:
         return reglage.read_text().strip().lower() != "non"
     except OSError:
@@ -411,9 +442,13 @@ def set_refresh(hz):
 
 def sync_refresh(mode, on_ac):
     """Écran à 60 Hz sur batterie (SILENT), 120 Hz sur secteur ou en BEAST : moins de travail pour
-    l'écran et le GPU intégré. Désactivé si tu choisis 60 ou 120 Hz toi-même dans Helper."""
-    if not hz_auto_on():
+    l'écran et le GPU intégré. Désactivé si tu choisis 60 ou 120 Hz toi-même dans Helper ; un choix fait depuis la
+    tuile du centre de contrôle est gardé tant que le chargeur ne change pas."""
+    garde, rendre = hz_provisoire(on_ac)
+    if garde:
         return None
+    if not hz_auto_on():
+        return set_refresh(rendre) if rendre else None
     hz = 60 if (mode == "SILENT" and not on_ac) else 120
     got = set_refresh(hz)
     print(f"SMOKY notify : écran {got or '?'} Hz (mode {mode}, {'secteur' if on_ac else 'batterie'})", flush=True)

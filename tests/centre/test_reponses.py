@@ -29,7 +29,7 @@ class Reponses(unittest.TestCase):
         return r.returncode, r.stdout.strip()
 
     ACTIONS = {("wifi", "off"): ("nmcli", "Wi-Fi"), ("bt", "off"): ("bluetoothctl", "Bluetooth"), ("son", "40"): ("wpctl", "Volume"),
-               ("muet", "on"): ("wpctl", "Son"), ("hz", "60"): ("smoky_helper", "Écran")}
+               ("muet", "on"): ("wpctl", "Son"), ("hz", "60"): ("kscreen_doctor", "Écran")}
 
     def test_commande_absente(self):
         for action, (_, nom) in self.ACTIONS.items():
@@ -45,13 +45,6 @@ class Reponses(unittest.TestCase):
             self.faux(**{commande: "exec /bin/sleep 30"})
             self.assertEqual(self.lancer(*action), (1, f"err {nom} : pas de réponse, réessaie"))
             self.assertLess(self.duree, 5)
-
-    def test_helper_qui_echoue_avec_un_code_zero(self):
-        """« smoky-helper --taux » sort toujours avec 0 : c'est sa phrase qui dit si l'écran a changé."""
-        self.faux(smoky_helper='echo "fréquence d\'écran non modifiable ici"')
-        self.assertEqual(self.lancer("hz", "60"), (1, "err Écran : le système a refusé"))
-        self.faux(smoky_helper='echo "écran à 60 Hz"')
-        self.assertEqual(self.lancer("hz", "60"), (0, "ok"))
 
     def test_bluetooth_refuse_puis_accepte_apres_le_deblocage(self):
         self.faux(rfkill="", bluetoothctl=f'if [ -e {self.d}/vu ]; then echo ok; else : > {self.d}/vu; echo "Failed to set power: org.bluez.Error.Busy"; fi')

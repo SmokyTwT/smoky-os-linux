@@ -32,10 +32,11 @@ CORPS = {
   *set-volume*) echo "$5" > vol ;; *set-mute*1) echo " [MUTED]" > muet ;; *set-mute*0) printf "" > muet ;; esac''',
     "kscreen-doctor": '''case "$*" in
   -j) echo "{\\"outputs\\":[{\\"name\\":\\"eDP-1\\",\\"enabled\\":true,\\"currentModeId\\":\\"$(cat mode)\\",\\"rotation\\":$(cat rot),\\"modes\\":[{\\"id\\":\\"1\\",\\"refreshRate\\":120,\\"size\\":{\\"width\\":1920}},{\\"id\\":\\"2\\",\\"refreshRate\\":60,\\"size\\":{\\"width\\":1920}}]}]}" ;;
+  *.mode.*) echo "${1##*.}" > mode ;;
   *.left) echo 2 > rot ;; *.inverted) echo 4 > rot ;; *.right) echo 8 > rot ;; *.none) echo 1 > rot ;; esac''',
     "busctl": "",
     "smokyctl": 'echo "OK : fait"',
-    "smoky-helper": '''[ "$1" = --taux ] && { [ "$2" = 60 ] && echo 2 > mode || echo 1 > mode; echo "écran à $2 Hz"; } || true''',
+    "smoky-helper": "",
 }
 
 
@@ -80,7 +81,8 @@ class Moteur(QObject):
         env = QProcessEnvironment.systemEnvironment()
         env.insert("PATH", f"{self.scene.d}/bin:/usr/bin:/bin")
         env.insert("SMOKY_CENTRE_DELAI", str(self.scene.delai))
-        env.insert("SMOKY_SYSFS_ROOT", str(self.scene.d))
+        for k in ("SMOKY_SYSFS_ROOT", "SMOKY_RUN_DIR", "XDG_RUNTIME_DIR", "XDG_CONFIG_HOME"):
+            env.insert(k, str(self.scene.d))
         p.setProcessEnvironment(env)
 
         def fini(code, _statut):
@@ -170,7 +172,7 @@ class Scene:
 
 class Actions(unittest.TestCase):
     TUILES = {"Wi-Fi": ("nmcli", "nmcli radio wifi off", "désactivé"), "Bluetooth": ("bluetoothctl", "bluetoothctl power off", "désactivé"),
-              "Écran": ("smoky-helper", "smoky-helper --taux 60", "60 Hz · économie"),
+              "Écran": ("kscreen-doctor", "kscreen-doctor output.eDP-1.mode.2", "60 Hz avec chargeur"),
               "Rotation": ("kscreen-doctor", "kscreen-doctor output.eDP-1.rotation.left", "portrait"),
               "Son": ("wpctl", "wpctl set-mute @DEFAULT_AUDIO_SINK@ 1", "coupé")}
 
@@ -239,6 +241,31 @@ class Actions(unittest.TestCase):
         s.toucher("Bluetooth")
         self.assertTrue(s.attendre(lambda: s.detail("Bluetooth") == "échec, réessaie"), s.detail("Bluetooth"))
         self.assertIn("Bluetooth : rien n'a changé", s.ecrits())
+
+    def test_frequence_provisoire_dite(self):
+        """La tuile et le bas du panneau disent jusqu'à quand tient le taux choisi ici ; le reposer efface la mention."""
+        for secteur, avant, apres, phrase in (
+                (True, "120 Hz · fluide", "60 Hz avec chargeur", "Écran à 60 Hz jusqu'au prochain débranchement du chargeur, puis automatique"),
+                (False, "60 Hz · économie", "120 Hz sans chargeur", "Écran à 120 Hz jusqu'au prochain branchement du chargeur, puis automatique")):
+            with self.subTest(secteur):
+                s = self.prete(etat=dict(tw.STATE, mode="SECTEUR" if secteur else "SILENT", on_ac=secteur),
+                               avant=lambda s: s.regler("mode", 1 if secteur else 2))
+                self.assertEqual(s.detail("Écran"), avant)
+                s.toucher("Écran")
+                self.assertTrue(s.attendre(lambda: s.detail("Écran") == apres), s.detail("Écran"))
+                self.assertIn(phrase, s.ecrits())
+                self.assertEqual([t.property("text") for t in textes(s.r) if t.property("truncated")], [])
+                s.photo(f"centre-ecran-{'branche' if secteur else 'batterie'}")
+                QTest.qWait(50)
+                s.toucher("Écran")
+                self.assertTrue(s.attendre(lambda: s.detail("Écran") == avant), s.detail("Écran"))
+                self.assertNotIn(phrase, s.ecrits())
+
+    def test_120_hz_de_helper_dit_sur_batterie(self):
+        def helper(s):
+            (s.d / "smoky").mkdir(); (s.d / "smoky/hz-auto").write_text("non\n")
+        s = self.prete(etat=dict(tw.STATE, mode="SILENT", on_ac=False), avant=helper)
+        self.assertTrue(any("écran à 120 Hz (choisi dans SMOKY Helper)" in x for x in s.ecrits()), s.ecrits())
 
     def test_services_absents(self):
         """Rien d'installé : chaque tuile le dit (avant : « … » pour toujours), un toucher ne lance rien."""

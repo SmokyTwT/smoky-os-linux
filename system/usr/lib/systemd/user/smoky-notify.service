@@ -10,6 +10,10 @@ WorkingDirectory=/usr/libexec/smoky-helper
 ExecStart=/usr/bin/python3 -S -m smoky_notify
 Restart=on-failure
 RestartSec=10
+# Taux d'écran choisi depuis la tuile : effacé à la fin de la session, gardé si le service est relancé après une panne
+RuntimeDirectory=smoky-notify
+RuntimeDirectoryMode=0700
+RuntimeDirectoryPreserve=restart
 
 [Install]
 WantedBy=graphical-session.target

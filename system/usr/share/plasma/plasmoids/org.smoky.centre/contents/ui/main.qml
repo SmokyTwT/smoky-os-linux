@@ -111,11 +111,20 @@ PlasmoidItem {
         Object.keys(root.enCours).forEach(function (cle) {
             var e = root.enCours[cle]
             if (!e.relu) return
-            if (e.avant === undefined || root.valeurLue(cle) !== e.avant) root.finir(cle, "")
+            if (e.avant === undefined || root.valeurLue(cle) !== e.avant) {
+                root.finir(cle, "")
+                if (cle === "hz") root.direFrequence()
+            }
             else if (++e.relectures < 3) encore = true       // le Bluetooth met une à deux secondes à s'allumer
             else root.finir(cle, root.noms[cle] + " : rien n'a changé")
         })
         if (encore) encoreUneFois.restart()
+    }
+    function direFrequence() {
+        var s = root.cc.screen || {}
+        if (s.provisoire)
+            root.dire("Écran à " + s.hz + " Hz jusqu'au prochain " + (s.secteur ? "débranchement" : "branchement")
+                      + " du chargeur, puis " + (s.auto === false ? "ton choix de SMOKY Helper" : "automatique"), false)
     }
     function setCharge(v) {
         root.pendingCharge = v
@@ -362,8 +371,12 @@ PlasmoidItem {
                     readonly property bool deux: (s.rates || []).length > 1
                     on: s.present === true && s.hz >= 100
                     rate: root.echecs.hz === true
-                    detail: root.detailDe("hz", s, s.hz + " Hz · " + (!deux ? "fixe" : s.hz >= 100 ? "fluide" : "économie"))
-                    aide: "Toucher pour passer entre 60 et 120 Hz"
+                    // choisi ici : tenu tant que le chargeur ne change pas (smoky-notify remet ensuite l'automatique)
+                    detail: root.detailDe("hz", s, s.hz + " Hz" + (!deux ? " · fixe"
+                                          : s.provisoire ? (s.secteur ? " avec chargeur" : " sans chargeur")
+                                          : s.hz >= 100 ? " · fluide" : " · économie"))
+                    aide: (s.provisoire ? "Choisi jusqu'au prochain " + (s.secteur ? "débranchement" : "branchement")
+                                          + " du chargeur. " : "") + "Toucher pour passer entre 60 et 120 Hz"
                     onTapped: {
                         if (s.present && !deux) root.dire("Écran : une seule fréquence possible, " + s.hz + " Hz", false)
                         else root.toucher("hz", s, "hz " + (deux ? (s.hz >= 100 ? s.rates[0] : s.rates[s.rates.length - 1]) : ""))
@@ -464,7 +477,9 @@ PlasmoidItem {
                 Layout.fillWidth: true; wrapMode: Text.WordWrap
                 textFormat: Text.PlainText
                 text: "Sur batterie : " + (root.hp.gpu_current === "eco" ? "carte RTX coupée" : "carte RTX à la demande")
-                      + ((root.cc.screen || {}).hz ? ", écran à " + root.cc.screen.hz + " Hz." : ".")
+                      + ((root.cc.screen || {}).hz ? ", écran à " + root.cc.screen.hz + " Hz"
+                         + (root.cc.screen.auto === false && root.cc.screen.hz >= 100 && !root.cc.screen.provisoire
+                            ? " (choisi dans SMOKY Helper)" : "") + "." : ".")
                 color: Theme.faint; font.family: Theme.text; font.pixelSize: 12; lineHeight: 1.3
             }
             Text {

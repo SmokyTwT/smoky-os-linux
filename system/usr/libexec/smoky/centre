@@ -7,7 +7,8 @@
     centre son <0-100>     volume de la sortie son par défaut (PipeWire, wpctl ; 0 = coupé)
     centre muet on|off     coupe / rend le son sans toucher au volume (tuile Son) ; rendu à un volume nul → 30 %
     centre lum <0-100>     luminosité de l'écran via logind (autorisé pour l'utilisateur de la session)
-    centre hz <n>          fréquence d'écran (même code que SMOKY Helper : smoky-helper --taux)
+    centre hz <n>          fréquence d'écran jusqu'au prochain branchement ou débranchement du chargeur, puis
+                           l'automatique (ou le choix fait dans SMOKY Helper) revient seul : smoky-notify s'en charge
     centre tourner [sens]  tourne l'écran d'un quart de tour (ou vers paysage|portrait|inverse|portrait-inverse) ;
                            l'écran tactile et le stylet suivent (KWin). Bouton ajouté car le noyau ne voit pas
                            le mode tablette du Z13 : la rotation automatique de KDE ne se déclenche jamais.
@@ -92,7 +93,8 @@ def backlight():
     return None, 0, 0
 
 
-def screen():
+def ecran_actif():
+    """(code de kscreen-doctor, écran, son mode actuel) ; écran = None si aucun."""
     rc, out = run(["kscreen-doctor", "-j"], timeout=DELAI * 1.5)
     try:
         outputs = json.loads(out).get("outputs", []) if rc == 0 else []
@@ -105,15 +107,79 @@ def screen():
             continue
         modes = {m["id"]: m for m in o.get("modes", [])}
         cur = modes.get(o.get("currentModeId"))
-        if not cur:
-            continue
-        size = cur.get("size", {})
-        rates = sorted({round(m["refreshRate"]) for m in modes.values() if m.get("size") == size})
-        rot = o.get("rotation", 1)
-        nom = next((r[2] for r in ROTATIONS if r[0] == rot), "paysage")
-        return {"present": True, "output": o.get("name"), "hz": round(cur["refreshRate"]), "rates": rates,
-                "rotation": rot, "orientation": nom}
-    return absent(rc)
+        if cur:
+            return rc, o, cur
+    return rc, None, None
+
+
+def screen():
+    rc, o, cur = ecran_actif()
+    if o is None:
+        return absent(rc)
+    rates = sorted({round(m["refreshRate"]) for m in o["modes"] if m.get("size") == cur.get("size")})
+    rot = o.get("rotation", 1)
+    nom = next((r[2] for r in ROTATIONS if r[0] == rot), "paysage")
+    return {"present": True, "output": o.get("name"), "hz": round(cur["refreshRate"]), "rates": rates,
+            "rotation": rot, "orientation": nom, "provisoire": bool(hz_provisoire()),
+            "secteur": smokyd().get("on_ac") is True, "auto": hz_reglage()[0]}
+
+
+# ---- fréquence choisie depuis la tuile : dans le dossier d'exécution de smoky-notify (effacé à la fin de la session),
+# jamais dans le réglage permanent de Helper (~/.config/smoky/hz-auto). Même format dans smoky_notify.hz_provisoire.
+HZ_CHOISI = Path(os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}") / "smoky-notify/hz"
+
+
+def lire_json(p):
+    try:
+        d = json.loads(p.read_text())
+    except (OSError, ValueError):
+        return {}
+    return d if isinstance(d, dict) else {}
+
+
+def smokyd():
+    return lire_json(Path(os.environ.get("SMOKY_RUN_DIR", "/run/smoky")) / "state.json")
+
+
+def hz_reglage():
+    """Réglage permanent de Helper : (automatique ?, date d'écriture : elle change dès que Helper y touche)."""
+    f = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "smoky/hz-auto"
+    try:
+        return f.read_text().strip().lower() != "non", f.stat().st_mtime_ns
+    except OSError:
+        return True, 0
+
+
+def hz_provisoire():
+    """Choix de la tuile encore valable : chargeur dans le même état et rien de choisi depuis dans Helper."""
+    d = lire_json(HZ_CHOISI)
+    return d if d and d.get("secteur") == smokyd().get("on_ac") and d.get("reglage") == hz_reglage()[1] else {}
+
+
+def choisir_hz(hz):
+    rc, o, cur = ecran_actif()
+    if o is None:
+        return rc or 1
+    cible = min((m for m in o["modes"] if m.get("size") == cur.get("size")), key=lambda m: abs(m["refreshRate"] - hz))
+    ancien, st, (auto, date) = hz_provisoire(), smokyd(), hz_reglage()
+    rc, _ = run(["kscreen-doctor", f"output.{o['name']}.mode.{cible['id']}"], timeout=DELAI * 2)
+    if rc != 0:
+        return rc
+    # ce qui reviendra au prochain branchement : le choix de Helper, sinon l'automatique
+    avant = ancien.get("avant") or round(cur["refreshRate"])
+    habituel = avant if not auto else 60 if st.get("mode") == "SILENT" and not st.get("on_ac") else 120
+    try:
+        if abs(cible["refreshRate"] - habituel) < 1:          # revenu au taux habituel : plus rien de provisoire
+            HZ_CHOISI.unlink(missing_ok=True)
+        else:
+            HZ_CHOISI.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+            tmp = HZ_CHOISI.with_suffix(".tmp")
+            tmp.write_text(json.dumps({"hz": round(cible["refreshRate"]), "secteur": st.get("on_ac"), "reglage": date,
+                                       "avant": None if auto else avant}))
+            os.replace(tmp, HZ_CHOISI)
+    except OSError:
+        pass        # pas de dossier de session : l'automatique reprendra au prochain branchement de toute façon
+    return 0
 
 
 # kscreen-doctor -j : rotation 1 = normale, 2 = gauche, 4 = inversée, 8 = droite
@@ -212,9 +278,7 @@ def main(argv):
         rc, _ = run(["busctl", "call", "org.freedesktop.login1", "/org/freedesktop/login1/session/auto",
                      "org.freedesktop.login1.Session", "SetBrightness", "ssu", "backlight", name, str(value)])
     elif cmd == "hz" and arg.isdigit():
-        rc, out = run(["smoky-helper", "--taux", arg], timeout=DELAI * 2.5)
-        if rc == 0 and " Hz" not in out:          # SMOKY Helper sort toujours avec 0 : sa phrase dit s'il a réussi
-            rc = 1
+        rc = choisir_hz(int(arg))
     elif cmd == "tourner" and (arg == "" or arg in SENS):
         sc = screen()
         if not sc.get("present"):
