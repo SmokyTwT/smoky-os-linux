@@ -17,6 +17,8 @@ import unicodedata
 from datetime import date, datetime, time, timedelta
 from functools import lru_cache
 
+from smoky_ui.ouvrir import etiquette
+
 from .reglages import MOTS_VIDES, REGLAGES
 
 LETTRES_MINI = 3
@@ -168,6 +170,7 @@ def dossier_donnees(variable: str, nom: str) -> str:
 # ---------------------------------------------------------------- résultats
 
 class Resultat:
+    """Identifiant : « sorte:étiquette », en caractères sûrs (smoky_ui.ouvrir.etiquette), qui sert à ouvrir l'élément."""
     __slots__ = ("ident", "texte", "detail", "icone", "categorie", "note", "tri")
 
     def __init__(self, ident, texte, detail, appli, note, tri=0):
@@ -175,8 +178,9 @@ class Resultat:
         self.icone, self.categorie = f"smoky-{appli.lower()}", f"SMOKY {appli}"
 
     def pret(self):
-        """Textes nettoyés, seulement pour les résultats gardés."""
-        self.ident, self.texte = propre(self.ident, 300), propre(self.texte) or "Sans titre"
+        """Textes nettoyés, seulement pour les résultats gardés. Un identifiant démesuré est coupé : il n'a plus la
+        forme attendue, l'appli s'ouvrira sans élément."""
+        self.ident, self.texte = self.ident[:1000], propre(self.texte) or "Sans titre"
         self.detail = " · ".join(filter(None, map(propre, self.detail)))
         return self
 
@@ -284,12 +288,11 @@ class Notes:
     def chercher(self, q, mots, now):
         cahiers, formules = [], []
         if mots:
-            for nom, (_m, titre, cle, n, _f) in self.cahiers.items():
+            for nom, (_m, titre, cle, _n, _f) in self.cahiers.items():
                 dossier = self.dossiers.get(nom, "")
                 v = note(mots, cle, cle + mots_de(dossier) if dossier else cle)
                 if v:
-                    cahiers.append(Resultat("cahier:" + nom, titre, ("Cahier", dossier and f"dossier {dossier}",
-                                            f"{n} page{'s' if n > 1 else ''}"), "Notes", v))
+                    cahiers.append(Resultat("cahier:" + etiquette(nom), titre, ("Cahier", dossier), "Notes", v))
         if self.cles:
             moteur = _moteur_formules()
             if moteur and not re.fullmatch(r"[a-z ]+", q):
@@ -301,7 +304,7 @@ class Notes:
                         for i, s in enumerate(self.fichiers[f][1]):
                             if s in ok:
                                 formules.append((titre, page, i, nom, s))
-        formules = [Resultat(f"formule:{nom}:{page}:{i}", moteur.texte_clair(s), ("Formule", f"page {page} du cahier {titre}"), "Notes", 0.6, n)
+        formules = [Resultat(f"formule:{etiquette(nom)}:{page}:{i}", moteur.texte_clair(s), (titre, f"page {page}"), "Notes", 0.6, n)
                     for n, (titre, page, i, nom, s) in enumerate(sorted(formules)[:PAR_SORTE])]
         return meilleurs(cahiers) + meilleurs(formules)
 
@@ -401,9 +404,9 @@ class Planner:
                 if cle not in cours or (-v, p[0]) < (-cours[cle][0], cours[cle][1][0]):
                     cours[cle] = (v, p, s)
         out = meilleurs(
-            Resultat("cours:" + s.ident, s.titre,
+            Resultat("cours:" + etiquette(s.ident), s.titre,
                      ("" if s.genre == "Autre" else s.genre,
-                      f"en cours jusqu'à {e:%H:%M}" if b <= now else quand(b, now), s.salle, s.prof),
+                      f"en cours jusqu'à {e:%H:%M}" if b <= now else quand(b, now), s.salle),
                      "Planner", v, rang(b))
             for v, (b, e), s in cours.values())
         devoirs = []
@@ -412,7 +415,7 @@ class Planner:
             if v:
                 echeance = ("sans date" if limite is None
                             else ("en retard, " if limite < now else "pour ") + quand(limite, now, precise))
-                devoirs.append(Resultat("devoir:" + ident, titre, ("Devoir", matiere, echeance), "Planner", v,
+                devoirs.append(Resultat("devoir:" + etiquette(ident), titre, (matiere or "Devoir", echeance), "Planner", v,
                                         rang(limite) if limite else 1 << 40))
         return out + meilleurs(devoirs)
 
@@ -455,7 +458,7 @@ class Campus:
     def _ajouter(self, genre, ident, nom, cours, limite, etat, garde):
         nom, cours = sans_html(nom), sans_html(cours)
         cle = mots_de(nom)
-        self.echeances.append((f"{genre}:{ident}", nom, cours, limite, etat, garde, cle, cle + mots_de(cours)))
+        self.echeances.append((f"{genre}:{etiquette(ident)}", nom, cours, limite, etat, garde, cle, cle + mots_de(cours)))
 
     def visibles(self, now: float):
         """Mêmes échéances que la colonne « À rendre » de Campus, sans les devoirs rendus."""
@@ -464,7 +467,7 @@ class Campus:
     def chercher(self, q, mots, now):
         if not mots:
             return []
-        cours = [Resultat("moodle:" + i, nom, ("Cours Moodle", court), "Campus", v)
+        cours = [Resultat("moodle:" + etiquette(i), nom, ("Cours Moodle", court), "Campus", v)
                  for i, nom, court, cle, tout in self.cours if (v := note(mots, cle, tout))]
         echeances = []
         for ident, nom, matiere, limite, etat, _g, cle, tout in self.visibles(now.timestamp()):
@@ -475,7 +478,7 @@ class Campus:
                 except (OverflowError, OSError, ValueError):
                     d = None
                 date_ = "sans date limite" if d is None else ("en retard, " if d < now else "") + quand(d, now)
-                echeances.append(Resultat(ident, nom, ("Échéance Moodle", matiere, date_, etat), "Campus", v, limite or 1 << 40))
+                echeances.append(Resultat(ident, nom, (matiere or "Moodle", date_, etat), "Campus", v, limite or 1 << 40))
         return meilleurs(cours) + meilleurs(echeances)
 
 
@@ -490,7 +493,7 @@ class Helper:
 
     def chercher(self, q, mots, now):
         mots = [m for m in mots if m not in MOTS_VIDES]
-        return meilleurs(Resultat("reglage:" + cle, titre, (f"Ouvrir SMOKY Helper, carte « {titre} »",), "Helper", v)
+        return meilleurs(Resultat("reglage:" + cle, titre, ("Réglage",), "Helper", v)
                          for cle, titre, nom, tout in self.reglages
                          if mots and all(" " + m in tout for m in mots) and (v := note(mots, nom, tout)))
 

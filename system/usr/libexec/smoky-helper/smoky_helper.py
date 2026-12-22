@@ -8,6 +8,7 @@ droits root : c'est smokyd qui touche au matériel.
 La fréquence de l'écran (60/120 Hz) se règle côté utilisateur avec kscreen-doctor (KDE).
 """
 
+import importlib
 import json
 import os
 import socket
@@ -70,6 +71,7 @@ class Helper(QObject):
     animationsChanged = Signal()
     nouveautesChanged = Signal()
     essaisChanged = Signal()
+    montrer = Signal(str)               # --ouvrir : clé de la carte à montrer
     _diagDone = Signal(str)             # rapport fini (fil de travail → fil de l'interface)
 
     def __init__(self):
@@ -93,6 +95,12 @@ class Helper(QObject):
         self._timer.start(2000)
         self.refresh()
         self.refreshDisplay()
+
+    def montrerElement(self, element):
+        """--ouvrir <carte> : la page défile jusqu'à elle, aucun réglage n'est appliqué."""
+        genre, ident, _page = _smoky_ui("ouvrir").lire(element) or ("", "", 0)
+        if genre and not ident:
+            self.montrer.emit(genre)
 
     # ---------------------------------------------------------------- état de smokyd
     @Slot()
@@ -410,7 +418,7 @@ ANIMATIONS_CMD = os.environ.get("SMOKY_ANIMATIONS_CMD", "/usr/libexec/smoky/anim
 DIAG_CMD = os.environ.get("SMOKY_DIAG_CMD", "/usr/libexec/smoky/diag")
 
 
-def single_instance(key):
+def single_instance(key, message=b"show"):
     """Une seule fenêtre par appli : si elle tourne déjà, on la réveille et on s'arrête.
     Renvoie le serveur local (à brancher sur la fenêtre) ou None si une autre instance a répondu."""
     from PySide6.QtNetwork import QLocalServer, QLocalSocket
@@ -420,7 +428,7 @@ def single_instance(key):
     sock = QLocalSocket()
     sock.connectToServer(name)
     if sock.waitForConnected(300):
-        sock.write(b"show")
+        sock.write(message)
         sock.waitForBytesWritten(500)
         sock.disconnectFromServer()
         return None
@@ -430,31 +438,31 @@ def single_instance(key):
     return server
 
 
-def wake_on(server, window):
-    """Ramène la fenêtre au premier plan quand une autre instance frappe à la porte."""
+def wake_on(server, window, montrer):
+    """Ramène la fenêtre au premier plan quand une autre instance frappe à la porte ; `montrer` reçoit l'élément
+    qu'elle demande (--ouvrir), s'il y en a un."""
     if not server:
         return
     def incoming():
-        c = server.nextPendingConnection()
-        if c:
-            c.waitForReadyRead(300)
-            c.close()
-        w = window() if callable(window) else window   # fenêtre cherchée au dernier moment
-        w.show()
-        w.raise_()
-        w.requestActivate() if hasattr(w, "requestActivate") else w.activateWindow()
+        ouvrir = _smoky_ui("ouvrir")
+        texte = ouvrir.recevoir(server.nextPendingConnection())
+        if texte is None:
+            return
+        element, jeton = ouvrir.comprendre(texte)
+        ouvrir.devant(window() if callable(window) else window, jeton)   # fenêtre cherchée au dernier moment
+        if element:
+            montrer(element)
     server.newConnection.connect(incoming)
 
-def _smoky_ui():
-    """Module partagé smoky_ui.capture (mode capture des tests) : dossier smoky-ui voisin, comme le module QML."""
+def _smoky_ui(module="capture"):
+    """Module partagé smoky_ui.<module> (capture : tests ; ouvrir : --ouvrir) : dossier smoky-ui voisin, comme le QML."""
     ici = Path(__file__).resolve().parents[2]
     for d in (os.environ.get("SMOKY_UI_DIR"), ici / "smoky-ui", ici / "lib/smoky-ui", "/usr/lib/smoky-ui"):
         if d and Path(d, "smoky_ui/capture.py").is_file():
             if str(d) not in sys.path:
                 sys.path.insert(0, str(d))
             break
-    from smoky_ui import capture
-    return capture
+    return importlib.import_module("smoky_ui." + module)
 
 
 def main():
@@ -464,7 +472,9 @@ def main():
         h.setRefresh(int(sys.argv[sys.argv.index("--taux") + 1]))
         print(h._message)
         return 0
-    _server = single_instance("smoky-helper")
+    ouvrir = _smoky_ui("ouvrir")
+    element = ouvrir.demande(sys.argv)
+    _server = single_instance("smoky-helper", ouvrir.message(element))
     if _server is None:
         return 0
     # Typo SMOKY : Inter (texte) et Unbounded (titres), comme la maquette ; Nunito en « classique »
@@ -494,7 +504,9 @@ def main():
     engine.load(QUrl.fromLocalFile(str(HERE / "main.qml")))
     if not engine.rootObjects():
         return 1
-    wake_on(_server, lambda: engine.rootObjects()[0])
+    wake_on(_server, lambda: engine.rootObjects()[0], helper.montrerElement)
+    if element:
+        QTimer.singleShot(0, lambda: helper.montrerElement(element))
     shot = os.environ.get("SMOKY_HELPER_SCREENSHOT")
     if shot:  # pour les tests : capture de la fenêtre puis sortie
         capture_ui = _smoky_ui()

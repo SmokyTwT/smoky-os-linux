@@ -2,14 +2,15 @@
   {
     "version": "1.17",
     "points": [
-      "Alt+Espace ou le menu trouvent tes cahiers, formules, cours, devoirs, échéances Campus et réglages de Helper, même sans accents. Rien ne tourne quand tu ne cherches pas.",
+      "Alt+Espace ou le menu trouvent cahiers, formules, cours, devoirs, échéances et réglages, même sans accents, et ouvrent directement le bon. Rien ne tourne quand tu ne cherches pas.",
       "SMOKY Helper : carte Sauvegarde. Copie Notes, Budget, Planner, Campus et tes réglages sur une clé ou ce PC, relue et vérifiée, restaurable et annulable. Non chiffrée, sans mot de passe.",
       "SMOKY Notes : vue de toutes les pages (déplacer, supprimer, annuler), recherche des cahiers et des formules tapées ; la main posée ne doit plus bouger la page quand tu écris au stylet.",
       "SMOKY Fichiers : Propriétés, Ouvrir avec, Maj pour étendre la sélection, taper un nom pour y aller. Un programme demande toujours confirmation, un nom trompeur se voit.",
       "Centre de contrôle : chaque tuile dit si l'action est en cours, a échoué ou n'existe pas. Le verrou du XG Mobile n'est annoncé qu'après l'accord du système.",
       "Tuile Écran : 60 ou 120 Hz choisi là tient jusqu'à ce que tu branches ou débranches le chargeur, puis l'automatique revient seul.",
       "Avis : une seule fois chacun, et « Ne pas déranger » est respecté quand tu branches le XG Mobile. 6 nouveaux essais courts dans Helper, « À essayer ».",
-      "SMOKY Planner ne se fige plus pendant un téléchargement ; Moniteur demande moitié moins au processeur ; Budget et Helper s'utilisent entièrement au clavier."
+      "Budget et NAS défilent quand le clavier tactile est ouvert. Planner ne se fige plus pendant un téléchargement. Moniteur demande moitié moins au processeur.",
+      "Sécurité : une touche gardée enfoncée ne confirme plus une suppression, un double toucher ne lance plus un programme, et renommer n'écrase plus un autre fichier."
     ]
   },
   {

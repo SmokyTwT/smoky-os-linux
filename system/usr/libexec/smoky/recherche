@@ -3,7 +3,8 @@
 import os
 import sys
 
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "../../lib/smoky-recherche"))
+LIB = os.path.join(os.path.dirname(os.path.abspath(__file__)), "../../lib")
+sys.path[:0] = [os.path.join(LIB, "smoky-recherche"), os.path.join(LIB, "smoky-ui")]
 from smoky_recherche.service import main  # noqa: E402
 
 sys.exit(main())

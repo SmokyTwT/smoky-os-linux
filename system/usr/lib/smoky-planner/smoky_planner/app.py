@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import importlib
 import os
 import sys
 import threading
@@ -30,6 +31,7 @@ def hm(minutes: int) -> str:
 class Backend(QObject):
     changed = Signal()
     messageChanged = Signal()
+    montrer = Signal(str, str)              # --ouvrir : (« seance » ou « devoir », identifiant ou « » s'il n'existe plus)
     _telecharge = Signal(object)            # résultat d'un téléchargement .ics, émis depuis le fil de fond
 
     def __init__(self, planner: m.Planner):
@@ -67,6 +69,7 @@ class Backend(QObject):
 
     message = Property(str, _get_message, notify=messageChanged)
 
+    @Slot(str)
     def say(self, text):
         self._message = text
         self.messageChanged.emit()
@@ -302,6 +305,28 @@ class Backend(QObject):
         d = date.fromisoformat(day_iso)
         self._week, self._day, self._view = m.week_start(d), d.weekday(), "jour"
         self.changed.emit()
+
+    # ------------------------------------------------------------ --ouvrir seance:<étiquette> ou devoir:<étiquette>
+    def montrerElement(self, element):
+        """Fait montrer l'élément par la fenêtre, qui refuse si une saisie est en cours. Ne change aucune donnée."""
+        ouvrir = _smoky_ui("ouvrir")
+        genre, ident, _page = ouvrir.lire(element) or ("", "", 0)
+        liste = {"seance": self.p.sessions, "devoir": self.p.homework}.get(genre)
+        if liste is not None:
+            self.montrer.emit(genre, next((x.id for x in liste if ouvrir.etiquette(x.id) == ident), ""))
+
+    @Slot(str, result=str)
+    def allerSeance(self, sid):
+        """Va à la semaine de la prochaine fois (ou de la première, si le cours est terminé) ; renvoie son jour."""
+        s = self.p.get(sid)
+        if s is None:
+            return ""
+        n = m.now()
+        proches = s.occurrences(n.date() - timedelta(days=1), max(n.date(), s.start_dt.date()) + timedelta(days=400))
+        d = next((b.date() for b, e in proches if e > n), s.start_dt.date())
+        self._week, self._day = m.week_start(d), d.weekday()
+        self.changed.emit()
+        return d.isoformat()
 
     # ------------------------------------------------------------ modifications
     def _commit(self, msg=""):
@@ -573,7 +598,7 @@ class Backend(QObject):
 
 
 
-def single_instance(key):
+def single_instance(key, message=b"show"):
     """Une seule fenêtre par appli : si elle tourne déjà, on la réveille et on s'arrête.
     Renvoie le serveur local (à brancher sur la fenêtre) ou None si une autre instance a répondu."""
     from PySide6.QtNetwork import QLocalServer, QLocalSocket
@@ -583,7 +608,7 @@ def single_instance(key):
     sock = QLocalSocket()
     sock.connectToServer(name)
     if sock.waitForConnected(300):
-        sock.write(b"show")
+        sock.write(message)
         sock.waitForBytesWritten(500)
         sock.disconnectFromServer()
         return None
@@ -593,31 +618,31 @@ def single_instance(key):
     return server
 
 
-def wake_on(server, window):
-    """Ramène la fenêtre au premier plan quand une autre instance frappe à la porte."""
+def wake_on(server, window, montrer):
+    """Ramène la fenêtre au premier plan quand une autre instance frappe à la porte ; `montrer` reçoit l'élément
+    qu'elle demande (--ouvrir), s'il y en a un."""
     if not server:
         return
     def incoming():
-        c = server.nextPendingConnection()
-        if c:
-            c.waitForReadyRead(300)
-            c.close()
-        w = window() if callable(window) else window   # fenêtre cherchée au dernier moment
-        w.show()
-        w.raise_()
-        w.requestActivate() if hasattr(w, "requestActivate") else w.activateWindow()
+        ouvrir = _smoky_ui("ouvrir")
+        texte = ouvrir.recevoir(server.nextPendingConnection())
+        if texte is None:
+            return
+        element, jeton = ouvrir.comprendre(texte)
+        ouvrir.devant(window() if callable(window) else window, jeton)   # fenêtre cherchée au dernier moment
+        if element:
+            montrer(element)
     server.newConnection.connect(incoming)
 
-def _smoky_ui():
-    """Module partagé smoky_ui.capture (mode capture des tests) : dossier smoky-ui voisin, comme le module QML."""
+def _smoky_ui(module="capture"):
+    """Module partagé smoky_ui.<module> (capture : tests ; ouvrir : --ouvrir) : dossier smoky-ui voisin, comme le QML."""
     ici = Path(__file__).resolve().parents[2]
     for d in (os.environ.get("SMOKY_UI_DIR"), ici / "smoky-ui", ici / "lib/smoky-ui", "/usr/lib/smoky-ui"):
         if d and Path(d, "smoky_ui/capture.py").is_file():
             if str(d) not in sys.path:
                 sys.path.insert(0, str(d))
             break
-    from smoky_ui import capture
-    return capture
+    return importlib.import_module("smoky_ui." + module)
 
 
 def main():
@@ -625,7 +650,9 @@ def main():
     if len(sys.argv) > 1 and sys.argv[1] in cli.VERBS:
         return cli.main(sys.argv[1:])
     app = QGuiApplication(sys.argv)
-    _server = single_instance("smoky-planner")
+    ouvrir = _smoky_ui("ouvrir")
+    element = ouvrir.demande(sys.argv)
+    _server = single_instance("smoky-planner", ouvrir.message(element))
     if _server is None:
         return 0
     # Typo SMOKY : Inter (texte) et Unbounded (titres), comme la maquette ; Nunito en « classique »
@@ -655,7 +682,9 @@ def main():
     engine.load(QUrl.fromLocalFile(str(HERE / "main.qml")))
     if not engine.rootObjects():
         return 1
-    wake_on(_server, lambda: engine.rootObjects()[0])
+    wake_on(_server, lambda: engine.rootObjects()[0], backend.montrerElement)
+    if element:
+        QTimer.singleShot(0, lambda: backend.montrerElement(element))
     # Met à jour les emplois du temps en ligne au démarrage (sans bloquer l'ouverture)
     if os.environ.get("SMOKY_PLANNER_NO_SYNC") is None:
         QTimer.singleShot(1500, backend.refreshSources)

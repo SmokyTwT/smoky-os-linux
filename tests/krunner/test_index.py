@@ -39,13 +39,13 @@ class Trouver(Base):
     def test_cahier_sans_accent_ni_casse(self):
         for q in ("electro", "ÉLECTRO", "Electromagnetisme", "magnét"):
             self.assertIn("Électromagnétisme", self.textes(q), q)
-        self.assertEqual(self.un("algebre", "cahier").detail, "Cahier · dossier Prépa · 1 page")
+        self.assertEqual(self.un("algebre", "cahier").detail, "Cahier · Prépa")
         self.assertIn("Algèbre linéaire", self.textes("prepa"))              # par son dossier
 
     def test_formules(self):
         r = self.un("intégrale", "formule")
         self.assertIn("∫", r.texte)
-        self.assertEqual(r.detail, "Formule · page 2 du cahier Électromagnétisme")
+        self.assertEqual(r.detail, "Électromagnétisme · page 2")
         for q in ("alpha", "matrice", "α + β", "x^2", "1/3"):
             self.assertTrue([x for x in self.index.chercher(q) if x.ident.startswith("formule:")], q)
 
@@ -64,12 +64,12 @@ class Trouver(Base):
         r = self.un("thermodyn", "cours")
         self.assertEqual((r.texte, r.detail), ("Thermodynamique", "CM · demain à 14:00 · C3"))
         r = self.un("curie", "cours")                                        # séance du 22 supprimée → 29
-        self.assertEqual(r.detail, "CM · mar. 29 déc. à 08:00 · Amphi B12 · Mme Curie")
+        self.assertEqual(r.detail, "CM · mar. 29 déc. à 08:00 · Amphi B12")
         self.assertEqual(self.un("mecanique", "cours").detail, "CM · en cours jusqu'à 11:00")
         self.assertFalse(self.textes("histoire"))                            # passé
 
     def test_devoirs(self):
-        self.assertEqual(self.un("exercices", "devoir").detail, "Devoir · Thermodynamique · pour jeu. 24 déc.")
+        self.assertEqual(self.un("exercices", "devoir").detail, "Thermodynamique · pour jeu. 24 déc.")
         self.assertFalse(self.textes("expose"))                              # déjà fait
 
     def test_campus(self):
@@ -88,9 +88,11 @@ class Trouver(Base):
 
     def test_reglages_existent_dans_helper(self):
         qml = (c.RACINE / "libexec/smoky-helper/main.qml").read_text()
+        qml += (c.RACINE / "libexec/smoky-helper/CarteSauvegarde.qml").read_text()
         titres = set(re.findall(r'(?:title|Caption \{ text): "([^"]+)"', qml))
         for _cle, titre, _mots in REGLAGES:
             self.assertTrue(any(t.startswith(titre) for t in titres), titre)
+        self.assertEqual(sorted(re.findall(r'\bcle: "([^"]+)"', qml)), sorted(cle for cle, _t, _m in REGLAGES))
 
     def test_requetes_courtes_ou_vides(self):
         for q in ("", "  ", "th", " t ", "é ", "%%%", "\0", "a" * 100000):
@@ -217,6 +219,7 @@ class Affichage(Base):
         os.makedirs(os.fsencode(self.d.notes) + b"/geo\xff")
         (Path(os.fsdecode(os.fsencode(self.d.notes) + b"/geo\xff")) / "notebook.json").write_text('{"name": "G\\ud800ologie"}')
         r = self.un("ologie", "cahier")
+        self.assertEqual(r.ident, "cahier:geo=ED=B3=BF")
         (r.texte + r.ident + r.detail).encode("utf-8")                       # sinon D-Bus refuserait la réponse
 
 
@@ -251,12 +254,12 @@ class Economie(Base):
         self.assertEqual(self.d.photo(), avant)
 
     def test_ni_reseau_ni_qt_ni_budget(self):
-        code = ("import sys, os; sys.path.insert(0, sys.argv[1]); from smoky_recherche.index import Index; i = Index();\n"
+        code = ("import sys, os; sys.path[:0] = sys.argv[1:]; from smoky_recherche.index import Index; i = Index();\n"
                 "vus = []; sys.addaudithook(lambda e, a: vus.append((e, str(a[0]))) if e in ('open', 'os.scandir', 'os.listdir') or e.startswith('socket') else None)\n"
                 "r = [x.texte + x.detail for q in ('loyer', 'secret', '487', 'budget', 'x^2', 'optique') for x in i.chercher(q)]\n"
                 "print(any(m.split('.')[0] in ('socket', 'ssl', 'PySide6') or m == 'urllib.request' for m in sys.modules),"
                 " any('budget' in a.lower() or e.startswith('socket') for e, a in vus), any('487' in t or 'oyer' in t for t in r), len(r) > 0)")
-        r = subprocess.run([sys.executable, "-c", code, str(c.LIB / "smoky-recherche")], capture_output=True, text=True,
+        r = subprocess.run([sys.executable, "-c", code, str(c.LIB / "smoky-recherche"), str(c.LIB / "smoky-ui")], capture_output=True, text=True,
                            env={**os.environ, "PYTHONDONTWRITEBYTECODE": "1"})
         self.assertEqual(r.stdout.split(), ["False", "False", "False", "True"], r.stderr)
 

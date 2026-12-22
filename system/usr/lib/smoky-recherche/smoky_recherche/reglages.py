@@ -1,7 +1,8 @@
-"""Recherche SMOKY — réglages de Helper. Un résultat OUVRE Helper, il ne change jamais un mode ni un réglage.
+"""Recherche SMOKY — réglages de Helper. Un résultat OUVRE Helper sur la carte (« smoky-helper --ouvrir <clé> »), il
+ne change jamais un mode ni un réglage.
 
-(clé, titre de la carte dans Helper, autres mots qui y mènent). Un test vérifie que chaque titre existe toujours
-dans la fenêtre de Helper."""
+(clé, titre de la carte dans Helper, autres mots qui y mènent). Un test vérifie que chaque clé et chaque titre
+existent toujours dans la fenêtre de Helper."""
 
 REGLAGES = (
     ("mode", "Mode", "profil silent silencieux secteur equilibre beast performances puissance autonomie"),
@@ -14,6 +15,7 @@ REGLAGES = (
     ("animations", "Animations", "effets mouvements fluidite"),
     ("essais", "À essayer", "essai tests verifications"),
     ("systeme", "Système", "mise a jour maj version rapport diagnostic"),
+    ("sauvegarde", "Sauvegarde", "sauvegarder restaurer restauration copie archive cle usb"),
     ("nouveautes", "Nouveautés", "version changements"),
 )
 

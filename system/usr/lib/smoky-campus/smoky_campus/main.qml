@@ -63,6 +63,26 @@ ApplicationWindow {
     Component.onCompleted: suivreTout()
     Connections { target: campus; function onChanged() { win.suivreTout() } }
 
+    // --ouvrir (recherche) : le cours, ou l'échéance entourée quelques secondes
+    property var viser: null            // [liste, rang, où] : placée dès que la liste a sa hauteur (au lancement, après)
+    function placer() { if (viser && viser[0].height > 0) { viser[0].positionViewAtIndex(viser[1], viser[2]); viser = null } }
+    Connections { target: win.viser ? win.viser[0] : null; function onHeightChanged() { Qt.callLater(win.placer) } }
+    Connections {
+        target: campus
+        function onMontrerCours() {
+            win.asgOpen = false
+            win.viser = [courseList, campus.courses.findIndex((c) => c.id === campus.course), ListView.Contain]
+            Qt.callLater(win.placer)
+        }
+        function onMontrerEcheance(rang, cle) {
+            win.asgOpen = true
+            asgList.visee = cle; eteindre.restart()
+            win.viser = [asgList, rang, ListView.Center]
+            Qt.callLater(win.placer)
+        }
+    }
+    Timer { id: eteindre; interval: 2500; onTriggered: asgList.visee = "" }
+
     component Label2: Caption {}          // titres de section de la charte (Unbounded 500, capitales espacées)
 
     // ---------------------------------------------------------------- barre de titre (charte)
@@ -394,6 +414,7 @@ ApplicationWindow {
                         Layout.fillWidth: true; Layout.fillHeight: true; clip: true; spacing: 6
                         property string signature: ""
                         property var sujet: ""
+                        property string visee: ""
                         ScrollBar.vertical: ScrollBar { width: 8 }
                         delegate: Column {
                             id: ech
@@ -420,7 +441,9 @@ ApplicationWindow {
                             }
                             Rectangle {
                                 width: parent.width; height: asgCol.implicitHeight + 20; radius: Theme.radiusMd; color: Theme.raised
-                                border.color: ech.modelData.late ? Theme.alpha(Theme.ember, 0.6)
+                                border.width: visee ? 2 : 1
+                                readonly property bool visee: asgList.visee === ech.modelData.genre + " " + ech.modelData.id
+                                border.color: visee ? Theme.glacier : ech.modelData.late ? Theme.alpha(Theme.ember, 0.6)
                                     : (ech.modelData.etat === "brouillon" ? Theme.alpha(Theme.amber, 0.5)
                                     : (ech.modelData.soon && ech.modelData.etat !== "rendu" ? Theme.alpha(Theme.amber, 0.35) : "transparent"))
                                 ColumnLayout {

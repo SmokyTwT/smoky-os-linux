@@ -263,7 +263,7 @@ Source de vérité : `system/usr/lib/smoky-ui/qml/Smoky/Theme.qml` (Notes la rel
   Texte externe : tout `Text` QML porte `textFormat: Text.PlainText` (test `tests/securite`). Dans les tests PySide, pas de
   `obj.metaObject()` en boucle (échecs aléatoires) ; `SMOKY_MULTI_INSTANCE=1` pour lancer une appli.
 - v1.17 (pas encore vue sur le Z13) : recherche KRunner `org.smoky.recherche` (`/usr/lib/smoky-recherche`, PyGObject, s'arrête
-  après 60 s ; PySide6.QtDBus plante sur `a(sssida{sv})`), `smoky-sauvegarde` (`/usr/lib/smoky-sauvegarde`, jamais de secret, minuteur utilisateur
+  après 60 s ; PySide6.QtDBus plante sur `a(sssida{sv})`), option commune `--ouvrir` des applis (`smoky_ui/ouvrir.py`, lecture seule), `smoky-sauvegarde` (`/usr/lib/smoky-sauvegarde`, jamais de secret, minuteur utilisateur
   désactivé par défaut), Notes vue des pages, Fichiers « Ouvrir avec » (liste d'arguments, jamais de shell). La tuile Écran
   du centre ne touche plus `~/.config/smoky/hz-auto` (choix provisoire dans `$XDG_RUNTIME_DIR/smoky-notify/hz`) ; si ce
   fichier dit « non » sur le Z13, l'ancienne tuile a pu le couper : remettre « Auto » dans Helper → Écran.

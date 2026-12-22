@@ -600,6 +600,23 @@ ApplicationWindow {
     // test tests/planner/test_demarrage.py). Même aspect et mêmes états qu'avant une fois ouvertes.
     function surgir(chargeur) { chargeur.active = true; return chargeur.item }
     function ouverte(chargeur) { return chargeur.item !== null && chargeur.item.visible }
+    // --ouvrir (recherche) : fiche de la prochaine séance, ou devoir. Une fiche de cours ne se lit qu'elle : elle cède la
+    // place ; toute autre fenêtre surgissante, un devoir à moitié tapé ou une suppression à confirmer reste intact.
+    function arme(racine) { for (const x of racine.children) if (x.armed === true || arme(x)) return true; return false }
+    Connections {
+        target: planner
+        function onMontrer(genre, id) {
+            const lue = win.ouverte(detailsL)
+            if ((win.fiche && !lue) || hwTitle.text.trim() !== "" || hwCours.cours !== "" || win.arme(win.contentItem)) {
+                planner.say("Saisie en cours : rien d'autre n'a été ouvert"); return
+            }
+            if (id === "") { planner.say(genre === "devoir" ? "Ce devoir n'existe plus" : "Ce cours n'existe plus"); return }
+            if (lue) detailsL.item.close()
+            if (genre === "devoir") { win.surgir(editeurDevoirL).ouvrir(id); return }
+            const jour = planner.allerSeance(id), ev = planner.events.find((e) => e.id === id && e.date === jour)
+            if (ev) win.surgir(detailsL).show(ev)
+        }
+    }
     function choisirCours() { surgir(choixCoursL).ouvrir(hwCours) }    // aussi appelée par le mode capture
 
     // ---------------------------------------------------------------- message en bas (composant partagé, v1.03)

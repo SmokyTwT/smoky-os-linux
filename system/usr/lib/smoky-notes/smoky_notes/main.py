@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import bisect
 import errno
+import importlib
 import os
 import re
 import shutil
@@ -1051,6 +1052,29 @@ class NotesWindow(QMainWindow):
         if not self.vue.isHidden():
             self._remplir_vue()                     # la vue des pages reste ouverte, sur le nouveau cahier
 
+    def montrer_element(self, element):
+        """--ouvrir cahier:<étiquette>[:page]. Jamais au milieu d'un trait, d'une fenêtre de saisie ou d'un menu : la
+        fenêtre est seulement montrée. Un cahier déjà ouvert reste où il est, sauf si une page est demandée."""
+        ouvrir = _smoky_ui("ouvrir")
+        genre, ident, page = ouvrir.lire(element) or ("", "", 0)
+        if genre != "cahier":
+            return
+        if (QApplication.activeModalWidget() or QApplication.activePopupWidget()
+                or any(w._live_tool is not None for w in self.pages)):
+            self.statusBar().showMessage("Saisie en cours : le cahier demandé n'a pas été ouvert", 5000)
+            return
+        path = next((Path(b[0]) for b in m.list_notebooks() if ouvrir.etiquette(Path(b[0]).name) == ident), None)
+        if path is None:
+            self.statusBar().showMessage("Ce cahier n'existe plus", 5000)
+            return
+        if self.nb is None or path != self.nb.path:
+            self.open_notebook(path)
+        if self.nb.path == path and page:
+            if page <= len(self.nb.pages):
+                self.aller_page(page - 1)
+            else:
+                self.statusBar().showMessage(f"Ce cahier n'a plus de page {page}", 5000)
+
     def _rebuild_pages(self):
         for w in self.pages:
             w.setParent(None)
@@ -1423,7 +1447,7 @@ class NotesWindow(QMainWindow):
 
 
 
-def single_instance(key):
+def single_instance(key, message=b"show"):
     """Une seule fenêtre par appli : si elle tourne déjà, on la réveille et on s'arrête.
     Renvoie le serveur local (à brancher sur la fenêtre) ou None si une autre instance a répondu."""
     from PySide6.QtNetwork import QLocalServer, QLocalSocket
@@ -1433,7 +1457,7 @@ def single_instance(key):
     sock = QLocalSocket()
     sock.connectToServer(name)
     if sock.waitForConnected(300):
-        sock.write(b"show")
+        sock.write(message)
         sock.waitForBytesWritten(500)
         sock.disconnectFromServer()
         return None
@@ -1443,36 +1467,38 @@ def single_instance(key):
     return server
 
 
-def wake_on(server, window):
-    """Ramène la fenêtre au premier plan quand une autre instance frappe à la porte."""
+def wake_on(server, window, montrer):
+    """Ramène la fenêtre au premier plan quand une autre instance frappe à la porte ; `montrer` reçoit l'élément
+    qu'elle demande (--ouvrir), s'il y en a un."""
     if not server:
         return
     def incoming():
-        c = server.nextPendingConnection()
-        if c:
-            c.waitForReadyRead(300)
-            c.close()
-        w = window() if callable(window) else window   # fenêtre cherchée au dernier moment
-        w.show()
-        w.raise_()
-        w.requestActivate() if hasattr(w, "requestActivate") else w.activateWindow()
+        ouvrir = _smoky_ui("ouvrir")
+        texte = ouvrir.recevoir(server.nextPendingConnection())
+        if texte is None:
+            return
+        element, jeton = ouvrir.comprendre(texte)
+        ouvrir.devant(window() if callable(window) else window, jeton)   # fenêtre cherchée au dernier moment
+        if element:
+            montrer(element)
     server.newConnection.connect(incoming)
 
-def _smoky_ui():
-    """Module partagé smoky_ui.capture (mode capture des tests) : dossier smoky-ui voisin, comme le module QML."""
+def _smoky_ui(module="capture"):
+    """Module partagé smoky_ui.<module> (capture : tests ; ouvrir : --ouvrir) : dossier smoky-ui voisin, comme le QML."""
     ici = Path(__file__).resolve().parents[2]
     for d in (os.environ.get("SMOKY_UI_DIR"), ici / "smoky-ui", ici / "lib/smoky-ui", "/usr/lib/smoky-ui"):
         if d and Path(d, "smoky_ui/capture.py").is_file():
             if str(d) not in sys.path:
                 sys.path.insert(0, str(d))
             break
-    from smoky_ui import capture
-    return capture
+    return importlib.import_module("smoky_ui." + module)
 
 
 def main():
     app = QApplication(sys.argv)
-    _server = single_instance("smoky-notes")
+    ouvrir = _smoky_ui("ouvrir")
+    element = ouvrir.demande(sys.argv)
+    _server = single_instance("smoky-notes", ouvrir.message(element))
     if _server is None:
         return 0
     # Typo SMOKY : Inter (texte) et Unbounded (titres), comme la maquette ; Nunito en « classique »
@@ -1489,8 +1515,10 @@ def main():
     app.setDesktopFileName("smoky-notes")
     app.setStyleSheet(build_style(theme_tokens()))
     win = NotesWindow()
-    wake_on(_server, win)
+    wake_on(_server, win, win.montrer_element)
     win.show()
+    if element:
+        QTimer.singleShot(0, lambda: win.montrer_element(element))
     shot = os.environ.get("SMOKY_NOTES_SCREENSHOT")
     if shot:
         capture_ui = _smoky_ui()

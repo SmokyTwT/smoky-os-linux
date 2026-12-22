@@ -11,6 +11,8 @@ import sys
 
 from gi.repository import Gio, GLib
 
+from smoky_ui.ouvrir import lire
+
 from .index import LETTRES_MINI, Index
 
 NOM = "org.smoky.recherche"
@@ -24,10 +26,21 @@ INTERFACE = """<node><interface name="org.kde.krunner1">
 <method name="Teardown"/>
 </interface></node>"""
 
-# Début de l'identifiant d'un résultat → appli à ouvrir. Rien d'autre ne peut être lancé, et rien de ce qui vient
-# d'un fichier ou de D-Bus ne devient un argument. Aucune appli ne sait encore ouvrir un élément précis (v1.16).
-APPLIS = {"cahier": "smoky-notes", "formule": "smoky-notes", "cours": "smoky-planner", "devoir": "smoky-planner",
-          "moodle": "smoky-campus", "echeance": "smoky-campus", "activite": "smoky-campus", "reglage": "smoky-helper"}
+# Début de l'identifiant d'un résultat → appli à ouvrir, et genre de l'élément pour son option --ouvrir. Rien d'autre
+# ne peut être lancé, et l'élément n'est transmis que s'il a exactement l'une des formes de smoky_ui.ouvrir.
+APPLIS = {"cahier": ("smoky-notes", "cahier"), "formule": ("smoky-notes", "cahier"), "cours": ("smoky-planner", "seance"),
+          "devoir": ("smoky-planner", "devoir"), "moodle": ("smoky-campus", "cours"), "echeance": ("smoky-campus", "echeance"),
+          "activite": ("smoky-campus", "activite"), "reglage": ("smoky-helper", "")}
+
+
+def cible(ident):
+    """« formule:Maths:3:0 » → ("smoky-notes", ["--ouvrir", "cahier:Maths:3"]) ; (None, []) si rien n'est à ouvrir."""
+    sorte, _, reste = ident.partition(":")
+    appli, genre = APPLIS.get(sorte, (None, ""))
+    if sorte == "formule":
+        reste = reste.rpartition(":")[0]            # page seulement : le rang de la formule ne sert qu'à KRunner
+    element = f"{genre}:{reste}" if genre else reste
+    return appli, ["--ouvrir", element] if appli and lire(element) else []
 
 
 def en_variant(resultats):
@@ -110,23 +123,23 @@ class Service:
 
     def d_Run(self, ident, action):
         jeton, self.jeton = self.jeton, ""
-        appli = APPLIS.get(ident.partition(":")[0])
+        appli, options = cible(ident)
         if appli and not action:
-            self.lancer(appli, jeton)
+            self.lancer(appli, options, jeton)
 
     # -- lancement
-    def lancer(self, appli, jeton):
+    def lancer(self, appli, options, jeton):
         """L'appli démarre dans sa propre unité systemd (comme depuis le menu) : elle ne dépend pas de ce service, qui
         s'arrête bientôt. Sans systemd-run, ou s'il échoue, elle est lancée directement."""
-        commande = os.path.join(os.environ.get("SMOKY_RECHERCHE_BIN", "/usr/bin"), appli)
+        commande = [os.path.join(os.environ.get("SMOKY_RECHERCHE_BIN", "/usr/bin"), appli), *options]
         outil = GLib.find_program_in_path("systemd-run")
         if not outil:
-            return self.executer([commande], jeton)
+            return self.executer(commande, jeton)
         unite = f"app-{appli.replace('-', chr(92) + 'x2d')}@{os.urandom(8).hex()}.service"
         argv = [outil, "--user", "--quiet", "--collect", "--slice=app.slice", f"--unit={unite}", f"--description={appli}"]
         if jeton:                       # la valeur passe par l'environnement, pas par la ligne de commande
             argv.append("--setenv=XDG_ACTIVATION_TOKEN")
-        self.executer(argv + [commande], jeton, lambda: self.executer([commande], jeton))
+        self.executer(argv + commande, jeton, lambda: self.executer(commande, jeton))
 
     def executer(self, argv, jeton, secours=None):
         lanceur = Gio.SubprocessLauncher.new(Gio.SubprocessFlags.STDOUT_SILENCE | Gio.SubprocessFlags.STDERR_SILENCE)

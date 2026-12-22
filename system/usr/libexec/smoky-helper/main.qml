@@ -43,6 +43,33 @@ ApplicationWindow {
         f.contentY = Math.max(f.originY, Math.min(voulu, f.originY + f.contentHeight - f.height))
     }
 
+    // --ouvrir <carte> (recherche) : la page va jusqu'à la carte, entourée quelques secondes ; rien n'est réglé.
+    // Une confirmation en attente (« Débrancher… ») reste à l'écran telle quelle.
+    property Item visee: null
+    function parmi(racine, test) {
+        for (const x of racine.children) { const r = test(x) ? x : parmi(x, test); if (r) return r }
+        return null
+    }
+    function allerALaCarte() {
+        const f = page.contentItem
+        if (visee) f.contentY = Math.max(0, Math.min(visee.mapToItem(f.contentItem, 0, 0).y - 14, f.contentHeight - f.height))
+    }
+    Connections {
+        target: helper
+        function onMontrer(cle) {
+            if (win.parmi(win.contentItem, (x) => x.armed === true)) return
+            win.creerLaSuite()
+            const carte = win.parmi(page.contentItem, (x) => x.cle === cle)
+            if (!carte || !carte.visible) { avisCarte.text = "Cette carte n'est pas affichée en ce moment"; avisCarte.montrer(); return }
+            win.visee = carte; eteindre.restart()
+            Qt.callLater(win.allerALaCarte)
+        }
+    }
+    // cartes tout juste créées ou agrandies : la page prend sa hauteur un peu après
+    Connections { target: page.contentItem; enabled: win.visee !== null; function onContentHeightChanged() { Qt.callLater(win.allerALaCarte) } }
+    Timer { id: eteindre; interval: 2500; onTriggered: win.visee = null }
+    Toast { id: avisCarte }
+
     // Bouton de la charte, à fond libre : Entrée l'active comme Espace (applis KDE), le lecteur d'écran lit son texte.
     // L'anneau de focus (clavier seulement) se met dans son fond : FocusRing { control: leBouton }
     component Bouton: Button {
@@ -56,11 +83,13 @@ ApplicationWindow {
     component Card: Rectangle {
         default property alias content: inner.data
         property string title: ""
+        property string cle: ""         // nom de la carte pour « smoky-helper --ouvrir <carte> »
         Layout.fillWidth: true
         implicitHeight: inner.implicitHeight + 40 + (title ? 22 : 0)
         radius: Theme.radiusLg
         color: Theme.surface
-        border.color: Theme.stroke
+        border.width: win.visee === this ? 2 : 1
+        border.color: win.visee === this ? Theme.glacier : Theme.stroke
         Rectangle { // reflet en haut, à l'intérieur des coins arrondis (charte)
             anchors { left: parent.left; right: parent.right; top: parent.top; leftMargin: 18; rightMargin: 18; topMargin: 1 }
             height: 1; color: Theme.highlight
@@ -217,6 +246,7 @@ ApplicationWindow {
                 // Ce qui a changé depuis la dernière mise à jour lue
                 Card {
                     id: nouvCard
+                    cle: "nouveautes"
                     objectName: "carteNouveautes"
                     visible: helper.nouveautes.visible === true
                     // Trois points au plus tant qu'on ne demande pas la suite : la batterie et les modes restent en haut
@@ -329,6 +359,7 @@ ApplicationWindow {
                 }
 
                 Card {
+                    cle: "mode"
                     title: "Mode"
                     visible: win.online
                     Segmented {
@@ -356,6 +387,7 @@ ApplicationWindow {
                 }
 
                 Card {
+                    cle: "gpu"
                     title: "Carte graphique"
                     visible: win.online
                     Segmented {
@@ -422,6 +454,7 @@ ApplicationWindow {
                 }
 
                 Card {
+                    cle: "ecran"
                     title: "Écran"
                     visible: helper.display.rates.length > 1
                     Segmented {
@@ -440,6 +473,7 @@ ApplicationWindow {
                 // donne la LED (sur le Z13, elle reste là même clavier détaché) ; caché sinon, ou si smokyd est plus ancien
                 Card {
                     id: clavierCard
+                    cle: "clavier"
                     objectName: "carteClavier"
                     readonly property var kb: win.hp.kbd_backlight || null
                     readonly property int max: kb ? kb.max : 0
@@ -462,6 +496,7 @@ ApplicationWindow {
                 }
 
                 Card {
+                    cle: "charge"
                     title: "Limite de charge"
                     visible: win.online
                     Segmented {
@@ -488,6 +523,7 @@ ApplicationWindow {
                 spacing: 14
 
                 Card {
+                    cle: "ventilateurs"
                     title: "Ventilateurs"
                     visible: win.online
                     Segmented {
@@ -509,6 +545,7 @@ ApplicationWindow {
                 }
 
                 Card {
+                    cle: "police"
                     title: "Police du système"
                     Segmented {
                         titre: "Police du système"
@@ -529,6 +566,7 @@ ApplicationWindow {
                 }
 
                 Card {
+                    cle: "animations"
                     title: "Animations"
                     Segmented {
                         titre: "Animations"
@@ -551,6 +589,7 @@ ApplicationWindow {
                 // Parcours guidé : ce qu'il reste à essayer sur le PC, marqué OK / problème
                 Card {
                     id: essaisCard
+                    cle: "essais"
                     objectName: "carteEssais"
                     readonly property int faits: helper.essais.filter(e => e.etat !== "").length
                     visible: helper.essais.length > 0
@@ -611,6 +650,7 @@ ApplicationWindow {
 
                 Card {
                     id: sysCard
+                    cle: "systeme"
                     title: "Système"
                     readonly property var up: helper.update
                     readonly property string st: up.state || ""
@@ -701,6 +741,13 @@ ApplicationWindow {
                 Loader {
                     Layout.fillWidth: true
                     source: "CarteSauvegarde.qml"
+                    readonly property string cle: "sauvegarde"
+                    Rectangle {
+                        anchors.fill: parent; z: 1
+                        visible: win.visee === parent
+                        color: "transparent"; radius: Theme.radiusLg
+                        border.width: 2; border.color: Theme.glacier
+                    }
                     readonly property bool aLEcran: {
                         const f = page.contentItem
                         // contentY, tailles et y : seulement pour refaire ce calcul quand la page défile ou change

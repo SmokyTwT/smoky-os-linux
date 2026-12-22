@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import importlib
 import json
 import os
 import queue
@@ -65,6 +66,8 @@ def due_label(ts):
 class Backend(QObject):
     changed = Signal()
     messageChanged = Signal()
+    montrerEcheance = Signal(int, str)          # --ouvrir : (rang dans la colonne, « genre numéro »)
+    montrerCours = Signal()
     _finished = Signal(object, object)          # (fonction à appeler, résultat) depuis un fil de travail
 
     def __init__(self):
@@ -466,6 +469,28 @@ class Backend(QObject):
         m = Moodle(pending["site"], token)
         self._after_login(m)
 
+    def montrerElement(self, element):
+        """--ouvrir cours:<n°>, echeance:<n°> ou activite:<n°> : dans la copie hors ligne, sans rien demander à la Moodle.
+        Page de connexion : une adresse ou un mot de passe est peut-être en train d'être tapé, rien ne bouge."""
+        ouvrir = _smoky_ui("ouvrir")
+        genre, ident, _page = ouvrir.lire(element) or ("", "", 0)
+        if self._page != "main":
+            return
+        if genre == "cours":
+            cid = next((c["id"] for c in self.cache.data.get("courses", []) if ouvrir.etiquette(c["id"]) == ident), None)
+            if cid is None:
+                self.say("Ce cours n'est plus dans ta liste")
+                return
+            self.openCourse(cid)
+            self.montrerCours.emit()
+        elif genre in ("echeance", "activite"):
+            sorte = "devoir" if genre == "echeance" else genre
+            for i, e in enumerate(self._echeances()):
+                if e["genre"] == sorte and ouvrir.etiquette(e["id"]) == ident:
+                    self.montrerEcheance.emit(i, f"{sorte} {e['id']}")
+                    return
+            self.say("Cette échéance n'est plus dans la liste")
+
     @Slot()
     def logout(self):
         self.cancelDownload()
@@ -578,16 +603,15 @@ class Backend(QObject):
         self.changed.emit()
 
 
-def _smoky_ui():
-    """Module partagé smoky_ui.capture (mode capture des tests) : dossier smoky-ui voisin, comme le module QML."""
+def _smoky_ui(module="capture"):
+    """Module partagé smoky_ui.<module> (capture : tests ; ouvrir : --ouvrir) : dossier smoky-ui voisin, comme le QML."""
     ici = Path(__file__).resolve().parents[2]
     for d in (os.environ.get("SMOKY_UI_DIR"), ici / "smoky-ui", ici / "lib/smoky-ui", "/usr/lib/smoky-ui"):
         if d and Path(d, "smoky_ui/capture.py").is_file():
             if str(d) not in sys.path:
                 sys.path.insert(0, str(d))
             break
-    from smoky_ui import capture
-    return capture
+    return importlib.import_module("smoky_ui." + module)
 
 
 def main():
@@ -607,6 +631,9 @@ def main():
     app.setWindowIcon(QIcon.fromTheme("smoky-campus"))
     url_arg = next((a for a in sys.argv[1:] if a.startswith("smokycampus:")), None)
 
+    ouvrir = _smoky_ui("ouvrir")
+    element = ouvrir.demande(sys.argv)
+
     # Une seule fenêtre : le retour de connexion (nouveau lancement avec l'adresse) est transmis à la première.
     name = f"smoky-campus-{os.getuid()}"
     server = None
@@ -614,7 +641,7 @@ def main():
         sock = QLocalSocket()
         sock.connectToServer(name)
         if sock.waitForConnected(300):
-            sock.write((url_arg or "show").encode())
+            sock.write(url_arg.encode() if url_arg else ouvrir.message(element))
             sock.waitForBytesWritten(1000)
             sock.disconnectFromServer()
             return 0
@@ -637,16 +664,21 @@ def main():
     if not engine.rootObjects():
         return 1
     def incoming():
-        c = server.nextPendingConnection()
-        c.waitForReadyRead(1000)
-        msg = bytes(c.readAll()).decode(errors="replace")
+        msg = ouvrir.recevoir(server.nextPendingConnection(), 1000)
+        if msg is None:
+            return
+        demande, jeton = ouvrir.comprendre(msg)
         if msg.startswith("smokycampus:"):
             backend.handleUrl(msg)
-        engine.rootObjects()[0].requestActivate()
+        ouvrir.devant(engine.rootObjects()[0], jeton)
+        if demande:
+            backend.montrerElement(demande)
     if server is not None:
         server.newConnection.connect(incoming)
     if url_arg:
         QTimer.singleShot(200, lambda: backend.handleUrl(url_arg))
+    if element:
+        QTimer.singleShot(0, lambda: backend.montrerElement(element))
 
     shot = os.environ.get("SMOKY_CAMPUS_SCREENSHOT")
     if shot:

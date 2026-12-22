@@ -73,9 +73,9 @@ class Service(unittest.TestCase):
         r = b.appel("Match", "(s)", "electro")
         self.assertEqual(r["type"], "(a(sssida{sv}))")
         ident, texte, icone, importance, pertinence, plus = r["valeur"][0][0]
-        self.assertEqual((ident, texte, icone), ("cahier:Électromagnétisme", "Électromagnétisme", "smoky-notes"))
+        self.assertEqual((ident, texte, icone), ("cahier:=C3=89lectromagn=C3=A9tisme", "Électromagnétisme", "smoky-notes"))
         self.assertTrue(0 <= importance <= 100 and 0 < pertinence <= 1)
-        self.assertEqual(plus, {"subtext": "Cahier · 2 pages", "category": "SMOKY Notes", "actions": []})
+        self.assertEqual(plus, {"subtext": "Cahier", "category": "SMOKY Notes", "actions": []})
         self.assertIsNotNone(b.pid())
         self.assertEqual(b.appel("Actions")["type"], "(a(sss))")
         self.assertEqual(b.appel("Config"), {"type": "(a{sv})", "valeur": [{"MinLetterCount": 3}]})
@@ -90,10 +90,12 @@ class Service(unittest.TestCase):
 
     def test_ouvrir_la_bonne_appli(self):
         b = self.ouvrir()
-        for q, sorte, appli in (("electro", "cahier", "smoky-notes"), ("integrale", "formule", "smoky-notes"),
-                                ("mecanique", "cours", "smoky-planner"), ("exercices", "devoir", "smoky-planner"),
-                                ("ondes", "moodle", "smoky-campus"), ("compte rendu", "echeance", "smoky-campus"),
-                                ("batterie 80 %", "reglage", "smoky-helper")):
+        electro = "cahier:=C3=89lectromagn=C3=A9tisme"
+        for q, sorte, appli, element in (
+                ("electro", "cahier", "smoky-notes", electro), ("integrale", "formule", "smoky-notes", electro + ":2"),
+                ("mecanique", "cours", "smoky-planner", "seance:s4"), ("exercices", "devoir", "smoky-planner", "devoir:h1"),
+                ("ondes", "moodle", "smoky-campus", "cours:7"), ("compte rendu", "echeance", "smoky-campus", "echeance:1"),
+                ("test optique", "activite", "smoky-campus", "activite:5"), ("batterie 80 %", "reglage", "smoky-helper", "charge")):
             ident = next(m[0] for m in b.match(q) if m[0].startswith(sorte + ":"))
             n = len(self.lances())
             b.appel("SetActivationToken", "(s)", "jeton-" + sorte)
@@ -102,17 +104,20 @@ class Service(unittest.TestCase):
             unite, lancee = self.lances()[n:]
             self.assertTrue(unite.startswith("systemd-run [--user] ") and "--setenv=XDG_ACTIVATION_TOKEN]" in unite, unite)
             self.assertNotIn("jeton-", unite.rpartition(" jeton=")[0])       # pas sur la ligne de commande
-            self.assertEqual(lancee, f"{appli} jeton=jeton-{sorte}")         # aucun argument : jamais un réglage changé
+            self.assertEqual(lancee, f"{appli} [--ouvrir] [{element}] jeton=jeton-{sorte}")
         b.appel("Run", "(ss)", ident, "")                       # le jeton ne sert qu'une fois
-        self.assertTrue(attendre(lambda: self.lances()[-1] == "smoky-helper jeton="))
+        self.assertTrue(attendre(lambda: self.lances()[-1] == "smoky-helper [--ouvrir] [charge] jeton="))
 
     def test_run_refuse_tout_le_reste(self):
         b = self.ouvrir()
         for ident, action in (("", ""), ("rm -rf", ""), ("budget:x", ""), ("../../bin/sh:x", ""), ("cahier", "supprimer"), ("reglage:mode", "beast")):
             b.appel("Run", "(ss)", ident, action)
-        b.appel("Run", "(ss)", "cahier:$(touch x); --help", "")  # un identifiant n'est jamais un argument
-        self.assertTrue(attendre(lambda: len(self.lances()) == 2))
-        self.assertEqual(self.lances()[1], "smoky-notes jeton=")
+        # un identifiant qui n'a pas exactement la forme attendue n'est jamais un argument : l'appli s'ouvre sans élément
+        for n, ident in enumerate(("cahier:$(touch x); --help", "cahier:", "formule:a:0:1", "formule:a", "cahier:a\nb", "cahier:é",
+                                   "cahier:%h", "cahier:" + "a" * 801, "cahier:a:1:2", "cahier:a:1\n"), 1):
+            b.appel("Run", "(ss)", ident, "")
+            self.assertTrue(attendre(lambda: len(self.lances()) == 2 * n), ident)
+            self.assertEqual(self.lances()[-1], "smoky-notes jeton=", ident)
 
     def test_run_apres_teardown(self):
         """Les KRunner d'avant fin 2026 envoient Teardown avant Run."""
@@ -120,12 +125,12 @@ class Service(unittest.TestCase):
         ident = b.match("mecanique")[0][0]
         b.appel("Teardown")
         b.appel("Run", "(ss)", ident, "")
-        self.assertTrue(attendre(lambda: self.lances()[-1:] == ["smoky-planner jeton="]))
+        self.assertTrue(attendre(lambda: self.lances()[-1:] == ["smoky-planner [--ouvrir] [seance:s4] jeton="]))
 
     def test_systemd_run_en_echec(self):
         b = self.ouvrir(systemd=1)
         b.appel("Run", "(ss)", "reglage:mode", "")
-        self.assertTrue(attendre(lambda: self.lances()[-1:] == ["smoky-helper jeton="]))
+        self.assertTrue(attendre(lambda: self.lances()[-1:] == ["smoky-helper [--ouvrir] [mode] jeton="]))
 
     def test_arret_automatique_puis_relance(self):
         b = self.ouvrir(repos=1)
