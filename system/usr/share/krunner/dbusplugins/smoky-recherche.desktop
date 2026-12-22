@@ -1,0 +1,15 @@
+[Desktop Entry]
+Type=Service
+Name=SMOKY
+Comment=Cahiers, formules, cours, devoirs, échéances et réglages des applis SMOKY
+Icon=smoky-helper
+X-KDE-PluginInfo-Name=smoky-recherche
+X-KDE-PluginInfo-Version=1.0
+X-KDE-PluginInfo-EnabledByDefault=true
+X-Plasma-API=DBus
+X-Plasma-DBusRunner-Service=org.smoky.recherche
+X-Plasma-DBusRunner-Path=/runner
+X-Plasma-Request-Actions-Once=true
+X-Plasma-Runner-Min-Letter-Count=3
+X-Plasma-Runner-Syntaxes=:q:
+X-Plasma-Runner-Syntax-Descriptions=Cherche :q: dans les cahiers et les cours et les devoirs et les réglages SMOKY

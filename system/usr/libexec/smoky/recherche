@@ -1,0 +1,9 @@
+#!/usr/bin/python3 -IB
+# Recherche SMOKY : greffon de KRunner et du menu. Lancé par D-Bus (org.smoky.recherche), jamais au démarrage.
+import os
+import sys
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "../../lib/smoky-recherche"))
+from smoky_recherche.service import main  # noqa: E402
+
+sys.exit(main())
