@@ -178,9 +178,13 @@ ApplicationWindow {
                                 }
                                 Text { text: modelData.nom; color: Theme.ink; font.family: Theme.text; font.pixelSize: Theme.sizeBody; Layout.fillWidth: true }
                                 Text {
+                                    objectName: "detailCarte"
                                     color: Theme.dim; font.family: Theme.text; font.pixelSize: Theme.sizeSmall
+                                    font.features: { "tnum": 1 }
                                     text: !modelData.eveillee ? "endormie · 0 W"
-                                          : modelData.charge !== undefined && modelData.charge !== null ? modelData.charge + " %" + (modelData.degres ? " · " + modelData.degres + " °C" : "")
+                                          : modelData.charge !== undefined && modelData.charge !== null ? modelData.charge + " %"
+                                            + (modelData.degres ? " · " + modelData.degres + " °C" : "")
+                                            + (modelData.watts !== undefined && modelData.watts !== null ? " · " + chiffre(modelData.watts, 1) + " W" : "")
                                           : modelData.mhz ? modelData.mhz + " MHz" : "active"
                                 }
                             }
@@ -189,6 +193,15 @@ ApplicationWindow {
                             Layout.fillWidth: true; wrapMode: Text.WordWrap
                             visible: (d.cartes || []).some(c => c.nom.indexOf("RTX") >= 0 && !c.eveillee)
                             text: "La RTX dort tant qu'aucun jeu ne la demande : le Moniteur ne la réveille jamais."
+                            color: Theme.faint; font.family: Theme.text; font.pixelSize: Theme.sizeSmall
+                        }
+                        // v1.13 : la RTX s'endort ≈ 15 s après la dernière question ; au repos, on ne la relit que
+                        // toutes les 30 s (avant : chaque seconde, ce qui la gardait éveillée tant que la fenêtre était ouverte)
+                        Text {
+                            objectName: "noteRtxRepos"
+                            Layout.fillWidth: true; wrapMode: Text.WordWrap
+                            visible: (d.cartes || []).some(c => c.nom.indexOf("RTX") >= 0 && c.eveillee && c.repos)
+                            text: "La RTX est éveillée mais au repos : relue toutes les 30 s seulement, pour qu'elle puisse se rendormir."
                             color: Theme.faint; font.family: Theme.text; font.pixelSize: Theme.sizeSmall
                         }
                     }
@@ -206,7 +219,7 @@ ApplicationWindow {
                             RowLayout {
                                 Layout.fillWidth: true
                                 Text { text: modelData.nom; color: Theme.ink; font.family: Theme.text; font.pixelSize: Theme.sizeBody; Layout.fillWidth: true }
-                                Text { text: modelData.degres + " °C"; color: couleurChaleur(modelData.degres); font.family: Theme.display; font.pixelSize: Theme.sizeBody }
+                                Text { text: modelData.degres + " °C"; color: couleurChaleur(modelData.degres); font.family: Theme.display; font.pixelSize: Theme.sizeBody; font.features: ({ "tnum": 1 }) }
                             }
                         }
                         Repeater {
@@ -214,14 +227,14 @@ ApplicationWindow {
                             RowLayout {
                                 Layout.fillWidth: true
                                 Text { text: modelData.nom; color: Theme.ink; font.family: Theme.text; font.pixelSize: Theme.sizeBody; Layout.fillWidth: true }
-                                Text { text: modelData.trmin > 0 ? modelData.trmin + " tr/min" : "à l'arrêt"; color: Theme.dim; font.family: Theme.display; font.pixelSize: Theme.sizeBody }
+                                Text { text: modelData.trmin > 0 ? modelData.trmin + " tr/min" : "à l'arrêt"; color: Theme.dim; font.family: Theme.display; font.pixelSize: Theme.sizeBody; font.features: ({ "tnum": 1 }) }
                             }
                         }
                         Rectangle { Layout.fillWidth: true; height: 1; color: Theme.stroke }
                         RowLayout {
                             Layout.fillWidth: true
                             Text { text: "Disque"; color: Theme.ink; font.family: Theme.text; font.pixelSize: Theme.sizeBody; Layout.fillWidth: true }
-                            Text { text: d.disque ? go(d.disque.utilise) + " / " + go(d.disque.total) : ""; color: Theme.dim; font.family: Theme.display; font.pixelSize: Theme.sizeBody }
+                            Text { text: d.disque ? go(d.disque.utilise) + " / " + go(d.disque.total) : ""; color: Theme.dim; font.family: Theme.display; font.pixelSize: Theme.sizeBody; font.features: ({ "tnum": 1 }) }
                         }
                         Rectangle {
                             Layout.fillWidth: true; height: 6; radius: 3; color: Theme.track
@@ -231,7 +244,7 @@ ApplicationWindow {
                             Layout.fillWidth: true
                             visible: !!(d.batterie && d.batterie.sante)
                             Text { text: "Santé de la batterie"; color: Theme.ink; font.family: Theme.text; font.pixelSize: Theme.sizeBody; Layout.fillWidth: true }
-                            Text { text: d.batterie && d.batterie.sante ? d.batterie.sante + " %" : ""; color: Theme.dim; font.family: Theme.display; font.pixelSize: Theme.sizeBody }
+                            Text { text: d.batterie && d.batterie.sante ? d.batterie.sante + " %" : ""; color: Theme.dim; font.family: Theme.display; font.pixelSize: Theme.sizeBody; font.features: ({ "tnum": 1 }) }
                         }
                         Item { Layout.fillHeight: true }
                     }
@@ -275,14 +288,14 @@ ApplicationWindow {
                             RowLayout {
                                 anchors.fill: parent; anchors.leftMargin: 10
                                 Text { objectName: "libelleLibre"; text: modelData.nom; color: Theme.ink; font.family: Theme.text; font.pixelSize: Theme.sizeBody; elide: Text.ElideRight; Layout.fillWidth: true }
-                                Text { text: chiffre(modelData.cpu, 1) + " %"; color: modelData.cpu >= 50 ? Theme.amber : Theme.dim; font.family: Theme.display; font.pixelSize: Theme.sizeBody; Layout.preferredWidth: 110; horizontalAlignment: Text.AlignRight }
-                                Text { text: modelData.memoire >= 1073741824 ? go(modelData.memoire) : Math.round(modelData.memoire / 1048576) + " Mo"; color: Theme.dim; font.family: Theme.display; font.pixelSize: Theme.sizeBody; Layout.preferredWidth: 90; horizontalAlignment: Text.AlignRight }
+                                Text { text: chiffre(modelData.cpu, 1) + " %"; color: modelData.cpu >= 50 ? Theme.amber : Theme.dim; font.family: Theme.display; font.pixelSize: Theme.sizeBody; font.features: ({ "tnum": 1 }); Layout.preferredWidth: 110; horizontalAlignment: Text.AlignRight }
+                                Text { text: modelData.memoire >= 1073741824 ? go(modelData.memoire) : Math.round(modelData.memoire / 1048576) + " Mo"; color: Theme.dim; font.family: Theme.display; font.pixelSize: Theme.sizeBody; font.features: ({ "tnum": 1 }); Layout.preferredWidth: 90; horizontalAlignment: Text.AlignRight }
                             }
                         }
                     }
                     Text {
                         Layout.fillWidth: true
-                        text: "Mesuré chaque seconde · moyenne des watts sur 10 s"; wrapMode: Text.WordWrap
+                        text: "Mesuré chaque seconde, en pause quand la fenêtre est cachée · watts moyennés sur 10 s"; wrapMode: Text.WordWrap
                         color: Theme.faint; font.family: Theme.text; font.pixelSize: Theme.sizeSmall
                     }
                 }

@@ -1,10 +1,16 @@
 """SMOKY Moniteur : relevés du système, en lecture seule.
 
-Tout vient de /proc et /sys : aucun programme externe, aucun droit administrateur.
-La carte NVIDIA n'est jamais réveillée : on lit son état d'alimentation (runtime_status)
-et on n'interroge nvidia-smi que si elle est déjà active.
+Tout vient de /proc et /sys : aucun droit administrateur. Seule exception : nvidia-smi, pour une carte NVIDIA
+déjà éveillée. La carte n'est jamais réveillée : on lit son état d'alimentation (runtime_status, ce qui ne réveille
+rien) et on n'interroge nvidia-smi que si elle vaut « active ».
 
-SMOKY_RACINE remplace « / » (tests : faux /proc et /sys).
+Mesuré sur le Z13 (v1.10) : la RTX s'endort ≈ 15 s après la dernière question de nvidia-smi. L'interroger à chaque
+relevé (1 s) la gardait éveillée tant que le Moniteur était ouvert (D0 au repos : 4,4 W, mesuré en v1.03). Comme la
+barre depuis la v1.10 : 30 s entre deux questions quand la dernière la montre au repos (utilisation < 1 %), 2,5 s en
+jeu ; entre deux questions, on garde les dernières valeurs.
+
+SMOKY_RACINE remplace « / » (tests : faux /proc et /sys) ; SMOKY_NVIDIA_SMI remplace nvidia-smi (tests : faux
+programme qui note ses appels). Avec une fausse racine et sans SMOKY_NVIDIA_SMI, nvidia-smi n'est jamais lancé.
 """
 from __future__ import annotations
 
@@ -17,6 +23,9 @@ from collections import deque
 from pathlib import Path
 
 RACINE = Path(os.environ.get("SMOKY_RACINE", "/"))
+NVIDIA_SMI = os.environ.get("SMOKY_NVIDIA_SMI") or (shutil.which("nvidia-smi") if RACINE == Path("/") else None)
+RTX_REPOS_S = 30.0     # carte au repos : assez long pour qu'elle se rendorme (≈ 15 s après la dernière question)
+RTX_JEU_S = 2.5        # carte qui travaille : elle reste éveillée de toute façon
 
 
 def _p(chemin: str) -> Path:
@@ -146,7 +155,23 @@ def capteurs() -> dict:
 
 
 # ------------------------------------------------------------------ graphique
-def cartes_graphiques() -> list[dict]:
+def _interroger_nvidia(pci: str) -> dict:
+    """Utilisation, température et watts d'UNE carte NVIDIA éveillée ({} si nvidia-smi échoue)."""
+    try:
+        r = subprocess.run([NVIDIA_SMI, "-i", "0000" + pci,          # cette carte seule : pas l'autre
+                            "--query-gpu=utilization.gpu,temperature.gpu,power.draw",
+                            "--format=csv,noheader,nounits"], capture_output=True, text=True, timeout=3)
+        u, t, w = (x.strip() for x in r.stdout.strip().splitlines()[0].split(","))
+        return {"charge": int(float(u)), "degres": int(float(t)), "watts": float(w)}
+    except (OSError, ValueError, IndexError, subprocess.SubprocessError):
+        return {}
+
+
+def cartes_graphiques(rtx: dict | None = None, maintenant: float | None = None) -> list[dict]:
+    """Cartes graphiques. rtx : mémoire {adresse PCI : (prochaine question, valeurs)} gardée d'un relevé à
+    l'autre par Moniteur, pour espacer les questions à nvidia-smi (voir l'en-tête)."""
+    rtx = {} if rtx is None else rtx
+    maintenant = time.monotonic() if maintenant is None else maintenant
     out = []
     for d in sorted(_p("/sys/bus/pci/devices").glob("*")):
         classe = _lire(d / "class", "")
@@ -157,15 +182,16 @@ def cartes_graphiques() -> list[dict]:
             etat = _lire(d / "power/runtime_status", "inconnu")
             carte = {"nom": "RTX (NVIDIA)", "eveillee": etat == "active", "etat": etat,
                      "pilote": Path(os.readlink(d / "driver")).name if (d / "driver").is_symlink() else None}
-            if carte["eveillee"] and shutil.which("nvidia-smi") and RACINE == Path("/"):
-                try:   # déjà réveillée : la question ne coûte rien
-                    r = subprocess.run(["nvidia-smi", "-i", "0000" + d.name,   # cette carte seule : pas l'autre
-                                        "--query-gpu=utilization.gpu,temperature.gpu,power.draw",
-                                        "--format=csv,noheader,nounits"], capture_output=True, text=True, timeout=3)
-                    u, t, w = (x.strip() for x in r.stdout.split(","))
-                    carte.update(charge=int(float(u)), degres=int(float(t)), watts=float(w))
-                except (OSError, ValueError, subprocess.SubprocessError):
-                    pass
+            if not carte["eveillee"]:
+                rtx.pop(d.name, None)            # endormie : aucune question, et rien de périmé au réveil
+            elif NVIDIA_SMI:
+                prochaine, valeurs = rtx.get(d.name, (maintenant, {}))
+                if maintenant >= prochaine:      # déjà réveillée : la question ne la réveille pas
+                    valeurs = _interroger_nvidia(d.name)
+                    au_repos = valeurs.get("charge", 0) < 1
+                    rtx[d.name] = (maintenant + (RTX_REPOS_S if au_repos else RTX_JEU_S), valeurs)
+                carte.update(valeurs)
+                carte["repos"] = valeurs.get("charge", 0) < 1
             out.append(carte)
         elif vendeur == "0x8086":
             carte = {"nom": "Intel Iris Xe", "eveillee": True, "etat": "active"}
@@ -229,17 +255,28 @@ class Moniteur:
 
     HISTO = 120
 
-    def __init__(self):
+    def __init__(self, horloge=time.monotonic):
+        self.horloge = horloge
         self.histo = {k: deque(maxlen=self.HISTO) for k in ("cpu", "memoire", "watts", "chaleur")}
-        self._cpu_avant = _cpu_temps()
-        self._proc_avant = _processus()
-        self._t_avant = time.monotonic()
         self._watts = deque(maxlen=10)                             # moyenne glissante : power_now saute beaucoup
+        self._rtx = {}                                             # questions à nvidia-smi espacées (en-tête)
         self.hz = os.sysconf("SC_CLK_TCK") if hasattr(os, "sysconf") else 100
+        self.repartir()
         self.ncpu = max(1, len(self._cpu_avant) - 1)
 
+    def repartir(self):
+        """Nouveau départ après une pause (fenêtre cachée) : les écarts et les courbes ne mélangent pas avant et
+        après la pause (sinon le premier relevé serait une moyenne sur toute la pause, et la courbe « 2 min »
+        relierait des points vieux de plusieurs minutes)."""
+        for h in self.histo.values():
+            h.clear()
+        self._watts.clear()
+        self._cpu_avant = _cpu_temps()
+        self._proc_avant = _processus()
+        self._t_avant = self.horloge()
+
     def releve(self) -> dict:
-        maintenant = time.monotonic()
+        maintenant = self.horloge()
         dt = max(1e-3, maintenant - self._t_avant)
         cpu = _cpu_temps()
         coeurs = []
@@ -282,7 +319,7 @@ class Moniteur:
         return {
             "cpu": {"total": total_cpu, "coeurs": coeurs[1:], "mhz": _cpu_freq_mhz()},
             "memoire": mem, "batterie": bat, "secteur": sur_secteur,
-            "capteurs": cap, "chaleur": chaud, "cartes": cartes_graphiques(),
+            "capteurs": cap, "chaleur": chaud, "cartes": cartes_graphiques(self._rtx, maintenant),
             "disque": disque(), "mode": mode(), "processus": top[:8],
             "histo": {k: list(v) for k, v in self.histo.items()},
         }
@@ -314,7 +351,10 @@ def texte(r: dict) -> str:
     for f in r["capteurs"]["ventilateurs"]:
         lignes.append(f"{f['nom']} : {f['trmin']} tr/min")
     for c in r["cartes"]:
-        lignes.append(f"{c['nom']} : {'réveillée' if c['eveillee'] else 'endormie'}")
+        l = f"{c['nom']} : {'réveillée' if c['eveillee'] else 'endormie'}"
+        if c.get("charge") is not None:
+            l += f" · {c['charge']} %" + (f" · {c['degres']} °C" if c.get("degres") is not None else "")
+        lignes.append(l)
     lignes.append(f"Disque : {octets(r['disque']['utilise'])} / {octets(r['disque']['total'])}")
     lignes.append("Programmes les plus actifs : " + ", ".join(f"{p['nom']} {p['cpu']:.0f} %" for p in r["processus"][:5]))
     return "\n".join(lignes)

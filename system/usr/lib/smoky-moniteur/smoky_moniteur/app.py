@@ -16,15 +16,23 @@ from smoky_moniteur import core  # noqa: E402
 
 
 def build_backend():
-    from PySide6.QtCore import Property, QObject, QTimer, Signal
+    from PySide6.QtCore import Property, QEvent, QObject, QTimer, Signal
+    from PySide6.QtGui import QWindow
 
     class Moniteur(QObject):
+        """Relevés pour la fenêtre. Aucun relevé tant que la fenêtre n'est pas vue (cachée, réduite, ou non exposée :
+        sous Wayland, autre bureau virtuel ou fenêtre suspendue par KWin) : le Moniteur ne coûte alors rien,
+        conformément à « jamais de perte d'autonomie pour un simple effet visuel »."""
         changed = Signal()
+        actifChanged = Signal()
 
-        def __init__(self, periode_ms=1000):
+        def __init__(self, periode_ms=1000, coeur=None):
             super().__init__()
-            self._m = core.Moniteur()
+            self._m = coeur if coeur is not None else core.Moniteur()
             self._d = self._m.releve()
+            self._actif = True
+            self._fenetre = None
+            self._pause = 0.0
             self._timer = QTimer(self)
             self._timer.timeout.connect(self.actualiser)
             self._timer.start(periode_ms)
@@ -33,10 +41,43 @@ def build_backend():
             self._d = self._m.releve()
             self.changed.emit()
 
+        def suivre(self, fenetre):
+            """Relever seulement quand `fenetre` est vue : visibilité (cachée, réduite) et exposition (Expose)."""
+            self._fenetre = fenetre
+            fenetre.visibilityChanged.connect(self._revoir)
+            fenetre.installEventFilter(self)
+            self._revoir()
+
+        def eventFilter(self, objet, evenement):
+            if evenement.type() == QEvent.Type.Expose:   # filtre posé sur la fenêtre suivie seule
+                self._revoir()             # Qt a déjà mis à jour isExposed() avant de livrer l'événement
+            return False
+
+        def _revoir(self, *_):
+            f = self._fenetre
+            vue = f.isExposed() and f.visibility() not in (QWindow.Visibility.Hidden, QWindow.Visibility.Minimized)
+            if vue == self._actif:
+                return
+            self._actif = vue
+            if vue:
+                # vraie pause (plus d'une période) : écarts et courbes repartent de maintenant, pas d'avant la pause ;
+                # pas pour la fenêtre qui s'affiche au lancement (exposée quelques millisecondes après suivre())
+                if time.monotonic() - self._pause > self._timer.interval() / 1000:
+                    self._m.repartir()
+                self._timer.start()        # premier relevé une période plus tard (écarts sur une vraie seconde)
+            else:
+                self._pause = time.monotonic()
+                self._timer.stop()
+            self.actifChanged.emit()
+
         def _get(self):
             return self._d
 
+        def _get_actif(self):
+            return self._actif
+
         donnees = Property("QVariantMap", _get, notify=changed)
+        actif = Property(bool, _get_actif, notify=actifChanged)
 
     return Moniteur
 
@@ -57,6 +98,7 @@ def gui() -> int:
     from PySide6.QtCore import QTimer, QUrl
     from PySide6.QtGui import QFont, QFontDatabase, QGuiApplication, QIcon
     from PySide6.QtQml import QQmlApplicationEngine
+    from PySide6.QtQuick import QQuickWindow  # noqa: F401  (fenêtre racine enveloppée en QQuickWindow dès le départ)
 
     app = QGuiApplication(sys.argv)
     for f in sorted(Path(os.environ.get("SMOKY_FONTS_DIR", "/usr/share/fonts/smoky")).glob("*.ttf")):
@@ -82,6 +124,7 @@ def gui() -> int:
     engine.load(QUrl.fromLocalFile(str(HERE / "main.qml")))
     if not engine.rootObjects():
         return 1
+    mon.suivre(engine.rootObjects()[0])    # pas de relevé quand la fenêtre est cachée ou réduite
     shot = os.environ.get("SMOKY_MONITEUR_SCREENSHOT")
     if shot:
         capture_ui = _smoky_ui()
