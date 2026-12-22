@@ -84,7 +84,7 @@ if sys.argv[3] == "clavier":
     b = tous("choixClavier")[0]
     p = b.mapToScene(QPointF(b.width() / 8, b.height() / 4))
     f = b.parentItem()
-    while f.metaObject().indexOfProperty("flickableDirection") < 0:
+    while not f.inherits("QQuickFlickable"):
         f = f.parentItem()
     f.setProperty("contentY", max(0.0, p.y() - 400)); QTest.qWait(50)
     QTest.mouseClick(w, Qt.LeftButton, Qt.NoModifier, b.mapToScene(QPointF(b.width() / 8, b.height() / 4)).toPoint())
@@ -104,7 +104,7 @@ if sys.argv[3] == "clavier":
         if y < 52 or y + it.height() > w.height():
             s["hors_ecran"].append([n, y])
     s["visibles"] = sum(1 for i in capture._tous(w.contentItem()) if i.isVisible() and i.isEnabled() and i.activeFocusOnTab()
-                        and "ScrollBar" not in i.metaObject().className())
+                        and not i.inherits("QQuickScrollBar"))
     # Entrée et Espace, bouton déjà choisi lu « coché »
     appels.clear()
     s["ventilos"] = [jusqu_a("Ventilateurs : Auto"), nom(), coche()]

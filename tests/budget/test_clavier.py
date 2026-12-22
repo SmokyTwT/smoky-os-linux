@@ -178,7 +178,7 @@ CLAVIER = COMMUN + textwrap.dedent('''
         for i in capture._tous(w.contentItem()):
             if i.isVisible() and i.activeFocusOnTab() and i.objectName() not in ("listeOperations", "listeFixes"):
                 if len(nom(i).strip()) < 2:
-                    s["sans_nom"].append([page, nom(i), i.metaObject().className()])
+                    s["sans_nom"].append([page, nom(i), capture._type(i)])
     s["defauts"] = defauts
     print("RESULTAT " + json.dumps(s, ensure_ascii=False), flush=True)
     os._exit(0)                                    # pas de démontage : l'ordre de destruction n'est pas l'objet du test
@@ -197,9 +197,9 @@ RESTE = COMMUN + textwrap.dedent('''
             for largeur in (760, 960, 1180):
                 w.setProperty("width", largeur); QTest.qWait(80)
                 reste = next(i for i in capture._tous(w.contentItem()) if i.objectName() == "reste")
-                texte = next(i for i in capture._tous(reste) if i.metaObject().indexOfProperty("contentWidth") >= 0)
+                texte = next(i for i in capture._tous(reste) if i.inherits("QQuickText"))
                 carte = reste
-                while not carte.metaObject().className().startswith("Glass"):
+                while not carte.inherits("QQuickRectangle"):
                     carte = carte.parentItem()
                 bord = carte.mapToScene(QPointF(carte.width() - 18, 0)).x()
                 fins = [i.mapToScene(QPointF(i.width(), 0)).x() for i in capture._tous(carte) if i.objectName() == "tuileBilan"]

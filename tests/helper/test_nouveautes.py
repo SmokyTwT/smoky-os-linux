@@ -125,7 +125,7 @@ def noter(etape):
     e = {"etape": etape, "carte": carte is not None}
     if carte is not None:
         textes = [i.property("text") for i in capture._tous(carte)
-                  if i.isVisible() and i.metaObject().indexOfProperty("truncated") >= 0]
+                  if i.isVisible() and i.inherits("QQuickText")]
         e["points"] = [t[3:] for t in textes if t.startswith("•  ")]
         e["versions"] = [t for t in textes if t.startswith("Version ")]
         e["hauteur"] = carte.height()
@@ -150,7 +150,7 @@ if cherche("boutonToutVoir") is not None:
     # « Réduire » est en bas des points : on y va comme avec le doigt (défilement) avant de le toucher
     b = cherche("boutonToutVoir")
     p = b.parentItem()
-    while p is not None and p.metaObject().indexOfProperty("flickableDirection") < 0:
+    while p is not None and not p.inherits("QQuickFlickable"):
         p = p.parentItem()
     bas = b.mapToScene(QPointF(0, b.height())).y()
     p.setProperty("contentY", p.property("contentY") + max(0, bas - fen.height() + 20)); QTest.qWait(100)

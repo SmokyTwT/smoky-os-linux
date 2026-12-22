@@ -277,7 +277,7 @@ class Fenetre(Base):
         def ouverts():
             """Textes affichés : « Nouveau cours » s'ouvrait derrière la liste (le clic traversait jusqu'à la grille)."""
             return {it.property("text") for it in capture._tous(fen.contentItem())
-                    if it.metaObject().indexOfProperty("truncated") >= 0 and it.isVisible() and capture._opaque(it)}
+                    if it.inherits("QQuickText") and it.isVisible() and capture._opaque(it)}
 
         toucher("boutonRappel", "Rappel 15 min")
         toucher("delaiRappel", "30 min")
@@ -304,7 +304,7 @@ class Fenetre(Base):
         self.assertIn("CM Maths", ouverts())
         self.assertFalse(ouverts() & {"Nouveau cours", "NOTES"})
         toucher("autreCours")
-        texte = next(c for c in capture._tous(notes) if c.metaObject().indexOfProperty("truncated") >= 0)
+        texte = next(c for c in capture._tous(notes) if c.inherits("QQuickText"))
         self.assertIn("<b>Apporter la blouse</b>", texte.property("text"))
         self.assertGreater(texte.property("lineCount"), 17)                # balise affichée telle quelle, lien replié
         self.assertLessEqual(texte.property("contentWidth"), texte.width())

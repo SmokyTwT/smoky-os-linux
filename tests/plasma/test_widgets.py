@@ -346,6 +346,26 @@ class Widgets(unittest.TestCase):
         QTest.qWait(50)
         self.assertIn("smoky-planner afaire hw1", v._log.calls)
 
+    def test_detecteur_partage(self):
+        """Même détecteur que les applis (smoky_ui.capture) sur les widgets du bureau, à leurs tailles réelles : rien
+        de coupé, rien hors de sa carte, cibles ≥ 44 px. Dans la barre (38 px de haut), seuls les textes comptent."""
+        import io
+        dossier = next(d for d in (HERE.parents[1] / "system/usr/lib/smoky-ui", Path("/usr/lib/smoky-ui"))
+                       if (d / "smoky_ui/capture.py").is_file())
+        if str(dossier) not in sys.path:
+            sys.path.insert(0, str(dossier))
+        from smoky_ui import capture
+        for pid, form, w, h in (("energie", "desktop", 300, 430), ("energie", "desktop", 300, 440),
+                                ("centre", "desktop", 340, 700), ("aujourdhui", "desktop", 300, 250),
+                                ("aujourdhui", "desktop", 300, 560), ("mode", "panel", 520, 38)):
+            with self.subTest(widget=pid, largeur=w, hauteur=h):
+                v, _ = load("org.smoky." + pid, form, w, h)
+                lignes = capture.defauts_qml(v, io.StringIO())
+                if form == "panel":
+                    lignes = [l for l in lignes if not l.startswith("cible")]
+                self.assertEqual(lignes, [])
+                v.hide()
+
     def test_metadonnees(self):
         for pid in ("org.smoky.mode", "org.smoky.energie", "org.smoky.aujourdhui", "org.smoky.centre"):
             meta = json.loads((PLASMOIDS / pid / "metadata.json").read_text())
@@ -356,7 +376,7 @@ class Widgets(unittest.TestCase):
 def zones_tactiles(item, out=None):
     """Zones tactiles visibles et actives (MouseArea) sous un élément."""
     out = [] if out is None else out
-    if item.metaObject().className().startswith("QQuickMouseArea") and item.isVisible() and item.isEnabled():
+    if item.inherits("QQuickMouseArea") and item.isVisible() and item.isEnabled():
         out.append(item)
     for c in item.childItems():
         zones_tactiles(c, out)
@@ -366,7 +386,7 @@ def zones_tactiles(item, out=None):
 def textes(item, out=None):
     """Textes visibles (QQuickText) sous un élément."""
     out = [] if out is None else out
-    if item.metaObject().className().startswith("QQuickText") and item.property("text") is not None \
+    if item.inherits("QQuickText") and item.property("text") is not None \
             and item.isVisible() and item.property("text") != "":
         out.append(item)
     for c in item.childItems():
