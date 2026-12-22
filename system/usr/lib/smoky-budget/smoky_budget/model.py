@@ -1,4 +1,5 @@
-"""SMOKY BUDGET — données : opérations, dépenses fixes (récurrentes), budgets par catégorie. Sans interface.
+"""SMOKY BUDGET — données : opérations, dépenses fixes (récurrentes), budgets par catégorie, objectifs d'épargne.
+Sans interface.
 
 Fichier : ~/.local/share/smoky-budget/budget.json (écrit en entier puis remplacé, avec copie de secours).
 Montants en centimes (entiers) : jamais d'erreur d'arrondi. Toujours positifs ; le sens est dans « kind ».
@@ -107,10 +108,55 @@ class Recurring:
 
 
 @dataclass
+class Goal:
+    """Objectif d'épargne : ce qui est mis de côté est la somme des versements (jamais stocké à part,
+    donc jamais incohérent). Un retrait est un versement négatif."""
+    id: str
+    name: str
+    target: int               # centimes visés, > 0
+    deadline: str = ""        # dernier mois pour l'atteindre « 2027-06 » (vide = sans date limite)
+    created: str = ""         # « 2026-12-08 »
+    deposits: list = field(default_factory=list)   # [{"id", "date", "amount"}], montant signé en centimes
+
+    @property
+    def saved(self) -> int:
+        return max(0, sum(d["amount"] for d in self.deposits))
+
+
+def parse_month(text: str) -> str | None:
+    """« 2027-06 », « 2027-6 », « 06/2027 », « 6/2027 » → « 2027-06 ». None si illisible."""
+    t = str(text).strip()
+    mt = re.fullmatch(r"(\d{4})-(\d{1,2})", t) or re.fullmatch(r"(\d{1,2})/(\d{4})", t)
+    if not mt:
+        return None
+    a, b = mt.groups()
+    y, mth = (int(a), int(b)) if len(a) == 4 else (int(b), int(a))
+    if not 1 <= mth <= 12 or y < 2000:
+        return None
+    return f"{y:04d}-{mth:02d}"
+
+
+def months_between(start: str, end: str) -> int:
+    """Nombre de mois de « start » à « end », les deux compris (0 si « end » est avant « start »)."""
+    y1, m1 = map(int, start.split("-"))
+    y2, m2 = map(int, end.split("-"))
+    return max(0, (y2 * 12 + m2) - (y1 * 12 + m1) + 1)
+
+
+def _goal_from(raw: dict) -> Goal:
+    """Objectif relu du fichier : clés inconnues ignorées, montants remis en entiers."""
+    deposits = [{"id": str(d.get("id") or uuid.uuid4().hex[:12]), "date": str(d.get("date", "")),
+                 "amount": int(d["amount"])} for d in raw.get("deposits", [])]
+    return Goal(str(raw["id"]), str(raw["name"]), int(raw["target"]), str(raw.get("deadline") or ""),
+                str(raw.get("created") or ""), deposits)
+
+
+@dataclass
 class Budget:
     operations: list = field(default_factory=list)
     recurring: list = field(default_factory=list)
     budgets: dict = field(default_factory=dict)       # catégorie → centimes par mois
+    goals: list = field(default_factory=list)         # objectifs d'épargne (clé « goals », absente des anciens fichiers)
     path: Path = field(default_factory=data_path, repr=False)
 
     # ---------------------------------------------------------------- fichier
@@ -129,12 +175,18 @@ class Budget:
         b.operations = [Operation(**o) for o in raw.get("operations", [])]
         b.recurring = [Recurring(**r) for r in raw.get("recurring", [])]
         b.budgets = {k: int(v) for k, v in raw.get("budgets", {}).items()}
+        for g in raw.get("goals", []):
+            try:
+                b.goals.append(_goal_from(g))
+            except (KeyError, TypeError, ValueError, AttributeError):
+                continue                                  # objectif abîmé : on garde le reste du fichier
         return b
 
     def save(self):
         self.path.parent.mkdir(parents=True, exist_ok=True)
         data = {"format": FORMAT, "operations": [asdict(o) for o in self.operations],
-                "recurring": [asdict(r) for r in self.recurring], "budgets": self.budgets}
+                "recurring": [asdict(r) for r in self.recurring], "budgets": self.budgets,
+                "goals": [asdict(g) for g in self.goals]}
         tmp = self.path.with_suffix(".json.tmp")
         tmp.write_text(json.dumps(data, ensure_ascii=False, indent=1))
         if self.path.exists():
@@ -230,6 +282,77 @@ class Budget:
         return {"income": income, "expense": expense, "balance": income - expense, "upcoming": upcoming,
                 "budget": total_budget, "remaining": remaining, "days_left": days_left,
                 "per_day": (remaining // days_left) if days_left and remaining > 0 else 0, "categories": cats}
+
+    # ---------------------------------------------------------------- objectifs d'épargne
+    def add_goal(self, name: str, target: int, deadline: str = "", initial: int = 0) -> Goal:
+        """Nouvel objectif ; « initial » = ce qui est déjà mis de côté (premier versement)."""
+        name = name.strip()
+        if not name or target <= 0 or initial < 0:
+            raise ValueError("objectif invalide")
+        if deadline:
+            key = parse_month(deadline)
+            if key is None:
+                raise ValueError("date limite illisible")
+            deadline = key
+        g = Goal(uuid.uuid4().hex[:12], name, target, deadline, today().isoformat())
+        if initial:
+            self._move(g, initial, "")
+        self.goals.append(g)
+        return g
+
+    def find_goal(self, goal_id: str) -> Goal | None:
+        return next((g for g in self.goals if g.id == goal_id), None)
+
+    def remove_goal(self, goal_id: str) -> bool:
+        n = len(self.goals)
+        self.goals = [g for g in self.goals if g.id != goal_id]
+        return len(self.goals) != n
+
+    def _move(self, g: Goal, amount: int, day: str):
+        g.deposits.append({"id": uuid.uuid4().hex[:12], "date": day or today().isoformat(), "amount": amount})
+
+    def deposit(self, goal_id: str, amount: int, day: str = "") -> Goal:
+        """Met de l'argent de côté pour un objectif."""
+        g = self.find_goal(goal_id)
+        if g is None or amount <= 0:
+            raise ValueError("versement invalide")
+        self._move(g, amount, day)
+        return g
+
+    def withdraw(self, goal_id: str, amount: int, day: str = "") -> Goal:
+        """Reprend de l'argent d'un objectif : jamais plus que ce qui y est (le total ne devient pas négatif)."""
+        g = self.find_goal(goal_id)
+        if g is None or amount <= 0:
+            raise ValueError("retrait invalide")
+        if amount > g.saved:
+            raise ValueError("retrait supérieur à ce qui est mis de côté")
+        self._move(g, -amount, day)
+        return g
+
+    def goal_status(self, g: Goal) -> dict:
+        """Progression, reste, mensualité conseillée (arrondie au centime supérieur), atteint, dépassé."""
+        saved = g.saved
+        remaining = max(0, g.target - saved)
+        reached = remaining == 0
+        now = month_key(today())
+        months_left = months_between(now, g.deadline) if g.deadline else 0
+        overdue = bool(g.deadline) and not reached and g.deadline < now
+        per_month = -(-remaining // months_left) if months_left and remaining else 0
+        return {"saved": saved, "target": g.target, "remaining": remaining,
+                "ratio": min(1.0, saved / g.target), "percent": min(100, saved * 100 // g.target),
+                "reached": reached, "overdue": overdue, "months_left": months_left, "per_month": per_month}
+
+    def sorted_goals(self) -> list:
+        """En cours d'abord (date limite la plus proche en tête, puis sans date), atteints à la fin."""
+        def cle(g):
+            return (g.saved >= g.target, g.deadline or "9999-99", g.created, g.id)
+        return sorted(self.goals, key=cle)
+
+    def goals_summary(self) -> dict:
+        st = [self.goal_status(g) for g in self.goals]
+        return {"saved": sum(s["saved"] for s in st), "count": len(st),
+                "reached": sum(1 for s in st if s["reached"]),
+                "per_month": sum(s["per_month"] for s in st if not s["overdue"])}
 
     # ---------------------------------------------------------------- export
     def csv(self, key: str) -> str:

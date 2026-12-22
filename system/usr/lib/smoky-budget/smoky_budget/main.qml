@@ -21,6 +21,8 @@ ApplicationWindow {
     readonly property color ember: Theme.ember
     readonly property color mint: Theme.mint
     readonly property bool narrow: width < 1000
+    // l'épargne ne dépend pas du mois affiché : ni mois ni flèches sur cette page
+    readonly property bool parMois: page !== "epargne"
 
     // ---------------------------------------------------------------- petites briques
     // Choix de catégorie : pastilles colorées
@@ -54,13 +56,14 @@ ApplicationWindow {
     readonly property bool navVisible: width >= 900          // fenêtre étroite (tablette) : onglets en haut
     header: TitleBar {
         title: "Budget"
-        context: budget.monthLabel
-        Chip { text: "‹"; Layout.preferredWidth: 44; onClicked: budget.prevMonth(); Accessible.name: "Mois précédent" }
-        Chip { text: "›"; Layout.preferredWidth: 44; onClicked: budget.nextMonth(); Accessible.name: "Mois suivant" }
-        Chip { text: "Ce mois"; visible: !budget.isCurrentMonth; onClicked: budget.thisMonth() }
+        context: win.parMois ? budget.monthLabel : ""
+        Chip { text: "‹"; visible: win.parMois; Layout.preferredWidth: 44; onClicked: budget.prevMonth(); Accessible.name: "Mois précédent" }
+        Chip { text: "›"; visible: win.parMois; Layout.preferredWidth: 44; onClicked: budget.nextMonth(); Accessible.name: "Mois suivant" }
+        Chip { text: "Ce mois"; visible: win.parMois && !budget.isCurrentMonth; onClicked: budget.thisMonth() }
         Chip { text: "Mois"; visible: !win.navVisible; active: win.page === "mois"; onClicked: win.page = "mois" }
         Chip { text: "Fixes"; visible: !win.navVisible; active: win.page === "fixes"; onClicked: win.page = "fixes" }
         Chip { text: "Budgets"; visible: !win.navVisible; active: win.page === "budgets"; onClicked: win.page = "budgets" }
+        Chip { text: "Épargne"; visible: !win.navVisible; active: win.page === "epargne"; onClicked: win.page = "epargne" }
     }
 
     // ---------------------------------------------------------------- navigation latérale (charte)
@@ -71,6 +74,7 @@ ApplicationWindow {
         NavItem { text: "Mois"; active: win.page === "mois"; onClicked: win.page = "mois"; Layout.fillWidth: true }
         NavItem { text: "Fixes"; active: win.page === "fixes"; onClicked: win.page = "fixes"; Layout.fillWidth: true }
         NavItem { text: "Budgets"; active: win.page === "budgets"; onClicked: win.page = "budgets"; Layout.fillWidth: true }
+        NavItem { text: "Épargne"; active: win.page === "epargne"; onClicked: win.page = "epargne"; Layout.fillWidth: true }
         Item { Layout.fillHeight: true }
         NavItem { text: "Exporter en CSV"; onClicked: budget.exportCsv(); Layout.fillWidth: true; Accessible.name: "Exporter le mois en CSV" }
     }
@@ -461,6 +465,183 @@ ApplicationWindow {
             Text {
                 text: budget.summary.hasBudget ? "Total : " + budget.summary.budget + " par mois" : ""
                 color: win.ink; font.pixelSize: 15; font.weight: Font.DemiBold
+            }
+        }
+    }
+
+    // ================================================================ page « Épargne »
+    RowLayout {
+        anchors.fill: parent
+        anchors.margins: 16
+        anchors.leftMargin: win.marge
+        spacing: 16
+        visible: win.page === "epargne"
+
+        // ---------------- objectifs en cours (puis atteints)
+        Glass {
+            Layout.fillWidth: true
+            Layout.fillHeight: true
+            ColumnLayout {
+                anchors.fill: parent; anchors.margins: 18
+                spacing: 12
+                Caption { text: "OBJECTIFS D'ÉPARGNE" }
+                RowLayout {
+                    visible: budget.goalsSummary.count > 0
+                    Layout.fillWidth: true
+                    spacing: 10
+                    StatTile {
+                        objectName: "tuileEpargne"
+                        Layout.fillWidth: true; Layout.preferredWidth: 10
+                        label: "Mis de côté"; value: budget.goalsSummary.saved; valueColor: win.mint
+                    }
+                    StatTile {
+                        objectName: "tuileEpargne"
+                        Layout.fillWidth: true; Layout.preferredWidth: 10
+                        label: "À verser par mois"; value: budget.goalsSummary.perMonth
+                    }
+                }
+                Text {
+                    visible: budget.goalsSummary.count === 0
+                    Layout.fillWidth: true; wrapMode: Text.WordWrap
+                    text: "Aucun objectif pour l'instant. Vacances, permis, ordinateur… crée un objectif à droite : SMOKY BUDGET calcule combien mettre de côté chaque mois."
+                    color: win.dim; font.pixelSize: 13
+                }
+                ListView {
+                    id: goals
+                    Layout.fillWidth: true; Layout.fillHeight: true
+                    clip: true; spacing: 10
+                    model: budget.goals
+                    delegate: Rectangle {
+                        id: carte
+                        required property var modelData
+                        width: goals.width
+                        implicitHeight: carteCol.implicitHeight + 28
+                        height: implicitHeight
+                        radius: Theme.radiusMd
+                        color: Theme.raised
+                        border.color: modelData.reached ? Theme.alpha(Theme.mint, 0.5) : Theme.strokeStrong
+                        ColumnLayout {
+                            id: carteCol
+                            anchors { left: parent.left; right: parent.right; top: parent.top; margins: 14 }
+                            spacing: 8
+                            RowLayout {
+                                Layout.fillWidth: true
+                                spacing: 10
+                                Text {
+                                    objectName: "libelleLibre"
+                                    text: carte.modelData.name
+                                    color: win.ink; font.pixelSize: Theme.sizeTitle; font.weight: Font.DemiBold
+                                    elide: Text.ElideRight; Layout.fillWidth: true
+                                }
+                                ConfirmButton {
+                                    text: "Supprimer"
+                                    confirmText: "Toucher encore pour supprimer"
+                                    leftPadding: 14; rightPadding: 14
+                                    Accessible.name: "Supprimer l'objectif " + carte.modelData.name
+                                    onConfirmed: budget.removeGoal(carte.modelData.id)
+                                }
+                            }
+                            Meter {
+                                Layout.fillWidth: true
+                                value: carte.modelData.ratio
+                                accent: carte.modelData.reached ? win.mint : (carte.modelData.overdue ? win.ember : win.glacier)
+                                Accessible.name: "Progression : " + carte.modelData.percent
+                            }
+                            RowLayout {
+                                Layout.fillWidth: true
+                                spacing: 10
+                                Text {
+                                    text: carte.modelData.progress
+                                    color: win.ink; font.pixelSize: Theme.sizeBody; font.features: { "tnum": 1 }
+                                    Layout.fillWidth: true
+                                }
+                                Text {
+                                    text: carte.modelData.percent
+                                    color: carte.modelData.reached ? win.mint : win.dim
+                                    font.pixelSize: Theme.sizeBody; font.weight: Font.DemiBold; font.features: { "tnum": 1 }
+                                }
+                            }
+                            Text {
+                                Layout.fillWidth: true; wrapMode: Text.WordWrap
+                                text: carte.modelData.advice
+                                color: carte.modelData.reached ? win.mint : (carte.modelData.overdue ? Theme.emberSoft : win.dim)
+                                font.pixelSize: 13
+                            }
+                            RowLayout {
+                                Layout.fillWidth: true
+                                spacing: 8
+                                Field {
+                                    id: montant
+                                    Layout.fillWidth: true; Layout.minimumWidth: 90
+                                    placeholderText: "0,00 €"
+                                    inputMethodHints: Qt.ImhFormattedNumbersOnly
+                                    Accessible.name: "Montant pour " + carte.modelData.name
+                                    onAccepted: verser.clicked()
+                                }
+                                Chip {
+                                    id: verser
+                                    text: "+ Verser"
+                                    active: true; accent: win.mint
+                                    onClicked: if (budget.moveGoal(carte.modelData.id, montant.text, false)) montant.text = ""
+                                }
+                                Chip {
+                                    text: "− Retirer"
+                                    enabled: carte.modelData.canWithdraw
+                                    onClicked: if (budget.moveGoal(carte.modelData.id, montant.text, true)) montant.text = ""
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // ---------------- nouvel objectif
+        Glass {
+            Layout.preferredWidth: win.narrow ? 340 : 420
+            Layout.fillHeight: true
+            ColumnLayout {
+                anchors.fill: parent; anchors.margins: 18
+                spacing: 12
+                Caption { text: "NOUVEL OBJECTIF" }
+                Field { id: gname; Layout.fillWidth: true; placeholderText: "Nom : vacances, permis, ordi…"; onAccepted: gcreate.clicked() }
+                Field {
+                    id: gtarget
+                    Layout.fillWidth: true
+                    placeholderText: "Montant visé : 1 200 €"
+                    inputMethodHints: Qt.ImhFormattedNumbersOnly
+                    onAccepted: gcreate.clicked()
+                }
+                Field {
+                    id: gdeadline
+                    Layout.fillWidth: true
+                    placeholderText: "Date limite : 2027-06 (facultatif)"
+                    inputMethodHints: Qt.ImhPreferNumbers
+                    onAccepted: gcreate.clicked()
+                }
+                Field {
+                    id: ginitial
+                    Layout.fillWidth: true
+                    placeholderText: "Déjà mis de côté (facultatif)"
+                    inputMethodHints: Qt.ImhFormattedNumbersOnly
+                    onAccepted: gcreate.clicked()
+                }
+                Text {
+                    Layout.fillWidth: true; wrapMode: Text.WordWrap
+                    text: "Avec une date limite, SMOKY BUDGET calcule ce qu'il faut verser chaque mois, ce mois-ci compris."
+                    color: win.dim; font.pixelSize: 13
+                }
+                Item { Layout.fillHeight: true }
+                Chip {
+                    id: gcreate
+                    Layout.fillWidth: true
+                    text: "+ Créer l'objectif"; active: true; accent: win.glacier
+                    onClicked: {
+                        if (budget.addGoal(gname.text, gtarget.text, gdeadline.text, ginitial.text)) {
+                            gname.text = ""; gtarget.text = ""; gdeadline.text = ""; ginitial.text = ""
+                        }
+                    }
+                }
             }
         }
     }

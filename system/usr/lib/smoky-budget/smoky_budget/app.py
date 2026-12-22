@@ -122,6 +122,35 @@ class Backend(QObject):
         return [{"name": n, "color": c, "value": m.euros(self.b.budgets[n]).replace(" €", "") if self.b.budgets.get(n) else ""}
                 for n, c in m.EXPENSE_CATEGORIES]
 
+    @Property("QVariantList", notify=changed)
+    def goals(self):
+        out = []
+        for g in self.b.sorted_goals():
+            s = self.b.goal_status(g)
+            fin = m.month_label(g.deadline) if g.deadline else ""
+            if s["reached"]:
+                avance = s["saved"] - s["target"]
+                advice = "Objectif atteint" + (f", avec {m.euros(avance)} d'avance" if avance else "")
+            elif s["overdue"]:
+                advice = f"Date limite dépassée ({fin}) : il manque encore {m.euros(s['remaining'])}"
+            elif s["months_left"] == 1:
+                advice = f"Encore {m.euros(s['remaining'])} à mettre de côté d'ici fin {fin}"
+            elif g.deadline:
+                advice = (f"Encore {m.euros(s['remaining'])} : {m.euros(s['per_month'])} par mois "
+                          f"jusqu'à fin {fin} ({s['months_left']} mois)")
+            else:
+                advice = f"Encore {m.euros(s['remaining'])} à mettre de côté, sans date limite"
+            out.append({"id": g.id, "name": g.name, "progress": f"{m.euros(s['saved'])} sur {m.euros(s['target'])}",
+                        "percent": f"{s['percent']} %", "ratio": s["ratio"], "reached": s["reached"],
+                        "overdue": s["overdue"], "advice": advice, "canWithdraw": s["saved"] > 0})
+        return out
+
+    @Property("QVariantMap", notify=changed)
+    def goalsSummary(self):
+        s = self.b.goals_summary()
+        return {"saved": m.euros(s["saved"]), "perMonth": m.euros(s["per_month"]), "count": s["count"],
+                "reached": s["reached"]}
+
     @Property(str, constant=True)
     def todayIso(self):
         return m.today().isoformat()
@@ -176,6 +205,60 @@ class Backend(QObject):
                 return
             self.b.budgets[category] = cents
         self._commit()
+
+    @Slot(str, str, str, str, result=bool)
+    def addGoal(self, name, target_text, deadline_text, initial_text):
+        if not name.strip():
+            self.say("Donne un nom à l'objectif : vacances, permis, ordinateur…")
+            return False
+        target = m.parse_amount(target_text)
+        if target is None:
+            self.say("Montant visé illisible : écris par exemple 1 200")
+            return False
+        deadline = ""
+        if deadline_text.strip():
+            deadline = m.parse_month(deadline_text)
+            if deadline is None:
+                self.say("Date limite illisible : écris par exemple 2027-06 ou 06/2027")
+                return False
+        initial = 0
+        if initial_text.strip():
+            initial = m.parse_amount(initial_text)
+            if initial is None:
+                self.say("Montant déjà mis de côté illisible : écris par exemple 150")
+                return False
+        g = self.b.add_goal(name, target, deadline, initial)
+        self._commit(f"Objectif « {g.name} » créé : {m.euros(target)}")
+        return True
+
+    @Slot(str, str, bool, result=bool)
+    def moveGoal(self, goal_id, amount_text, withdraw):
+        """Verse (withdraw = false) ou retire de l'argent d'un objectif."""
+        cents = m.parse_amount(amount_text)
+        if cents is None:
+            self.say("Montant illisible : écris par exemple 50")
+            return False
+        g = self.b.find_goal(goal_id)
+        if g is None:
+            return False
+        if withdraw:
+            if cents > g.saved:
+                self.say(f"Impossible : il n'y a que {m.euros(g.saved)} de côté pour « {g.name} »")
+                return False
+            self.b.withdraw(goal_id, cents)
+            self._commit(f"{m.euros(cents)} retiré de « {g.name} »")
+            return True
+        avant = g.saved >= g.target
+        self.b.deposit(goal_id, cents)
+        atteint = not avant and g.saved >= g.target
+        self._commit(f"Objectif « {g.name} » atteint !" if atteint else f"{m.euros(cents)} mis de côté pour « {g.name} »")
+        return True
+
+    @Slot(str)
+    def removeGoal(self, goal_id):
+        g = self.b.find_goal(goal_id)
+        if g is not None and self.b.remove_goal(goal_id):
+            self._commit(f"Objectif « {g.name} » supprimé")
 
     @Slot(result=str)
     def exportCsv(self):
