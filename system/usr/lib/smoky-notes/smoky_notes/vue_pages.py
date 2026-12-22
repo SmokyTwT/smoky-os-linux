@@ -360,7 +360,8 @@ class GrillePages(QListView):
                 self.choisie.emit(rang)
                 return
             if touche == Qt.Key_Delete:
-                self.supprimer.emit(rang)
+                if not e.isAutoRepeat():        # gardée enfoncée : une page, pas tout le cahier
+                    self.supprimer.emit(rang)
                 return
             if e.modifiers() & Qt.AltModifier and touche in (Qt.Key_Left, Qt.Key_Up, Qt.Key_Right, Qt.Key_Down):
                 vers = rang + (-1 if touche in (Qt.Key_Left, Qt.Key_Up) else 1)

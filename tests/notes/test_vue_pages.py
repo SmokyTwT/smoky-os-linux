@@ -12,8 +12,8 @@ sys.path.insert(0, os.environ.get("SMOKY_NOTES_LIB", str(ROOT / "system/usr/lib/
 sys.path.insert(0, next((str(d) for d in (ROOT / "system/usr/lib/smoky-ui", Path("/usr/lib/smoky-ui"))
                          if (d / "smoky_ui/capture.py").is_file()), str(ROOT / "system/usr/lib/smoky-ui")))
 
-from PySide6.QtCore import QMarginsF, QPoint, QSize, Qt, QTimer
-from PySide6.QtGui import QPageSize, QPainter, QPdfWriter
+from PySide6.QtCore import QEvent, QMarginsF, QPoint, QSize, Qt, QTimer
+from PySide6.QtGui import QKeyEvent, QPageSize, QPainter, QPdfWriter
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QMessageBox
 
@@ -395,6 +395,17 @@ class Fenetre(unittest.TestCase):
         self.assertFalse(f.exists())
         self.assertEqual(win.vue.compte.text(), "Page 1 sur 1")   # la vue suit le nouveau cahier
         self.assertEqual(len(m.Notebook.open(chemin).pages), 4)
+
+    def test_suppr_gardee_enfoncee_ne_supprime_qu_une_page(self):
+        win = self.ouvrir(9)
+        win.activateWindow()
+        win.ouvrir_vue()
+        for cible, reste in ((win.windowHandle(), 8), (self.grille, 7)):      # par le raccourci de la fenêtre, puis sans
+            self.grille.setCurrentIndex(self.grille.model().index(1, 0))
+            self.grille.setFocus()
+            for repetee in (False, True, True, True):
+                app.sendEvent(cible, QKeyEvent(QEvent.KeyPress, Qt.Key_Delete, Qt.NoModifier, "", repetee))
+            self.assertEqual(len(win.nb.pages), reste)
 
     def repondre(self, choix):
         """À la prochaine question : une touche, ou le bouton de ce nom."""

@@ -516,7 +516,7 @@ class NotesWindow(QMainWindow):
                           (QKeySequence("Ctrl+E"), self.export), (QKeySequence.Copy, self.copy_selection),
                           (QKeySequence.Paste, self.paste), (QKeySequence("Ctrl+D"), self.duplicate_selection),
                           (QKeySequence("Ctrl+G"), self.basculer_vue), (QKeySequence.Find, self.focus_recherche)):
-            QShortcut(seq, self, activated=slot)
+            QShortcut(seq, self, activated=slot, autoRepeat=seq != QKeySequence.Delete)     # Suppr tenue : une seule page
 
         # barre d'état seulement le temps d'un message (sinon elle mange 20 px de page en permanence)
         etat = self.statusBar()
