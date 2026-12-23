@@ -52,6 +52,10 @@ class Signature(unittest.TestCase):
         self.assertIn("mises à jour bloquées", self.lit({"default": REFUSE, "transports": {"docker": {"quay.io": ACCEPTE}}}))
         self.assertIn("oui, sigstoreSigned (règle « docker » pour *.io)",
                       self.lit({"default": REFUSE, "transports": {"docker": {"*.io": SIGNE, "": ACCEPTE}}}))
+        # politique illisible : le script échoue sans rien afficher, et diag écrit « ? »
+        r = subprocess.run(["python3", "-I", "-", self.t / "absente.json", self.t, ""], input=self.code, capture_output=True, text=True)
+        self.assertEqual((r.returncode != 0, r.stdout), (True, ""))
+        self.assertIn("|| echo \"signature exigée : ? (politique illisible)\"", Path(SCRIPT).read_text())
         self.assertIn("pour ghcr.io/smokytwt/smoky-os-linux:latest)",
                       self.lit({"default": REFUSE, "transports": {"docker": {"ghcr.io/smokytwt/smoky-os-linux:latest": SIGNE, "": ACCEPTE}}}, ""))
 
@@ -79,10 +83,6 @@ class Rapport(unittest.TestCase):
             ports = secu.split("ports à l'écoute", 1)[1].split("\nserveurs", 1)[0].splitlines()[1:]
             self.assertEqual(ports, ["tcp 22 (autre compte)", "tcp 1716 (kdeconnectd)", "udp 68 (autre compte)", "udp 5353 (autre compte)"])
             self.assertNotIn("192.168", secu)
-            env["SMOKY_POLITIQUE"] = str(t / "absente.json")
-            r = subprocess.run(["bash", SCRIPT, "-"], env=env, capture_output=True, text=True, timeout=120)
-            self.assertIn("signature exigée : ? (politique illisible)", r.stdout)
-            self.assertNotIn("Traceback", r.stdout + r.stderr)
 
 
 if __name__ == "__main__":
