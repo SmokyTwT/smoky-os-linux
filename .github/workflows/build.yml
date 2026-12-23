@@ -74,7 +74,7 @@ jobs:
   build:
     needs: tests
     runs-on: ubuntu-24.04
-    timeout-minutes: 90
+    timeout-minutes: 150      # la base maison en plus, quand sa recette change
     permissions:
       contents: read
       packages: write   # publier l'image sur ghcr.io
@@ -97,20 +97,20 @@ jobs:
           { echo "IMAGE=$IMAGE"; echo "TAG=$TAG"; } >> "$GITHUB_ENV"
           echo "Publication prévue : $IMAGE:$TAG"
 
-      # Une seule base, figée par son empreinte (kinoite-nvidia:latest du 7 nov. 2026 ; la même que dans Containerfile).
+      # Une seule base, figée par son empreinte (kinoite-nvidia:latest du 7 nov. 2026 ; la même que dans Containerfile.base).
       # Jamais de base de secours : BlueBuild signe noyau et modules avec une clé que le Secure Boot du Z13 ne connaît
       # pas. Base injoignable = échec, rien n'est publié, le Z13 garde sa version.
+      # Par-dessus, la base « maison » (correctifs de Fedora), réutilisée tant que sa recette ne change pas : le Z13 ne
+      # retélécharge ces paquets que lorsqu'elle est renouvelée (date RENOUVELEE dans Containerfile.base).
       - name: Choisir la base (figée, sans repli)
+        env:
+          PREFIXE: base
         run: |
           for base in ghcr.io/ublue-os/kinoite-nvidia@sha256:64e88b062afef86b16f3b4a42a99ae6b4089170e93118a96fa7797b4d3a71df0; do
-            for essai in 1 2 3; do
-              if sudo podman pull "$base"; then
-                echo "BASE=$base" >> "$GITHUB_ENV"; echo "Base : $base" >> "$GITHUB_STEP_SUMMARY"; exit 0
-              fi
-              echo "::warning::Base injoignable (essai $essai sur 3) : $base"; sleep $((essai * 20))
-            done
+            echo "BASE=$base" >> "$GITHUB_ENV"; echo "Base : $base" >> "$GITHUB_STEP_SUMMARY"
           done
-          echo "::error::Base indisponible : construction arrêtée, aucune autre base n'est essayée"; exit 1
+          build/maison.sh chercher | tee /tmp/maison.txt; [[ ${PIPESTATUS[0]} -eq 0 ]]
+          tail -1 /tmp/maison.txt >> "$GITHUB_STEP_SUMMARY"
 
       # Avant la construction : une image qu'on ne pourrait pas signer n'est pas publiée
       - uses: sigstore/cosign-installer@398d4b0eeef1380460a10c8013a76f728fb906ac  # v3 (commit vu dans la CI le 20 déc. 2026)
@@ -124,12 +124,28 @@ jobs:
             ghcr.io/ublue-os/*) cle=build/cles/ublue-os.pub ;;
             *) echo "::warning::Base sans clé connue : $BASE"; exit 1 ;;
           esac
-          for ref in $(sudo podman image inspect --format '{{range .RepoDigests}}{{.}} {{end}}' "$BASE"); do
-            if cosign verify --key "$cle" "$ref" >/dev/null; then
-              echo "Base signée par son projet : $ref" | tee -a "$GITHUB_STEP_SUMMARY"; exit 0
-            fi
-          done
-          echo "::warning::Signature de la base non vérifiée : $BASE"; exit 1
+          cosign verify --key "$cle" "$BASE" >/dev/null || { echo "::warning::Signature de la base non vérifiée : $BASE"; exit 1; }
+          echo "Base signée par son projet : $BASE" | tee -a "$GITHUB_STEP_SUMMARY"
+          if [[ "$MAISON_ETAT" == publiee ]]; then
+            cosign verify "$IMAGE@$MAISON_DIGEST" --certificate-identity-regexp "^https://github.com/${GITHUB_REPOSITORY}/" \
+              --certificate-oidc-issuer https://token.actions.githubusercontent.com >/dev/null \
+              || { echo "::warning::Signature de la base maison non vérifiée : $MAISON_DIGEST"; exit 1; }
+            echo "Base maison signée par ce dépôt : $MAISON_DIGEST" | tee -a "$GITHUB_STEP_SUMMARY"
+          fi
+
+      # Seulement si sa recette a changé (≈ une fois par mois). Étiquette « base-<empreinte> », jamais « latest » ni « test ».
+      - name: Construire et publier la base maison (si sa recette a changé)
+        if: env.MAISON_ETAT == 'absente'
+        env:
+          PREFIXE: base
+          JETON: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          printf '%s' "$JETON" | sudo podman login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          build/maison.sh construire
+          digest=$(cat /tmp/digest-maison)
+          printf '%s' "$JETON" | cosign login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          cosign sign --yes "$IMAGE@$digest" || echo "::warning::Base maison non signée : $digest"
+          echo "Base maison construite et publiée : $MAISON ($digest)" >> "$GITHUB_STEP_SUMMARY"
 
       # Le même contrôle que la dernière étape de build.sh, avant d'y passer 15 min : une base dont le noyau ou le pilote
       # NVIDIA n'a pas la clé du Z13 s'arrête ici.
@@ -148,7 +164,9 @@ jobs:
           # compare tout le système (~10 Go, diff « naïf » d'overlay) : 3 à 4 min par COPY, ~16 min en tout,
           # pour un cache jamais réutilisé (chaque construction part d'une machine vide).
           sudo podman build --pull=missing --layers=false \
-            --build-arg "BASE=$BASE" \
+            --build-arg "BASE_MAISON=$MAISON" \
+            --label org.opencontainers.image.base.name="$MAISON" \
+            --label org.opencontainers.image.base.digest="$MAISON_DIGEST" \
             --build-arg "SMOKY_VERSION=$(git rev-parse --short=7 HEAD) du $(date -u +%d/%m/%Y)" \
             --label org.opencontainers.image.source="https://github.com/${GITHUB_REPOSITORY}" \
             --label org.opencontainers.image.revision="$GITHUB_SHA" \
@@ -207,6 +225,22 @@ jobs:
             sudo podman push localhost/smoky-os:build "docker://$IMAGE:$(date -u +%Y%m%d)"
           fi
           echo "Publiée : $IMAGE:$TAG" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Taille de la mise à jour et correctifs en attente (informatif)
+        continue-on-error: true
+        run: |
+          # ce que le Z13 téléchargera pour cette version : les couches que la base maison n'a pas
+          sudo skopeo inspect --raw "docker://$IMAGE@$MAISON_DIGEST" > /tmp/m-base.json
+          sudo skopeo inspect --raw "docker://$IMAGE@$DIGEST" > /tmp/m-image.json
+          jq -r --slurpfile b /tmp/m-base.json '[$b[0].layers[].digest] as $d | [.layers[] | select(.digest as $x | $d | index($x) | not)]
+            | "Couches propres à cette version : \(length), \((map(.size) | add // 0) / 1048576 | floor) Mo"' /tmp/m-image.json \
+            | tee -a "$GITHUB_STEP_SUMMARY"
+          # rien n'est installé ni publié ici : c'est un rappel pour renouveler la base (RENOUVELEE, Containerfile.base)
+          sudo podman run --rm localhost/smoky-os:build bash -c \
+            'cat /usr/share/smoky/base.json; dnf5 -q advisory list --updates --security' > /tmp/attente.txt
+          n=$(grep -c FEDORA- /tmp/attente.txt || true)
+          [[ "$n" -eq 0 ]] || echo "::warning::$n correctif(s) de sécurité de Fedora en attente : renouveler la base maison"
+          { echo '### Correctifs de sécurité en attente'; echo '```'; head -c 20000 /tmp/attente.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
 
       # Signature sans clé : Sigstore atteste que l'image a été construite par CE dépôt (workflow build).
       # Vérifiable par tous : cosign verify ghcr.io/smokytwt/smoky-os-linux:latest \

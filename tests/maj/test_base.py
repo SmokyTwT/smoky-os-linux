@@ -29,12 +29,15 @@ def openssl(*args):
 class Base(unittest.TestCase):
     def test_une_seule_base_figee_et_identique_partout(self):
         workflow = (DEPOT / ".github/workflows/build.yml").read_text()
+        maison = (DEPOT / "Containerfile.base").read_text()
         conteneur = (DEPOT / "Containerfile").read_text()
         bases = re.search(r"for base in (.*?); do", workflow).group(1).split()
         self.assertEqual(len(bases), 1, "une base de secours peut porter une autre clé : le Z13 ne démarrerait plus")
         self.assertRegex(bases[0], r"^ghcr\.io/ublue-os/[a-z-]+@sha256:[0-9a-f]{64}$")
-        self.assertEqual(re.findall(r"(?m)^ARG BASE=(\S+)$", conteneur), bases)
-        for texte in (workflow, conteneur):
+        self.assertEqual(re.findall(r"(?m)^ARG BASE=(\S+)$", maison), bases)
+        self.assertEqual(set(re.findall(r"(?m)^FROM (\S+)", conteneur)),              # tout part de la base mise à jour,
+                         {"docker.io/library/rust:1-bookworm", "${BASE_MAISON}"})      # KWin des coins arrondis compris
+        for texte in (workflow, conteneur, maison):
             for ligne in texte.splitlines():
                 if "blue-build" in ligne:
                     self.fail(f"BlueBuild signe avec une autre clé : {ligne.strip()}")
@@ -42,12 +45,12 @@ class Base(unittest.TestCase):
     def test_le_controle_est_la_derniere_etape_avant_le_menage(self):
         build = (DEPOT / "build/build.sh").read_text()
         controle = build.index("python3 -I /tmp/signatures.py --cle /tmp/ublue-noyau.pem")
-        for avant in ("dracut --no-hostonly", "python3 /tmp/apps.py", "-m compileall"):
+        for avant in ("dracut --no-hostonly", "python3 /tmp/apps.py", "-m compileall", "bash /tmp/maj-paquets.sh verifier"):
             self.assertLess(build.index(avant), controle)
         self.assertLess(controle, build.index("dnf5 clean all"))
         self.assertNotRegex(build[controle:].splitlines()[0], r"\|\||;|\|")            # jamais « … || true »
         conteneur = (DEPOT / "Containerfile").read_text()
-        self.assertRegex(conteneur, r"(?m)^COPY build/build\.sh .*build/signatures\.py build/cles/ublue-noyau\.pem /tmp/$")
+        self.assertRegex(conteneur, r"(?m)^COPY build/build\.sh .*build/signatures\.py build/cles/ublue-noyau\.pem ")
 
     def test_cle_attendue(self):
         # certs/public_key.der d'ublue-os/akmods (KSIGN_20240711), relu le 23 déc. 2026 : la seule clé de production

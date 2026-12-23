@@ -218,6 +218,9 @@ update-desktop-database /usr/share/applications 2>/dev/null || true
 # recompilait tout à chaque ouverture. « unchecked-hash » : ostree remet les dates à zéro, un .pyc daté serait refusé.
 python3 -m compileall -q -f --invalidation-mode unchecked-hash /usr/lib/smoky-* /usr/libexec/smoky-helper
 
+# Les paquets ajoutés ci-dessus viennent des dépôts du jour : Qt, PySide6 et Plasma doivent rester d'une même version
+bash /tmp/maj-paquets.sh verifier
+
 # 6 quinquies. Secure Boot : noyau et pilote NVIDIA signés par la clé enregistrée dans le Z13, sinon pas d'image.
 # En dernier : rien ne touche plus au noyau ni aux modules après ce contrôle.
 command -v openssl >/dev/null || dnf5 -y install openssl

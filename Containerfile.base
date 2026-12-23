@@ -1,0 +1,20 @@
+# SMOKY OS — base « maison » : la base d'Universal Blue + les correctifs de Fedora 44. Construite à part et RAREMENT, pour
+# que le Z13 ne retélécharge pas ces paquets à chaque version de SMOKY : l'image SMOKY (Containerfile) se pose dessus.
+#
+# build/maison.sh la publie sous « base-<empreinte de la recette> » et la réutilise tant que ni ce fichier ni build/base/
+# ne changent. Elle n'est pas faite pour être installée telle quelle.
+#   Renouveler (nouveaux correctifs) : changer la date RENOUVELEE ci-dessous, rien d'autre, et envoyer.
+#   En local : podman build -f Containerfile.base -t localhost/smoky-base:maison . puis podman build -t smoky-os .
+#
+# Une seule base, figée par son empreinte (kinoite-nvidia:latest du 7 nov. 2026, la dernière publiée ; noyau 7.2.15) :
+# la même ligne que dans .github/workflows/build.yml (vérifié par tests/maj). Pas de base de secours : BlueBuild signe
+# le noyau et les modules avec SA clé, que le Z13 ne connaît pas (Secure Boot).
+ARG BASE=ghcr.io/ublue-os/kinoite-nvidia@sha256:64e88b062afef86b16f3b4a42a99ae6b4089170e93118a96fa7797b4d3a71df0
+ARG RENOUVELEE=2026-12-23
+
+FROM ${BASE}
+ARG BASE
+ARG RENOUVELEE
+RUN --mount=type=bind,source=build/base,target=/tmp/base \
+    BASE="${BASE}" RENOUVELEE="${RENOUVELEE}" bash /tmp/base/maj-paquets.sh installer
+RUN dnf5 clean all && rm -rf /var/cache/* /var/log/* /var/tmp/* && ostree container commit
