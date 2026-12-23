@@ -30,8 +30,10 @@ class Backend(QObject):
         self._message = ""
         self._filter = ""             # compte affiché dans la liste des opérations du mois ("" : tous)
         self._periode = PERIODES[0]   # page Graphiques : 6 ou 12 mois (choix d'affichage, jamais enregistré)
+        if self.b.perdu:
+            self._message = "Fichier de budget illisible : il sera gardé à côté, rien n'est effacé."
         if self.b.apply_recurring():
-            self.b.save()
+            self._commit()               # disque plein : l'appli s'ouvre quand même et le dit
 
     # ------------------------------------------------------------ messages
     def _get_message(self):
@@ -47,8 +49,7 @@ class Backend(QObject):
         try:
             self.b.save()
         except OSError as e:
-            self.say(f"Enregistrement impossible : {e}")
-            return
+            text = f"Enregistrement impossible : {e}"
         if text:
             self.say(text)
         self.changed.emit()

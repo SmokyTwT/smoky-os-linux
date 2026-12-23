@@ -17,7 +17,7 @@ import json
 import os
 import re
 import uuid
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, fields
 from datetime import date, datetime
 from pathlib import Path
 
@@ -247,6 +247,8 @@ class Budget:
     transfers: list = field(default_factory=list)     # virements entre comptes
     last_account: str = PRINCIPAL                     # compte proposé à la prochaine saisie
     path: Path = field(default_factory=data_path, repr=False)
+    abimes: list = field(default_factory=list, repr=False)      # fichiers illisibles à l'ouverture (voir save)
+    perdu: bool = field(default=False, repr=False)              # un fichier et sa copie illisibles : à dire à l'ouverture
 
     # ---------------------------------------------------------------- fichier
     @property
@@ -261,24 +263,37 @@ class Budget:
         raison que epargne.json. Une ancienne version ne sait rien des comptes : ce qu'elle ajoute va au principal."""
         return self.path.with_name("comptes.json")
 
-    @staticmethod
-    def _read(path: Path) -> dict | None:
-        """Le fichier, ou sa copie de secours .json.bak s'il est absent ou abîmé ; None si aucun n'est lisible."""
+    def _read(self, path: Path, lire=dict) -> dict | None:
+        """Le fichier, ou sa copie de secours .json.bak s'il est absent ou abîmé, passé par « lire » ; None si aucun
+        n'est lisible. Un fichier abîmé est noté : save() le met de côté au lieu de l'écraser."""
+        abimes = []
         for candidate in (path, path.with_suffix(".json.bak")):
             try:
                 raw = json.loads(candidate.read_text())
-            except (OSError, ValueError):
+                if not isinstance(raw, dict):
+                    raise ValueError("pas un budget")
+                lu = lire(raw)
+            except FileNotFoundError:
                 continue
-            if isinstance(raw, dict):
-                return raw
+            except (OSError, ValueError, TypeError, AttributeError):
+                abimes.append(candidate)
+                continue
+            self.abimes += abimes
+            return lu
+        self.abimes += abimes
+        self.perdu = self.perdu or bool(abimes)
         return None
 
     @staticmethod
     def _write(path: Path, data: dict):
-        """Écriture atomique : fichier temporaire, ancienne version gardée en .json.bak, puis remplacement."""
+        """Écriture atomique : fichier temporaire mis sur le disque (fsync : sinon une coupure peut laisser un fichier
+        vide sous le bon nom), ancienne version gardée en .json.bak, puis remplacement."""
         path.parent.mkdir(parents=True, exist_ok=True)
         tmp = path.with_suffix(".json.tmp")
-        tmp.write_text(json.dumps(data, ensure_ascii=False, indent=1))
+        with open(tmp, "w") as f:
+            f.write(json.dumps(data, ensure_ascii=False, indent=1))
+            f.flush()
+            os.fsync(f.fileno())
         if path.exists():
             os.replace(path, path.with_suffix(".json.bak"))
         os.replace(tmp, path)
@@ -287,18 +302,24 @@ class Budget:
     def load(cls, path: Path | None = None) -> "Budget":
         path = path or data_path()
         b = cls(path=path)
-        raw = cls._read(path) or {}
-        b.operations = [Operation(**o) for o in raw.get("operations", [])]
-        b.recurring = [Recurring(**r) for r in raw.get("recurring", [])]
-        b.budgets = {k: int(v) for k, v in raw.get("budgets", {}).items()}
+
+        def connu(c, d):         # une clé ajoutée par une version plus récente est ignorée (retour arrière ostree)
+            noms = {f.name for f in fields(c)}
+            return c(**{k: v for k, v in d.items() if k in noms})
+
+        def lire(raw):
+            return raw, ([connu(Operation, o) for o in raw.get("operations", [])],
+                         [connu(Recurring, r) for r in raw.get("recurring", [])],
+                         {k: int(v) for k, v in raw.get("budgets", {}).items()})
+        raw, (b.operations, b.recurring, b.budgets) = b._read(path, lire) or ({}, ([], [], {}))
         # epargne.json (ou sa copie) ; sinon migration depuis l'ancienne clé « goals » de budget.json
-        epargne = cls._read(b.goals_path)
+        epargne = b._read(b.goals_path)
         for g in (epargne if epargne is not None else raw).get("goals", []):
             try:
                 b.goals.append(_goal_from(g))
             except (KeyError, TypeError, ValueError, AttributeError):
                 continue                                  # objectif abîmé : on garde le reste du fichier
-        b._load_accounts(cls._read(b.accounts_path) or {})
+        b._load_accounts(b._read(b.accounts_path) or {})
         return b
 
     def _load_accounts(self, raw: dict):
@@ -338,6 +359,10 @@ class Budget:
         self.last_account = last if last in ids else PRINCIPAL
 
     def save(self):
+        for f in self.abimes:        # illisibles à l'ouverture : gardés à côté, jamais écrasés ni pris pour la bonne copie
+            if f.exists():
+                os.replace(f, f.with_name(f"{f.name}.abime-{datetime.now():%Y%m%d-%H%M%S}"))
+        self.abimes = []
         # epargne.json d'abord : une migration depuis budget.json n'efface « goals » qu'une fois les objectifs à l'abri
         self._write(self.goals_path, {"format": FORMAT, "goals": [asdict(g) for g in self.goals]})
         # comptes.json avant budget.json : une opération enregistrée a déjà son compte
