@@ -74,6 +74,42 @@ rapport() {
   echo "disque chiffré (LUKS) : $([ "${chiffre:-0}" -gt 0 ] && echo "oui ($chiffre volume(s))" || echo 'non')"
   echo "trousseau ouvert à la connexion : $(grep -qs pam_kwallet /etc/pam.d/sddm && echo 'oui (pam_kwallet dans sddm)' || echo 'non')"
   echo "pare-feu : $(systemctl is-active firewalld 2>/dev/null) · zone par défaut : $(firewall-cmd --get-default-zone 2>/dev/null || echo '?')"
+  echo "-- mises à jour : la signature de l'image est-elle exigée ? (lecture seule) --"
+  # skopeo (appelé par « bootc upgrade ») applique toujours policy.json : c'est la règle la plus précise pour cette adresse
+  # qui compte. L'origine « ostree-image-signed » ajoute un refus si la règle par défaut accepte tout, rien de plus.
+  origine=$(timeout 20 rpm-ostree status --booted 2>/dev/null | grep -oE 'ostree-(unverified|image-signed|remote)[^[:space:]]*' | head -1)
+  timeout 10 python3 -I - "${SMOKY_POLITIQUE:-/etc/containers/policy.json}" "${SMOKY_REGISTRES:-/etc/containers/registries.d}" "$origine" 2>/dev/null <<'PY' || echo "signature exigée : ? (politique illisible)"
+import glob, json, re, sys
+politique, registres, origine = sys.argv[1:4]
+image = re.sub(r"^ostree-[a-z-]+:(registry:|docker://)?", "", origine) or "ghcr.io/smokytwt/smoky-os-linux:latest"
+depot = re.sub(r"[:@][^/]*$", "", image)
+portees = [image] + ["/".join(depot.split("/")[:n]) for n in range(depot.count("/") + 1, 0, -1)]
+hote = depot.split("/")[0].split(".")
+portees += ["*." + ".".join(hote[i:]) for i in range(1, len(hote))] + [""]
+p = json.load(open(politique))
+regles = p.get("transports", {}).get("docker", {})
+portee = next((x for x in portees if x in regles), None)
+types = [r.get("type") for r in (p["default"] if portee is None else regles[portee])]
+ou = "règle par défaut" if portee is None else f"règle « docker » pour {portee or 'toutes les adresses'}"
+if "reject" in types:
+    print(f"signature exigée : tout est refusé ({ou})   ← ATTENTION : mises à jour bloquées")
+elif not types or "insecureAcceptAnything" in types and len(types) == 1:
+    print(f"signature exigée : NON ({ou} : tout est accepté)")
+else:
+    print(f"signature exigée : oui, {' + '.join(types)} ({ou})")
+    textes = "".join(open(f).read() for f in glob.glob(registres + "/*.yaml"))
+    if "sigstoreSigned" in types and not re.search(r"use-sigstore-attachments:\s*true", textes):
+        print("  ← ATTENTION : lecture des signatures non activée (registries.d), mises à jour bloquées")
+print("origine suivie par bootc :", origine.split(":")[0] or "?")
+PY
+  echo "-- ports à l'écoute, hors de ce PC même (nom du programme : seulement ceux de ce compte) --"
+  if command -v ss >/dev/null 2>&1; then
+    timeout 10 ss -tulnpH 2>/dev/null | awk '$5 !~ /^(127\.|\[::1\])/ {
+        n = split($5, a, ":"); q = "autre compte"; if (match($0, /\(\("[^"]*"/)) q = substr($0, RSTART + 3, RLENGTH - 4)
+        print $1 " " a[n] " (" q ")"}' | sort -u -k1,1 -k2,2n | head -40
+  else echo "(ss absent)"; fi
+  echo "serveurs : $(for u in sshd.service sshd.socket smb.service avahi-daemon.service cups.service cups-browsed.service; do printf '%s=%s ' "${u}" "$(systemctl is-active "$u" 2>/dev/null)"; done)"
+  echo "montage automatique des clés USB : $(v=$(kreadconfig6 --file kded_device_automounterrc --group General --key AutomountEnabled 2>/dev/null); echo "${v:-non réglé (KDE : non)}")"
 
   rubrique "Fortnite : les 8 vérifications d'Easy Anti-Cheat Linux v2"
   # Les mêmes que l'outil de Bazzite ; lecture seule, rien n'est modifié.
