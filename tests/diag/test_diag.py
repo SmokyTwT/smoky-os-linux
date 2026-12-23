@@ -1,7 +1,7 @@
 """Rapport de diagnostic (/usr/libexec/smoky/diag) : toutes les rubriques, rien de privé, jamais bloqué.
     python3 -m unittest discover -s tests/diag
 """
-import json, os, stat, subprocess, tempfile, unittest
+import json, os, stat, subprocess, tempfile, time, unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -12,11 +12,11 @@ class Diag(unittest.TestCase):
     def setUp(self):
         self.home = Path(tempfile.mkdtemp(prefix="diagtest"))
         b = self.home / "bin"; b.mkdir()
-        # faux outils : l'un affiche des données privées, l'autre ne répond jamais
+        # faux outils : l'un affiche des données privées ; ceux qui ne répondent jamais sont dans DiagBloque
         f = b / "free"
         f.write_text(f"#!/bin/sh\necho 'Mem: 15Gi  ip 192.168.1.42 mac aa:bb:cc:dd:ee:ff dossier {self.home}/secret steam-1.0.0.87-4'\n")
         f.chmod(f.stat().st_mode | stat.S_IEXEC)
-        g = b / "flatpak"; g.write_text("#!/bin/sh\nsleep 60\n"); g.chmod(0o755)
+        g = b / "flatpak"; g.write_text("#!/bin/sh\nexit 0\n"); g.chmod(0o755)
         # extension systemd-sysext d'Easy Anti-Cheat, comme sur le Z13 (installateur officiel d'Epic)
         (self.home / "sysext/easyanticheat_eos").mkdir(parents=True)
         self.env = dict(os.environ, HOME=str(self.home), PATH=f"{b}:/usr/bin:/bin", XDG_DOCUMENTS_DIR=str(self.home / "Documents"),
@@ -184,6 +184,112 @@ exit 0""")
         self.assertIn("<masqué>", o)
         section = o.split("== Epic Games et Fortnite", 1)[1].split("\n== ", 1)[0]
         self.assertLess(len(section.splitlines()), 120)             # borné, même avec un journal de 20 000 lignes
+
+
+class DiagPrive(unittest.TestCase):
+    """Un rapport s'envoie tel quel : rien de privé, d'où que ça vienne. Et il ne réveille pas la RTX."""
+    PRIVE = {   # ligne du journal : ce qui ne doit pas en sortir
+        "NetworkManager[9]: <warn> Activation: failed for connection 'Livebox-7F3A' (ssid=\"Chez Machin\") puis SSID=Mobile_12, adresse 2a01:cb00:8f2:4a00:1c2d:3e4f:5a6b:7c8d":
+            ("Livebox-7F3A", "Chez Machin", "Mobile_12", "2a01:cb00"),
+        "avahi: fe80::a4b1:c2ff:fed3:e4f5%wlo1 et 10.0.0.12 10.0.0.13, passerelle 10.0.0.14.": ("fe80::a4b1", "10.0.0."),
+        "bluetoothd: /org/bluez/hci0/dev_A1_B2_C3_D4_E5_F6 perdu, interface enxa1b2c3d4e5f7, A1-B2-C3-D4-E5-F8":
+            ("A1_B2_C3", "a1b2c3d4e5f7", "A1-B2-C3"),
+        "kioworker: file:///HOME/Documents/Lettre au médecin (2).pdf: Permission denied": ("Lettre", "médecin"),
+        "baloo: '/HOME/Mes cours/partiel raté.odt' illisible, /HOME/CV.pdf aussi": ("Mes cours", "partiel", "raté", "CV.pdf"),
+        "udisks: /run/media/COMPTE/CLE DE PAUL/notes.txt: I/O error": ("PAUL", "notes.txt"),
+        "claude: Authorization: Bearer sk-ant-SECRET123456 ; access_token=SECRETJETON ; écrire à prenom.nom@univ-ville.fr":
+            ("SECRET123456", "SECRETJETON", "prenom.nom", "univ-ville"),
+        "kernel: usb 1-2: SerialNumber: S4NX0R123456 ; vu par PC-DE-TEST.local": ("S4NX0R123456",),
+        "Le Wi-Fi du voisin.": ("du voisin",),
+    }
+    GARDE = ("Permission denied", "app-org.kde.xembedsniproxy@autostart.service: Failed", "illisible", "steam-1.0.0.87-4",
+             "0000:01:00.0: AER", "asus::kbd_backlight: -5", "[   12.500000] kernel: ")
+
+    @classmethod
+    def setUpClass(cls):
+        cls.home = h = Path(tempfile.mkdtemp(prefix="diagtest"))
+        (h / "bin").mkdir()
+        lignes = list(cls.PRIVE) + ["systemd: app-org.kde.xembedsniproxy@autostart.service: Failed", "x steam-1.0.0.87-4",
+                                    "pcieport 0000:01:00.0: AER", "leds asus::kbd_backlight: -5"]
+        moi = subprocess.run(["id", "-un"], capture_output=True, text=True).stdout.strip()
+        pc = os.uname().nodename.split(".")[0]
+        (h / "journal").write_text("".join(f"[   12.500000] {pc} kernel: {l}\n" for l in lignes)
+                                   .replace("/HOME", str(h)).replace("COMPTE", moi))
+        cls.ligne_pc = f"] {pc} kernel"
+        outil = DiagPlantagesEpic._outil
+        outil(h / "bin", "journalctl", f"""case "$*" in *"-p err"*) cat '{h}/journal' ;; esac""")
+        outil(h / "bin", "nmcli", """case "$*" in *NAME,TYPE*) printf '%s\\n' 'du voisin:802-11-wireless' 'eduroam:802-11-wireless' 'lo:loopback' ;; esac""")
+        for nom in ("lspci", "nvidia-smi"):                          # chacun sortirait la carte de D3cold
+            outil(h / "bin", nom, f"echo {nom} >> '{h}/reveillee'")
+        outil(h / "bin", "udevadm", "printf 'ID_VENDOR_FROM_DATABASE=NVIDIA Corporation\\nID_MODEL_FROM_DATABASE=GA107M\\n'")
+        outil(h / "bin", "flatpak", "exit 0")
+        outil(h / "bin", "coredumpctl", "echo '[]'")
+        outil(h / "bin", "rpm-ostree", """echo '{"deployments": [1, 2]}'""")
+        # dossier courant piégé : lancé avec sudo depuis là, le rapport exécuterait ces modules en administrateur
+        (h / "piege").mkdir()
+        for m in ("json", "collections", "re", "subprocess", "glob"):
+            (h / f"piege/{m}.py").write_text(f"open({str(h / 'piege/execute')!r}, 'a').write('{m} ')\nraise SystemExit\n")
+        carte = h / "pci/0000:01:00.0"
+        (carte / "power").mkdir(parents=True)
+        for f, v in {"class": "0x030000", "vendor": "0x10de", "device": "0x25a0", "power_state": "D3cold",
+                     "power/runtime_status": "suspended", "power/control": "auto"}.items():
+            (carte / f).write_text(v + "\n")
+        (carte / "driver").symlink_to("/sys/bus/pci/drivers/nvidia")
+        cls.out = subprocess.run(["bash", SCRIPT, "-"], capture_output=True, text=True, timeout=150, cwd=h / "piege", env=dict(
+            os.environ, HOME=str(h), PATH=f"{h}/bin:/usr/bin:/bin", SMOKY_PCI=str(h / "pci"))).stdout
+        cls.erreurs = cls.out.split("== Erreurs depuis", 1)[1]
+
+    def test_rien_de_prive(self):
+        for ligne, prives in self.PRIVE.items():
+            for p in prives:
+                self.assertNotIn(p, self.out, ligne)
+        self.assertNotIn(self.ligne_pc, self.out)
+        self.assertNotIn(str(self.home), self.out)
+
+    def test_le_reste_reste_lisible(self):
+        for utile in self.GARDE:
+            self.assertIn(utile, self.erreurs)
+
+    def test_rtx_jamais_reveillee(self):
+        carte = self.out.split("== Cartes graphiques", 1)[1].split("\n== ", 1)[0]
+        self.assertIn("0000:01:00.0  NVIDIA Corporation GA107M [0x10de:0x25a0]  pilote=nvidia\n", carte)
+        self.assertIn("runtime=suspended  état=D3cold", carte)
+        self.assertFalse((self.home / "reveillee").exists())
+
+    def test_dossier_courant_jamais_execute(self):
+        self.assertFalse((self.home / "piege/execute").exists())
+        self.assertIn("versions gardées sur le disque : 2", self.out)          # les petits programmes ont bien tourné
+        self.assertIn("-- kaccess : aucun plantage", self.out)
+
+    def test_jeux(self):
+        jeux = self.out.split("== Jeux", 1)[1].split("\n== ", 1)[0]
+        self.assertIn("vm.max_map_count", jeux)
+        self.assertIn("aucune mesure gardée", jeux)
+
+
+class DiagBloque(unittest.TestCase):
+    def test_tout_bloque_le_rapport_finit(self):
+        """Aucun outil ne répond ni ne s'arrête quand on le demande : le rapport finit dans son délai et le dit."""
+        with tempfile.TemporaryDirectory() as t:
+            t = Path(t)
+            for nom in ("bluetoothctl", "systemctl", "journalctl", "kreadconfig6", "firewall-cmd", "mokutil", "lsblk", "upower",
+                        "rfkill", "rpm", "nmcli", "flatpak", "busctl", "udevadm", "coredumpctl", "kscreen-doctor", "claude"):
+                DiagPlantagesEpic._outil(t, nom, "trap '' TERM\nwhile :; do sleep 1; done")
+            debut = time.monotonic()
+            r = subprocess.run(["bash", SCRIPT, "-"], capture_output=True, text=True, timeout=170, env=dict(
+                os.environ, HOME=str(t), PATH=f"{t}:/usr/bin:/bin", SMOKY_DIAG_DELAI="8"))
+            self.assertLess(time.monotonic() - debut, 40)
+        self.assertEqual(r.stdout.count("\n== Erreurs depuis"), 1)
+        self.assertIn("des rubriques ont été écourtées", r.stdout.splitlines()[-1])
+
+    def test_disque_plein(self):
+        """Pas de chemin annoncé pour un rapport vide ou coupé."""
+        with tempfile.TemporaryDirectory() as t:
+            env = dict(os.environ, HOME=t, XDG_DOCUMENTS_DIR=f"{t}/Documents", SMOKY_DIAG_DELAI="1")
+            r = subprocess.run(["bash", "-c", 'ulimit -f 1; exec bash "$0"', SCRIPT], env=env, capture_output=True, text=True, timeout=120)
+            self.assertEqual((r.returncode != 0, r.stdout), (True, ""))
+            self.assertIn("rapport impossible à écrire", r.stderr)
+            self.assertEqual(list(Path(t, "Documents").iterdir()), [])
 
 
 class DiagVerrouillage(unittest.TestCase):

@@ -5,15 +5,28 @@
 #   /usr/libexec/smoky/diag -          écrit le rapport sur la sortie standard
 #
 # Lecture seule : ne change aucun réglage, ne demande aucun droit administrateur.
-# Vie privée : pas d'adresse IP ni MAC, pas de nom de réseau Wi-Fi, pas de numéro de série ;
-# le dossier personnel devient « ~ », le nom du compte dans les chemins « <moi> », le nom du PC est retiré
-# des lignes du journal.
-# Chaque rubrique a un délai maximum : une commande bloquée ne bloque pas le rapport.
+# Vie privée (nettoyer, à la fin) : pas d'adresse IP ni MAC, pas de nom de réseau Wi-Fi, pas de numéro de série, ni jeton,
+# ni courriel, ni nom de tes fichiers ; le dossier personnel devient « ~ », le nom du PC est retiré des lignes du journal.
+# Chaque commande a un délai maximum ; passé DELAI secondes en tout, il tombe à 1 s, puis plus rien n'est lancé après
+# un quart de temps en plus : le rapport finit toujours avant les 180 s que lui laisse SMOKY Helper.
 set -u
 export LC_ALL=C.UTF-8
 sortie="${1:-}"
 dossier="${XDG_DOCUMENTS_DIR:-$HOME/Documents}"
 moi="$(id -un)"
+
+DELAI="${SMOKY_DIAG_DELAI:-120}"
+timeout() {    # timeout <s> <commande…> ; -k : une commande qui ignore l'arrêt est tuée
+  local t="$1" reste=$((DELAI * 5 / 4 - SECONDS)); shift
+  [ "$reste" -gt 0 ] || return 124
+  [ "$SECONDS" -lt "$DELAI" ] || t=1
+  command timeout -k 2 "$((t < reste ? t : reste))" "$@"
+}
+# Appelées sans délai plus bas : « bluetoothctl » attend sans fin si bluetoothd ne tourne pas, les autres si leur service
+# est bloqué. Seulement si elles existent : « absent » reste dit tel quel.
+for c in bluetoothctl firewall-cmd journalctl kreadconfig6 lsblk mokutil rfkill rpm systemctl upower; do
+  [ -z "$(type -P "$c")" ] || eval "$c() { timeout 10 $c \"\$@\"; }"
+done
 
 rubrique() { printf '\n== %s ==\n' "$1"; }
 cmd() {    # cmd <délai s> <commande…> : sortie de la commande, ou une ligne qui dit pourquoi rien
@@ -32,7 +45,7 @@ annoter() {   # ajoute « ← connu, sans effet : … » aux lignes de « system
   done
 }
 # masquer : jetons, mots de passe, cookies, courriels, identifiants de compte (journaux d'Epic, de Fortnite, d'EAC).
-# Appliqué aux rubriques qui recopient des journaux d'applis ; « nettoyer » s'applique en plus à tout le rapport.
+# Appliqué à tout le rapport par « nettoyer » : n'importe quel journal peut en contenir.
 masquer() {
   sed -E \
     -e 's/((set-)?cookie)[[:space:]]*[:=].*/\1: <masqué>/Ig' \
@@ -40,7 +53,8 @@ masquer() {
     -e 's/(eg1~|eyJ)[A-Za-z0-9._~+\/=-]{8,}/<jeton>/g' \
     -e 's#(https?://[^[:space:]?"]*)\?[^[:space:]"]*#\1?<masqué>#Ig' \
     -e 's/(auth_password|auth_login|exchange_?code|auth(orization)?_?code|access_?token|refresh_?token|id_?token|[a-z_]*token|password|passwd|pwd|secret|authorization|session_?id|api_?key|epicusername|epicuserid|display_?name|user_?name|account_?id)([[:space:]]*[:=][[:space:]]*)("[^"]*"|[^[:space:]&;,"]+)/\1\3<masqué>/Ig' \
-    -e 's/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/<courriel>/g' \
+    -e 's/@([^[:space:]@]*\.(service|socket|timer|target|mount|slice|scope|path|device))\b/\x01\1/g' \
+    -e 's/[A-Za-z0-9._%+-]+(@|%40)[A-Za-z0-9.-]+\.[A-Za-z]{2,}/<courriel>/g' -e 's/\x01/@/g' \
     -e 's/\b[0-9a-fA-F]{32}\b/<id>/g'
 }
 
@@ -221,12 +235,12 @@ PY
         "${XDG_CONFIG_HOME:-$HOME/.config}/plasma-org.kde.plasma.desktop-appletsrc" 2>/dev/null | sort -u | paste -sd' ')
   ligne "fond du bureau (v0.82 : chrome liquide)" "${fb:-?}"
   ligne "fond de verrouillage (v0.63)" "${fv:-? (réglage du système : Smoky)}"
-  ligne "animations (v0.60)" "$(/usr/libexec/smoky/animations etat 2>/dev/null || echo '?') · facteur KDE : $(kr --file kdeglobals --group KDE --key AnimationDurationFactor)"
+  ligne "animations (v0.60)" "$(timeout 10 /usr/libexec/smoky/animations etat 2>/dev/null || echo '?') · facteur KDE : $(kr --file kdeglobals --group KDE --key AnimationDurationFactor)"
   ligne "Nouveautés lues jusqu'à (v0.50)" "$(cat "${XDG_CONFIG_HOME:-$HOME/.config}/smoky/nouveautes-vues" 2>/dev/null || echo 'jamais')"
-  n_part=$(python3 -c "import json,sys;d=json.load(open(sys.argv[1]));print(len(d.get('sources',[])),'emploi(s) du temps importé(s),',sum(1 for s in d.get('sessions',[]) if s.get('kind')=='Examen'),'partiel(s)')" \
+  n_part=$(python3 -I -c "import json,sys;d=json.load(open(sys.argv[1]));print(len(d.get('sources',[])),'emploi(s) du temps importé(s),',sum(1 for s in d.get('sessions',[]) if s.get('kind')=='Examen'),'partiel(s)')" \
            "${XDG_DATA_HOME:-$HOME/.local/share}/smoky-planner/planner.json" 2>/dev/null)
   ligne "Planner (v0.56)" "${n_part:-aucune donnée}"
-  ligne "NAS : jours sans synchro réussie (v0.57)" "$(python3 -c "
+  ligne "NAS : jours sans synchro réussie (v0.57)" "$(python3 -I -c "
 import json,sys,time
 try: st=json.load(open(sys.argv[1]))
 except Exception: print('aucune synchro configurée'); sys.exit()
@@ -283,11 +297,19 @@ print(f'{int((time.time()-max(r))//86400)} j' if r else 'aucune réussie')" "${X
   cmd 5 /usr/libexec/smoky/thermique --chronologie
 
   rubrique "Cartes graphiques"
-  cmd 10 lspci -nnk | grep -A3 -E 'VGA|3D|Display' | grep -vE 'Subsystem'
-  # La carte NVIDIA dort-elle ? (lu dans /sys : ne la réveille pas). « suspended » = éteinte, bien sur batterie.
+  # Jamais lspci : il lit l'espace de configuration de chaque carte, et le noyau sort alors la RTX de D3cold pour répondre.
+  # Les fichiers lus ici (vendor, class, power/…) sont gardés en mémoire par le noyau : la carte continue de dormir.
+  pci="${SMOKY_PCI:-/sys/bus/pci/devices}"
+  for d in "$pci"/*; do
+    case "$(cat "$d/class" 2>/dev/null)" in 0x03*) ;; *) continue ;; esac
+    nom=$(timeout 5 udevadm info --query=property "$d" 2>/dev/null | sed -n 's/^ID_\(VENDOR\|MODEL\)_FROM_DATABASE=//p' | paste -sd' ')
+    pil=$([ -L "$d/driver" ] && basename "$(readlink "$d/driver")" || echo aucun)
+    echo "${d##*/}  ${nom:-?} [$(cat "$d/vendor" 2>/dev/null):$(cat "$d/device" 2>/dev/null)]  pilote=$pil"
+  done
+  # La carte NVIDIA dort-elle ? « suspended » = éteinte, bien sur batterie.
   echo "-- veille des cartes NVIDIA (sans les réveiller) --"
   eveillee=0
-  for d in /sys/bus/pci/devices/*; do
+  for d in "$pci"/*; do
     [ "$(cat "$d/vendor" 2>/dev/null)" = "0x10de" ] || continue
     case "$(cat "$d/class" 2>/dev/null)" in 0x03*) ;; *) continue ;; esac
     st=$(cat "$d/power/runtime_status" 2>/dev/null); ps=$(cat "$d/power_state" 2>/dev/null)
@@ -305,6 +327,12 @@ print(f'{int((time.time()-max(r))//86400)} j' if r else 'aucune réussie')" "${X
     echo "(pas interrogée : la carte dort, nvidia-smi la réveillerait)"
   fi
 
+  rubrique "Jeux (réglages du système, dernières mesures)"
+  mj="$(dirname "$UC")/mesure-jeu"
+  cmd 20 "$mj" --systeme
+  echo "-- mesures faites en jeu (mesure-jeu) --"
+  cmd 10 "$mj" --historique | tail -5
+
   rubrique "Énergie"
   # profil d'énergie lu sur D-Bus (power-profiles-daemon ou tuned-ppd : même interface)
   prof=$(timeout 5 busctl get-property org.freedesktop.UPower.PowerProfiles /org/freedesktop/UPower/PowerProfiles \
@@ -316,7 +344,7 @@ print(f'{int((time.time()-max(r))//86400)} j' if r else 'aucune réussie')" "${X
   # pas power_now, baisse de l'énergie sur 60 s. Un seul relevé ou 30 s d'énergie ne suffisent pas :
   # la jauge du Z13 avance par paliers d'environ 0,08 Wh (vu dans les rapports).
   bat=$(ls -d /sys/class/power_supply/BAT* 2>/dev/null | head -1)
-  if [ -n "$bat" ] && [ "$(cat "$bat/status" 2>/dev/null)" = "Discharging" ]; then
+  if [ -n "$bat" ] && [ "$(cat "$bat/status" 2>/dev/null)" = "Discharging" ] && [ "$SECONDS" -lt $((DELAI - 50)) ]; then
     if [ -r "$bat/power_now" ]; then
       somme=0; n=0
       for _ in $(seq 30); do
@@ -413,7 +441,7 @@ print(f'{int((time.time()-max(r))//86400)} j' if r else 'aucune réussie')" "${X
     timeout 30 rpm -qa --qf '%{SIZE} %{NAME}.%{ARCH}\n' 2>/dev/null | sort -rn \
       | awk '{t += $1; n++; if (n <= 15) l = l sprintf("%8.0f Mo  %s\n", $1 / 1e6, $2)} END {printf "%d paquets, %.0f Mo\n%s", n, t / 1e6, l}'
   else echo "(rpm absent)"; fi
-  echo "versions gardées sur le disque : $(timeout 20 rpm-ostree status --json 2>/dev/null | python3 -c 'import json, sys; print(len(json.load(sys.stdin)["deployments"]))' 2>/dev/null || echo '?')"
+  echo "versions gardées sur le disque : $(timeout 20 rpm-ostree status --json 2>/dev/null | python3 -I -c 'import json, sys; print(len(json.load(sys.stdin)["deployments"]))' 2>/dev/null || echo '?')"
   echo "journal : $(timeout 15 journalctl --disk-usage 2>/dev/null | grep -oE '[0-9.]+[KMGT]' | head -1 || true) (SMOKY : 1 Go au plus) · plantages gardés : $(timeout 10 du -sh /var/lib/systemd/coredump 2>/dev/null | cut -f1) (1 Go au plus)"
   echo "applis Flatpak et caches : $(for d in /var/lib/flatpak "$HOME/.local/share/flatpak" "$HOME/.cache"; do [ -d "$d" ] && printf '%s=%s  ' "$d" "$(timeout 15 du -sh "$d" 2>/dev/null | tail -1 | cut -f1)"; done)"
 
@@ -422,9 +450,9 @@ print(f'{int((time.time()-max(r))//86400)} j' if r else 'aucune réussie')" "${X
   cmd 10 /usr/libexec/smoky/barre-etat
   echo "-- erreurs de Plasma pour les widgets SMOKY (ce démarrage) --"
   journalctl --user -b --no-pager -o cat 2>/dev/null | grep -E "org\.smoky\.|SMOKY barre|SMOKY " | grep -viE "^qml: *$" | tail -15
-  echo "police système : $(/usr/libexec/smoky/police etat 2>/dev/null || echo ?)"
+  echo "police système : $(timeout 10 /usr/libexec/smoky/police etat 2>/dev/null || echo ?)"
   echo "Steam : $(command -v steam >/dev/null && rpm -q steam 2>/dev/null || echo 'pas en RPM')"
-  echo "Claude Code : $([ -x "$HOME/.local/bin/claude" ] && "$HOME/.local/bin/claude" --version 2>/dev/null | head -1 || echo 'pas encore installé')"
+  echo "Claude Code : $([ -x "$HOME/.local/bin/claude" ] && timeout 10 "$HOME/.local/bin/claude" --version 2>/dev/null | head -1 || echo 'pas encore installé')"
   echo "-- Flatpak --"
   cmd 20 flatpak list --app --columns=application,version
 
@@ -472,7 +500,7 @@ print(f'{int((time.time()-max(r))//86400)} j' if r else 'aucune réussie')" "${X
   rubrique "Programmes plantés (7 derniers jours)"
   # date, programme, signal ; regroupés (un même plantage en rafale = une ligne avec ×N)
   if command -v coredumpctl >/dev/null; then
-    timeout 10 coredumpctl list --since=-7d --no-pager --json=short 2>/dev/null | python3 -c '
+    timeout 10 coredumpctl list --since=-7d --no-pager --json=short 2>/dev/null | python3 -I -c '
 import json, sys, time, collections
 try:
     d = json.load(sys.stdin)
@@ -506,7 +534,7 @@ if not d:
   timeout 10 systemctl --user list-units --all --no-legend --plain 'app-*@autostart.service' 2>/dev/null \
     | grep -iE 'gmenudbus|kaccess|xembedsni|xwaylandvideo' | awk '{print "unité :", $1, $3, $4}'
   if command -v coredumpctl >/dev/null; then
-    timeout 90 python3 - <<'PY'
+    timeout 90 python3 -I - <<'PY'
 import collections, json, re, subprocess, time
 
 SUIVIS = ["gmenudbusmenuproxy", "kaccess", "xembedsniproxy", "xwaylandvideobridge", "WebKitWebProcess"]
@@ -603,7 +631,7 @@ PY
   fi
   echo "-- chaque veille (crochet smoky-veille, 7 derniers jours) --"
   timeout 10 journalctl --since -7d --no-pager -o short -t smoky-veille 2>/dev/null | grep -v '^-- ' | tail -15 \
-    | sed -E "s/ $(hostname -s 2>/dev/null) / /" | cut -c1-200
+    | cut -c1-200
 
   rubrique "Écran de verrouillage (réglages effectifs, lecture seule)"
   # C'est celui de KDE (paquet « shell », pas le thème global) ; en cas d'erreur, kscreenlocker_greet affiche son écran
@@ -613,7 +641,7 @@ PY
     local f="$1" k="$2" d="$3" g=(); shift 3
     for x in "$@"; do g+=(--group "$x"); done
     command -v kreadconfig6 >/dev/null 2>&1 || { echo '?'; return; }
-    env ${xcd:+XDG_CONFIG_DIRS="$xcd"} timeout 5 kreadconfig6 --file "$f" "${g[@]}" --key "$k" --default "$d" 2>/dev/null || echo '?'
+    timeout 5 env ${xcd:+XDG_CONFIG_DIRS="$xcd"} kreadconfig6 --file "$f" "${g[@]}" --key "$k" --default "$d" 2>/dev/null || echo '?'
   }
   attention() { [ "$1" = "$2" ] && echo "   ← ATTENTION : $3"; return 0; }
   coq=$(reg plasmashellrc ShellPackage org.kde.plasma.desktop Shell); [ -n "$coq" ] && [ "$coq" != '?' ] || coq=org.kde.plasma.desktop
@@ -644,20 +672,45 @@ PY
   echo "écran de verrouillage en erreur (7 derniers jours) : $n fois"
 
   rubrique "Erreurs depuis le démarrage (30 dernières)"
-  cmd 20 journalctl -b -p err --no-pager -o short-monotonic | tail -30 | sed -E "s/^(\[[^]]*\]) $(hostname -s 2>/dev/null) /\1 /"
+  cmd 20 journalctl -b -p err --no-pager -o short-monotonic | tail -30 | cut -c1-400
+
+  echo
+  echo "rapport fait en $SECONDS s$([ "$SECONDS" -lt "$DELAI" ] || echo " : plus de $DELAI s, des rubriques ont été écourtées")"
 }
 
-nettoyer() {   # vie privée : dossier perso, compte dans les chemins, IP (pas les numéros de version), MAC
-  sed -E -e "s#$HOME#~#g" -e "s#/home/$moi\b#/home/<moi>#g" -e "s#\b$moi@#<moi>@#g" \
-         -e 's/(^|[^-.0-9A-Za-z])([0-9]{1,3}\.){3}[0-9]{1,3}([^-.0-9A-Za-z]|$)/\1<ip>\3/g' \
-         -e 's/\b([0-9a-fA-F]{2}:){5}[0-9a-fA-F]{2}\b/<mac>/g'
+# Vie privée, sur tout le rapport : compte, PC, réseaux, adresses, fichiers personnels, puis les secrets (masquer)
+nettoyer() {
+  local e=() n h
+  litteral() { sed 's/[][\.*^$(){}+?|#]/\\&/g' <<<"$1"; }
+  # Noms des Wi-Fi et VPN enregistrés (jamais affichés) : retirés partout. Trop courts ou courants : ils effaceraient le rapport.
+  while IFS= read -r n; do
+    n=$(sed -E 's/:[^:]*$//; s/\\(.)/\1/g' <<<"$n")
+    case "${n,,}" in ?|??|???|smoky*|eduroam|fedora|wifi|wi-fi|asus|linux|intel|nvidia|steam) ;;
+      *) e+=(-e "s#(^|[^[:alnum:]])$(litteral "$n")([^[:alnum:]]|\$)#\\1<réseau>\\2#g") ;; esac
+  done < <(timeout 5 nmcli -t -f NAME,TYPE connection show 2>/dev/null | grep -E ':(802-11-wireless|vpn|wireguard)$' | head -100)
+  h=$(uname -n); h=$(litteral "${h%%.*}")
+  sed -E "${e[@]}" \
+    -e "s/^((.{0,60}\| )?\[ *[0-9]+\.[0-9]+\]|[A-Z][a-z]{2} +[0-9]+ [0-9:.]+|[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:.,+-]+) $h /\1 /" \
+    -e "s#$(litteral "$HOME")#~#g" -e "s#(/var)?/home/$moi\b#~#g" -e "s#\b$moi@#<moi>@#g" \
+    -e "s#/run/media/$moi(/([^]\"'<>«»|):]|:[^ ])*)?#/run/media/<moi>/<…>#g" \
+    -e 's#~/(\.|Games/|Applications/)#\x02\1#g' \
+    -e "s#~/([^]\"'<>«»|):/]|:[^ ])+/([^]\"'<>«»|):]|:[^ ])*#~/<…>#g" -e "s#~/[^]\"'<>«»|):/ ]+\.[A-Za-z0-9]{1,5}\b#~/<…>#g" -e 's#\x02#~/#g' \
+    -e "s/\b(E?SSID[[:space:]]*[=:]?[[:space:]]*)('[^']*'|\"[^\"]*\"|«[^»]*»)/\1<réseau>/Ig" -e 's/\b(E?SSID=)[^[:space:],;)<]+/\1<réseau>/Ig' \
+    -e "s/\b((connection|network|access point|hotspot)[[:space:]]+)('[^']*'|\"[^\"]*\")/\1<réseau>/Ig" \
+    -e 's/\b(Serial ?(Number)?: *)[^[:space:]]+/\1<…>/Ig' \
+    -e ':a' -e 's/(^|[^-.0-9A-Za-z])([0-9]{1,3}\.){3}[0-9]{1,3}(\.?([^-.0-9A-Za-z]|$))/\1<ip>\3/' -e 'ta' \
+    -e 's/\b([0-9a-fA-F]{2}[:-]){5}[0-9a-fA-F]{2}\b/<mac>/g' -e 's/(dev|enx)(_?[0-9a-fA-F]{2}){6}\b/\1_<mac>/g' \
+    -e 's/\b([0-9a-fA-F]{1,4}:){7}[0-9a-fA-F]{1,4}\b/<ip>/g' \
+    -e 's/\b[0-9a-fA-F]{2,4}(:[0-9a-fA-F]{1,4}){0,6}::([0-9a-fA-F]{1,4}(:[0-9a-fA-F]{1,4}){0,6})?([^0-9A-Za-z:]|$)/<ip>\4/g' \
+  | masquer
 }
 
 if [ "$sortie" = "-" ]; then
   rapport | nettoyer
 else
-  mkdir -p "$dossier"
   f="$dossier/smoky-diag-$(date +%Y%m%d-%H%M).txt"
-  rapport | nettoyer > "$f"
+  if ! mkdir -p "$dossier" || ! rapport | nettoyer > "$f"; then
+    rm -f "$f"; echo "rapport impossible à écrire dans $dossier (disque plein ?)" >&2; exit 1
+  fi
   echo "$f"
 fi
