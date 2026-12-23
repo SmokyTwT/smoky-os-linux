@@ -11,5 +11,11 @@ Type=oneshot
 # --auto : ne fait rien non plus sur batterie basse (< 40 % sans chargeur) ni si aucun fichier n'a changé
 ExecStart=/usr/bin/smoky-sauvegarde faire --auto
 UMask=0077
+# v1.18 : aucun réseau (le dossier de sauvegarde est un disque monté, notify-send passe par D-Bus) ni nouveau droit
+RestrictAddressFamilies=AF_UNIX
+NoNewPrivileges=yes
+LockPersonality=yes
+RestrictRealtime=yes
+SystemCallArchitectures=native
 Nice=10
 IOSchedulingClass=idle

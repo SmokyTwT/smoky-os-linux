@@ -10,5 +10,11 @@ ConditionPathExists=%E/smoky/nas.json
 [Service]
 Type=oneshot
 ExecStart=/usr/bin/smoky-nas sync
+# v1.18 : réseau IP (rclone) et D-Bus (trousseau) seulement, aucun nouveau droit
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
+NoNewPrivileges=yes
+LockPersonality=yes
+RestrictRealtime=yes
+SystemCallArchitectures=native
 Nice=10
 IOSchedulingClass=idle

@@ -6,6 +6,12 @@ After=graphical-session.target
 [Service]
 Environment=PYTHONPATH=/usr/lib/smoky-planner
 ExecStart=/usr/bin/python3 -m smoky_planner.reminders
+# v1.18 : aucun réseau (l'emploi du temps est un fichier local, notify-send passe par D-Bus) ni nouveau droit
+RestrictAddressFamilies=AF_UNIX
+NoNewPrivileges=yes
+LockPersonality=yes
+RestrictRealtime=yes
+SystemCallArchitectures=native
 Restart=on-failure
 RestartSec=30
 
