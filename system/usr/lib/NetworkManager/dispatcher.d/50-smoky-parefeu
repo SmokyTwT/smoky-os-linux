@@ -1,0 +1,49 @@
+#!/usr/bin/bash
+# SMOKY OS (v1.18) : sur un réseau partagé avec des inconnus, KDE Connect et mDNS se ferment (zone « Smoky-public »).
+# Partagé = 802.1X (eduroam, université), Wi-Fi sans mot de passe, ou portail de connexion détecté par NetworkManager.
+# Lancé par NetworkManager quand le réseau change, jamais en boucle. Le changement n'est pas enregistré : NetworkManager
+# remet la zone par défaut à la connexion suivante. En cas d'échec, l'interface garde la zone « Smoky ».
+# Rien n'est fait si Smoky a choisi : une zone pour cette connexion, ou une autre zone par défaut que « Smoky ».
+# Limite : après « firewall-cmd --reload », NetworkManager remet « Smoky » jusqu'à la connexion suivante.
+#
+# Garder KDE Connect sur un réseau partagé : nmcli connection modify "nom du réseau" connection.zone Smoky
+# Ne plus jamais changer de zone : sudo ln -s /dev/null /etc/NetworkManager/dispatcher.d/50-smoky-parefeu
+# Rouvrir à la maison (jusqu'au redémarrage ; avec --permanent puis --reload pour toujours) :
+#   jouer depuis un autre appareil (Steam Remote Play)   sudo firewall-cmd --zone=Smoky --add-service=steam-streaming
+#   partie Minecraft hébergée ici, torrents entrants     sudo firewall-cmd --zone=Smoky --add-port=25565/tcp   (le port affiché)
+# Tout remettre comme Fedora : sudo firewall-cmd --set-default-zone=FedoraWorkstation   (gardé aux mises à jour)
+case "${2:-}" in
+  up|reapply) cartes=${1:-} ;;
+  connectivity-change) [ "${CONNECTIVITY_STATE:-}" = PORTAL ] || exit 0; cartes= ;;
+  *) exit 0 ;;
+esac
+
+# Seulement les cartes placées dans « Smoky » (pas le partage de connexion, « nm-shared », ni un choix de Smoky)
+dans_smoky=$(timeout 10 firewall-cmd --zone=Smoky --list-interfaces 2>/dev/null) || exit 0
+export LC_ALL=C
+
+for carte in ${cartes:-$dans_smoky}; do
+  [[ " $dans_smoky " == *" $carte "* ]] || continue
+  uuid=$(timeout 10 nmcli -g GENERAL.CON-UUID device show "$carte" 2>/dev/null)
+  # « nom:valeur », une ligne par réglage ; un réglage que la connexion n'a pas n'apparaît pas. Ni identifiant ni secret.
+  profil=$(timeout 10 nmcli -t -f connection.zone,connection.type,802-1x.eap,802-11-wireless-security.key-mgmt \
+    connection show uuid "${uuid:-?}" 2>/dev/null)
+  valeur() { sed -n "s/^$1://p" <<<"$profil"; }
+  [ -n "$(valeur connection.type)" ] && [ -z "$(valeur connection.zone)" ] || continue
+
+  partage=
+  if [ -z "$cartes" ]; then
+    timeout 10 nmcli -g GENERAL.IP4-CONNECTIVITY,GENERAL.IP6-CONNECTIVITY device show "$carte" 2>/dev/null \
+      | grep -q portal && partage="portail de connexion"
+  elif [ -n "$(valeur 802-1x.eap)" ]; then
+    partage="802.1X"
+  elif [ "$(valeur connection.type)" = 802-11-wireless ]; then
+    case "$(valeur 802-11-wireless-security.key-mgmt)" in
+      ""|none|owe|ieee8021x) partage="Wi-Fi sans mot de passe" ;;   # « none » : WEP, cassé depuis longtemps
+    esac
+  fi
+  [ -n "$partage" ] || continue
+  timeout 10 firewall-cmd --quiet --zone=Smoky-public --change-interface="$carte" \
+    && echo "SMOKY : $carte en zone Smoky-public ($partage), KDE Connect et mDNS fermés"
+done
+exit 0

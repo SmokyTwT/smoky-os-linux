@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SMOKY OS (v1.18) : zone par défaut. Celle de Fedora (FedoraWorkstation) laisse entrer tous les ports 1025 à 65535.
+     Le PC peut toujours joindre tout le monde, et les réponses reviennent ; seul ce qui est écrit ici peut l'appeler.
+     Pour rouvrir quelque chose ou revenir à Fedora : voir le début de
+     /usr/lib/NetworkManager/dispatcher.d/50-smoky-parefeu -->
+<zone>
+  <short>SMOKY</short>
+  <description>Maison, partage de connexion : réponses, KDE Connect et découverte des imprimantes. Rien d'autre n'entre.</description>
+  <service name="dhcpv6-client"/>
+  <service name="mdns"/>
+  <service name="kdeconnect"/>
+</zone>

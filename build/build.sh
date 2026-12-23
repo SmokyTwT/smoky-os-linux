@@ -125,6 +125,9 @@ systemctl mask bootc-fetch-apply-updates.timer 2>/dev/null || true
 # Notifications (XG Mobile détecté → BEAST), lancées dans chaque session graphique
 systemctl --global enable smoky-notify.service smoky-planner-rappels.service smoky-qmlcache.service smoky-nas-sync.timer
 systemctl enable smoky-applis.timer      # lance smoky-applis.service 2 min après le démarrage
+# v1.18 : pare-feu, zone « Smoky » par défaut (celle de Fedora laisse entrer les ports 1025 à 65535). Dans /etc : ostree garde
+# un choix de Smoky (firewall-cmd --set-default-zone=…) et n'applique cette valeur que si le fichier n'a jamais été changé.
+sed -i 's/^DefaultZone=.*/DefaultZone=Smoky/' /etc/firewalld/firewalld.conf
 
 # 4. Nom du système : le menu de démarrage et « À propos » afficheront SMOKY OS.
 #    ID=fedora est gardé exprès : les outils de Fedora en dépendent.

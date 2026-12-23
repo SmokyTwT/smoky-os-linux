@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SMOKY OS (v1.18) : posée par /usr/lib/NetworkManager/dispatcher.d/50-smoky-parefeu sur les réseaux où d'autres
+     personnes sont connectées (université en 802.1X, Wi-Fi sans mot de passe, portail de connexion). -->
+<zone>
+  <short>SMOKY public</short>
+  <description>Université, café, hôtel : seules les réponses à ce que le PC demande entrent. KDE Connect et mDNS fermés.</description>
+  <service name="dhcpv6-client"/>
+</zone>
