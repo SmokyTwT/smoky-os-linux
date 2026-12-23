@@ -75,9 +75,8 @@ def load(pid, form, w, h):
     v.engine().addImportPath(str(HERE / "stubs"))
     v.rootContext().setContextProperty("stubForm", form)
     v.rootContext().setContextProperty("stubFiles", {"state.json": json.dumps(STATE), "planner.json": json.dumps(PLANNER),
-                                                      "stats --gpu-seul": json.dumps({"gpu": GPU}),
-                                                      "smoky/stats --gpu": json.dumps({"top": TOP, "gpu": GPU}),
-                                                      "smoky/stats": json.dumps({"top": TOP}),
+                                                      "smokyctl carte": json.dumps({"gpu": GPU}),
+                                                      "top": json.dumps({"top": TOP}),
                                                       "centre etat": json.dumps(CENTRE)})
     errors = []
     v.statusChanged.connect(lambda s: errors.extend(e.toString() for e in v.errors()))
@@ -602,7 +601,7 @@ class Sobriete(unittest.TestCase):
         import re
         for f in sorted(PLASMOIDS.glob("org.smoky.*/contents/ui/*.qml")):
             s = f.read_text()
-            for m in re.finditer(r'connectedSources:[^\n]*(stats|state\.json)[^\n]*\n\s*interval: ([\w.]+)', s):
+            for m in re.finditer(r'connectedSources:[^\n]*(carte|state\.json)[^\n]*\n\s*interval: ([\w.]+)', s):
                 if m.group(2).isdigit():
                     self.assertGreaterEqual(int(m.group(2)), 5000, f"{f.parent.parent.parent.name} : {m.group(0)[:60]}")
                 else:   # période calculée : vérifiée par un test de comportement (ci-dessous pour Énergie)
@@ -620,7 +619,7 @@ class Sobriete(unittest.TestCase):
         par la même commande que la pastille (Plasma n'en lance qu'une)."""
         global STATE
         old = STATE
-        gpu = ["/usr/libexec/smoky/stats --gpu-seul"]
+        gpu = ["smokyctl carte"]
         try:
             for etat, sources, periode in ((dict(old, mode="SILENT", on_ac=False), [], 30000),
                                            (dict(old, mode="SECTEUR", on_ac=True), [], 10000),

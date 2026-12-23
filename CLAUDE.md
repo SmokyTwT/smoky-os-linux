@@ -326,6 +326,9 @@ Source de vérité : `system/usr/lib/smoky-ui/qml/Smoky/Theme.qml` (Notes la rel
   - **Claude dans les 9 applis** (`smoky_ui/assistant.py`, `Regard.qml`, `PanneauClaude.qml`) : Claude Code en `-p`, compte de
     l'utilisateur, jamais de clé d'API (retirée de l'environnement), aucun outil. La fenêtre (texte et image, en mémoire, sans les
     mots de passe) ne part qu'à l'envoi. Essayé avec le vrai Claude Code dans le conteneur, pas sur le Z13.
+- v1.23 : `smokyctl carte` (`smokyd/src/carte.rs`) remplace le script Python `stats` (supprimé) pour la barre et le panneau Énergie :
+  2 ms au lieu de 79 ms par relevé (mesuré dans le conteneur, sans carte NVIDIA). Diag : régulateur thermique et réglage des jeux.
+  Portage en Rust, suite possible : `smoky_notify` et les rappels de Planner (Python résidents).
 - `/boot` en lecture seule : ne jamais lire `findmnt -no OPTIONS` (une ligne par montage empilé), demander au noyau (`statvfs`).
 - **`sudo tools/simuler-image.sh [suites]`** (et `--controles v1.N`, ou `v` pour tous) : lance ici les suites de `verifier-image.sh` comme dans
   l'image. À passer avant de pousser. La CI n'a que DejaVu : un test qui mesure du texte charge les polices du dépôt.

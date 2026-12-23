@@ -2,7 +2,7 @@
 // SILENT / SECTEUR : batterie, autonomie, conso, processeur, dGPU, applis les plus gourmandes.
 // BEAST : RTX 3080 du XG Mobile (watts, fréquence, température, VRAM, applis sur la carte).
 // Données : état de smokyd et applis gourmandes, reçus quand ils changent (Suivi) ; carte graphique par
-// /usr/libexec/smoky/stats (nvidia-smi), seulement en BEAST.
+// « smokyctl carte » (nvidia-smi), seulement en BEAST.
 // Le mode se change au doigt en bas du panneau (smokyctl).
 import QtQuick
 import QtQuick.Layouts
@@ -78,7 +78,7 @@ PlasmoidItem {
     P5Support.DataSource {
         objectName: "mesures"
         engine: "executable"
-        connectedSources: root.beast && !suivi.verrouille ? ["/usr/libexec/smoky/stats --gpu-seul"] : []
+        connectedSources: root.beast && !suivi.verrouille ? ["smokyctl carte"] : []
         interval: root.periodeMesures
         onNewData: function (sourceName, data) {
             try { root.stats = Object.assign({}, root.stats, { gpu: JSON.parse(data["stdout"]).gpu }) } catch (e) { }

@@ -303,6 +303,10 @@ print(f'{int((time.time()-max(r))//86400)} j' if r else 'aucune réussie')" "${X
   cmd 5 /usr/libexec/smoky/thermique --historique
   echo "-- dernier essai seconde par seconde (la chaleur et les ventilateurs, qui arrive en premier) --"
   cmd 5 /usr/libexec/smoky/thermique --chronologie
+  echo "-- régulateur thermique de smokyd (v1.22) : réglage, limite en cours, dernières interventions --"
+  lw=$(sed -n 's/^THERMAL_LIMIT_W=//p' /run/smoky/state.env 2>/dev/null); lw=${lw:+limité à $lw W}
+  echo "$(grep -h '^temp_max=' /etc/smoky/smokyd.conf 2>/dev/null || echo 'temp_max absent : 90 par défaut') · ${lw:-aucune limite} en ce moment"
+  cmd 10 journalctl -b -u smokyd --no-pager -o short -g "puissance limitée|limite d'usine rendue|régulateur thermique" | grep smokyd | sed 's/ [^ ]* smokyd\[[0-9]*\]:/ /' | tail -8
 
   rubrique "Cartes graphiques"
   # Jamais lspci : il lit l'espace de configuration de chaque carte, et le noyau sort alors la RTX de D3cold pour répondre.
@@ -340,6 +344,13 @@ print(f'{int((time.time()-max(r))//86400)} j' if r else 'aucune réussie')" "${X
   cmd 20 "$mj" --systeme
   echo "-- mesures faites en jeu (mesure-jeu) --"
   cmd 10 "$mj" --historique | tail -5
+  echo "-- réglage des jeux (Helper, smoky-jeu) --"
+  cmd 5 smoky-jeu
+  n=0
+  for f in "$HOME"/.local/share/Steam/userdata/*/config/localconfig.vdf "$HOME"/.steam/steam/userdata/*/config/localconfig.vdf; do
+    [ -f "$f" ] && k=$(grep -c 'smoky-jeu' "$f") && [ "$k" -gt "$n" ] && n=$k
+  done
+  echo "jeux Steam préparés : $n"
 
   rubrique "Énergie"
   # profil d'énergie lu sur D-Bus (power-profiles-daemon ou tuned-ppd : même interface)

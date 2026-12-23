@@ -10,9 +10,10 @@
 //!   smokyctl charge <20-100>          limite de charge de la batterie
 //!   smokyctl ventilos <auto|usine|silencieux|perf>
 //!   smokyctl clavier <0-3>            rétroéclairage du clavier (0 = éteint)
+//!   smokyctl carte                    pour les widgets : carte NVIDIA, sans réveiller une carte endormie (carte.rs)
 //!   smokyctl suivre [planner] <jeton> pour les widgets : attend un changement et l'affiche (smokyd/src/suivre.rs)
 
-use smokyd::{gpu_chaud, suivre, RUN_DIR};
+use smokyd::{carte, gpu_chaud, suivre, RUN_DIR};
 use std::fs;
 use std::io::{BufRead, BufReader, ErrorKind, IsTerminal, Write};
 use std::os::unix::net::UnixStream;
@@ -208,6 +209,7 @@ fn main() {
         }
         Some("ventilos") => print_reply(&send(&format!("ventilos {}", a1))),
         Some("clavier") => print_reply(&send(&format!("clavier {}", a1))),
+        Some("carte") => println!("{}", carte::json()),
         Some("suivre") => {
             // « suivre <jeton> [n°] [--top] [--pause] » ou « suivre planner <jeton> [n°] ». Le numéro ne sert qu'à Plasma :
             // une source au même nom rendrait l'ancien résultat sans relancer la commande.

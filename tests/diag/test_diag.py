@@ -247,7 +247,12 @@ class DiagPrive(unittest.TestCase):
                                    .replace("/HOME", str(h)).replace("COMPTE", moi))
         cls.ligne_pc = f"] {pc} kernel"
         outil = DiagPlantagesEpic._outil
-        outil(h / "bin", "journalctl", f"""case "$*" in *"-p err"*) cat '{h}/journal' ;; esac""")
+        outil(h / "bin", "journalctl", f"""case "$*" in *"-p err"*) cat '{h}/journal' ;; *"-u smokyd"*"puissance limit"*)
+  echo 'déc. 23 16:50:01 {pc} smokyd[812]: processeur à 94 °C : puissance limitée à 45 W pour tenir 90 °C' ;; esac""")
+        outil(h / "bin", "smoky-jeu", "printf 'equilibre\\t120 images/s\\n'")
+        vdf = h / ".local/share/Steam/userdata/7/config/localconfig.vdf"
+        vdf.parent.mkdir(parents=True)
+        vdf.write_text('"LaunchOptions" "$(command -v smoky-jeu) %command%"\n' * 2)
         outil(h / "bin", "nmcli", """case "$*" in *NAME,TYPE*) printf '%s\\n' 'du voisin:802-11-wireless' 'eduroam:802-11-wireless' 'lo:loopback' ;; esac""")
         for nom in ("lspci", "nvidia-smi"):                          # chacun sortirait la carte de D3cold
             outil(h / "bin", nom, f"echo {nom} >> '{h}/reveillee'")
@@ -295,6 +300,13 @@ class DiagPrive(unittest.TestCase):
         jeux = self.out.split("== Jeux", 1)[1].split("\n== ", 1)[0]
         self.assertIn("vm.max_map_count", jeux)
         self.assertIn("aucune mesure gardée", jeux)
+        self.assertIn("equilibre\t120", jeux)
+        self.assertIn("jeux Steam préparés : 2\n", jeux)
+
+    def test_regulateur_thermique(self):
+        th = self.out.split("== Thermique", 1)[1].split("\n== ", 1)[0]
+        self.assertRegex(th, r"temp_max[^\n]* · (aucune limite|limité à \d+ W) en ce moment\n")
+        self.assertIn("processeur à 94 °C : puissance limitée à 45 W pour tenir 90 °C", th)
 
 
 class DiagBloque(unittest.TestCase):

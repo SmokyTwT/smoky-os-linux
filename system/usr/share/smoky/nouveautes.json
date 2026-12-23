@@ -1,5 +1,12 @@
 [
   {
+    "version": "1.23",
+    "points": [
+      "En BEAST, la barre et le panneau Énergie lisent la carte graphique avec un petit programme Rust au lieu de relancer Python toutes les 10 à 30 s, même en jeu.",
+      "Le rapport de diagnostic montre quand SMOKY a baissé la puissance du processeur, et le réglage des jeux choisi."
+    ]
+  },
+  {
     "version": "1.22",
     "points": [
       "Claude est dans chaque appli : touche le nom de l'appli (✦), ou le bouton ✦ dans Notes et la Visionneuse. Il répond sur ce que montre la fenêtre.",

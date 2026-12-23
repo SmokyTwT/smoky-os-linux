@@ -3,6 +3,7 @@
 Système d'exploitation personnel pour **ASUS ROG Flow Z13 (GZ301ZE)** et **XG Mobile RTX 3080 (GC31S)**.
 Image Fedora atomique (bootc) avec KDE Plasma / KWin, pilote NVIDIA et SMOKY Helper.
 
+> Version 1.23 : carte NVIDIA lue par `smokyctl carte` (Rust, 2 ms au lieu de 79 ms ; le script Python `stats` disparaît), diag : régulateur thermique et réglage des jeux.
 > Version 1.22 : régulateur thermique du processeur (90 °C tenus hors batterie, puissance ajustée chaque seconde), préréglages de jeu Qualité / Équilibré / Perf max, Claude dans chaque appli (sans clé d'API).
 > Version 1.21 : présenter un PDF (vidéoprojecteur, télécommande), Notes plus réactif et enregistré toutes les 4 s, export en arrière-plan, Campus hors ligne avec reprise.
 > Version 1.20 : **outils de la fac, PDF et sobriété**. Applis au premier besoin (`smoky-appli` : scanner, caméra, calculatrice, dictaphone…), eduroam (`smoky-eduroam`) et VPN de l'université ; PDF annotés dans Notes, exportés avec leurs pages d'origine (`pdf_vecteur.py`) ; mises à jour en pause sur batterie, partage du téléphone ou jeu (`maj`) ; `latest` posée seulement sur l'empreinte signée et vérifiée (`build/publier.sh`) ; son coupé en cours ; valeurs par défaut de Firefox et éclairage nocturne ; ménage de paquets (`build/apps.py`) ; `python3 -P` dans tous les lanceurs. Pas encore vue sur le Z13.

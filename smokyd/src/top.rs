@@ -1,5 +1,5 @@
-//! Applis qui utilisent le plus le processeur, pour le panneau Énergie : même calcul et mêmes noms que
-//! `/usr/libexec/smoky/stats` (tests/plasma/test_suivre.py les compare), sans lancer Python toutes les 30 s.
+//! Applis qui utilisent le plus le processeur, pour le panneau Énergie.
+//! Honnête : Linux ne mesure pas la consommation par appli, on montre donc la part de processeur.
 //! La part de chaque appli est celle de tout le temps écoulé depuis le relevé précédent.
 
 use std::collections::HashMap;
@@ -43,7 +43,7 @@ fn proc_dir() -> PathBuf {
     PathBuf::from(std::env::var("SMOKY_PROC").unwrap_or_else(|_| "/proc".into()))
 }
 
-fn nom(pid: u32, comm: &str) -> String {
+pub(crate) fn nom(pid: u32, comm: &str) -> String {
     let brut = fs::read(proc_dir().join(pid.to_string()).join("cmdline")).unwrap_or_default();
     let cmd = String::from_utf8_lossy(&brut).replace('\0', " ");
     if let Some((_, n)) = SMOKY.iter().find(|(k, _)| cmd.contains(k)) {
@@ -77,7 +77,7 @@ fn releve() -> HashMap<u32, (String, u64)> {
     m
 }
 
-fn texte_json(s: &str) -> String {
+pub(crate) fn texte_json(s: &str) -> String {
     let mut o = String::from("\"");
     for c in s.chars() {
         match c {
