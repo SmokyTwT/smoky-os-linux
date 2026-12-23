@@ -13,7 +13,7 @@ Item {
     function suivre(s) {
         if (s.indexOf(" stub ") >= 0) return
         var f = function (k, vide) { return stubFiles[k] !== undefined ? stubFiles[k] : vide }
-        var top = JSON.parse(f("smoky/stats", "{}")).top
+        var top = JSON.parse(f("top", "{}")).top
         var corps = s.indexOf("suivre planner") > 0 ? f("planner.json", "{}")
                   : '{"etat":' + f("state.json", "{}") + (s.indexOf("--top") > 0 && top ? ',"top":' + JSON.stringify(top) : "") + "}"
         newData(s, { "stdout": "stub\n" + corps, "exit code": 0 })

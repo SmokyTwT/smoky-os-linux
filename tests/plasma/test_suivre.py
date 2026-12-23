@@ -1,5 +1,5 @@
 """Widgets de la barre et du bureau avec le vrai « smokyctl suivre » : au repos une seule commande lancée, un changement
-de mode affiché tout de suite, rien quand la session est verrouillée ; mêmes applis gourmandes que le script « stats ».
+de mode affiché tout de suite, rien quand la session est verrouillée ; applis gourmandes.
     QT_QPA_PLATFORM=offscreen python3 -m unittest discover -s tests/plasma      (après cargo build ou cargo test)
 """
 import json, os, shutil, subprocess, tempfile, unittest
@@ -10,8 +10,6 @@ from test_centre_actions import Moteur
 _construits = [HERE.parents[1] / "smokyd/target" / p / "smokyctl" for p in ("debug", "release")]
 SMOKYCTL = os.environ.get("SMOKY_CTL") or max((str(p) for p in _construits if p.is_file()), default=None,
                                               key=os.path.getmtime) or shutil.which("smokyctl")
-_stats = HERE.parents[1] / "system/usr/libexec/smoky/stats"
-STATS = str(_stats) if _stats.exists() else "/usr/libexec/smoky/stats"
 
 
 @unittest.skipUnless(SMOKYCTL, "smokyctl pas construit (cd smokyd && cargo build)")
@@ -126,8 +124,8 @@ class Suivre(unittest.TestCase):
         QTest.qWait(1500)
         self.assertEqual(len(self.lancees), 3, self.lancees)
 
-    def test_memes_applis_que_stats(self):
-        """Noms, parts et ordre identiques au script Python (encore utilisé par ailleurs), sur un faux /proc."""
+    def test_applis_gourmandes(self):
+        """Noms lisibles, parts de processeur et ordre, sur un faux /proc."""
         proc = self.d / "proc"
         applis = [("101", "firefox", "/usr/lib64/firefox/firefox", 900), ("102", "Isolated Web Co", "/usr/lib64/firefox/firefox -contentproc", 300),
                   ("103", "python3", "/usr/bin/python3 -m smoky_planner", 700), ("104", "python3", "/usr/bin/python3 /opt/x/outil.py -v", 650),
@@ -139,40 +137,25 @@ class Suivre(unittest.TestCase):
                 (proc / pid).mkdir(parents=True, exist_ok=True)
                 (proc / pid / "stat").write_text(f"{pid} ({comm}) S 1 1 1 0 -1 0 0 0 0 0 {100 + tics * tour} {7 * tour} 0 0 20 0 1 0\n")
                 (proc / pid / "cmdline").write_bytes(cmd.replace(" ", "\0").encode() + b"\0")
-        for sous in (applis, applis[:3], applis[2:5]):
-            applis = sous
+        env = dict(os.environ, SMOKY_PROC=str(proc), XDG_RUNTIME_DIR=str(self.d), SMOKY_RUN_DIR=str(self.d))
+        lire = lambda: json.loads(subprocess.run([SMOKYCTL, "suivre", "-", "--top"], env=env, capture_output=True, text=True).stdout.split("\n", 1)[1])
+        for applis, attendu in ((applis, [("a) b (c", 5007), ('dit "x"', 4007), ("Navigateur", 1214)]),
+                                (applis[:3], [("Navigateur", 1214), ("SMOKY Planner", 707)]),
+                                (applis[2:5], [("SMOKY Planner", 707), ("outil.py", 657), ("autre", 647)])):
             shutil.rmtree(proc, ignore_errors=True)
-            env = dict(os.environ, SMOKY_PROC=str(proc), XDG_RUNTIME_DIR=str(self.d), SMOKY_RUN_DIR=str(self.d))
-            lire = lambda: json.loads(subprocess.run([SMOKYCTL, "suivre", "-", "--top"], env=env, capture_output=True, text=True).stdout.split("\n", 1)[1])
-            py = lambda: json.loads(subprocess.run(["python3", STATS], env=env, capture_output=True, text=True).stdout)["top"]
-            for f in ("smoky-top", "smoky-stats.json"):
-                (self.d / f).unlink(missing_ok=True)
+            (self.d / "smoky-top").unlink(missing_ok=True)
             ecrire(1)
             self.assertNotIn("top", lire())                     # premier relevé : rien à comparer
-            self.assertEqual(py(), [])
-            # même intervalle pour les deux : relevés vieillis de 1000 s, le temps d'exécution ne compte plus
+            # relevé vieilli de 1000 s : le temps d'exécution du test ne compte plus
             t, reste = (self.d / "smoky-top").read_text().split("\n", 1)
             (self.d / "smoky-top").write_text(f"{float(t) - 1000}\n{reste}")
-            j = json.loads((self.d / "smoky-stats.json").read_text()); j["t"] -= 1000
-            (self.d / "smoky-stats.json").write_text(json.dumps(j))
             ecrire(200)
-            rust, attendu = lire()["top"], py()
-            self.assertEqual([x["name"] for x in rust], [x["name"] for x in attendu])
-            for a, b in zip(rust, attendu):
-                va, vb = (float(x["val"].replace(",", ".").rstrip(" %")) for x in (a, b))
-                self.assertAlmostEqual(va, vb, delta=max(0.11, vb * 0.02))
+            top = lire()["top"]
+            self.assertEqual([x["name"] for x in top], [n for n, _ in attendu])
+            for x, (_, tics) in zip(top, attendu):
+                part = tics * 199 / os.sysconf("SC_CLK_TCK") / 1000 / os.cpu_count() * 100
+                self.assertAlmostEqual(float(x["val"].replace(",", ".").rstrip(" %")), part, delta=max(0.6, part * 0.02))
             self.assertNotIn("top", lire())                     # trop tôt : le widget garde sa liste
-
-    def test_memes_noms_que_stats(self):
-        import re
-        texte = Path(STATS).read_text()
-        rust = HERE.parents[1] / "smokyd/src/top.rs"
-        if not rust.exists():
-            self.skipTest("sources Rust absentes (image)")
-        ns = {}
-        exec(texte[texte.index("NAMES = {"):texte.index("def friendly")], ns)
-        paires = dict(re.findall(r'\("([^"]+)", "([^"]+)"\)', rust.read_text().split("#[repr(C)]")[0]))
-        self.assertEqual(paires, {**ns["NAMES"], **ns["SMOKY"]})
 
 
 if __name__ == "__main__":

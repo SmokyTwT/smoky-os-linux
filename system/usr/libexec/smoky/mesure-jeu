@@ -48,7 +48,9 @@ def voisin(nom):
     return m
 
 
-thermique, stats = voisin("thermique"), voisin("stats")
+thermique = voisin("thermique")
+PCI = Path(os.environ.get("SMOKY_PCI", "/sys/bus/pci/devices"))
+NVIDIA_SMI = os.environ.get("SMOKY_NVIDIA_SMI", "nvidia-smi")
 
 
 def lire(p):
@@ -122,13 +124,25 @@ def nombre(noeud, *chemins):
     return None
 
 
+def cartes_nvidia():
+    """(cartes NVIDIA éveillées, au format de nvidia-smi ; leur nombre total). Lu dans /sys : ne réveille aucune carte."""
+    eveillees, toutes = [], 0
+    for d in sorted(PCI.glob("*")):
+        if lire(d / "vendor").strip() != "0x10de" or not lire(d / "class").startswith("0x03"):
+            continue                                       # la fonction son (0x0403) n'est pas une carte
+        toutes += 1
+        if lire(d / "power/runtime_status").strip() not in ("suspended", "suspending", "error"):
+            eveillees.append("0000" + d.name)
+    return eveillees, toutes
+
+
 def cartes():
     """Un relevé par carte NVIDIA éveillée ; [] si elles dorment (nvidia-smi n'est alors pas lancé)."""
-    eveillees, _ = stats.cartes_nvidia()
+    eveillees, _ = cartes_nvidia()
     if not eveillees:
         return []
     try:
-        racine = ET.fromstring(subprocess.run([stats.NVIDIA_SMI, "-q", "-x", "-i", ",".join(eveillees)],
+        racine = ET.fromstring(subprocess.run([NVIDIA_SMI, "-q", "-x", "-i", ",".join(eveillees)],
                                               capture_output=True, text=True, timeout=4).stdout)
     except (OSError, ET.ParseError, subprocess.SubprocessError):
         return []
@@ -293,7 +307,7 @@ def mesurer(duree):
             "charge": round(100 * occupe / tout) if tout > 0 else None, "fil": moyenne(charge_fil),
             "bride_pct": round(part, 1) if part is not None else None,
             "bridages": f["bride_p"] - d["bride_p"] if None not in (f["bride_p"], d["bride_p"]) else None},
-        "ventilateurs": vent, "carte": resume_carte(gpu), "cartes_nvidia": stats.cartes_nvidia()[1],
+        "ventilateurs": vent, "carte": resume_carte(gpu), "cartes_nvidia": cartes_nvidia()[1],
         "carte_dort_pct": round(100 * dort / len(gpu)), "memoire": memoire(),
         "attentes_pct": {k: round((x - debut["att"][k]) / 1e4 / t, 1) for k, x in att.items() if k in debut["att"]} if t else {},
         "systeme": systeme()}

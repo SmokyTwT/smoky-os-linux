@@ -1,7 +1,7 @@
 // Barre du haut SMOKY (maquette) : pastille du mode + mesure + batterie.
 //   SILENT  ● SILENT   CPU 46 °C   78 % · 6 h 40
 //   BEAST   ● BEAST    GPU 62 °C · 148 W   Secteur · 100 %      (le point pulse en BEAST)
-// Données : état de smokyd, reçu quand il change (Suivi) ; GPU via /usr/libexec/smoky/stats --gpu-seul, seulement en BEAST.
+// Données : état de smokyd, reçu quand il change (Suivi) ; GPU via « smokyctl carte », seulement en BEAST.
 // Un clic ouvre SMOKY Helper.
 // Avis de smokyd (XG Mobile branché, BEAST arrêté sur batterie, XG absent) : un libellé discret à côté de la
 // pastille, visible sans survol (au doigt, l'infobulle ne s'ouvre jamais) ; l'explication complète est dans Helper.
@@ -52,8 +52,8 @@ PlasmoidItem {
     Suivi { id: suivi; onRecu: (d) => root.st = (d && d.etat) || ({}) }
     P5Support.DataSource {
         engine: "executable"
-        connectedSources: root.beast && !suivi.verrouille ? ["/usr/libexec/smoky/stats --gpu-seul"] : []
-        interval: 10000                // script Python + nvidia-smi : pas plus souvent
+        connectedSources: root.beast && !suivi.verrouille ? ["smokyctl carte"] : []
+        interval: 10000                // nvidia-smi : pas plus souvent
         onNewData: function (sourceName, data) {
             try { root.gpu = JSON.parse(data["stdout"]).gpu } catch (e) { root.gpu = null }
         }
