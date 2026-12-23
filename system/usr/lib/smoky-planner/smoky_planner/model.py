@@ -12,7 +12,7 @@ from contextlib import contextmanager
 import os
 import re
 import uuid
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, fields
 from datetime import date, datetime, time, timedelta
 from pathlib import Path
 
@@ -114,6 +114,12 @@ class IcsSource:
     last_import: str = ""
 
 
+def _lire(cls, d: dict):
+    """Un enregistrement du fichier ; une clé ajoutée par une version plus récente est ignorée (retour arrière)."""
+    connues = {f.name for f in fields(cls)}
+    return cls(**{k: v for k, v in d.items() if k in connues})
+
+
 class Planner:
     def __init__(self, path: Path | None = None):
         self.path = Path(path) if path else data_path()
@@ -121,22 +127,26 @@ class Planner:
         self.homework: list[Homework] = []
         self.sources: list[IcsSource] = []
         self.reminder_minutes = 15
+        self.abimes: list[Path] = []     # fichiers illisibles au dernier chargement : mis de côté, jamais écrasés
+        self.perdu = False               # rien de lisible alors qu'il y avait un fichier : à dire à l'ouverture
         self.load()
 
     # -- fichier
     def load(self):
+        self.abimes, self.perdu = [], False
         for candidate in (self.path, self.path.with_suffix(".json.bak")):
-            if not candidate.exists():
-                continue
             try:
                 d = json.loads(candidate.read_text())
-            except ValueError:
+                lu = ([_lire(Session, s) for s in d.get("sessions", [])], [_lire(Homework, h) for h in d.get("homework", [])],
+                      [_lire(IcsSource, s) for s in d.get("sources", [])], int(d.get("reminder_minutes", 15)))
+            except FileNotFoundError:
                 continue
-            self.sessions = [Session(**s) for s in d.get("sessions", [])]
-            self.homework = [Homework(**h) for h in d.get("homework", [])]
-            self.sources = [IcsSource(**s) for s in d.get("sources", [])]
-            self.reminder_minutes = int(d.get("reminder_minutes", 15))
+            except (OSError, ValueError, TypeError, AttributeError):       # coupé, vide, ou pas un emploi du temps
+                self.abimes.append(candidate)
+                continue
+            self.sessions, self.homework, self.sources, self.reminder_minutes = lu
             return
+        self.perdu = bool(self.abimes)
 
     @contextmanager
     def locked(self):
@@ -170,7 +180,14 @@ class Planner:
                 "homework": [asdict(h) for h in self.homework],
                 "sources": [asdict(s) for s in self.sources]}
         tmp = self.path.with_suffix(".json.tmp")
-        tmp.write_text(json.dumps(data, ensure_ascii=False, indent=1))
+        with open(tmp, "w") as f:
+            f.write(json.dumps(data, ensure_ascii=False, indent=1))
+            f.flush()
+            os.fsync(f.fileno())     # sur le disque avant de prendre le nom : une coupure laisse l'ancien ou le nouveau
+        for f in self.abimes:        # un fichier illisible ne remplace pas la bonne copie, et reste récupérable
+            if f.exists():
+                f.replace(f.with_name(f"{f.name}.abime-{datetime.now():%Y%m%d-%H%M%S}"))
+        self.abimes = []
         if self.path.exists():
             self.path.replace(self.path.with_suffix(".json.bak"))
         tmp.replace(self.path)

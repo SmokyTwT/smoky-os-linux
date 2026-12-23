@@ -21,6 +21,8 @@ LENTEUR = 2.0                                  # secondes avant que le serveur r
 
 
 def calendrier(titre):
+    if titre is None:
+        return "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nEND:VCALENDAR\r\n"
     return ("BEGIN:VCALENDAR\r\nVERSION:2.0\r\nBEGIN:VEVENT\r\nUID:1\r\nDTSTART:20261209T080000Z\r\n"
             f"DTEND:20261209T100000Z\r\nSUMMARY:{titre}\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n")
 
@@ -116,6 +118,15 @@ class Telechargement(unittest.TestCase):
         relu = m.Planner(Path(self.d.name) / "planner.json")
         self.assertEqual([h.title for h in relu.homework], ["Exercices 1 à 3"])
         self.assertEqual(sorted(s.title for s in relu.sessions), ["CM Maths", "TD Physique quantique"])
+
+    def test_calendrier_vide_en_ligne_garde_les_cours(self):
+        """v1.19 : serveur de l'université en maintenance, calendrier valide mais sans aucun cours."""
+        self.b.importUrl(self.serveur.url + "/l1.ics", "L1")
+        self.attendre(lambda: self.b.events)
+        self.serveur.titre = None
+        self.b.refreshSources()
+        self.attendre(lambda: "vide en ligne" in self.b.message)
+        self.assertEqual([e["title"] for e in self.b.events], ["TD Physique"])
 
     def test_fiche_ouverte_pendant_l_actualisation(self):
         """Actualisation 1,5 s après l'ouverture de Planner, fiche d'un cours importé ouverte entre-temps : enregistrer

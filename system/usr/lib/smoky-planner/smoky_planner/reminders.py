@@ -17,6 +17,7 @@ import html
 import json
 import os
 import subprocess
+import sys
 import time
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -114,29 +115,46 @@ def examens(planner: m.Planner, jours=60) -> set:
             if s.kind == "Examen" and b > n}
 
 
-def actualiser(planner: m.Planner, fetch=ics.fetch) -> list:
+def a_actualiser(src, n: datetime) -> bool:
+    try:
+        age = n - datetime.fromisoformat(src.last_import)
+    except ValueError:                           # jamais importé
+        return True
+    return not timedelta(0) <= age < ACTUALISATION        # négatif : importé avec une horloge fausse
+
+
+def actualiser(planner: m.Planner, fetch=ics.fetch, essais: dict | None = None) -> list:
     """Réimporte les emplois du temps en ligne vieux de plus de 12 h. Renvoie None si rien n'a été écrit,
-    sinon les nouveaux partiels [(titre, début)] (déjà signalés). Un échec réseau ne change rien :
-    on réessaiera au passage suivant."""
-    n = m.now()
-    dues = [src for src in planner.sources if src.url and (
-        not src.last_import or n - datetime.fromisoformat(src.last_import) >= ACTUALISATION)]
-    if not dues:
+    sinon les nouveaux partiels [(titre, début)] (déjà signalés). Un échec réseau ne change rien : nouvel essai après
+    1, 2, 4… 60 min (`essais`, en mémoire : adresse → [échecs, heure du prochain essai])."""
+    n, essais = m.now(), {} if essais is None else essais
+    dues = [src for src in planner.sources if src.url and a_actualiser(src, n)
+            and time.monotonic() >= essais.get(src.url, (0, 0))[1]]
+    recus = {}
+    for src in dues:                             # hors du verrou : l'appli enregistre pendant ce temps
+        echecs = essais.get(src.url, (0, 0))[0]  # effacé seulement une fois les cours enregistrés
+        essais[src.url] = (echecs + 1, time.monotonic() + min(3600, 60 * 2 ** min(echecs, 6)))
+        try:
+            events = ics.parse(fetch(src.url))
+            if not events and any(s.source == f"ics:{src.id}" for s in planner.sessions):
+                raise ValueError("calendrier vide")       # serveur en maintenance : l'emploi du temps connu reste
+        except Exception as e:
+            print(f"emploi du temps « {src.name} » non actualisé : {e}", file=sys.stderr)
+            continue
+        recus[src.id] = events
+    if not recus:
         return None
     with planner.locked():
         planner.load()                           # l'appli a pu écrire entre-temps
         avant = examens(planner)
-        change = False
-        for src in [s for s in planner.sources if s.id in {d.id for d in dues}]:
-            try:
-                events = ics.parse(fetch(src.url))
-            except Exception:
-                continue
-            planner.import_events(src, events)
-            change = True
-        if not change:
+        sources = [s for s in planner.sources if s.id in recus]
+        if not sources:                          # source retirée pendant le téléchargement
             return None
+        for src in sources:
+            planner.import_events(src, recus[src.id])
         planner.save()
+        for src in sources:
+            essais.pop(src.url, None)
         nouveaux = sorted(examens(planner) - avant, key=lambda x: x[1])
     for title, debut in nouveaux[:3]:
         notify(f"Nouveau dans ton emploi du temps : {title}", quand(datetime.fromisoformat(debut)), "critical")
@@ -145,22 +163,30 @@ def actualiser(planner: m.Planner, fetch=ics.fetch) -> list:
 
 def load_sent(path: Path) -> dict:
     try:
-        return json.loads(path.read_text())
-    except (OSError, ValueError):
+        d = json.loads(path.read_text())
+        for v in d.values():
+            datetime.fromisoformat(v)
+        return d
+    except (OSError, ValueError, TypeError, AttributeError):
         return {}
 
 
 def save_sent(path: Path, sent: dict):
-    path.parent.mkdir(parents=True, exist_ok=True)
+    """Disque plein : les rappels restent en mémoire. Un échec ne doit pas arrêter le service : relancé par systemd,
+    il aurait tout oublié et répété le même rappel toutes les 30 s."""
     tmp = path.with_suffix(".tmp")
-    tmp.write_text(json.dumps(sent))
-    tmp.replace(path)
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        tmp.write_text(json.dumps(sent))
+        tmp.replace(path)
+    except OSError as e:
+        print(f"rappels envoyés non enregistrés : {e}", file=sys.stderr)
 
 
 def main():
     path = state_path()
     sent = load_sent(path)
-    planner, mtime = None, None
+    planner, mtime, essais = None, None, {}
     while True:
         f = m.data_path()
         try:
@@ -169,11 +195,11 @@ def main():
             cur = None
         if planner is None or cur != mtime:
             planner, mtime = m.Planner(), cur
-        if actualiser(planner) is not None:      # fichier réécrit par nous : pas besoin de le relire
-            try:
+        try:
+            if actualiser(planner, essais=essais) is not None:      # réécrit par nous : pas besoin de le relire
                 mtime = f.stat().st_mtime
-            except OSError:
-                pass
+        except OSError as e:                     # disque plein : les rappels continuent
+            print(f"emploi du temps non enregistré : {e}", file=sys.stderr)
         if check(planner, sent):
             save_sent(path, sent)
         if os.environ.get("SMOKY_PLANNER_ONCE"):

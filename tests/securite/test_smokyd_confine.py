@@ -66,7 +66,7 @@ class Unite(unittest.TestCase):
     def test_unites_de_la_session(self):
         # Seulement celles qui n'ouvrent aucune fenêtre : une appli lancée par smoky-notify ou la recherche hériterait des
         # restrictions (sudo, montage AppImage, réseau).
-        reseau = {"smoky-planner-rappels": "AF_UNIX", "smoky-sauvegarde": "AF_UNIX",
+        reseau = {"smoky-planner-rappels": "AF_UNIX AF_INET AF_INET6 AF_NETLINK", "smoky-sauvegarde": "AF_UNIX",
                   "smoky-nas-sync": "AF_UNIX AF_INET AF_INET6 AF_NETLINK"}
         for u in sorted(UTILISATEUR.glob("smoky-*.service")):
             with self.subTest(unite=u.name):

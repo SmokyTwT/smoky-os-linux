@@ -40,7 +40,7 @@ class Backend(QObject):
         self._week = m.week_start(m.now().date())
         self._view = "semaine"
         self._day = m.now().weekday() if m.now().weekday() < 6 else 0
-        self._message = ""
+        self._message = "Emploi du temps illisible : l'ancien fichier sera gardé à côté." if planner.perdu else ""
         self._tick = QTimer(self, interval=60_000, timeout=self.changed.emit)
         self._tick.start()
         # Le widget « Aujourd'hui » peut cocher un devoir : on relit le fichier s'il change sans nous.
@@ -583,6 +583,9 @@ class Backend(QObject):
         self._external_change()              # le widget « Aujourd'hui » a pu écrire pendant le téléchargement
         url = res["url"]
         src = next((s for s in self.p.sources if s.url == url), None) or self.p.new_source(res["nom"] or "Emploi du temps", url)
+        if not res["events"] and any(s.source == f"ics:{src.id}" for s in self.p.sessions):
+            self.say(f"« {src.name} » est vide en ligne : les cours déjà là sont gardés.")
+            return
         n = self.p.import_events(src, res["events"])
         self._commit(f"{n} séance{'s' if n > 1 else ''} importée{'s' if n > 1 else ''} depuis « {src.name} »")
 

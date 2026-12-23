@@ -8,6 +8,7 @@ caractères échappés. Les autres répétitions sont dépliées jusqu'à 30 sem
 from __future__ import annotations
 
 import re
+import time
 import urllib.request
 from datetime import date, datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
@@ -119,7 +120,7 @@ _DAYS = {"MO": 0, "TU": 1, "WE": 2, "TH": 3, "FR": 4, "SA": 5, "SU": 6}
 
 def expand(start, end, rr, exdates, max_weeks=30):
     freq = rr.get("FREQ")
-    step = int(rr.get("INTERVAL", "1"))
+    step = max(1, int(rr.get("INTERVAL", "1")))      # 0 : boucle sans fin
     until = parse_dt(rr["UNTIL"], {})[0] if "UNTIL" in rr else start + timedelta(weeks=max_weeks)
     count = int(rr["COUNT"]) if "COUNT" in rr else 10_000
     dur = end - start
@@ -157,16 +158,23 @@ def guess_teacher(desc: str) -> str:
     return ""
 
 
-def fetch(url: str, timeout=20) -> str:
-    """Télécharge un calendrier (webcal:// accepté)."""
+def fetch(url: str, timeout=20, total=60) -> str:
+    """Télécharge un calendrier (webcal:// accepté). `timeout` : silence du serveur ; `total` : durée entière, sinon un
+    serveur au compte-goutte retiendrait les rappels sans limite. Un calendrier coupé est refusé, jamais importé."""
     if url.startswith("webcal://"):
         url = "https://" + url[len("webcal://"):]
     if not url.startswith(("https://", "http://")):
         raise ValueError("adresse attendue en https://")
     req = urllib.request.Request(url, headers={"User-Agent": "SMOKY-PLANNER/0.6"})
     with urllib.request.urlopen(req, timeout=timeout) as r:
-        data = r.read(10_000_000)
+        data, fin = bytearray(), time.monotonic() + total
+        while len(data) < 10_000_000 and (bloc := r.read1(65536)):
+            data += bloc
+            if time.monotonic() > fin:
+                raise ValueError("le serveur répond trop lentement")
     text = data.decode("utf-8", errors="replace")
     if "BEGIN:VCALENDAR" not in text:
         raise ValueError("ce lien ne renvoie pas un calendrier .ics")
+    if "END:VCALENDAR" not in text:              # connexion coupée : http.client ne lève rien
+        raise ValueError("calendrier reçu incomplet")
     return text
