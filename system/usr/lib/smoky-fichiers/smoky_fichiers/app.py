@@ -805,7 +805,11 @@ class Files(QObject):
         if self._undo:                       # plus rien à remettre en place
             self._undo, self._undo_text = [], ""
             self.trashUndoChanged.emit()
-        n, rates = core.vider_corbeille(core.corbeille_de(self._path) or core.trash_dir())
+        try:
+            n, rates = core.vider_corbeille(core.corbeille_de(self._path) or core.trash_dir())
+        except (core.FileError, OSError) as e:
+            self.say(str(e) if isinstance(e, core.FileError) else f"Impossible : {core.raison(e)}")
+            return
         self.say(f"Corbeille vidée ({n} élément{'s' if n > 1 else ''})"
                  + (f", {rates} impossible{'s' if rates > 1 else ''} à supprimer" if rates else ""))
         self.refresh()

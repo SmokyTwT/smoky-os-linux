@@ -15,6 +15,7 @@ import os
 import re
 import shutil
 import stat
+import time
 import unicodedata
 from dataclasses import dataclass
 from datetime import datetime
@@ -225,10 +226,14 @@ def _reserver(dest: str) -> int:
                 _effacer(Path(dest, nom))
     except OSError:
         pass
-    try:
-        fcntl.flock(fd, fcntl.LOCK_SH | fcntl.LOCK_NB)
-    except OSError:
-        pass                                 # partage réseau sans verrou : rien n'y sera nettoyé
+    for _ in range(50):                      # une autre fenêtre nettoie ici : un instant (5 s au plus)
+        try:
+            fcntl.flock(fd, fcntl.LOCK_SH | fcntl.LOCK_NB)
+            break
+        except BlockingIOError:
+            time.sleep(.1)
+        except OSError:
+            break                            # partage réseau sans verrou : rien n'y sera nettoyé
     return fd
 
 
@@ -523,7 +528,8 @@ def restore(trashed: str) -> str:
     if not os.path.isabs(orig):
         orig = str(t.parent.parent.parent / orig)
     # corbeille d'une clé : elle vient peut-être d'ailleurs, et ne doit rien déposer hors de la clé (démarrage auto…)
-    if t.parent.parent.name.startswith(".Trash-") and not _inside(Path(orig).parent, t.parent.parent.parent):
+    # ni une fausse corbeille rangée dans un dossier jeté : seule celle du compte remet n'importe où
+    if t.parent.parent.resolve() != trash_dir().parent.resolve() and not _inside(Path(orig).parent, t.parent.parent.parent):
         raise FileError("Emplacement d'origine hors de ce disque : copie l'élément où tu veux")
     Path(orig).parent.mkdir(parents=True, exist_ok=True)
     target = _deplacer(t, free_name(str(Path(orig).parent), Path(orig).name))
@@ -551,7 +557,9 @@ def corbeille_du_disque(montage: str) -> Path | None:
 
 def vider_corbeille(t: Path) -> tuple[int, int]:
     """Supprime pour de bon le contenu d'une corbeille ; renvoie (supprimés, impossibles). Un élément qui résiste garde
-    sa fiche « info », donc son bouton Restaurer."""
+    sa fiche « info », donc son bouton Restaurer. Une fausse corbeille (lien vers mes documents) est refusée."""
+    if t not in (trash_dir(), trash_dir().resolve()) and (t.is_symlink() or t.parent.is_symlink()):
+        raise FileError("La corbeille de ce disque mène ailleurs : rien n'a été supprimé")
     n = rates = 0
     for x in list(t.iterdir()) if t.is_dir() else []:
         try:

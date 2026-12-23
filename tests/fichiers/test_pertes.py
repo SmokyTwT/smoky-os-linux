@@ -163,6 +163,23 @@ class Deplacement(Bac):
         self.assertEqual(sorted(p.name for p in self.cle.iterdir()), [".smoky-copie-perso", "a.pdf", "b.pdf"])
 
 
+    def test_copie_protegee_meme_lancee_pendant_un_nettoyage(self):
+        """Une autre fenêtre nettoyait au même instant : la copie partait sans verrou, et la suivante l'effaçait en route."""
+        import fcntl
+        import threading
+        autre = os.open(self.cle, os.O_RDONLY)
+        fcntl.flock(autre, fcntl.LOCK_EX)
+        fin = threading.Timer(.3, os.close, (autre,))
+        fin.start()
+        fd = core._reserver(str(self.cle))
+        fin.join()
+        self.addCleanup(os.close, fd)
+        essai = os.open(self.cle, os.O_RDONLY)
+        self.addCleanup(os.close, essai)
+        with self.assertRaises(BlockingIOError):
+            fcntl.flock(essai, fcntl.LOCK_EX | fcntl.LOCK_NB)
+
+
 class CleFat(Bac):
     """Ce que font FAT32 et exFAT, simulé : majuscules confondues, noms et tailles refusés, pas de liens ni de droits."""
     def fat(self):
@@ -341,6 +358,36 @@ class CorbeilleCle(Bac):
         with self.assertRaises(core.FileError):
             self.jeter(self.cle / "TP/tp1.pdf")
         self.assertTrue((self.cle / "TP/tp1.pdf").exists())
+
+    def test_vider_une_corbeille_piegee(self):
+        """« Vider la corbeille » dans une fausse corbeille qui mène à mes documents les effaçait pour de bon."""
+        avant = sorted(self.src.rglob("*"))
+        t = self.cle / CORBEILLE
+        t.mkdir()
+        (t / "files").symlink_to(self.src)
+        self.assertEqual(core.corbeille_de(str(t / "files")), t / "files")         # la fenêtre propose « Vider »
+        with self.assertRaises(core.FileError):
+            core.vider_corbeille(t / "files")
+        shutil.rmtree(t)
+        (self.d / "ailleurs").mkdir()
+        shutil.copytree(self.src, self.d / "ailleurs/files")
+        t.symlink_to(self.d / "ailleurs")
+        with self.assertRaises(core.FileError):
+            core.vider_corbeille(t / "files")
+        self.assertTrue(any((self.d / "ailleurs/files").iterdir()))
+        self.assertEqual(sorted(self.src.rglob("*")), avant)
+
+    def test_restaurer_depuis_un_dossier_jete(self):
+        """Un dossier reçu puis jeté peut contenir sa propre fausse corbeille : elle ne dépose rien hors d'elle."""
+        piege = self.src.parent / "recu"
+        (piege / "files").mkdir(parents=True)
+        (piege / "info").mkdir()
+        (piege / "files/x").write_text("[Desktop Entry]")
+        (piege / "info/x.trashinfo").write_text(f"[Trash Info]\nPath={self.d}/pc/.config/autostart/x.desktop\n")
+        jete = Path(core.move_to_trash(str(piege)))
+        with self.assertRaises(core.FileError):
+            core.restore(str(jete / "files/x"))
+        self.assertFalse((self.d / "pc/.config").exists())
 
 
 class Corbeille(Bac):
