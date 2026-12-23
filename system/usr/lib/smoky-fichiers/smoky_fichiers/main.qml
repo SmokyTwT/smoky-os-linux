@@ -841,6 +841,7 @@ ApplicationWindow {
         property bool montree: true
         implicitHeight: montree ? Theme.touch : 0
         visible: montree
+        enabled: montree                       // les flèches du clavier passent par-dessus
         contentItem: Text { text: lm.text; textFormat: Text.PlainText; color: Theme.ink; font.pixelSize: 14; leftPadding: 8; verticalAlignment: Text.AlignVCenter }
         background: Rectangle { radius: Theme.radiusSm; color: lm.highlighted ? Theme.hover : "transparent" }
     }
