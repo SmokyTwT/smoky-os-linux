@@ -70,7 +70,7 @@ class Diag(unittest.TestCase):
         b = self.home / "bin"
         (b / "systemctl").write_text("""#!/bin/sh
 case "$*" in
-  "--system show "*) printf 'MemoryCurrent=5000000\\nCPUUsageNSec=1500000000\\nId=petit.service\\n\\nId=gros.service\\nMemoryCurrent=90000000\\nCPUUsageNSec=[not set]\\n' ;;
+  "--system show "*) printf 'MemoryCurrent=5000000\\nCPUUsageNSec=1500000000\\nId=petit.service\\n\\nId=gros.service\\nMemoryCurrent=90000000\\nCPUUsageNSec=[not set]\\nControlGroup=/system.slice/gros.service\\n' ;;
   "--user show "*) printf 'Id=app-x@autostart.service\\nMemoryCurrent=[not set]\\nCPUUsageNSec=2000000000\\n' ;;
 esac
 """)
@@ -78,15 +78,24 @@ esac
         for n in ("systemctl", "rpm"):
             (b / n).chmod(0o755)
         proc = self.home / "proc"; (proc / "pressure").mkdir(parents=True); (proc / "sys/vm").mkdir(parents=True)
-        (proc / "vmstat").write_text("nr_free_pages 9\npswpin 3\npswpout 42\noom_kill 0\n")
+        (proc / "vmstat").write_text("nr_free_pages 9\npswpin 3\npswpout 42\noom_kill 0\n"
+                                     "workingset_refault_anon 1000\nworkingset_refault_file 500000\n")
+        cg = self.home / "cg/system.slice/gros.service"; cg.mkdir(parents=True)
+        (cg / "memory.stat").write_text("anon 12500000\nfile 77000000\nanon_thp 0\n")
+        tu = self.home / "tuned"; (tu / "profiles/rapide").mkdir(parents=True); (tu / "profiles/base-rapide").mkdir()
+        (tu / "active_profile").write_text("rapide\n")
+        (tu / "profiles/rapide/tuned.conf").write_text("[main]\ninclude=base-rapide\n")
+        (tu / "profiles/base-rapide/tuned.conf").write_text("[sysctl]\nvm.swappiness=10\n")
         (proc / "pressure/memory").write_text("some avg10=0.10 avg60=0.00 avg300=0.00 total=7\nfull avg10=0\n")
         (proc / "sys/vm/swappiness").write_text("60\n"); (proc / "sys/vm/page-cluster").write_text("3\n")
-        out = subprocess.run(["bash", SCRIPT, "-"], env=dict(self.env, SMOKY_PROC=str(proc)), capture_output=True, text=True,
+        out = subprocess.run(["bash", SCRIPT, "-"], env=dict(self.env, SMOKY_PROC=str(proc), SMOKY_CGROUP=str(self.home / 'cg'), SMOKY_TUNED=str(tu)), capture_output=True, text=True,
                              timeout=120).stdout
         p = out.split("== Poids du système", 1)[1].split("\n== ", 1)[0]
         self.assertIn("pswpin=3 pswpout=42 oom_kill=0", p)
-        self.assertIn("swappiness=60 page-cluster=3", p)
-        self.assertRegex(p, r"(?s)90\.0 Mo +0\.0 s  gros\.service\n +5\.0 Mo +1\.5 s  petit\.service")
+        self.assertIn("relu trop tôt : fichiers 2048 Mo, applis (zram) 4 Mo", p)
+        self.assertIn("total=7 full avg10=0 (µs", p)
+        self.assertIn("swappiness=60 page-cluster=3 · profil tuned : rapide, qui pose swappiness=10\n", p)
+        self.assertRegex(p, r"(?s)90\.0 Mo +12\.5 Mo +0\.0 s  gros\.service\n +5\.0 Mo +\? Mo +1\.5 s  petit\.service")
         self.assertRegex(p, r"\? Mo +2\.0 s  app-x@autostart\.service")
         self.assertRegex(p, r"2 paquets, 493 Mo\n +491 Mo  cuda\.x86_64\n +2 Mo  petit\.noarch")
 
