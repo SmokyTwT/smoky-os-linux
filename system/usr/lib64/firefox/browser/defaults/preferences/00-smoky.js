@@ -20,6 +20,11 @@ pref("network.prefetch-next", false);                          // origine : true
 // firefox-source-docs.mozilla.org/browser/tabunloader ; à la main : clic droit sur l'onglet, ou about:unloads.
 pref("browser.tabs.unloadOnLowMemory", true);                  // origine sous Linux : false (firefox.js)
 
+// Traceurs connus bloqués dans toutes les fenêtres, et plus seulement en navigation privée : moins de scripts à exécuter.
+// Les exceptions tenues par Mozilla pour les sites qui casseraient restent actives. Un site gêné : bouclier à gauche de
+// l'adresse → désactiver pour ce site. mozilla.github.io/policy-templates, « EnableTrackingProtection ».
+pref("privacy.trackingprotection.enabled", true);              // origine : false (StaticPrefList.yaml)
+
 // Télémétrie : décochée au départ dans Paramètres → Vie privée et sécurité.
 // mozilla.github.io/policy-templates, « DisableTelemetry » et « DisableFirefoxStudies » (mais sans les verrouiller).
 pref("datareporting.healthreport.uploadEnabled", false);       // données techniques ; origine : true (all.js)

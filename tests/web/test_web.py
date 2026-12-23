@@ -21,6 +21,7 @@ PREFS = FIREFOX / "browser/defaults/preferences/00-smoky.js"
 ATTENDU = {
     "network.prefetch-next": "false",
     "browser.tabs.unloadOnLowMemory": "true",
+    "privacy.trackingprotection.enabled": "true",
     "datareporting.healthreport.uploadEnabled": "false",
     "datareporting.usage.uploadEnabled": "false",
     "app.shield.optoutstudies.enabled": "false",
