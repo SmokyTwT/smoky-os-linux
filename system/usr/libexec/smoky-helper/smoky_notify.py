@@ -10,6 +10,8 @@
   (« Auto » dans Helper → Écran ; choisir 60 ou 120 Hz là-bas le désactive). Un taux choisi depuis la tuile du
   centre de contrôle tient jusqu'au prochain branchement ou débranchement.
 - Indexation des fichiers (Baloo) en pause sur batterie, reprise sur secteur.
+- En jeu et en cours : notifications en silence, sauvegarde, synchro et indexation reportées (smoky_auto.py ;
+  interrupteur : ~/.config/smoky/auto.json).
 - Barre et dock qui suivent le mode : liseré chrome, ou braise en BEAST (thème Plasma « smoky-braise »).
 - Fond d'écran qui suit le mode : chrome « Smoky » en SILENT, « Smoky Braise » en BEAST,
   seulement si tu as gardé un des deux fonds SMOKY (un fond choisi par toi n'est jamais touché).
@@ -27,15 +29,20 @@ import json
 import os
 import select
 import subprocess
+import sys
 import threading
 import time
 from pathlib import Path
+
+if str(Path(__file__).parent) not in sys.path:
+    sys.path.insert(0, str(Path(__file__).parent))
+import smoky_auto
 
 RUN_DIR = Path(os.environ.get("SMOKY_RUN_DIR", "/run/smoky"))
 POLL = float(os.environ.get("SMOKY_NOTIFY_POLL", "3"))
 REPOS = float(os.environ.get("SMOKY_NOTIFY_REPOS", "30"))   # s sans la cause avant qu'un avis puisse revenir
 ENCORE = float(os.environ.get("SMOKY_NOTIFY_ENCORE", "20"))  # s avant de renvoyer un avis que Plasma n'a pas pris
-SECOURS = 30.0      # s : relecture de sûreté si aucune écriture n'est vue (smokyd arrêté)
+SECOURS = 90.0      # s : relecture de sûreté si aucune écriture n'est vue ; smokyd écrit au moins toutes les 60 s
 APP = ["-a", "SMOKY OS", "-i", "smoky-helper"]
 
 
@@ -55,10 +62,12 @@ def read_state():
 class Guetteur:
     """Dort jusqu'à ce que smokyd remplace state.json (inotify ; Python n'a pas de module pour ça : appel direct).
     Sans inotify ou sans fichier : relecture toutes les POLL secondes, comme avant."""
+    DOSSIER = 0x80 | 0x8 | 0x200       # fichier posé, écrit, supprimé
     EVENEMENTS = 0x80000000 | 0x4 | 0x8 | 0x400   # une seule fois : lien retiré (remplacé), écrit, supprimé
 
-    def __init__(self, chemin):
+    def __init__(self, chemin, dossiers=()):
         self.chemin = os.fsencode(chemin)
+        self.dossiers = [os.fsencode(d) for d in dossiers]      # réglages qui changent rarement, suivis en permanence
         self.arme = False
         try:
             self.libc = ctypes.CDLL(None, use_errno=True)
@@ -70,11 +79,16 @@ class Guetteur:
         """À appeler AVANT de lire le fichier : une écriture pendant la lecture n'est alors pas perdue."""
         self.arme = self.fd >= 0 and \
             self.libc.inotify_add_watch(self.fd, self.chemin, ctypes.c_uint32(self.EVENEMENTS)) >= 0
+        for d in self.dossiers if self.fd >= 0 else ():         # déjà suivi : sans effet ; absent : repris au passage suivant
+            self.libc.inotify_add_watch(self.fd, d, ctypes.c_uint32(self.DOSSIER))
 
-    def attendre(self):
+    def attendre(self, echeance=None):
+        """echeance : secondes jusqu'à la prochaine chose à faire (début ou fin d'un cours), None si rien n'est prévu."""
+        if echeance is not None:
+            echeance = max(echeance, 0) + 0.02      # juste après, jamais juste avant
         if not self.arme:
-            time.sleep(POLL)
-        elif select.select([self.fd], [], [], SECOURS)[0]:
+            time.sleep(min(POLL, echeance or POLL))
+        elif select.select([self.fd], [], [], min(SECOURS, echeance or SECOURS))[0]:
             try:
                 os.read(self.fd, 4096)
             except BlockingIOError:
@@ -128,15 +142,20 @@ class Avis:
             self._garder()
 
 
-def ne_pas_deranger():
-    """« Ne pas déranger » de Plasma (choisi, ou automatique : plein écran, écran dupliqué). Sans réponse : False."""
+def inhibe():
+    """« Ne pas déranger » de Plasma (choisi, ou automatique : plein écran, écran dupliqué, jeu ou cours).
+    Sans réponse : None."""
     try:
         r = subprocess.run(["busctl", "--user", "--timeout=2", "get-property", "org.freedesktop.Notifications",
                             "/org/freedesktop/Notifications", "org.freedesktop.Notifications", "Inhibited"],
                            capture_output=True, text=True, timeout=5)
     except (OSError, subprocess.SubprocessError):
-        return False
-    return r.returncode == 0 and r.stdout.split() == ["b", "true"]
+        return None
+    return {"b true": True, "b false": False}.get(r.stdout.strip()) if r.returncode == 0 else None
+
+
+def ne_pas_deranger():
+    return inhibe() is True
 
 
 def send(command):
@@ -519,15 +538,33 @@ def sync_effets(mode, on_ac):
 BALOO = os.environ.get("SMOKY_BALOOCTL", "balooctl6")
 
 
-def sync_indexation(on_ac):
-    """Indexation des fichiers de KDE (Baloo) en pause sur batterie, reprise sur secteur.
-    Rien si Baloo est désactivé ou absent. Renvoie "pause", "reprise" ou None."""
+def etat_indexation():
+    """État de Baloo en minuscules (« … suspended … »), ou None s'il est désactivé ou absent."""
     try:
-        etat = subprocess.run([BALOO, "status"], capture_output=True, text=True, timeout=10, env=_session_env())
+        etat = subprocess.run([BALOO, "status"], capture_output=True, text=True, timeout=10,
+                              env=dict(_session_env(), LC_ALL="C.UTF-8", LANGUAGE="en"))
     except (OSError, subprocess.SubprocessError):
         return None
     sortie = (etat.stdout + etat.stderr).lower()
     if etat.returncode != 0 or "disabled" in sortie or "désactivé" in sortie or "not running" in sortie:
+        return None
+    return sortie
+
+
+def indexation_en_jeu(avis, rebranche):
+    """Jeu sur secteur : indexation en pause. Une pause demandée par Smoky avant le jeu n'est pas à nous, donc pas
+    levée à la fin ; celle de la batterie (rebranche : le chargeur revient pendant le jeu) l'aurait été."""
+    etat = etat_indexation()
+    if etat is None:
+        return
+    if rebranche or ("suspend" not in etat and sync_indexation(False)):
+        avis.nouveau("indexation", True)
+
+
+def sync_indexation(on_ac):
+    """Indexation des fichiers de KDE (Baloo) en pause sur batterie, reprise sur secteur.
+    Rien si Baloo est désactivé ou absent. Renvoie "pause", "reprise" ou None."""
+    if etat_indexation() is None:
         return None
     action = "resume" if on_ac else "suspend"
     try:
@@ -558,7 +595,10 @@ def main():
     last_mode = None
     last_power = None   # (mode, secteur ?) : la fréquence suit le branchement, pas seulement le mode
     avis = Avis()
-    guetteur = Guetteur(RUN_DIR / "state.json")
+    last_jeu = False
+    hz = None           # dernier taux posé par l'automatique (None : échec, ou choix de Smoky)
+    auto = smoky_auto.Auto(inhibe)
+    guetteur = Guetteur(RUN_DIR / "state.json", auto.dossiers())
     asking = threading.Event()
     while True:
         guetteur.armer()
@@ -600,13 +640,23 @@ def main():
             sync_wallpaper(mode)
             sync_theme(mode)
             sync_lockscreen(mode)
+        attente = auto.passer(st)
         power = (mode, bool(st.get("on_ac")))
-        if mode and power != last_power:
-            sync_refresh(*power)
-            sync_effets(*power)
-            if power[1] != (last_power[1] if last_power else None):
+        if mode:
+            debut_jeu, fin_jeu = auto.jeu and not last_jeu, last_jeu and not auto.jeu
+            avant = last_power[1] if last_power else None
+            # en jeu : 120 Hz est déjà le taux sur secteur ; seulement un nouvel essai s'il n'avait pas pu être posé
+            if power != last_power or (debut_jeu and power[1] and hz is None):
+                hz = sync_refresh(*power)
+            if power != last_power:
+                sync_effets(*power)
+            if auto.jeu and power[1]:
+                if debut_jeu or power[1] != avant:
+                    indexation_en_jeu(avis, avant is False)
+            elif power[1] != avant or (fin_jeu and avis.dits.get("indexation")):
                 sync_indexation(power[1])
-            last_power = power
+                avis.oublier("indexation")
+            last_power, last_jeu = power, auto.jeu
 
         if st:
             last_hint, last_mode = hint, mode
@@ -617,7 +667,7 @@ def main():
                     break
                 time.sleep(0.1)
             return
-        guetteur.attendre()
+        guetteur.attendre(attente)
 
 
 if __name__ == "__main__":

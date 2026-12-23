@@ -262,7 +262,7 @@ class Minuteur(Base):
     """Autonomie : NAS en pause (pas configuré) → systemd saute la synchro sans lancer Python."""
     def test_synchro_sautee_sans_configuration(self):
         u = cles(UNITES / "smoky-nas-sync.service")
-        self.assertEqual(u[("Unit", "ConditionPathExists")], ["%E/smoky/nas.json"])
+        self.assertIn("%E/smoky/nas.json", u[("Unit", "ConditionPathExists")])
         self.assertEqual(u[("Service", "ExecStart")], ["/usr/bin/smoky-nas sync"])
         self.assertEqual(u[("Service", "Type")], ["oneshot"])
 

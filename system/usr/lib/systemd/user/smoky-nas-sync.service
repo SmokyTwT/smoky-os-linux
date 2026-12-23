@@ -6,6 +6,9 @@ After=network-online.target
 # %E = $XDG_CONFIG_HOME du compte (~/.config par défaut), le même dossier que smoky_nas.core.config_path().
 # Le fichier est créé par l'appli SMOKY NAS à la connexion : la synchro reprend toute seule au passage suivant.
 ConditionPathExists=%E/smoky/nas.json
+# En jeu, et en cours sur batterie : smoky-notify pose ce fichier, l'unité est sautée sans lancer Python, puis
+# smoky-notify la démarre à la fin (smoky_auto.py). Effacé avec le service : jamais de blocage durable.
+ConditionPathExists=!%t/smoky-notify/pause
 
 [Service]
 Type=oneshot

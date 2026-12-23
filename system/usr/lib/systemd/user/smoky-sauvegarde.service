@@ -5,6 +5,9 @@ Documentation=file:///usr/lib/smoky-sauvegarde/smoky_sauvegarde/app.py
 # « smoky-sauvegarde auto oui ») mène au dossier de sauvegarde, et systemd le suit sans lancer Python.
 # %E = $XDG_CONFIG_HOME du compte (~/.config par défaut).
 ConditionPathIsDirectory=%E/smoky/sauvegarde-dossier
+# En jeu, et en cours sur batterie : smoky-notify pose ce fichier, l'unité est sautée sans lancer Python, puis
+# smoky-notify la démarre à la fin (smoky_auto.py). Effacé avec le service : jamais de blocage durable.
+ConditionPathExists=!%t/smoky-notify/pause
 
 [Service]
 Type=oneshot
