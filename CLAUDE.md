@@ -298,6 +298,9 @@ Source de vérité : `system/usr/lib/smoky-ui/qml/Smoky/Theme.qml` (Notes la rel
 - **`tools/tests.sh [suites]`** : toutes les suites du dépôt, trois à la fois, comme la CI (≈ 10 min). La CI les lance **sans être
   root**, l'image **en root** : un test doit passer dans les deux cas. smokyd écrit `state.json` puis `state.env` : un test qui lit
   le second doit l'attendre.
+- **`tests/lancer.py`** (v1.20) remplace `python3 -m unittest` dans la CI et l'image : le ramasse-miettes ne passe qu'entre deux tests.
+  Sinon il détruit des fenêtres Qt depuis un fil de travail : plantage ou blocage au hasard (« Timers cannot be stopped from
+  another thread », prouvé). Une suite qui plante parfois : la lancer par lui.
 - **Qt de Fedora** : sans terminal il écrit au journal ; `QT_FORCE_STDERR_LOGGING=1` (posé par verifier-image.sh depuis la v1.19)
   pour qu'un test voie les erreurs QML dans l'image.
 - **`sudo tools/simuler-image.sh [suites]`** (et `--controles v1.N`, ou `v` pour tous) : lance ici les suites de `verifier-image.sh` comme dans
