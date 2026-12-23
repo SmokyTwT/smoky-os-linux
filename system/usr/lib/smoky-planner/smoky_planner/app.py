@@ -515,14 +515,29 @@ class Backend(QObject):
         return f"{d.day} {MOIS[d.month - 1]} {d.year}"
 
     # ------------------------------------------------------------ import ICS
-    def _import(self, text, source):
+    def _import(self, text, nom):
+        """Un fichier .ics ne montre souvent qu'une période : les cours déjà là en dehors sont gardés. Le même calendrier
+        téléchargé deux fois (« ADECal (1).ics ») ne met pas chaque cours en double."""
         from . import ics
         try:
             events = ics.parse(text)
         except Exception as e:     # fichier mal formé
             self.say(f"Calendrier illisible : {e}")
             return
+        if not events:
+            self.say(f"Aucun cours dans « {nom} » : rien n'a changé")
+            return
+        source = next((s for s in self.p.sources if s.name == nom and not s.url), None) or self.p.new_source(nom)
+        uids = {e["uid"] for e in events if e["uid"]}
+        debut, fin = min(e["start"] for e in events)[:10], max(e.get("weekly_until") or e["start"] for e in events)[:10]
+        hors = [s for s in self.p.sessions if s.source == f"ics:{source.id}" and s.uid not in uids
+                and ((s.weekly_until or s.start)[:10] < debut or s.start[:10] > fin)]
         n = self.p.import_events(source, events)
+        autres = {f"ics:{s.id}" for s in self.p.sources if not s.url and s is not source}
+        doubles = {s.source for s in self.p.sessions if s.source in autres and s.uid in uids}
+        self.p.sessions = [s for s in self.p.sessions if not (s.source in doubles and s.uid in uids)] + hors
+        reste = {s.source for s in self.p.sessions}
+        self.p.sources = [s for s in self.p.sources if f"ics:{s.id}" not in doubles - reste]
         self._commit(f"{n} séance{'s' if n > 1 else ''} importée{'s' if n > 1 else ''} depuis « {source.name} »")
 
     @Slot(str)
@@ -535,8 +550,7 @@ class Backend(QObject):
         except OSError as e:
             self.say(f"Fichier illisible : {e}")
             return
-        src = next((s for s in self.p.sources if s.name == path.stem and not s.url), None) or self.p.new_source(path.stem)
-        self._import(text, src)
+        self._import(text, path.stem)
 
     @Slot(str, str)
     def importUrl(self, url, name):
