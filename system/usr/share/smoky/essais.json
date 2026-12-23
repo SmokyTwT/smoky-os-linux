@@ -86,7 +86,7 @@
  {
   "id": "ventilateurs-fn-f5",
   "titre": "Ventilateurs après Fn+F5",
-  "comment": "Mets Ventilateurs sur Auto dans Helper. Branché, en SECTEUR, attends qu'ils tournent, puis Fn+F5 : s'ils s'arrêtent, ils repartent en quelques secondes.",
+  "comment": "Branché, profil et ventilateurs sur Auto dans Helper, attends qu'ils tournent puis fais Fn+F5 : s'ils s'arrêtent, ils repartent en quelques secondes.",
   "depuis": "1.16"
  },
  {
