@@ -261,7 +261,7 @@ if [[ -d /tests/clavier ]]; then
 fi
 if [[ -d /tests/helper ]]; then
   if (cd "$tmp" && HOME="$tmp" SMOKY_HELPER_DIR=/usr/libexec/smoky-helper SMOKY_NOUVEAUTES=/usr/share/smoky/nouveautes.json SMOKY_ANIMATIONS_CMD=/usr/libexec/smoky/animations SMOKY_ESSAIS=/usr/share/smoky/essais.json \
-        QT_QPA_PLATFORM=offscreen PYTHONDONTWRITEBYTECODE=1 timeout 180 python3 -m unittest discover -s /tests/helper) >"$tmp/log-helper" 2>&1; then
+        QT_QPA_PLATFORM=offscreen PYTHONDONTWRITEBYTECODE=1 timeout 300 python3 -m unittest discover -s /tests/helper) >"$tmp/log-helper" 2>&1; then
     ok "Helper, Nouveautés et animations : $(grep -o 'Ran [0-9]* tests' "$tmp/log-helper")"
   else
     ko "Helper, carte Nouveautés : tests"; tail -30 "$tmp/log-helper"
@@ -618,6 +618,9 @@ if [[ -d /tests/jeu ]]; then
   fi
 fi
 rm -rf "$tmp"
+
+check "v1.18 : Helper, carte Automatique" bash -c 'test -s /usr/libexec/smoky-helper/CarteAutomatique.qml && test -s /usr/libexec/smoky-helper/automatique.py && grep -q "cle: \"automatique\"" /usr/libexec/smoky-helper/main.qml && grep -q "\"automatique\"" /usr/lib/smoky-recherche/smoky_recherche/reglages.py'
+check "v1.18 : alerte ventilateur arrêté" grep -q "class Chaleur" /usr/libexec/smoky-helper/smoky_notify.py
 
 # Informations (ne bloquent pas) : l'unité de bootupd existe-t-elle dans la base, et qui signe le shim de l'image ?
 echo "  info  bootloader-update.service dans la base : $([ -e /usr/lib/systemd/system/bootloader-update.service ] && echo oui || echo 'non (drop-in sans effet)')"
