@@ -24,6 +24,7 @@ from pathlib import Path
 SERVICE = "moodle_mobile_app"
 SCHEME = "smokycampus"
 UA = "SMOKY-CAMPUS/0.7 (MoodleMobile compatible)"
+REPONSE_MAX = 64 * 1024 * 1024          # une réponse du service web tient en mémoire : jamais sans limite
 
 
 class MoodleError(Exception):
@@ -72,6 +73,23 @@ class Moodle:
         self.timeout = timeout
 
     # ------------------------------------------------------------ requêtes
+    def _ouvrir(self, req):
+        """urlopen, sauf les redirections qui quittent le chiffrement (https → http) ou emportent le jeton hors de la
+        Moodle (il est dans l'adresse d'un fichier, et un serveur recopie souvent l'adresse entière en redirigeant).
+        Une redirection sans jeton vers un autre serveur en https reste suivie : fichiers rangés chez un hébergeur."""
+        import urllib.request
+        moodle = self
+
+        class Redirections(urllib.request.HTTPRedirectHandler):
+            def redirect_request(self, req, fp, code, msg, headers, newurl):
+                if urllib.parse.urlsplit(newurl).scheme != urllib.parse.urlsplit(moodle.site).scheme:
+                    raise MoodleError("redirection vers une adresse non chiffrée : refusée")
+                if moodle.token and moodle.token in urllib.parse.unquote(newurl) and not moodle.meme_site(newurl):
+                    raise MoodleError("redirection hors de la Moodle : refusée")
+                return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+        return urllib.request.build_opener(Redirections).open(req, timeout=self.timeout)
+
     def _post(self, path, data, raw=False):
         import http.client
         import urllib.error
@@ -81,12 +99,14 @@ class Moodle:
         if isinstance(data, bytes):
             req.add_header("Content-Type", "application/json")
         try:
-            with urllib.request.urlopen(req, timeout=self.timeout) as r:
-                payload = r.read()
+            with self._ouvrir(req) as r:
+                payload = r.read(REPONSE_MAX + 1)
         except urllib.error.HTTPError as e:
             raise MoodleError(f"la Moodle a répondu {e.code}") from e
         except (urllib.error.URLError, http.client.HTTPException, OSError) as e:       # HTTPException : réponse coupée
             raise MoodleError(f"Moodle injoignable ({getattr(e, 'reason', e)})") from e
+        if len(payload) > REPONSE_MAX:
+            raise MoodleError("réponse de la Moodle trop grosse")
         if raw:
             return payload
         try:
@@ -194,10 +214,10 @@ class Moodle:
         dest.parent.mkdir(parents=True, exist_ok=True)
         tmp = dest.with_name(dest.name + ".part")
         try:
-            with urllib.request.urlopen(req, timeout=self.timeout) as r, open(tmp, "wb") as f:
+            with self._ouvrir(req) as r, open(tmp, "wb") as f:
                 head = r.read(4096)
                 if head.lstrip().startswith(b"{") and b"errorcode" in head:
-                    raise MoodleError(json.loads(head + r.read()).get("error", "téléchargement refusé"))
+                    raise MoodleError(json.loads(head + r.read(REPONSE_MAX)).get("error", "téléchargement refusé"))
                 recu = f.write(head)
                 while chunk := r.read(1 << 16):
                     if stop is not None and stop.is_set():

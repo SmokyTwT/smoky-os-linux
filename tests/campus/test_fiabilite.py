@@ -34,13 +34,13 @@ class Reseau(tt.ToutTelecharger):
         disponible hors ligne »."""
         # deux fichiers se téléchargent en même temps : la panne est choisie par adresse, jamais par un remplacement
         # limité à un fil (il toucherait aussi l'autre)
-        vrai = urllib.request.urlopen
+        vrai = urllib.request.OpenerDirector.open
 
-        def urlopen(req, *a, **k):
+        def ouvrir(self, req, *a, **k):
             if "/chapitre1.pdf" in getattr(req, "full_url", str(req)):
                 raise http.client.IncompleteRead(b"")
-            return vrai(req, *a, **k)
-        with mock.patch("urllib.request.urlopen", urlopen), mock.patch.object(threading, "excepthook"):
+            return vrai(self, req, *a, **k)
+        with mock.patch.object(urllib.request.OpenerDirector, "open", ouvrir), mock.patch.object(threading, "excepthook"):
             self.lancer()
         self.assertNotIn("Cours disponible hors ligne", self.b.message)
         self.assertIn("2 / 4 fichiers téléchargés, 2 en erreur", self.b.message)      # avant : 1, la panne était perdue

@@ -444,8 +444,7 @@ class Backend(QObject):
         passport = secrets.token_hex(8)
         f = store.data_dir() / "sso.json"
         f.parent.mkdir(parents=True, exist_ok=True)
-        f.write_text(json.dumps({"site": m.site, "passport": passport, "time": time.time()}))
-        os.chmod(f, 0o600)
+        store._ecrire(f, {"site": m.site, "passport": passport, "time": time.time()})      # 0600 dès la création
         QDesktopServices.openUrl(QUrl(m.sso_url(passport)))
         self.say("Connecte-toi dans le navigateur : SMOKY CAMPUS reprendra la main tout seul")
 
