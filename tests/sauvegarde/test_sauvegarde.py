@@ -648,6 +648,46 @@ class Restaurer(Bac):
         self.assertEqual(len(json.loads(self.cli("etat", "--json"))["annulable"]["rappels"]), 4)
         self.assertEqual(self.devoirs(), ["DM 3", "DM 5", "DM 6"])
 
+    def test_places_des_fichiers_de_campus(self):
+        """telechargements.json (v1.21) revient entier, même pour un cours ou un fichier dont le nom parle de jetons ou de mots
+        de passe. Restauré sans Documents/SMOKY Campus : tout est « à télécharger », rien n'est annoncé hors ligne."""
+        from smoky_campus import horsligne, store
+        cours = "Sécurité : tokens et mots de passe"
+        f = lambda n, rang: {"type": "file", "filename": n, "filesize": len(PDF), "timemodified": 5,
+                             "fileurl": f"https://moodle.fac.fr/pluginfile.php/{rang}/mod_resource/content/1/{n}?token=JETONCOPIE77"}
+        contenus = [f("sujet.pdf", 1), f("sujet.pdf", 2), f("Token ring.pdf", 3), {**f("x.pdf", 4),
+                    "fileurl": "https://drive.fac.fr/x.pdf?id=4&key=CLEPERSO9f8e7d"}]
+        c = store.Cache()
+        c.data.update(courses=[{"id": 1, "fullname": cours}], contents={"1": [{"name": "S1", "modules": [
+            {"id": 9, "name": "TD", "modname": "folder", "contents": contenus}]}]})
+        c.save()
+        places = horsligne.Emplacements()
+        for x in places.fichiers(cours, contenus):
+            x["dest"].parent.mkdir(parents=True, exist_ok=True)
+            recu = x["dest"].with_name("recu")
+            recu.write_bytes(PDF)
+            places.ranger(x, recu)
+        noms = lambda: {x["id"]: (x["dest"].name, e.etat(x)) for e in [horsligne.Emplacements()] for x in e.fichiers(cours, contenus[::-1])}
+        avant = noms()
+        self.assertEqual({e for _, e in avant.values()}, {"present"})
+        r = archive.faire()
+        with zipfile.ZipFile(Path(r["dossier"]) / r["nom"]) as z:
+            brut = z.read("campus/telechargements.json").decode()
+        self.assertEqual([s for s in SECRETS if s in brut], [])
+        shutil.move(self.home / "Documents/SMOKY Sauvegardes", self.d / "medias/copie")
+        for x in ("Documents", ".local", ".config"):
+            shutil.rmtree(self.home / x)
+        restauration.restaurer(self.d / "medias/copie" / r["nom"])
+        self.assertEqual({k: n for k, (n, _) in noms().items() if "drive" not in k}, {k: n for k, (n, _) in avant.items() if "drive" not in k})
+        self.assertEqual({e for _, e in noms().values()}, {"absent"})
+        # la vraie fenêtre de Campus ne prétend pas les avoir
+        p = subprocess.run([sys.executable, "-c", (
+            "from PySide6.QtGui import QGuiApplication; g = QGuiApplication([])\nfrom smoky_campus.app import Backend\n"
+            "b = Backend(); print(b.offlineTotal, b.offlineLocal, dict(b.locaux), dict(b.nouvelles))")], capture_output=True, text=True,
+            env={**os.environ, "PYTHONPATH": f"{LIBS / 'smoky-campus'}:{LIBS / 'smoky-ui'}", "QT_QPA_PLATFORM": "offscreen",
+                 "SMOKY_CAMPUS_NO_SYNC": "1"})
+        self.assertEqual(p.stdout.strip(), "4 0 {} {}", p.stderr[-1500:])
+
     def test_meme_pc_ne_demande_pas_de_se_reconnecter(self):
         """Fausse manœuvre sur le même PC : comptes et adresses sont toujours là, rien n'est à redonner."""
         self.modifier()

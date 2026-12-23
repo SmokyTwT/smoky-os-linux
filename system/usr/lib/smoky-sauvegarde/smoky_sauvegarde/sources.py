@@ -187,6 +187,16 @@ def _sans_secret(v):
     return v
 
 
+def _places_sans_secret(d: dict) -> dict:
+    """telechargements.json de Campus : les clés y sont des noms de cours et de fichiers (« Tokens et secrets », « Mots de
+    passe.pdf »), pas des réglages secrets. Seul un fichier désigné par une adresse à clé est retiré."""
+    def adresse_a_cle(ident):
+        return any(PARAMETRE_SECRET.search(c) for c, _ in parse_qsl(ident.partition("?")[2], keep_blank_values=True))
+    return {**_sans_secret({c: x for c, x in d.items() if c != "dossiers"}), "dossiers": {
+        cours: {i: _sans_secret(x) for i, x in fichiers.items() if not adresse_a_cle(i)} if isinstance(fichiers, dict) else {}
+        for cours, fichiers in d["dossiers"].items()}}
+
+
 def nettoyer(appli: str, rel: str, contenu: bytes) -> tuple[bytes, list[str]]:
     """(contenu sans secret, emplois du temps dont l'adresse a été retirée). Contenu identique à l'octet près s'il n'y
     avait rien à retirer. ValueError si le fichier est illisible : on ne peut pas dire s'il contient un secret."""
@@ -200,6 +210,9 @@ def nettoyer(appli: str, rel: str, contenu: bytes) -> tuple[bytes, list[str]]:
             if isinstance(s, dict) and s.get("url") and adresse_secrete(str(s["url"])):
                 s["url"] = ""
                 retirees.append(str(s.get("name") or "Emploi du temps"))
+    elif appli == "campus" and rel.startswith("telechargements.json") and isinstance(propre, dict) \
+            and isinstance(propre.get("dossiers"), dict):
+        propre = _places_sans_secret(propre)
     else:                                # jamais les notes d'un cours de Planner : un lien Zoom y a besoin de son « pwd »
         propre = _sans_secret(propre)
     if propre == d:
