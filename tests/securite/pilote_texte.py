@@ -74,6 +74,7 @@ def notes():
     app = QApplication([])
     d = Path(tempfile.mkdtemp())
     os.environ["SMOKY_NOTES_DIR"] = str(d)
+    os.environ["XDG_STATE_HOME"] = tempfile.mkdtemp()
     from smoky_notes import main, model
     from smoky_notes.dialogue_dossiers import DialogueDossiers
     nom = "<b>Cours</b> <a href='http://exemple.fr'>lien</a> <img src=x>"

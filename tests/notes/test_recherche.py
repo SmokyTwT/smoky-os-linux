@@ -5,6 +5,7 @@ import io, os, sys, tempfile, time, unittest
 from pathlib import Path
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+import etat_a_part  # noqa: E402,F401
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, os.environ.get("SMOKY_NOTES_LIB", str(ROOT / "system/usr/lib/smoky-notes")))
 sys.path.insert(0, next((str(d) for d in (ROOT / "system/usr/lib/smoky-ui", Path("/usr/lib/smoky-ui"))

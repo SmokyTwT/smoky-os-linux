@@ -23,12 +23,17 @@ class Diag(unittest.TestCase):
                         SMOKY_SYSEXT=str(self.home / "sysext"))
 
     def test_rubriques_et_vie_privee(self):
+        etat = self.home / ".local/state/smoky"; etat.mkdir(parents=True)
+        for appli in ("notes", "visionneuse"):                    # noms de cahiers et de PDF lus : jamais dans le rapport
+            (etat / f"{appli}-positions.json").write_text('{"positions": {"/home/moi/ORDONNANCE.pdf": {"page": 3}}}')
+        self.env.pop("XDG_STATE_HOME", None)
         r = subprocess.run(["bash", SCRIPT, "-"], env=self.env, capture_output=True, text=True, timeout=120)
         out = r.stdout
         for titre in ("Système", "Démarrage", "Services SMOKY", "Matériel ASUS", "Cartes graphiques", "Bluetooth",
                       "Énergie", "Thermique", "Écran", "Écran de verrouillage", "Mémoire et disque", "Apparence et applis", "Erreurs"):
             self.assertIn(f"== {titre}", out)
         self.assertIn("Mem: 15Gi", out)
+        self.assertNotIn("ORDONNANCE", out); self.assertNotIn("-positions.json", out)
         self.assertNotIn("192.168.1.42", out); self.assertIn("<ip>", out)
         self.assertNotIn("aa:bb:cc:dd:ee:ff", out); self.assertIn("<mac>", out)
         self.assertNotIn(str(self.home), out); self.assertIn("~/secret", out)

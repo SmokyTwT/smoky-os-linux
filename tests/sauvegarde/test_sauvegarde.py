@@ -86,6 +86,22 @@ class Ecrire(Bac):
         self.assertEqual([n for n in noms if re.search(r"sso|passe|police|\.tmp|\.lock|Campus/", n)], [])
         self.assertIn(b"N'EST PAS CHIFFR", zipfile.ZipFile(a).read("LISEZ-MOI.txt"))
 
+    def test_positions_de_lecture_jamais_prises(self):
+        """« Où on en était » (Notes, Visionneuse) nomme des cahiers et des PDF : ça reste sur la tablette."""
+        sys.path.insert(0, str(LIBS / "smoky-ui"))
+        self.addCleanup(sys.path.remove, str(LIBS / "smoky-ui"))
+        from smoky_ui import positions
+        self.assertEqual(positions.dossier_etat(), self.home / ".local/state/smoky")
+        for appli in ("notes", "visionneuse"):
+            p = positions.Positions(positions.dossier_etat() / f"{appli}-positions.json")
+            p.noter(str(self.home / "Documents/ORDONNANCE.pdf"), {"page": 3, "y": 0.1})
+            self.assertTrue(p.enregistrer())
+        r = archive.faire()
+        with zipfile.ZipFile(self.archive(r)) as z:
+            self.assertEqual([n for n in z.namelist() if "position" in n], [])
+            self.assertNotIn(b"ORDONNANCE", b"".join(z.read(n) for n in z.namelist()))
+        self.assertFalse(any("position" in x for x in r["laisses"]))
+
     def test_adresses_a_cle(self):
         for u in ("https://calendar.google.com/calendar/ical/moi%40gmail.com/private-0123456789abcdef/basic.ics",
                   "https://outlook.office365.com/owa/calendar/6f1b2c3d-1111-2222-3333-444455556666@fac.fr/x/calendar.ics",

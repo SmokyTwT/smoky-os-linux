@@ -41,11 +41,12 @@ class Positions:
             self._tout = self._lire()
         return self._notees.get(cle) or self._tout.get(cle)
 
-    def derniere(self) -> str | None:
-        """Clé du dernier document noté."""
+    def derniere(self, parmi=None) -> str | None:
+        """Clé du dernier document noté ; avec `parmi`, du dernier qui en fait partie (les autres ont disparu)."""
         if self._tout is None:
             self._tout = self._lire()
-        return next(reversed({**self._tout, **self._notees}), None)
+        ordre = [c for c in self._tout if c not in self._notees] + list(self._notees)
+        return next((c for c in reversed(ordre) if parmi is None or c in parmi), None)
 
     def noter(self, cle: str, position: dict):
         """En mémoire seulement ; le document devient le dernier de la liste."""

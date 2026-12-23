@@ -164,7 +164,8 @@ class Applis(unittest.TestCase):
     def jouer(self, module, scenario, premier="", **env):
         libs = ":".join(str(c.LIB / x) for x in ("smoky-ui", "smoky-notes", "smoky-planner", "smoky-campus"))
         libs += f":{c.RACINE / 'libexec/smoky-helper'}"
-        e = {k: v for k, v in os.environ.items() if k not in ("SMOKY_MULTI_INSTANCE", "XDG_DATA_HOME", "XDG_CONFIG_HOME", "XDG_ACTIVATION_TOKEN")}
+        e = {k: v for k, v in os.environ.items() if k not in ("SMOKY_MULTI_INSTANCE", "XDG_DATA_HOME", "XDG_CONFIG_HOME", "XDG_STATE_HOME",
+                                                            "XDG_ACTIVATION_TOKEN")}
         e.update(self.d.env, TMPDIR=str(self.tmp), QT_QPA_PLATFORM="offscreen", PYTHONDONTWRITEBYTECODE="1", LANG="C.UTF-8",
                  SMOKY_PLANNER_NOW=c.MAINTENANT, SMOKY_PLANNER_NO_SYNC="1", SMOKY_CAMPUS_NO_SYNC="1", **env)
         r = subprocess.run([sys.executable, "-c", PILOTE, module, premier, libs, scenario], env=e, capture_output=True, text=True, timeout=150)
@@ -178,7 +179,8 @@ class Applis(unittest.TestCase):
         return {k: v for k, v in self.d.photo().items() if k.startswith(str(dossier))}
 
     # ------------------------------------------------------------ Notes
-    def test_notes(self):
+    def cahiers(self):
+        """Étiquettes de deux vrais cahiers : « Électromagnétisme » (4 pages) et « Algèbre » (1 page)."""
         # vrais cahiers : ceux de commun.Donnees sont trop simples pour être ouverts
         faire = ("import sys; from smoky_notes import model as m\n"
                  "for n, p in (('Électromagnétisme', 4), ('Algèbre', 1)):\n"
@@ -190,7 +192,23 @@ class Applis(unittest.TestCase):
         self.d.notes.mkdir()
         env = {**os.environ, **self.d.env, "PYTHONPATH": str(c.LIB / "smoky-notes"), "PYTHONDONTWRITEBYTECODE": "1"}
         r = subprocess.run([sys.executable, "-c", faire], env=env, capture_output=True, text=True)
-        electro, algebre = (o.etiquette(x) for x in r.stdout.splitlines())
+        return [o.etiquette(x) for x in r.stdout.splitlines()]
+
+    def test_notes_reprise_puis_element_demande(self):
+        """Sans --ouvrir : le dernier cahier, là où il était. Avec --ouvrir : l'élément demandé passe avant."""
+        electro, algebre = self.cahiers()
+        voir = 's["ou"] = [fen.nb.name, fen.nb.pages.index(fen.position()[0]) + 1]\n'
+        lancer = lambda premier="", suite="": self.jouer("smoky_notes.main", voir + suite + "\nfen.close()", premier=premier)["ou"]
+        nom = "Électromagnétisme"
+        self.assertEqual(lancer(f"cahier:{electro}", "fen.aller_page(3)"), [nom, 1])
+        self.assertEqual(lancer(), [nom, 4])
+        self.assertEqual(lancer(f"cahier:{electro}:2"), [nom, 2])
+        self.assertEqual(lancer(f"cahier:{algebre}"), ["Algèbre", 1])
+        self.assertEqual(lancer(f"cahier:{electro}"), [nom, 2])
+        self.assertTrue((self.d.home / ".local/state/smoky/notes-positions.json").is_file())
+
+    def test_notes(self):
+        electro, algebre = self.cahiers()
         lus = lambda: {k: v[1] for k, v in self.photo(self.d.notes).items() if v[1] is not None and not k.endswith(".bak")}
         avant = lus()
         s = self.jouer("smoky_notes.main", f"""

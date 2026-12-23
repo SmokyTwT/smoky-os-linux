@@ -409,6 +409,12 @@ class NotesWindow(QMainWindow):
         self.fit_width = True
 
         self.save_timer = QTimer(self, singleShot=True, interval=1200, timeout=self.save)
+        # où on en est dans chaque cahier : retenu à part, au changement de cahier, à la fermeture, ou quand la page n'a
+        # plus bougé depuis 3 s (~/.local/state/smoky, jamais dans le cahier)
+        positions = _smoky_ui("positions")
+        self.positions = positions.Positions(positions.dossier_etat() / "notes-positions.json")
+        self.position_timer = QTimer(self, singleShot=True, interval=3000, timeout=self._retenir_position)
+        self._reprise = None                 # (page, hauteur, colonne) à retrouver dès que la fenêtre a sa taille
         self._volet_voulu = True
         cote = os.environ.get("SMOKY_NOTES_COTE")          # captures des tests : volet imposé ouvert / fermé
         self._volet_force = None if cote is None else cote == "1"
@@ -499,6 +505,8 @@ class NotesWindow(QMainWindow):
         self.col_layout.setAlignment(Qt.AlignHCenter | Qt.AlignTop)
         self.scroll.setWidget(self.column)
         main.addWidget(self.scroll, 1)
+        for barre in (self.scroll.verticalScrollBar(), self.scroll.horizontalScrollBar()):
+            barre.valueChanged.connect(lambda _v: self.position_timer.start())      # start(_v) prendrait _v pour un délai
         self.vue = VuePages(self.vignettes, self.tools.jetons, {"menu": icon("menu")})
         self.vue.hide()
         self.vue.aller.connect(self.aller_page)
@@ -530,9 +538,10 @@ class NotesWindow(QMainWindow):
         self.refresh_list()
         books = m.list_notebooks()
         if books:
-            self.open_notebook(books[0][0])
+            # le dernier cahier ouvert ; effacé ou jamais noté : le dernier modifié
+            self.open_notebook(Path(self.positions.derniere({str(b[0]) for b in books}) or books[0][0]))
         else:
-            self.open_notebook(m.Notebook.create("Mon premier cahier").path)
+            self.open_notebook(m.Notebook.create("Mon premier cahier").path, reprendre=False)
 
     # ------------------------------------------------------------ barre d'outils
     def _btn(self, ic, tip, slot=None, checkable=False):
@@ -1034,23 +1043,87 @@ class NotesWindow(QMainWindow):
         name, ok = QInputDialog.getText(self, titre, "Nom du cahier :", text="Nouveau cahier")
         if ok and name.strip():
             nb = m.Notebook.create(name.strip(), infinite=infinite)
-            self.open_notebook(nb.path)
+            self.open_notebook(nb.path, reprendre=False)
 
-    def open_notebook(self, path: Path):
+    def open_notebook(self, path: Path, reprendre=True):
+        """Ouvre un cahier, à l'endroit et au zoom où il avait été laissé (`reprendre` faux : cahier tout neuf, même
+        si un cahier effacé portait son nom)."""
         enregistre = self.save()
         if not enregistre and self.nb.path.is_dir():
             return                                  # disque plein : les traits non écrits restent à l'écran, avec le message
         if enregistre and self.nb is not None:
             self.nb.purger()                        # l'historique est oublié : une page supprimée ne reviendra plus
+        self._noter_position()
         self.nb = m.Notebook.open(path)
         self.history = m.History()
         self.vignettes.ouvrir(self.nb)
         self._set_title()
+        self._reprise = self._lire_position() if reprendre else None
         self._rebuild_pages()
         self.scroll.verticalScrollBar().setValue(0)
+        self.scroll.horizontalScrollBar().setValue(0)
+        if self.isVisible():
+            self._reprendre()                       # sinon showEvent : la fenêtre n'a pas encore sa taille
+        self.position_timer.start()                 # ce cahier est le dernier ouvert, même s'il n'est que regardé
         self.refresh_list()
         if not self.vue.isHidden():
             self._remplir_vue()                     # la vue des pages reste ouverte, sur le nouveau cahier
+
+    # -- reprise : { page (identifiant), rang, y et x (unités page), zoom s'il n'est pas « à la largeur » }
+    def _lire_position(self):
+        """(page, fraction de sa hauteur ou None : son haut, colonne ou None) ; None : cahier jamais noté. Remet aussi son
+        zoom. La page a pu être déplacée (suivie), supprimée (celle qui a pris sa place) : toujours une page du cahier."""
+        d = self.positions.lire(str(self.nb.path))
+        if d is None:
+            return None
+
+        def nombre(cle, mini, maxi):
+            v = d.get(cle)
+            return v if type(v) in (int, float) and mini <= v <= maxi else None
+        zoom = nombre("zoom", 0.4, 3.0)
+        self.fit_width = zoom is None
+        self.zoom = zoom or self.zoom
+        page = next((p for p in self.nb.pages if p.id == d.get("page")), None)
+        if page is None:
+            rang = d.get("rang")
+            return self.nb.pages[max(0, min(rang if type(rang) is int else 0, len(self.nb.pages) - 1))], None, None
+        y = nombre("y", -10_000, page.height)
+        return page, None if y is None else y / page.height, nombre("x", -10_000, page.width)
+
+    def _reprendre(self):
+        """Revient où on en était dans le cahier qui vient de s'ouvrir."""
+        if self._reprise is None:
+            return
+        reprise, self._reprise = self._reprise, None
+        if self.vue.isHidden():
+            self._fit()
+            self._montrer_ecriture(*reprise)
+        else:
+            self._retour = reprise
+
+    def _noter_position(self):
+        """En mémoire. Rien tant que la reprise n'a pas eu lieu : ce serait noter le début du cahier."""
+        if self.nb is None or not self.pages or self._reprise is not None or not self.nb.path.is_dir():
+            return
+        page, fraction, *colonne = self.position() if self.vue.isHidden() else self._retour
+        rang = next((i for i, p in enumerate(self.nb.pages) if p is page), None)
+        if rang is None:
+            return
+        d = {"page": page.id, "rang": rang, "y": round((fraction or 0.0) * page.height, 1)}
+        barre = self.scroll.horizontalScrollBar()
+        x = colonne[0] if colonne else (barre.value() - self.pages[rang].x()) / self.zoom if barre.maximum() else None
+        if x is not None:
+            d["x"] = round(x, 1)
+        if not self.fit_width:
+            d["zoom"] = round(self.zoom, 4)
+        self.positions.noter(str(self.nb.path), d)
+
+    def _retenir_position(self):
+        if self.tools.stylet_ecrit():
+            self.position_timer.start()             # pas d'écriture sur le disque au milieu d'un trait
+            return
+        self._noter_position()
+        self.positions.enregistrer()
 
     def montrer_element(self, element):
         """--ouvrir cahier:<étiquette>[:page]. Jamais au milieu d'un trait, d'une fenêtre de saisie ou d'un menu : la
@@ -1145,11 +1218,13 @@ class NotesWindow(QMainWindow):
         self._montrer_ecriture(*self._retour)
 
     def aller_page(self, rang):
+        self._reprise = None                        # page demandée (--ouvrir, recherche) : elle passe avant la reprise
         page = self.nb.pages[max(0, min(rang, len(self.nb.pages) - 1))]
         self._montrer_ecriture(page, None)
 
-    def _montrer_ecriture(self, page, fraction):
-        """Zone d'écriture, sur `page` : son haut (fraction None), ou l'endroit où on en était."""
+    def _montrer_ecriture(self, page, fraction, colonne=None):
+        """Zone d'écriture, sur `page` : son haut (fraction None), ou l'endroit où on en était. `colonne` : unités page
+        entre le bord gauche de la page et celui de l'écran (page agrandie) ; None : on n'y touche pas."""
         if not self.vue.isHidden():
             self.vignettes.arreter()
             self.vue.taire()
@@ -1158,7 +1233,9 @@ class NotesWindow(QMainWindow):
             self._mode_vue(False)
             self.centralWidget().layout().activate()
             self._fit()
-        self.column.resize(self.column.width(), max(self.column.height(), self.col_layout.sizeHint().height()))
+        voulue = self.col_layout.sizeHint()
+        self.column.resize(self.column.width() if colonne is None else max(self.scroll.viewport().width(), voulue.width()),
+                           max(self.column.height(), voulue.height()))
         self.col_layout.activate()
         w = next((w for w in self.pages if w.page is page), None)
         if w is not None:
@@ -1167,6 +1244,10 @@ class NotesWindow(QMainWindow):
             barre.setMaximum(max(barre.maximum(), self.column.height() - self.scroll.viewport().height()))
             QScroller.scroller(self.scroll.viewport()).stop()
             barre.setValue(y)
+            if colonne is not None:
+                barre = self.scroll.horizontalScrollBar()
+                barre.setMaximum(max(barre.maximum(), self.column.width() - self.scroll.viewport().width()))
+                barre.setValue(w.x() + round(colonne * self.zoom))
 
     def _ranger_pages(self):
         """Feuilles à l'écran dans l'ordre du cahier : chaque feuille est gardée (son rendu aussi), seules celles qui
@@ -1251,7 +1332,7 @@ class NotesWindow(QMainWindow):
             raison = "plus assez de place sur le disque" if e.errno in (errno.ENOSPC, errno.EDQUOT) else e.strerror or e
             QMessageBox.warning(self, APP_NAME, f"Ce PDF n'a pas pu être importé : {raison}.")
             return
-        self.open_notebook(nb.path)
+        self.open_notebook(nb.path, reprendre=False)
 
     def export(self):
         if not self.nb:
@@ -1318,6 +1399,7 @@ class NotesWindow(QMainWindow):
             return
         ici = self.position() if self.pages and not self.scroll.isHidden() else None
         self.zoom = z
+        self.position_timer.start()
         for w in self.pages:
             w.set_zoom(z)
         if ici is not None:
@@ -1332,6 +1414,7 @@ class NotesWindow(QMainWindow):
         super().showEvent(e)
         if self.windowHandle() is not None:
             self.windowHandle().installEventFilter(self)          # une seule fois : Qt remplace un filtre déjà posé
+        QTimer.singleShot(0, self._reprendre)
 
     # -- paume : le stylet d'abord
     def _stylet_arrive(self):
@@ -1443,6 +1526,9 @@ class NotesWindow(QMainWindow):
         elif not self._perdre_les_traits():
             e.ignore()
             return
+        self.position_timer.stop()
+        self._noter_position()
+        self.positions.enregistrer()
         super().closeEvent(e)
 
 
@@ -1484,7 +1570,7 @@ def wake_on(server, window, montrer):
     server.newConnection.connect(incoming)
 
 def _smoky_ui(module="capture"):
-    """Module partagé smoky_ui.<module> (capture : tests ; ouvrir : --ouvrir) : dossier smoky-ui voisin, comme le QML."""
+    """Module partagé smoky_ui.<module> (capture : tests ; ouvrir : --ouvrir ; positions) : dossier smoky-ui voisin, comme le QML."""
     ici = Path(__file__).resolve().parents[2]
     for d in (os.environ.get("SMOKY_UI_DIR"), ici / "smoky-ui", ici / "lib/smoky-ui", "/usr/lib/smoky-ui"):
         if d and Path(d, "smoky_ui/capture.py").is_file():

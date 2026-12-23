@@ -8,6 +8,7 @@ import os, sys, tempfile, unittest
 from pathlib import Path
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+import etat_a_part  # noqa: E402,F401
 sys.path.insert(0, os.environ.get("SMOKY_NOTES_LIB", str(Path(__file__).resolve().parents[2] / "system/usr/lib/smoky-notes")))
 
 from PySide6.QtCore import QPoint, QPointF, Qt
