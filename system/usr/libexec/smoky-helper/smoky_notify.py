@@ -33,6 +33,7 @@ import subprocess
 import sys
 import threading
 import time
+from datetime import date, datetime
 from pathlib import Path
 
 if str(Path(__file__).parent) not in sys.path:
@@ -193,6 +194,16 @@ def notify(title, body, actions=None, urgency="normal", wait=600, essais=1):
 
 def read_update():
     return lire_json("update.json")
+
+
+def tranche(depuis, jours, maintenant=None):
+    """Nombre de périodes de « jours » écoulées depuis cette date : un avis redevient nouveau à chaque période. Le PC se met
+    en veille plus qu'il ne redémarre : une session dure des semaines, et une mise à jour prête y serait oubliée."""
+    try:
+        age = (maintenant or datetime.now().astimezone()) - datetime.fromisoformat(depuis)
+        return max(0, age.days // jours)
+    except (TypeError, ValueError):
+        return 0
 
 
 def propose_reboot_update():
@@ -679,11 +690,12 @@ def main():
         guetteur.armer()
         up = read_update()
         staged = (up.get("staged") or {}).get("digest")
-        if up.get("state") == "ready" and staged and avis.nouveau("maj", staged):
+        if up.get("state") == "ready" and staged and avis.nouveau("maj", f"{staged} {tranche(up.get('since'), 3)}"):
             threading.Thread(target=propose_reboot_update, daemon=True).start()
 
         sa = read_sante()
-        if sa.get("state") == "retour" and avis.nouveau("retour", sa.get("rate") or "?"):
+        if sa.get("state") == "retour" and avis.nouveau("retour", f"{sa.get('rate') or '?'} {date.today()}"):
+            # chaque jour tant que Smoky n'a pas choisi : d'ici là, aucune mise à jour n'est préparée
             threading.Thread(target=tell_rollback, daemon=True).start()
 
         st = read_state()

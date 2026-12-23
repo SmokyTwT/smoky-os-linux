@@ -651,6 +651,8 @@ check "v1.20 : diag ne réveille pas la RTX, python3 isolé, durée bornée" bas
 check "v1.20 : sauvegarde sans reste après une coupure" grep -q "_sans_restes" /usr/lib/smoky-sauvegarde/smoky_sauvegarde/restauration.py
 check "v1.20 : ménage sans casse (vi, podman, skopeo, bootc, flatpak, git, accélération vidéo)" bash -c 'for c in vi podman skopeo bootc flatpak git; do command -v $c >/dev/null || exit 1; done; rpm -q intel-vpl-gpu-rt google-noto-sans-cjk-vf-fonts >/dev/null'
 echo "  info  ménage v1.20, encore présents : $(rpm -qa cosign python3-botocore vim-common google-noto-sans-cjk-fonts ibus-typing-booster cldr-emoji-annotation unicode-ucd python3-rapidfuzz libpinyin-data anthy-unicode intel-mediasdk buildah git-core-doc | xargs)"
+check "v1.20 : mises à jour automatiques, rien sur batterie, rattrapage toutes les 30 min" bash -c 'grep -qx ConditionACPower=true /usr/lib/systemd/system/smoky-maj-auto.service && grep -qx OnUnitActiveSec=30min /usr/lib/systemd/system/smoky-maj-auto.timer'
+check "v1.20 : bootc sait annoncer une mise à jour sans la télécharger" bash -c 'bootc upgrade --help | grep -q -- --check'
 # Firefox et éclairage nocturne : valeurs par défaut, jamais verrouillées
 tmp=$(mktemp -d)
 if [[ -d /tests/web ]]; then

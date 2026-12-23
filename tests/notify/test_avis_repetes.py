@@ -4,6 +4,7 @@ Le vrai smoky_notify.py tourne contre un faux smokyd (fichiers de /run/smoky) et
     python3 -m unittest discover -s tests/notify
 """
 import json, os, subprocess, sys, tempfile, time, unittest
+from datetime import datetime, timedelta
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -210,6 +211,19 @@ class Repetitions(unittest.TestCase):
             s.ecrire("update.json", {"state": "ready", "staged": {"digest": e}})
             s.etat(); s.calme()
         self.assertEqual(len(s.avis("Mise à jour")), 2)
+
+    def test_mise_a_jour_oubliee_rappelee_tous_les_3_jours(self):
+        """Le PC se met en veille au lieu de redémarrer : la mise à jour prête est redite, mais pas à chaque lecture."""
+        s = self.scene()
+        s.etat(); s.demarrer()
+        for jours in (0, 1, 4, 5, 7):
+            depuis = (datetime.now().astimezone() - timedelta(days=jours)).isoformat(timespec="seconds")
+            s.ecrire("update.json", {"state": "ready", "staged": {"digest": "a"}, "since": depuis})
+            s.etat(); s.calme()
+        self.assertEqual(len(s.avis("Mise à jour")), 3)         # prête, puis après 3 et 6 jours
+        s.ecrire("update.json", {"state": "ready", "staged": {"digest": "a"}, "since": "n'importe quoi"})
+        s.etat(); s.calme()
+        self.assertTrue(s.p.poll() is None)
 
 
 class NePasDeranger(unittest.TestCase):

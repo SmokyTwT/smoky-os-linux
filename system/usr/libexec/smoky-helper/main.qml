@@ -682,8 +682,8 @@ ApplicationWindow {
                         color: win.ink; font.pixelSize: 14
                     }
                     Text {
-                        Layout.fillWidth: true; wrapMode: Text.WordWrap
-                        text: sysCard.st === "checking" ? "Recherche et téléchargement en cours…"
+                        Layout.fillWidth: true; wrapMode: Text.WordWrap; textFormat: Text.PlainText
+                        text: sysCard.st === "checking" ? (sysCard.up.size ? "Téléchargement en cours : " + sysCard.up.size + " au plus. Tu peux continuer à travailler." : "Recherche et téléchargement en cours…")
                             : sysCard.st === "ready" ? "Mise à jour téléchargée : elle s'installe au prochain redémarrage." + (sysCard.up.watched ? " Si elle ne démarre pas, retour automatique à cette version." : "")
                             : sysCard.st === "up-to-date" ? "À jour · vérifié le " + (sysCard.up.checked || "").slice(0, 16).replace("T", " à ")
                             : sysCard.st === "error" ? "Échec de la vérification : " + (sysCard.up.message || "")
@@ -691,6 +691,14 @@ ApplicationWindow {
                             : "Vérification automatique toutes les 6 h quand le PC est branché."
                         color: sysCard.st === "ready" ? Theme.glacier : (sysCard.st === "error" ? Theme.emberSoft : win.dim)
                         font.pixelSize: 12
+                    }
+                    // Contrôle du démarrage qui n'a pas pu conclure : dit, sans rien demander
+                    Text {
+                        visible: (helper.sante.state === "douteux" || helper.sante.state === "erreur") && !!helper.sante.message
+                        Layout.fillWidth: true; wrapMode: Text.WordWrap
+                        textFormat: Text.PlainText
+                        text: "Contrôle du démarrage : " + (helper.sante.message || "")
+                        color: Theme.emberSoft; font.pixelSize: 12
                     }
                     // Retour arrière automatique : la mise à jour n'a pas démarré deux fois de suite
                     ColumnLayout {
