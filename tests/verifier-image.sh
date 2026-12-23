@@ -653,6 +653,8 @@ check "v1.20 : ménage sans casse (vi, podman, skopeo, bootc, flatpak, git, acc�
 echo "  info  ménage v1.20, encore présents : $(rpm -qa cosign python3-botocore vim-common google-noto-sans-cjk-fonts ibus-typing-booster cldr-emoji-annotation unicode-ucd python3-rapidfuzz libpinyin-data anthy-unicode intel-mediasdk buildah git-core-doc | xargs)"
 check "v1.20 : mises à jour automatiques, rien sur batterie, rattrapage toutes les 30 min" bash -c 'grep -qx ConditionACPower=true /usr/lib/systemd/system/smoky-maj-auto.service && grep -qx OnUnitActiveSec=30min /usr/lib/systemd/system/smoky-maj-auto.timer'
 check "v1.20 : bootc sait annoncer une mise à jour sans la télécharger" bash -c 'bootc upgrade --help | grep -q -- --check'
+check "v1.20 : Notes ouvre un PDF donné, sans devenir le lecteur par défaut" bash -c 'grep -qx "Exec=smoky-notes %f" /usr/share/applications/smoky-notes.desktop && grep -q "^application/pdf=smoky-visionneuse" /etc/xdg/mimeapps.list'
+check "v1.20 : export PDF au fond d'origine et « Annoter » dans Fichiers" bash -c 'PYTHONPATH=/usr/lib/smoky-notes python3 -c "from smoky_notes import pdf_vecteur" && grep -q "Annoter dans Notes" /usr/lib/smoky-fichiers/smoky_fichiers/main.qml'
 # Firefox et éclairage nocturne : valeurs par défaut, jamais verrouillées
 tmp=$(mktemp -d)
 if [[ -d /tests/web ]]; then
