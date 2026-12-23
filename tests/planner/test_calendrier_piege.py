@@ -78,6 +78,14 @@ class Piege(unittest.TestCase):
             p.save()
             self.assertEqual(stat.S_IMODE(p.path.stat().st_mode), 0o600)
 
+    def test_tout_change_dans_un_calendrier_enorme(self):
+        """20 000 séances remplacées d'un coup : la comparaison (carré du nombre) figeait la fenêtre et les rappels."""
+        code = ("from smoky_planner import changements as c\nfrom datetime import datetime, timedelta\n"
+                "h = timedelta(hours=1); t = datetime(2026, 12, 7)\n"
+                "f = lambda k: [c.Seance(f'{k}{i}', f'{k}{i}', t + i * h / 20, t + i * h / 20 + h, 'A') for i in range(20_000)]\n"
+                "print(len(c.messages(c.comparer(f('a'), f('b')))))")
+        self.assertEqual(self.borne(code), "0")
+
 
 if __name__ == "__main__":
     unittest.main()

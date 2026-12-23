@@ -21,6 +21,7 @@ from pathlib import Path
 from . import model as m
 
 HORIZON = timedelta(days=60)
+COMPARER_MAX = 1500                      # séances à venir ; au-delà ce n'est pas un emploi du temps, et tout serait figé
 JOURS = ["lun.", "mar.", "mer.", "jeu.", "ven.", "sam.", "dim."]
 MOIS = ["janv.", "févr.", "mars", "avr.", "mai", "juin", "juil.", "août", "sept.", "oct.", "nov.", "déc."]
 LIBELLES = {"salle": "Changement de salle", "horaire": "Changement d'horaire", "retiree": "Séance retirée"}
@@ -105,6 +106,8 @@ def _a_venir(planner, src) -> list:
 def comparer(avant: list, apres: list) -> list:
     """Changements entre deux listes de séances. Des UID refaits à chaque export (certains serveurs) ne comptent pas :
     une séance au même titre, à la même heure et dans la même salle est la même."""
+    if max(len(avant), len(apres)) > COMPARER_MAX:
+        return []
     reste = list(apres)
 
     def retirer(a, *criteres):
