@@ -82,9 +82,24 @@ Glass {
             text: "Pendant les CM, TD, TP et examens de SMOKY Planner : notifications en silence, sauf le rappel du cours suivant. "
                   + "Sur batterie, sauvegarde et synchro attendent."
         }
+        Chip {
+            objectName: "autoSon"
+            visible: carte.auto.cours
+            Layout.fillWidth: true
+            text: "Couper le son en cours : " + (active ? "oui" : "non")
+            active: carte.auto.son
+            Accessible.name: "Couper le son en cours"
+            Accessible.description: phraseSon.text
+            onClicked: carte.auto.regler("son", !active)
+        }
+        Texte {
+            id: phraseSon
+            visible: carte.auto.cours
+            text: "Coupé une fois, au début du cours. Si tu le remets, il reste ; à la fin, il revient comme avant."
+        }
         Texte {
             text: "Puissance : sur secteur et en mode Auto, un jeu passe le processeur en profil performances, quel que soit "
-                  + "« En jeu ». Sur batterie, rien n'est augmenté."
+                  + "« En jeu ». Un mode ou un profil d'énergie choisi par toi est gardé. Sur batterie, rien n'est augmenté."
         }
     }
 }

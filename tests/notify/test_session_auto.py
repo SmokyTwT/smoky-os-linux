@@ -264,6 +264,23 @@ class VraiBus(unittest.TestCase):
         s.etat(**self.JEU); s.calme()
         self.assertEqual(len(self.silences()), 1)
 
+    def test_plasma_relance_pendant_un_jeu_ou_un_cours(self):
+        """plasmashell planté puis relancé : il a oublié le silence, alors que notre connexion D-Bus est toujours ouverte."""
+        s = self.scene(plasma=False)
+        s.env["SMOKY_AUTO_VERIFIER"] = "0"
+        p = subprocess.Popen([PY_GI, "-c", PLASMA, str(s.d / "log")], env=s.env)
+        self.addCleanup(lambda: (p.kill(), p.wait()))
+        s.attendre(lambda: s.appels("plasma-pret"))
+        s.etat(**self.JEU); s.demarrer(); s.attendre(self.silences)
+        s.etat(**self.JEU); s.calme()
+        self.assertEqual(len(self.silences()), 1)
+        p.kill(); p.wait()
+        self.plasma()
+        s.attendre(lambda: len(s.appels("plasma-pret")) == 2)
+        s.etat(**self.JEU)
+        s.attendre(lambda: len(self.silences()) == 2, 12); s.calme()
+        self.assertEqual(self.silences(), ["plasma-silence smoky-helper Jeu en cours"] * 2)
+
     def test_inhibited_de_plasma_lu_comme_le_vrai(self):
         """Silence rendu par Smoky depuis Plasma : la lecture « Inhibited » le voit."""
         s = self.scene()
@@ -286,6 +303,26 @@ class FauxSilence:
     def rendre(self):
         if self.bus:
             self.bus = None; self.journal.append("rendu")
+
+    def perdu(self):
+        return False
+
+
+WPCTL = """#!/bin/sh
+# faux PipeWire : un fichier par sortie (son nom, « 1 » = coupée) ; « defaut » donne le numéro de la sortie par défaut
+cd "$SON" || exit 1
+echo "$*" >> log
+[ -e panne ] && exit 2
+case $2 in @*) n=$(cat defaut);; *) n=$2;; esac
+[ "$1" = status ] && { for f in [0-9]*; do echo " │  *   $f. $(cut -d' ' -f1 $f)   [vol: 0.45]"; done; exit; }
+[ -e "$n" ] || exit 3
+read nom coupee < "$n"
+case $1 in
+ inspect) printf 'id %s, type PipeWire:Interface:Node\\n    device.api = "alsa"\\n  * node.name = "%s"\\n' "$n" "$nom";;
+ get-volume) [ "$coupee" = 1 ] && echo "Volume: 0.45 [MUTED]" || echo "Volume: 0.45";;
+ set-mute) echo "$nom $3" > "$n";;
+esac
+"""
 
 
 class Horloge(datetime):
@@ -386,6 +423,111 @@ class Logique(unittest.TestCase):
         self.assertEqual(self.a.essais, self.m.ESSAIS)
         self.a.apres = 0.0
         self.assertIsNone(self.a_l_heure("08:00:00", game={"active": True}))
+
+    def test_jeu_oublie_si_smokyd_est_bloque(self):
+        """smokyd figé (appel ACPI qui ne revient pas) : state.json reste là, « jeu en cours » pour toujours."""
+        fige = dict(time=1000, game={"active": True})
+        self.a_l_heure("08:00:00", **fige); self.assertTrue(self.pris())
+        self.a.vu -= 100
+        self.a_l_heure("08:01:40", **fige); self.assertTrue(self.pris())
+        self.a.vu -= 100
+        self.a_l_heure("08:03:20", **fige)
+        self.assertEqual((self.pris(), (self.d / "smoky-notify/pause").exists()), (False, False))
+        self.a_l_heure("08:03:23", **dict(fige, time=1003)); self.assertTrue(self.pris())
+
+    # ---- son coupé en cours
+    def pipewire(self, **sorties):
+        """pipewire(s57="haut-parleurs 0") ; la première est la sortie par défaut"""
+        self.son = self.d / "son"; (self.d / "bin").mkdir(); self.son.mkdir()
+        (self.d / "bin/wpctl").write_text(WPCTL); (self.d / "bin/wpctl").chmod(0o755)
+        for k, v in sorties.items():
+            (self.son / k[1:]).write_text(v + "\n")
+        (self.son / "defaut").write_text(next(iter(sorties))[1:])
+        p = mock.patch.dict(os.environ, {"PATH": f"{self.d}/bin:{os.environ['PATH']}", "SON": str(self.son)})
+        p.start(); self.addCleanup(p.stop)
+        (self.d / "etat/smoky/auto-annonce-son").touch()
+        self.seances([("2027-01-12T08:00", "2027-01-12T10:00", "CM"), ("2027-01-12T10:15", "2027-01-12T12:00", "TD")])
+
+    def sortie(self, n):
+        return (self.son / str(n)).read_text().strip()
+
+    def relancer(self):
+        """smoky-notify planté ou session rouverte : plus rien en mémoire."""
+        relire = self.a._relire
+        minutes, seances = self.a.minutes, self.a.seances
+        self.a = self.m.Auto(lambda: self.inhibe)
+        self.a.silence, self.a._relire, self.a.minutes, self.a.seances = FauxSilence(), relire, minutes, seances
+
+    def test_son_coupe_pendant_le_cours_et_rendu(self):
+        self.pipewire(s57="hp 0", s60="hdmi 0")
+        self.a_l_heure("07:59:00"); self.assertFalse((self.son / "log").exists())       # aucun programme hors des cours
+        self.a_l_heure("08:00:00"); self.assertEqual((self.sortie(57), self.sortie(60)), ("hp 1", "hdmi 0"))
+        n = len((self.son / "log").read_text())
+        for _ in range(3):
+            self.a_l_heure("08:30:00")
+        self.assertEqual(len((self.son / "log").read_text()), n)                        # ni pendant
+        self.a_l_heure("10:00:00"); self.assertEqual(self.sortie(57), "hp 0")           # la pause : comme avant
+        self.a_l_heure("10:15:00"); self.assertEqual(self.sortie(57), "hp 1")
+        self.a_l_heure("12:00:00"); self.assertEqual(self.sortie(57), "hp 0")
+        self.assertEqual(sorted(p.name for p in (self.d / "etat/smoky").iterdir()), ["auto-annonce", "auto-annonce-son"])
+
+    def test_son_deja_coupe_par_smoky_le_reste(self):
+        self.pipewire(s57="hp 1")
+        self.a_l_heure("08:00:00"); self.a_l_heure("10:00:00")
+        self.assertEqual(self.sortie(57), "hp 1")
+        self.assertNotIn("set-mute", (self.son / "log").read_text())
+
+    def test_son_remis_par_smoky_pendant_le_cours(self):
+        self.pipewire(s57="hp 0")
+        self.a_l_heure("08:00:00")
+        (self.son / "57").write_text("hp 0\n")
+        self.a_l_heure("08:30:00", game={"active": True}); self.a_l_heure("08:40:00")
+        self.relancer(); self.a_l_heure("09:00:00")                                     # service relancé : même cours
+        self.assertEqual(self.sortie(57), "hp 0")
+        self.a_l_heure("10:00:00"); self.assertEqual(self.sortie(57), "hp 0")
+
+    def test_son_rendu_apres_un_plantage_ou_une_autre_session(self):
+        self.pipewire(s57="hp 0", s60="hdmi 0")
+        self.a_l_heure("08:00:00"); self.relancer()
+        (self.son / "57").rename(self.son / "88")                                       # autre session : autre numéro
+        (self.son / "defaut").write_text("60")
+        self.a_l_heure("13:00:00")
+        self.assertEqual((self.sortie(88), self.sortie(60)), ("hp 0", "hdmi 0"))
+
+    def test_son_d_une_sortie_partie_rendu_a_son_retour(self):
+        self.pipewire(s57="casque 0", s60="hp 0")
+        self.a_l_heure("08:00:00")
+        (self.son / "57").rename(self.d / "casque"); (self.son / "defaut").write_text("60")
+        self.a_l_heure("12:30:00"); n = len((self.son / "log").read_text())
+        self.a_l_heure("12:31:00"); self.assertEqual(len((self.son / "log").read_text()), n)     # pas de relecture en boucle
+        (self.d / "casque").rename(self.son / "61")
+        self.a_l_heure("13:00:00", on_ac=False)                                         # prochaine occasion : le chargeur
+        self.assertEqual((self.sortie(61), self.sortie(60)), ("casque 0", "hp 0"))
+
+    def test_son_reessaye_si_pipewire_n_est_pas_pret(self):
+        self.pipewire(s57="hp 0")
+        (self.son / "panne").touch()
+        self.a_l_heure("08:00:00"); (self.son / "panne").unlink()
+        self.a_l_heure("08:00:10"); self.assertEqual(self.sortie(57), "hp 1")
+        (self.son / "panne").touch()
+        self.a_l_heure("12:00:00"); (self.son / "panne").unlink()
+        self.a_l_heure("12:00:10"); self.assertEqual(self.sortie(57), "hp 0")
+
+    def test_son_interrupteur(self):
+        self.pipewire(s57="hp 0")
+        self.m.regler(son=False)
+        self.a_l_heure("08:00:00"); self.assertEqual((self.sortie(57), self.pris()), ("hp 0", True))
+        self.m.regler(son=True); self.a_l_heure("08:10:00"); self.assertEqual(self.sortie(57), "hp 1")
+        self.m.regler(cours=False); self.a_l_heure("08:20:00"); self.assertEqual((self.sortie(57), self.pris()), ("hp 0", False))
+
+    def test_son_annonce_une_fois_avant_le_silence(self):
+        self.pipewire(s57="hp 0")
+        (self.d / "etat/smoky/auto-annonce-son").unlink()
+        (self.d / "bin/notify-send").write_text('#!/bin/sh\necho "$*" >> "$SON/avis"\n'); (self.d / "bin/notify-send").chmod(0o755)
+        self.assertLess(self.a_l_heure("08:00:00"), 9); self.assertFalse(self.pris())
+        self.a.apres = 0.0; self.a_l_heure("08:00:08"); self.assertTrue(self.pris())
+        self.a_l_heure("10:00:00"); self.a_l_heure("10:15:00"); self.assertTrue(self.pris())
+        self.assertEqual((self.son / "avis").read_text().count("Son coupé pendant les cours"), 1)
 
     # ---- lecture de planner.json
     def lues(self, contenu):

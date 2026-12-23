@@ -1,4 +1,4 @@
-"""SMOKY Helper, carte « Automatique » : les deux interrupteurs de smoky_auto.py (~/.config/smoky/auto.json) et ce qui se
+"""SMOKY Helper, carte « Automatique » : les interrupteurs de smoky_auto.py (~/.config/smoky/auto.json) et ce qui se
 passe en ce moment. smoky-notify suit le fichier : un choix fait ici s'applique tout de suite.
 
 Le jeu vient de l'état de smokyd, déjà relu par Helper ; les cours sont lus (par un programme à part) quand la carte
@@ -54,7 +54,7 @@ class Automatique(QObject):
 
     def __init__(self, parent=None):
         super().__init__(parent)
-        self._reglages = smoky_auto.reglages()
+        self._reglages = self._lus_au_disque()
         self._etat, self._periodes, self._erreur = {}, [], ""
         self._situation = ("Rien en ce moment", "")
         self._lecture = False
@@ -63,9 +63,14 @@ class Automatique(QObject):
 
     jeu = Property(bool, lambda self: self._reglages["jeu"], notify=change)
     cours = Property(bool, lambda self: self._reglages["cours"], notify=change)
+    son = Property(bool, lambda self: self._reglages["son"], notify=change)
     titre = Property(str, lambda self: self._situation[0], notify=change)
     detail = Property(str, lambda self: self._situation[1], notify=change)
     erreur = Property(str, lambda self: self._erreur, notify=change)
+
+    @staticmethod
+    def _lus_au_disque():
+        return {**smoky_auto.reglages(), "son": smoky_auto.son_voulu()}
 
     def suivre(self, etat=None):
         """Appelé par Helper à chaque relecture de l'état de smokyd ; ne redessine que si une phrase change."""
@@ -84,7 +89,7 @@ class Automatique(QObject):
 
     @Slot()
     def lire(self):
-        r = smoky_auto.reglages()               # modifié à la main ou par la commande
+        r = self._lus_au_disque()               # modifié à la main ou par la commande
         if r != self._reglages:
             self._reglages = r
             self.change.emit()
@@ -101,7 +106,8 @@ class Automatique(QObject):
         if cle not in self._reglages:
             return
         try:
-            self._reglages = smoky_auto.regler(**{cle: actif})
+            smoky_auto.regler(**{cle: actif})
+            self._reglages = self._lus_au_disque()
             self._erreur = ""
         except OSError:
             self._erreur = "Le réglage n'a pas pu être enregistré."

@@ -122,6 +122,18 @@ s["hauteurs"] = [tous(n)[0].height() >= 44 for n in ("autoJeu", "autoCours")]
         self.assertEqual((s["entree"], s["espace"]), ({"jeu": False, "cours": False}, [{"jeu": True, "cours": False}, True]))
         self.assertEqual((s["ailleurs"], s["hauteurs"]), (True, [True, True]))
 
+    def test_son_en_cours(self):
+        s = self.piloter(r"""
+montrer(); s["depart"] = [acc("autoSon"), texte("autoSon"), tous("autoSon")[0].height() >= 44]
+clic("autoSon"); s["coupe"] = [fichier(), acc("autoSon")[1], smoky_auto.son_voulu(), smoky_auto.reglages()]
+clic("autoCours"); s["sans_cours"] = [len(tous("autoSon")), fichier()]        # sans objet quand « En cours » est coupé, mais gardé
+clic("autoCours"); clic("autoSon"); s["remis"] = [fichier(), acc("autoSon")[1]]
+""")
+        self.assertEqual(s["depart"], [["Couper le son en cours", True], "Couper le son en cours : oui", True])
+        self.assertEqual(s["coupe"], [{"jeu": True, "cours": True, "son": False}, False, False, {"jeu": True, "cours": True}])
+        self.assertEqual(s["sans_cours"], [0, {"jeu": True, "cours": False, "son": False}])
+        self.assertEqual(s["remis"], [{"jeu": True, "cours": True, "son": True}, True])
+
     def test_ce_qui_se_passe_et_le_materiel(self):
         s = self.piloter(r"""
 montrer()
@@ -179,15 +191,17 @@ montrer(); attendre(lambda: lectures); s["apres"] = len(lectures)
         """Nom de jeu très long, jeu et cours en même temps, interrupteurs coupés : fenêtre basse, étroite, 125 %."""
         self.cours(-30, 45)
         scenario = r"""
-smoky_auto.regler(jeu=False, cours=False)
+smoky_auto.regler(jeu=False, cours=os.environ["COURS"] == "oui")
 boost(1); etat(on_ac=True, mode="SECTEUR", game={"active": True, "name": "The Legend of Heroes Trails through Daybreak " + "W" * 60})
 montrer(); attendre(lambda: "\n" in situation()[0]); montrer()
-s["detail"] = situation()[1].count("\n")
+s["detail"] = [situation()[1].count("\n"), len(tous("autoSon"))]
 """
-        for largeur, hauteur, police, echelle in ((400, 600, "Inter", "1"), (460, 860, "Nunito", "1"), (400, 600, "Inter", "1.25"),
-                                                  (770, 2400, "Inter", "1.25")):
-            with self.subTest(largeur=largeur, police=police, echelle=echelle):
-                self.assertEqual(self.piloter(scenario, largeur, hauteur, POLICE=police, QT_SCALE_FACTOR=echelle)["detail"], 1)
+        for largeur, hauteur, police, echelle, cours in (
+                (400, 600, "Inter", "1", "non"), (460, 860, "Nunito", "1", "non"), (400, 600, "Inter", "1.25", "non"),
+                (770, 2400, "Inter", "1.25", "non"), (400, 600, "Inter", "1.25", "oui"), (770, 2400, "Inter", "1.25", "oui")):
+            with self.subTest(largeur=largeur, police=police, echelle=echelle, cours=cours):
+                self.assertEqual(self.piloter(scenario, largeur, hauteur, POLICE=police, QT_SCALE_FACTOR=echelle, COURS=cours)["detail"],
+                                 [0, 1] if cours == "oui" else [1, 0])
 
 
 if __name__ == "__main__":

@@ -7,13 +7,16 @@ EN JEU (clé « game » de /run/smoky/state.json, publiée par smokyd) :
     est en pause (smoky_notify).
 EN COURS (CM, TD, TP ou examen de SMOKY Planner, en ce moment) :
   - notifications en silence, levé 45 s au moment du rappel du cours suivant ;
-  - sur batterie, ni sauvegarde ni synchronisation.
+  - son coupé une fois, au début ; s'il est remis (touche de volume), il le reste ; rendu à la fin, même après un
+    plantage ou une fermeture de session ; un son déjà coupé avant le cours n'est pas touché ;
+  - sur batterie, ni sauvegarde ni synchronisation (smokyd y est déjà en SILENT, sauf autre mode choisi dans Helper).
 À la fin, tout revient et ce qui a été sauté démarre.
 
 Interrupteurs : SMOKY Helper, carte « Automatique ». Ils sont dans ~/.config/smoky/auto.json, par défaut
-{"jeu": true, "cours": true} ; une clé absente ou illisible vaut « true », l'effet est immédiat. Aussi par la commande :
+{"jeu": true, "cours": true, "son": true} ; une clé absente ou illisible vaut « true », l'effet est immédiat. Aussi par la commande :
     python3 /usr/libexec/smoky-helper/smoky_auto.py                 montre les réglages
     python3 /usr/libexec/smoky-helper/smoky_auto.py cours non       coupe (oui : remet)
+    python3 /usr/libexec/smoky-helper/smoky_auto.py son non         laisse le son en cours, garde le reste
 
 Le silence est une demande faite à Plasma (org.freedesktop.Notifications.Inhibit) sur une connexion D-Bus gardée
 ouverte : Plasma l'annule tout seul quand elle se ferme, même si le service meurt. C'est un mécanisme à part du « Ne pas
@@ -25,6 +28,7 @@ Bibliothèque standard seulement (le service tourne avec « python3 -S »).
 import ctypes
 import json
 import os
+import re
 import subprocess
 import sys
 import time
@@ -40,6 +44,8 @@ RAPPEL_OUVERT = timedelta(seconds=45)       # le service des rappels passe toute
 LIRE_AVIS = 8.0                             # s laissées à l'avis de la première fois avant le silence
 ENCORE, ESSAIS = 5.0, 10                    # Plasma pas encore prêt (ouverture de session en plein cours)
 REPOS = 30.0                                # s sans state.json (smokyd relancé) avant de conclure « plus de jeu »
+FIGE = 150.0                                # s avec le même état : smokyd est bloqué (il écrit au moins toutes les 60 s)
+VERIFIER = float(os.environ.get("SMOKY_AUTO_VERIFIER", "25"))   # s entre deux « Plasma est-il toujours le même ? »
 # ConditionPathExists=!%t/smoky-notify/pause
 UNITES = ("smoky-sauvegarde.service", "smoky-nas-sync.service", "flatpak-user-update.service")
 PLANNER = os.environ.get("SMOKY_PLANNER_LIB", "/usr/lib/smoky-planner")
@@ -68,6 +74,15 @@ def _objet(f):
 def reglages():
     d = _objet(dossier_reglages() / "auto.json")
     return {c: d.get(c) not in (False, "non") for c in ("jeu", "cours")}
+
+
+def son_voulu():
+    """Couper le son en cours ? Clé à part : reglages() garde les deux interrupteurs de la v1.18."""
+    return _objet(dossier_reglages() / "auto.json").get("son") not in (False, "non")
+
+
+def dossier_etat():
+    return Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local/state") / "smoky"
 
 
 def regler(**choix):
@@ -140,7 +155,7 @@ class Silence:
     """« Ne pas déranger » demandé à Plasma tant que la connexion (libsystemd, déjà sur le système) reste ouverte."""
 
     def __init__(self):
-        self.lib = self.bus = None
+        self.lib = self.bus = self.plasma = None
 
     def prendre(self, raison):
         try:
@@ -157,13 +172,102 @@ class Silence:
         self.bus = bus
         if r < 0:
             self.rendre()
+        else:
+            self.plasma, self.verifie = self._plasma(), time.monotonic()
         return r >= 0
+
+    def _plasma(self):
+        """Adresse D-Bus de celui qui affiche les notifications ; None s'il est parti."""
+        reponse, nom = ctypes.c_void_p(), ctypes.c_char_p()
+        if self.lib.sd_bus_call_method(
+                self.bus, b"org.freedesktop.DBus", b"/org/freedesktop/DBus", b"org.freedesktop.DBus", b"GetNameOwner",
+                None, ctypes.byref(reponse), b"s", b"org.freedesktop.Notifications") < 0:
+            return None
+        self.lib.sd_bus_message_read(reponse, b"s", ctypes.byref(nom))
+        adresse = nom.value                 # copiée avant de libérer le message
+        self.lib.sd_bus_message_unref.restype = ctypes.c_void_p
+        self.lib.sd_bus_message_unref(reponse)
+        return adresse
+
+    def perdu(self):
+        """plasmashell relancé : le nouveau ne connaît pas notre demande. Un appel local, au plus toutes les 25 s."""
+        t = time.monotonic()
+        if self.bus is None or t - self.verifie < VERIFIER:
+            return False
+        self.verifie = t
+        return self._plasma() != self.plasma
 
     def rendre(self):
         if self.bus is not None:
             self.lib.sd_bus_flush_close_unref.restype = ctypes.c_void_p
             self.lib.sd_bus_flush_close_unref(self.bus)
             self.bus = None
+
+
+def wpctl(*args):
+    """Sortie de wpctl (WirePlumber, déjà utilisé par le centre de contrôle), ou None."""
+    try:
+        r = subprocess.run(["wpctl", *args], capture_output=True, text=True, errors="replace", timeout=5,
+                           env=dict(os.environ, LC_ALL="C.UTF-8"))
+    except (OSError, subprocess.SubprocessError):
+        return None
+    return r.stdout if r.returncode == 0 else None
+
+
+class Son:
+    """Sortie par défaut coupée au début d'un cours. PipeWire garde ce réglage d'une session à l'autre : ce qui est à rendre
+    est donc noté sur le disque AVANT de couper, par nom de sortie (les numéros changent)."""
+
+    def __init__(self):
+        self.f = dossier_etat() / "auto-son.json"       # {"cours": début, "sorties": [noms à rendre]}
+
+    def _notees(self):
+        s = _objet(self.f).get("sorties")
+        return [n for n in s if isinstance(n, str)] if isinstance(s, list) else []
+
+    def _defaut(self):
+        t = wpctl("inspect", "@DEFAULT_AUDIO_SINK@") or ""
+        n, nom = re.search(r"\bid (\d+)", t), re.search(r'node\.name = "([^"]+)"', t)
+        return (n[1], nom[1]) if n and nom else (None, None)
+
+    def couper(self, cours):
+        """« coupé », « rien » (déjà fait pour ce cours, ou déjà coupé par Smoky) ou None : à réessayer."""
+        if _objet(self.f).get("cours") == cours:
+            return "rien"
+        numero, nom = self._defaut()
+        volume = numero and wpctl("get-volume", numero)
+        if not volume or nom == "auto_null":            # PipeWire pas prêt, ou sortie factice en attendant la carte son
+            return None
+        avant, coupe = self._notees(), "[MUTED]" not in volume
+        _ecrire(self.f, json.dumps({"cours": cours, "sorties": avant + [nom] * (coupe and nom not in avant)}))
+        if coupe and wpctl("set-mute", numero, "1") is None:
+            _ecrire(self.f, json.dumps({"cours": None, "sorties": avant}))
+            return None
+        return "coupé" if coupe else "rien"
+
+    def rendre(self):
+        """Rend le son de ce qui est encore coupé. False : PipeWire ne répond pas. Une sortie débranchée reste notée."""
+        notees, reste = self._notees(), []
+        defaut, nom_defaut = self._defaut() if notees else (None, None)
+        for nom in notees:
+            numero = defaut if nom == nom_defaut else None
+            if not numero:
+                liste = wpctl("status", "--name")
+                if liste is None:
+                    return False
+                trouve = re.search(rf"\b(\d+)\. {re.escape(nom)}(?=\s|$)", liste)
+                numero = trouve and trouve[1]
+            if not numero:
+                reste.append(nom)
+                continue
+            volume = wpctl("get-volume", numero)
+            if volume is None or "[MUTED]" in volume and wpctl("set-mute", numero, "0") is None:
+                return False
+        if reste:
+            _ecrire(self.f, json.dumps({"cours": None, "sorties": reste}))
+        else:
+            self.f.unlink(missing_ok=True)
+        return True
 
 
 def reprendre(depuis):
@@ -186,8 +290,12 @@ class Auto:
         self.inhibe = deranger          # « Inhibited » de Plasma : True, False ou None (pas de réponse)
         self.jeu = False
         self.secteur = True
-        self.vu = time.monotonic()      # dernier state.json lisible
+        self.vu = time.monotonic()      # dernier état nouveau de smokyd…
+        self.date = None                # … et sa date chez lui
         self.silence = Silence()
+        self.son = Son()
+        self.son_pour = None            # (cours, jour et secteur hors d'un cours) du dernier passage, essais qui restent
+        self.son_essais = 0
         self.essais = 0
         self.laisse = False             # Smoky a rendu les notifications pendant cette période : on n'y revient pas
         self.apres = 0.0                # pas de silence avant (horloge monotone)
@@ -215,25 +323,51 @@ class Auto:
         if st:
             jeu = st.get("game")
             self.jeu = isinstance(jeu, dict) and jeu.get("active") is True
-            self.secteur, self.vu = st.get("on_ac") is True, t
-        elif t - self.vu >= REPOS:
-            self.jeu = False
+            self.secteur = st.get("on_ac") is True
+            if self.date is None or st.get("time") != self.date:
+                self.date, self.vu = st.get("time"), t
+        if t - self.vu >= (FIGE if st else REPOS):
+            self.jeu = False            # horloge sans la veille : un réveil ne coupe pas une partie
         self.jeu = self.jeu and r["jeu"]
         cours, ouvert, echeances = False, False, []
         if r["cours"]:
             self._relire(n)
             p, o = periodes(self.seances), rappels(self.seances, self.minutes)
-            cours = any(b <= n < e for b, e in p)
-            ouvert = cours and any(b <= n < e for b, e in o)
+            cours = next((b.isoformat() for b, e in p if b <= n < e), False)
+            ouvert = bool(cours) and any(b <= n < e for b, e in o)
             echeances = [(x - n).total_seconds() for b, e in p for x in (b, e)]
             echeances += [(x - n).total_seconds() for b, e in o for x in (b, e) if any(d < x < f for d, f in p)]
-        self._taire(self.jeu or cours, ouvert and not self.jeu, t)
-        self._pause(self.jeu or (cours and not self.secteur))
+        try:
+            self._son(cours if cours and son_voulu() else None, (n.date(), self.secteur), t)
+        except OSError:
+            pass                        # disque plein ou protégé : rien n'a été noté, donc rien n'a été coupé
+        self._taire(bool(self.jeu or cours), ouvert and not self.jeu, t)
+        self._pause(bool(self.jeu or (cours and not self.secteur)))
         if self.apres > t:
             echeances.append(self.apres - t)
         return min((s for s in echeances if s > 0), default=None)
 
+    def _son(self, cours, lieu, t):
+        """Un passage au début du cours, un à la fin, et un au changement de chargeur ou de jour pour une sortie absente
+        alors. PipeWire pas prêt : quelques essais, aux réveils qui ont lieu de toute façon."""
+        pour = (cours, None if cours else lieu)
+        if pour != self.son_pour:
+            self.son_pour, self.son_essais = pour, ESSAIS
+        if not self.son_essais:
+            return
+        self.son_essais -= 1
+        fait = self.son.couper(cours) if cours else not self.son.f.exists() or self.son.rendre()
+        if fait:
+            self.son_essais = 0
+        if fait == "coupé" and (dossier_etat() / "auto-annonce").exists() and self._dire(
+                "auto-annonce-son", "Son coupé pendant les cours",
+                "La touche de volume le remet ; il revient seul à la fin. Pour le garder : SMOKY Helper, carte « Automatique »."):
+            self.apres = t + LIRE_AVIS
+
     def _taire(self, voulu, ouvert, t):
+        if voulu and self.silence.bus is not None and self.silence.perdu():
+            self.silence.rendre()
+            self.essais, self.apres = 0, 0.0
         if not voulu:
             self.silence.rendre()
             self.essais, self.laisse, self.apres = 0, False, 0.0
@@ -252,17 +386,22 @@ class Auto:
 
     def _annoncer(self):
         """Une seule fois pour ce compte : ce qui se passe et où le couper. True si l'avis vient d'être affiché."""
-        dit = Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local/state") / "smoky/auto-annonce"
-        if dit.exists():
+        return self._dire("auto-annonce", "Silence en jeu et en cours",
+                          "Les notifications vont dans l'historique ; sauvegarde et synchro attendent. En cours, le son est aussi "
+                          "coupé. La batterie basse reste affichée. Pour couper : SMOKY Helper, carte « Automatique ».",
+                          "auto-annonce-son")
+
+    def _dire(self, marque, titre, texte, *aussi):
+        """Avis montré une fois pour toutes ; `aussi` : ceux qu'il rend inutiles."""
+        if (dossier_etat() / marque).exists():
             return False
         try:
-            r = subprocess.run(["notify-send", "-a", "SMOKY OS", "-i", "smoky-helper", "Silence en jeu et en cours",
-                                "Les notifications vont dans l'historique ; sauvegarde et synchro attendent. La batterie "
-                                "basse reste affichée. Pour couper : SMOKY Helper, carte « Automatique »."],
+            r = subprocess.run(["notify-send", "-a", "SMOKY OS", "-i", "smoky-helper", titre, texte],
                                capture_output=True, timeout=10)
             if r.returncode != 0:
                 return False                    # Plasma pas prêt : redit à la prochaine période
-            _ecrire(dit, "")
+            for m in (marque, *aussi):
+                _ecrire(dossier_etat() / m, "")
         except (OSError, subprocess.SubprocessError):
             return False
         return True
@@ -286,12 +425,12 @@ def main(argv):
     if argv == ["--seances"]:
         print(json.dumps(seances()))
         return 0
-    if len(argv) == 2 and argv[0] in ("jeu", "cours") and argv[1] in ("oui", "non"):
+    if len(argv) == 2 and argv[0] in ("jeu", "cours", "son") and argv[1] in ("oui", "non"):
         regler(**{argv[0]: argv[1] == "oui"})
     elif argv:
         print(__doc__)
         return 64
-    for c, v in reglages().items():
+    for c, v in {**reglages(), "son": son_voulu()}.items():
         print(f"{c} : {'oui' if v else 'non'}")
     return 0
 
