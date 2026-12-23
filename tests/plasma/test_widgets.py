@@ -346,6 +346,33 @@ class Widgets(unittest.TestCase):
         QTest.qWait(50)
         self.assertIn("smoky-planner afaire hw1", v._log.calls)
 
+    def test_aujourdhui_nuits_du_changement_d_heure(self):
+        """Le lendemain était « + 24 h » : le dimanche de 25 h (25 oct. 2026) restait le même jour, et la veille du dimanche de
+        23 h (28 mars 2027), il était sauté après 23 h. Séance annulée montrée, devoir de lundi sans « dem. »."""
+        code = """
+import json, os, sys, time
+sys.path.insert(0, sys.argv[1])
+import test_widgets as w
+from PySide6.QtCore import QDateTime
+w.PLANNER = {"sessions": [{"title": "TD", "kind": "TD", "start": "2026-10-19T08:00", "end": "2026-10-19T10:00",
+                           "weekly_until": "2026-12-20", "exdates": ["2026-10-26"], "room": ""}],
+             "homework": [{"id": "h", "title": "x", "course": "", "due": "2026-10-26", "done": False},
+                          {"id": "i", "title": "y", "course": "", "due": "2027-03-28", "done": False}]}
+v, _ = w.load("org.smoky.aujourdhui", "desktop", 320, 300)
+r = v.rootObject()
+js = lambda x: x.toVariant() if hasattr(x, "toVariant") else x
+out = []
+for quand in ("2026-10-25T00:30:00", "2027-03-27T23:30:00"):
+    r.setProperty("now", QDateTime.fromString(quand, "yyyy-MM-ddTHH:mm:ss"))
+    out.append([[x["when"] for x in js(r.upcoming())], [h["label"] for h in js(r.homework())]])
+print(json.dumps(out))
+"""
+        import subprocess
+        s = subprocess.run([sys.executable, "-c", code, str(HERE)], env=dict(os.environ, TZ="Europe/Paris"),
+                           capture_output=True, text=True, timeout=90)
+        self.assertEqual(json.loads((s.stdout.splitlines() or ["null"])[-1]),
+                         [[[], ["dem.", "28/03"]], [[], ["retard", "dem."]]], s.stderr[-1500:])
+
     def test_detecteur_partage(self):
         """Même détecteur que les applis (smoky_ui.capture) sur les widgets du bureau, à leurs tailles réelles : rien
         de coupé, rien hors de sa carte, cibles ≥ 44 px. Dans la barre (38 px de haut), seuls les textes comptent."""
