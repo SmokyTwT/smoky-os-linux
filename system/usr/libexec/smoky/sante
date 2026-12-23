@@ -68,8 +68,8 @@ class BootRW:
         self.remounted = False
         if "SMOKY_GRUBENV" in os.environ:
             return self
-        r = subprocess.run(["findmnt", "-no", "OPTIONS", "/boot"], capture_output=True, text=True)
-        if "ro" in r.stdout.strip().split(","):
+        # v1.21 : demandé au noyau ; findmnt donne une ligne par montage empilé, et « ro » y passait inaperçu
+        if os.path.ismount("/boot") and os.statvfs("/boot").f_flag & os.ST_RDONLY:
             subprocess.run(["mount", "-o", "remount,rw", "/boot"], check=True)
             self.remounted = True
         return self

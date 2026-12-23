@@ -288,7 +288,7 @@ class Banc(unittest.TestCase):
                          [(["admin", "undeploy", "1"], True)])
         b = self.outils("bootc")[-1]
         self.assertEqual((b["ns_pid1"], b["unshare"]), ("ok", True))
-        self.assertIn(",ro", "," + self.dans("findmnt", "-no", "OPTIONS", "/boot")[1].strip())     # refermé ensuite
+        self.assertNotEqual(self.dans("test", "-w", "/boot")[0], 0)                   # refermé ensuite
 
     def test_5_mise_a_jour_lancee_depuis_helper(self):
         self.assertEqual(self.commande("maj"), "ok recherche de mise à jour lancée")

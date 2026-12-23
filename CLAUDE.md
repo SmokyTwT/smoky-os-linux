@@ -309,6 +309,12 @@ Source de vérité : `system/usr/lib/smoky-ui/qml/Smoky/Theme.qml` (Notes la rel
   another thread », prouvé). Une suite qui plante parfois : la lancer par lui.
 - **Qt de Fedora** : sans terminal il écrit au journal ; `QT_FORCE_STDERR_LOGGING=1` (posé par verifier-image.sh depuis la v1.19)
   pour qu'un test voie les erreurs QML dans l'image.
+- v1.21 (contient v1.19 et v1.20, jamais publiées seules ; pas encore vue sur le Z13) : Visionneuse « Présenter » (F5, écran
+  externe), silence si les notifications iraient sur l'écran externe, Notes enregistré au plus toutes les 4 s et export dans un
+  autre processus, Campus hors ligne (`telechargements.json` : places et versions), restauration complète avec rappels et
+  relecture hebdomadaire, diag des veilles non mesurées et `reveils` par script Python. **À mesurer** : 554 réveils/s de python3
+  (rapport du 23 déc., cause non prouvée) avec `/usr/libexec/smoky/reveils 10`, Moniteur ouvert puis fermé.
+- `/boot` en lecture seule : ne jamais lire `findmnt -no OPTIONS` (une ligne par montage empilé), demander au noyau (`statvfs`).
 - **`sudo tools/simuler-image.sh [suites]`** (et `--controles v1.N`, ou `v` pour tous) : lance ici les suites de `verifier-image.sh` comme dans
   l'image. À passer avant de pousser. La CI n'a que DejaVu : un test qui mesure du texte charge les polices du dépôt.
 - **Règle des données (retour arrière ostree)** : une ancienne appli réécrit son fichier sans les clés qu'elle ne connaît
