@@ -8,6 +8,10 @@ ko()   { echo "  ÉCHEC $1"; echec=1; }
 # en cas d'échec, les dernières lignes de la sortie sont affichées (sinon il faut reproduire l'échec à l'aveugle)
 check() { local nom=$1 sortie; shift; if sortie=$("$@" 2>&1); then ok "$nom"; else ko "$nom"; printf '%s\n' "$sortie" | tail -n 15 | sed 's/^/        | /'; fi; }
 
+# Le Qt de Fedora écrit au journal quand il n'y a pas de terminal : sans ça, « QML sans erreur » et les suites qui
+# cherchent une erreur QML dans la sortie ne verraient rien ici.
+export QT_FORCE_STDERR_LOGGING=1
+
 echo "== Vérification de l'image SMOKY OS =="
 check "smokyd présent et exécutable"        test -x /usr/bin/smokyd
 check "smokyctl répond"                      /usr/bin/smokyctl --help
