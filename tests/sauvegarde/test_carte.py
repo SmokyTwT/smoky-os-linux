@@ -54,8 +54,18 @@ def attendre(condition, delai=20):
 def libre():
     return sv.etat["pret"] and not sv.occupe and not sv._lecture
 
+def page():
+    f = tous("carteSauvegarde")[0].parentItem()
+    while not f.inherits("QQuickFlickable"): f = f.parentItem()
+    return f, max(0, f.property("contentHeight") - f.height())
+
 def clic(nom, i=0):
     b = tous(nom)[i]
+    f, bas = page()
+    y = b.mapToItem(f, QPointF(0, 0)).y()
+    if y < 0 or y + b.height() > f.height():              # sous le bord (fenêtre basse) : on fait défiler jusqu'à lui
+        f.setProperty("contentY", max(0, min(bas, f.property("contentY") + y - f.height() / 3)))
+        QTest.qWait(50)
     QTest.mouseClick(w, Qt.LeftButton, Qt.NoModifier, b.mapToScene(QPointF(b.width() / 2, b.height() / 2)).toPoint())
     QTest.qWait(30)
     return b
@@ -71,7 +81,15 @@ def nom(it):
 
 def image(n):
     QTest.qWait(350)
-    s["defauts"] += capture.defauts_qml(w, open(os.devnull, "w"))
+    f, bas = page()                                       # fenêtre basse : la page entière, écran par écran
+    ici, y = f.property("contentY"), 0
+    while True:
+        f.setProperty("contentY", min(y, bas))
+        QTest.qWait(30)
+        s["defauts"] += capture.defauts_qml(w, open(os.devnull, "w"))
+        if y >= bas: break
+        y += f.height() / 2
+    f.setProperty("contentY", ici)
     if os.environ.get("SMOKY_CAPTURES"):
         c = tous("carteSauvegarde")[0]
         p = c.mapToScene(QPointF(0, 0))
@@ -146,9 +164,9 @@ s["exclus"] = [l for l in lisibles() if "trousseau" in l]
 s["non_chiffree"] = texte("sauvegardeNonChiffree")
 """
 
-    def parcours(self, largeur):
+    def parcours(self, largeur, **env):
         self.cle("CLÉ <b>USB")
-        s = self.piloter(self.PARCOURS, largeur)
+        s = self.piloter(self.PARCOURS, largeur, **env)
         self.assertEqual(s["vide"], ["Aucune sauvegarde", 0])
         self.assertEqual(s["cle"], ["CLÉ <b>USB", True, False, "Dossier de sauvegarde changé"])
         self.assertEqual(s["en_cours"], ["faire", "Sauvegarde en cours…", False])
@@ -170,6 +188,9 @@ s["non_chiffree"] = texte("sauvegardeNonChiffree")
 
     def test_parcours_complet_770(self):
         self.parcours(770)
+
+    def test_parcours_complet_fenetre_basse_police_classique(self):
+        self.parcours(400, HAUTEUR="600", POLICE="Nunito")            # taille minimale de Helper
 
     def test_erreurs_en_francais_dans_la_carte(self):
         """Clé retirée, appli ouverte, police classique : dit en toutes lettres, rien de coupé."""

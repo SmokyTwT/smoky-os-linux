@@ -5,8 +5,8 @@
 Code de sortie : 0 = la fenêtre s'est affichée (quel que soit le choix) ; autre = pas d'affichage,
 smoky-notify retombe alors sur la notification classique.
 
-Tests : SMOKY_XG_SCREENSHOT=fichier.png capture la fenêtre ; SMOKY_XG_ETAPE force l'étape affichée ;
-SMOKY_XG_CLIC=beast|plus-tard simule le clic ; SMOKY_XG_REBOOT remplace « systemctl reboot ».
+Tests : SMOKY_XG_SCREENSHOT=fichier.png capture la fenêtre et liste les défauts d'ergonomie (smoky_ui.capture) ;
+SMOKY_XG_WIDTH / _HEIGHT imposent sa taille ; SMOKY_XG_ETAPE force l'étape affichée ; SMOKY_XG_CLIC=beast|plus-tard simule le clic ; SMOKY_XG_REBOOT remplace « systemctl reboot ».
 """
 
 import os
@@ -114,13 +114,13 @@ def main():
         QTimer.singleShot(300, xg.beast if clic == "beast" else xg.fermer)
     shot = os.environ.get("SMOKY_XG_SCREENSHOT")
     if shot:
-        from PySide6.QtQuick import QQuickWindow
-        from shiboken6 import Shiboken
+        sys.path.insert(0, os.environ.get("SMOKY_UI_DIR") or str(HERE.parents[1] / "lib/smoky-ui"))
+        from smoky_ui import capture as capture_ui
+        capture_ui.tailles(engine.rootObjects()[0], "XG")
 
         def capture():
             try:
-                root = engine.rootObjects()[0]
-                Shiboken.wrapInstance(Shiboken.getCppPointer(root)[0], QQuickWindow).grabWindow().save(shot)
+                capture_ui.capturer(engine.rootObjects()[0], shot)
             finally:
                 app.quit()
         QTimer.singleShot(1500 if clic else 800, capture)

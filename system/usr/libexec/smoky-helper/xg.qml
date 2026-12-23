@@ -51,7 +51,7 @@ Window {
             }
             ChromeText {
                 text: win.etape === "pret" ? "Prêt pour BEAST" : (win.etape === "erreur" ? "BEAST impossible" : "RTX 3080 branchée")
-                pixelSize: 38
+                pixelSize: win.width < 496 ? 30 : 38       // « RTX 3080 branchée » sortait de la fenêtre à sa largeur minimale
                 warm: true
             }
             Text {

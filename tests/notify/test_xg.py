@@ -2,11 +2,16 @@
     QT_QPA_PLATFORM=offscreen python3 -m unittest tests/notify/test_xg.py
 """
 import os, socket, subprocess, sys, tempfile, threading, unittest
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 DIR = Path(os.environ.get("SMOKY_HELPER_DIR", ROOT / "system/usr/libexec/smoky-helper"))
 XG = DIR / "smoky_xg.py"
+# dépôt : system/usr/lib/smoky-ui ; dans l'image (verifier-image.sh) : /usr/lib/smoky-ui
+sys.path.insert(0, next((str(d) for d in (ROOT / "system/usr/lib/smoky-ui", Path("/usr/lib/smoky-ui"))
+                         if (d / "smoky_ui/capture.py").is_file()), str(ROOT / "system/usr/lib/smoky-ui")))
+from smoky_ui.capture import DEFAUTS  # noqa: E402
 
 
 class FauxSmokyd(threading.Thread):
@@ -31,7 +36,7 @@ class FauxSmokyd(threading.Thread):
 
 def lancer(tmp, **env):
     e = dict(os.environ, QT_QPA_PLATFORM="offscreen", SMOKY_RUN_DIR=str(tmp), XDG_CONFIG_HOME=str(tmp),
-             SMOKY_POLICE="classique", SMOKY_XG_REBOOT="true", **env)
+             SMOKY_XG_REBOOT="true", **{"SMOKY_POLICE": "classique", **env})
     qml = ROOT / "system/usr/lib/smoky-ui/qml"
     if qml.is_dir():
         e["SMOKY_QML_DIR"] = str(qml)
@@ -53,6 +58,28 @@ class Fenetre(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stderr[-1500:])
         self.assertTrue(shot.is_file())
         self.assertEqual(erreurs_qml(r), [], r.stderr[-1500:])
+
+    def test_rien_de_coupe_a_chaque_etape(self):
+        """Détecteur partagé, aux deux polices, à la taille d'ouverture et à la taille minimale (« RTX 3080 branchée » et
+        « Passer en BEAST » en sortaient), avec une longue erreur du noyau."""
+        erreur = ("XG Mobile non branché : branche-le et ferme le verrou du câble. Écriture impossible dans "
+                  "/sys/class/firmware-attributes/asus-armoury/attributes/egpu_enable (No such device, os error 19)")
+        cas = [(t, p, e) for t in ((520, 310), (420, 290)) for p in ("maquette", "classique")
+               for e in ("question", "travail", "pret", "erreur")]
+
+        def une(c):
+            (largeur, hauteur), police, etape = c
+            shot = self.tmp / f"{largeur}-{police}-{etape}.png"
+            r = lancer(self.tmp, SMOKY_XG_SCREENSHOT=str(shot), SMOKY_XG_WIDTH=str(largeur), SMOKY_XG_HEIGHT=str(hauteur),
+                       SMOKY_XG_ETAPE=etape, SMOKY_XG_ERREUR=erreur, SMOKY_POLICE=police)
+            return r, shot.is_file()
+
+        with ThreadPoolExecutor(4) as pool:
+            for c, (r, image) in zip(cas, pool.map(une, cas)):
+                with self.subTest(taille=c[0], police=c[1], etape=c[2]):
+                    self.assertTrue(image, r.stderr[-1500:])
+                    self.assertEqual([l for l in r.stderr.splitlines() if l.startswith(DEFAUTS)], [])
+                    self.assertEqual(erreurs_qml(r), [])
 
     def test_beast_envoie_gpu_xg_puis_pret(self):
         faux = FauxSmokyd(self.tmp, "ok gpu xg (au prochain redémarrage)")
