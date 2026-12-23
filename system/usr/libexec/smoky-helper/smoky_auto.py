@@ -10,8 +10,8 @@ EN COURS (CM, TD, TP ou examen de SMOKY Planner, en ce moment) :
   - sur batterie, ni sauvegarde ni synchronisation.
 À la fin, tout revient et ce qui a été sauté démarre.
 
-Interrupteur : ~/.config/smoky/auto.json, par défaut {"jeu": true, "cours": true}. Une clé absente ou illisible vaut
-« true » ; l'effet est immédiat, sans redémarrer. À la main ou par la commande :
+Interrupteurs : SMOKY Helper, carte « Automatique ». Ils sont dans ~/.config/smoky/auto.json, par défaut
+{"jeu": true, "cours": true} ; une clé absente ou illisible vaut « true », l'effet est immédiat. Aussi par la commande :
     python3 /usr/libexec/smoky-helper/smoky_auto.py                 montre les réglages
     python3 /usr/libexec/smoky-helper/smoky_auto.py cours non       coupe (oui : remet)
 
@@ -256,11 +256,9 @@ class Auto:
         if dit.exists():
             return False
         try:
-            if not (dossier_reglages() / "auto.json").exists():
-                regler()                        # le fichier à modifier existe, avec ses deux réglages
             r = subprocess.run(["notify-send", "-a", "SMOKY OS", "-i", "smoky-helper", "Silence en jeu et en cours",
                                 "Les notifications vont dans l'historique ; sauvegarde et synchro attendent. La batterie "
-                                "basse reste affichée. Pour couper : ~/.config/smoky/auto.json"],
+                                "basse reste affichée. Pour couper : SMOKY Helper, carte « Automatique »."],
                                capture_output=True, timeout=10)
             if r.returncode != 0:
                 return False                    # Plasma pas prêt : redit à la prochaine période

@@ -21,6 +21,7 @@ from PySide6.QtGui import QGuiApplication, QIcon
 from PySide6.QtQml import QQmlApplicationEngine
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import automatique  # noqa: E402  (carte « Automatique »)
 import essais  # noqa: E402  (parcours « À essayer »)
 import sauvegarde  # noqa: E402  (carte « Sauvegarde »)
 
@@ -86,6 +87,7 @@ class Helper(QObject):
         self._animations = self._read_animations()
         self._nouveautes = lire_nouveautes(self._version)
         self._essais = essais.liste(self._version)
+        self._automatique = automatique.Automatique(self)
         self._sauvegarde = sauvegarde.Sauvegarde(self)
         self._sauvegarde.restauree.connect(self._apres_restauration)
         self._diag_busy = False
@@ -112,6 +114,7 @@ class Helper(QObject):
         if data != self._state:
             self._state = data
             self.stateChanged.emit()
+        self._automatique.suivre(data)
         try:
             up = json.loads((RUN_DIR / "update.json").read_text())
         except (OSError, ValueError):
@@ -153,6 +156,11 @@ class Helper(QObject):
         return self._sauvegarde
 
     sauvegarde = Property(QObject, _get_sauvegarde, constant=True)
+
+    def _get_automatique(self):
+        return self._automatique
+
+    automatique = Property(QObject, _get_automatique, constant=True)
 
     def _apres_restauration(self):
         """Réponses « À essayer » et choix de l'écran : relus, ils ont pu revenir de la sauvegarde."""

@@ -107,6 +107,24 @@ ApplicationWindow {
         }
     }
 
+    // Carte écrite dans son propre fichier : elle ne lit ses données qu'une fois à l'écran (aLEcran)
+    component CarteAPart: Loader {
+        id: aPart
+        property string cle: ""
+        Layout.fillWidth: true
+        Rectangle {
+            anchors.fill: parent; z: 1
+            visible: win.visee === aPart
+            color: "transparent"; radius: Theme.radiusLg
+            border.width: 2; border.color: Theme.glacier
+        }
+        readonly property bool aLEcran: {
+            const f = page.contentItem
+            // contentY, tailles et y : seulement pour refaire ce calcul quand la page défile ou change
+            return f.contentY + f.contentHeight + y + height > 0 && mapToItem(null, 0, 0).y < win.height
+        }
+    }
+
     // Boutons segmentés (un seul choix actif)
     // Fenêtre étroite (400 px, demi-écran) : 4 choix passent sur 2 lignes de 2 plutôt que de couper
     // « performances » ou « Silencieux » (audit v0.93) ; au-delà de 104 px par bouton, une seule ligne.
@@ -523,6 +541,9 @@ ApplicationWindow {
                     sourceComponent: Component { ColumnLayout {
                 spacing: 14
 
+                // En jeu et en cours : ce que la session fait seule (v1.18)
+                CarteAPart { source: "CarteAutomatique.qml"; cle: "automatique" }
+
                 Card {
                     cle: "ventilateurs"
                     title: "Ventilateurs"
@@ -739,22 +760,7 @@ ApplicationWindow {
 
                 // Copie locale des cours, du budget, de l'emploi du temps et des réglages (v1.17)
                 // Par son nom de fichier : lue après la première image, elle ne retarde pas l'ouverture de la fenêtre.
-                Loader {
-                    Layout.fillWidth: true
-                    source: "CarteSauvegarde.qml"
-                    readonly property string cle: "sauvegarde"
-                    Rectangle {
-                        anchors.fill: parent; z: 1
-                        visible: win.visee === parent
-                        color: "transparent"; radius: Theme.radiusLg
-                        border.width: 2; border.color: Theme.glacier
-                    }
-                    readonly property bool aLEcran: {
-                        const f = page.contentItem
-                        // contentY, tailles et y : seulement pour refaire ce calcul quand la page défile ou change
-                        return f.contentY + f.contentHeight + y + height > 0 && mapToItem(null, 0, 0).y < win.height
-                    }
-                }
+                CarteAPart { source: "CarteSauvegarde.qml"; cle: "sauvegarde" }
 
                 Text {
                     Layout.fillWidth: true; Layout.topMargin: 2

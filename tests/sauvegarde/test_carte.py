@@ -125,6 +125,10 @@ class Carte(Bac):
         return json.loads(ligne[9:])
 
     PARCOURS = r"""
+if float(w.height()) < 1000:                              # fenêtre basse : la carte ne lit rien tant qu'on n'a pas défilé jusqu'à elle
+    QTest.qWait(600)
+    s["avant_ecran"] = sv.etat["pret"]
+    page()[0].setProperty("contentY", page()[1])
 attendre(libre)
 s["vide"] = [texte("sauvegardeTitre"), len(tous("ouvrirRestauration"))]
 image("vide")
@@ -167,6 +171,7 @@ s["non_chiffree"] = texte("sauvegardeNonChiffree")
     def parcours(self, largeur, **env):
         self.cle("CLÉ <b>USB")
         s = self.piloter(self.PARCOURS, largeur, **env)
+        self.assertFalse(s.get("avant_ecran", False))
         self.assertEqual(s["vide"], ["Aucune sauvegarde", 0])
         self.assertEqual(s["cle"], ["CLÉ <b>USB", True, False, "Dossier de sauvegarde changé"])
         self.assertEqual(s["en_cours"], ["faire", "Sauvegarde en cours…", False])

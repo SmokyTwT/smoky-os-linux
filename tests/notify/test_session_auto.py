@@ -243,8 +243,7 @@ class VraiBus(unittest.TestCase):
         s.etat(**self.JEU); s.demarrer()
         s.attendre(lambda: s.avis("Silence en jeu et en cours"))
         self.assertEqual(self.silences(), [])               # le temps de le lire
-        self.assertIn("~/.config/smoky/auto.json", s.avis("Silence")[0])
-        self.assertEqual(json.loads((s.d / "cfg/smoky/auto.json").read_text()), {"jeu": True, "cours": True})
+        self.assertIn("SMOKY Helper, carte « Automatique »", s.avis("Silence")[0])
         s.attendre(self.silences, 12)
         self.assertEqual(len(self.silences()), 1)
         s.arreter(); s.demarrer(); s.attendre(lambda: len(self.silences()) == 3); s.calme()

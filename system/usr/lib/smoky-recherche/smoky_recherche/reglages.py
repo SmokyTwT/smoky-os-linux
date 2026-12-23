@@ -10,6 +10,7 @@ REGLAGES = (
     ("ecran", "Écran", "frequence hz 60 120 rafraichissement taux affichage"),
     ("clavier", "Clavier", "retroeclairage lumiere eclairage touches"),
     ("charge", "Limite de charge", "batterie chargeur 60 80 100 pourcent"),
+    ("automatique", "Automatique", "jeu cours silence notifications ne pas deranger automatismes concentration"),
     ("ventilateurs", "Ventilateurs", "ventilos ventilation courbe bruit chaleur temperature silencieux usine"),
     ("police", "Police du système", "caracteres texte typo inter unbounded nunito"),
     ("animations", "Animations", "effets mouvements fluidite"),

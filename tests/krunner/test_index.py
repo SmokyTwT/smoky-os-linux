@@ -88,7 +88,7 @@ class Trouver(Base):
 
     def test_reglages_existent_dans_helper(self):
         qml = (c.RACINE / "libexec/smoky-helper/main.qml").read_text()
-        qml += (c.RACINE / "libexec/smoky-helper/CarteSauvegarde.qml").read_text()
+        qml += "".join(f.read_text() for f in (c.RACINE / "libexec/smoky-helper").glob("Carte*.qml"))
         titres = set(re.findall(r'(?:title|Caption \{ text): "([^"]+)"', qml))
         for _cle, titre, _mots in REGLAGES:
             self.assertTrue(any(t.startswith(titre) for t in titres), titre)
