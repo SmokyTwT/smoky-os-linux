@@ -158,9 +158,9 @@ jobs:
           set -o pipefail          # un refus n'est pas caché par « tee »
           sudo apt-get update -q >/dev/null 2>&1 || true
           sudo apt-get install -y -q --no-install-recommends sbsigntool >/dev/null
-          racine=$(sudo podman image mount "$BASE")
+          racine=$(sudo podman image mount "$MAISON")
           sudo python3 -I build/signatures.py --racine "$racine" --cle build/cles/ublue-noyau.pem | tee -a "$GITHUB_STEP_SUMMARY"
-          sudo podman image unmount "$BASE" >/dev/null
+          sudo podman image unmount "$MAISON" >/dev/null
 
       - name: Construire l'image
         run: |
