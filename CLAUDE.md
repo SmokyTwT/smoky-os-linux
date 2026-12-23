@@ -269,7 +269,7 @@ Source de vérité : `system/usr/lib/smoky-ui/qml/Smoky/Theme.qml` (Notes la rel
   fichier dit « non » sur le Z13, l'ancienne tuile a pu le couper : remettre « Auto » dans Helper → Écran.
 - **Décision de Smoky (23 déc.) : « le système d'abord, l'esthétique ensuite »** : complet, léger, sûr, automatique (cours / jeu)
   sans redémarrer. La refonte visuelle « Coulée » est en pause (branches locales `refonte-esthetique` et travaux « EN COURS »).
-- v1.18 (pas encore vue sur le Z13) : jeu reconnu par smokyd (`jeu.rs` : groupes du noyau des lanceurs, jamais tout /proc ; `mode`
+- v1.18 (publiée le 23 déc., pas encore vue sur le Z13) : jeu reconnu par smokyd (`jeu.rs` : groupes du noyau des lanceurs, jamais tout /proc ; `mode`
   reste SECTEUR, clé `game` de state.json, `GAME`/`GAME_BOOST`), session en jeu / en cours (`smoky_auto.py`), pare-feu `Smoky` /
   `Smoky-public`. **À vérifier** : `smokyctl` pendant un jeu ; noms réels des processus Epic et Horizon (hypothèses).
 - **Carte graphique à chaud** (`docs/gpu-sans-redemarrer.md`) : Éco → Standard seulement, sur commande explicite. Standard → Éco et
@@ -280,6 +280,16 @@ Source de vérité : `system/usr/lib/smoky-ui/qml/Smoky/Theme.qml` (Notes la rel
   doit apporter les correctifs Fedora (base « maison », `dnf5 upgrade` sans noyau ni pilote) et le redécoupage de l'image
   (aujourd'hui une seule couche SMOKY : retirer un paquet de la base ne libère ni disque ni téléchargement).
 - Tests lancés dans l'image : les vraies commandes sont dans /usr/bin ; ne jamais supposer qu'une commande est absente.
+- **Double signature (mesuré en CI, v1.18)** : les modules NVIDIA d'Universal Blue portent deux signataires dans un même PKCS#7 ;
+  le noyau en accepte un seul valide, `openssl cms -verify` les veut tous. `build/signatures.py` cherche « ublue kernel » parmi eux
+  et vérifie SA signature. Un refus affiche tous les signataires : chercher la clé, ne jamais assouplir le contrôle.
+- **Pare-feu (v1.18)** : zones `Smoky` (maison : mDNS, KDE Connect) et `Smoky-public` (réseaux ouverts ou de la fac), choisies par
+  `dispatcher.d/50-smoky-parefeu`. `smoky-appli` installe LibreOffice/Haruna/Okular (Flatpak) à la première ouverture.
+- **`tools/tests.sh [suites]`** : toutes les suites du dépôt, trois à la fois, comme la CI (≈ 10 min). La CI les lance **sans être
+  root**, l'image **en root** : un test doit passer dans les deux cas. smokyd écrit `state.json` puis `state.env` : un test qui lit
+  le second doit l'attendre.
+- **Qt de Fedora** : sans terminal il écrit au journal ; `QT_FORCE_STDERR_LOGGING=1` (posé par verifier-image.sh depuis la v1.19)
+  pour qu'un test voie les erreurs QML dans l'image.
 - **`sudo tools/simuler-image.sh [suites]`** (et `--controles v1.N`, ou `v` pour tous) : lance ici les suites de `verifier-image.sh` comme dans
   l'image. À passer avant de pousser. La CI n'a que DejaVu : un test qui mesure du texte charge les polices du dépôt.
 - **Règle des données (retour arrière ostree)** : une ancienne appli réécrit son fichier sans les clés qu'elle ne connaît
