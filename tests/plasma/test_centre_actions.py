@@ -79,7 +79,7 @@ class Moteur(QObject):
             return
         p = c["p"] = QProcess(self)
         env = QProcessEnvironment.systemEnvironment()
-        env.insert("PATH", self.scene.chemin)
+        env.insert("PATH", getattr(self.scene, "chemin", f"{self.scene.d}/bin:/usr/bin:/bin"))
         env.insert("SMOKY_CENTRE_DELAI", str(self.scene.delai))
         for k in ("SMOKY_SYSFS_ROOT", "SMOKY_RUN_DIR", "XDG_RUNTIME_DIR", "XDG_CONFIG_HOME"):
             env.insert(k, str(self.scene.d))
