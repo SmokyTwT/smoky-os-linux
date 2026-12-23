@@ -7,6 +7,7 @@ Images : zoom à deux doigts / double toucher, glisser pour la suivante, rotatio
 PDF    : pages rendues par QtPdf (sinon par pdftoppm de poppler), défilement vertical, zoom ancré sous les doigts,
          aller à une page. Au zoom, seuls les carreaux visibles sont dessinés à pleine résolution. Rouvert, un PDF
          revient où on en était (~/.local/state/smoky/visionneuse-positions.json, jamais dans le PDF).
+         F5 ou « Présenter » : une page entière à la fois, ici ou sur un écran externe (Presentation.qml, v1.21).
 """
 from __future__ import annotations
 
