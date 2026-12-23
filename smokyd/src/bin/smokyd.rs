@@ -251,7 +251,6 @@ fn handle(cmd: &str, root: &Path, shared: &Mutex<Shared>, wake: &Reveil) -> Stri
             } else {
                 return "err profil attendu : auto, silent, secteur ou beast".into();
             }
-            wake.sonner();
             format!("ok profil {}", arg)
         }
         "gpu" => {
@@ -306,7 +305,6 @@ fn handle(cmd: &str, root: &Path, shared: &Mutex<Shared>, wake: &Reveil) -> Stri
                 return format!("err {}", e);
             }
             g.settings.clavier = Some(n);
-            wake.sonner(); // état publié tout de suite (Helper relit son choix)
             format!("ok clavier {}", n)
         }
         "sante" => {
@@ -351,6 +349,7 @@ fn handle(cmd: &str, root: &Path, shared: &Mutex<Shared>, wake: &Reveil) -> Stri
         return format!("err choix non enregistré, il sera perdu au redémarrage : {}", e);
     }
     log(&format!("commande : {} → {}", cmd.trim(), reply));
+    wake.sonner(); // tout réglage est publié tout de suite, même quand smokyd espace ses relevés (SILENT au repos)
     reply
 }
 
@@ -512,6 +511,7 @@ fn main() {
     // Le niveau choisi dans Helper est rendu quand la LED apparaît (au démarrage sur le Z13, où elle ne part jamais).
     // None : premier relevé de ce smokyd.
     let mut clavier_present: Option<bool> = None;
+    let mut publie = smokyd::repos::Publie::default();
 
     loop {
         let mut snap = sys.snapshot();
@@ -711,17 +711,32 @@ fn main() {
         }
         clavier_present = Some(clavier_lu.is_some());
 
+        // SILENT au repos (autonomie) : relevé complet espacé, état écrit seulement s'il a changé. Tout ce qui est encore
+        // à régler ou à réessayer (ventilateurs, PL1, limite de charge) garde la cadence normale.
+        let en_attente = fans_echec
+            || fans_perdue_prec
+            || pl1_avant.is_some()
+            || rtx_relevee
+            || (conf.apply_profiles && conf.pl1(mode).is_some())
+            || settings.charge.is_some_and(|c| charge_lue.is_some_and(|l| l != c))
+            || h != Hint::Rien;
+        let repos = !once && smokyd::repos::au_repos(&snap, mode, en_attente);
+
         let mut json = state_json(&snap, mode, forced, h, now());
         let hw = HelperHw::read(&root, charge_lue, clavier_lu);
         let helper = helper_json(&hw, &settings);
+        let exact = state_json(&smokyd::repos::Publie::sans_mesures(&snap), mode, forced, h, 0) + &helper;
         if json.ends_with("}\n") {
             json.truncate(json.len() - 2);
             json.push_str(&format!(",\"helper\":{}}}\n", helper));
         }
         let env = state_env(&snap, mode, forced, h) + &helper_env(&hw, &settings);
         shared.lock().unwrap().state_json = json.clone();
-        if let Err(e) = write_atomic(&dir.join("state.json"), &json).and_then(|_| write_atomic(&dir.join("state.env"), &env)) {
-            log(&format!("écriture de l'état impossible : {}", e));
+        if publie.a_ecrire(&snap, exact, repos) {
+            if let Err(e) = write_atomic(&dir.join("state.json"), &json).and_then(|_| write_atomic(&dir.join("state.env"), &env)) {
+                log(&format!("écriture de l'état impossible : {}", e));
+                publie = smokyd::repos::Publie::default(); // réessayé au relevé suivant
+            }
         }
 
         if once {
@@ -730,6 +745,11 @@ fn main() {
         }
         // Attente jusqu'au prochain relevé, écourtée par une commande de SMOKY Helper (prise en compte tout
         // de suite) ; aucun réveil du processeur entre les deux (avant v0.95 : un toutes les 200 ms).
-        wake.attendre(Duration::from_secs(conf.poll_secs));
+        let pas = Duration::from_secs(conf.poll_secs);
+        if repos {
+            smokyd::repos::attendre(&sys, &wake, settings.fans, pas);
+        } else {
+            wake.attendre(pas);
+        }
     }
 }

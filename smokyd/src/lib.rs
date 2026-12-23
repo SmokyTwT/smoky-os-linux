@@ -15,8 +15,11 @@ pub const CONF_FILE: &str = "/etc/smoky/smokyd.conf";
 pub mod asus;
 pub mod clavier;
 pub mod gpu;
+pub mod repos;
 pub mod settings;
 pub mod socket;
+pub mod suivre;
+pub mod top;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Mode {

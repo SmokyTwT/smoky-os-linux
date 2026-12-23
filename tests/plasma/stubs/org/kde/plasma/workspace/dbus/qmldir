@@ -1,0 +1,2 @@
+module org.kde.plasma.workspace.dbus
+SignalWatcher 1.0 SignalWatcher.qml

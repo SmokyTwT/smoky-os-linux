@@ -429,10 +429,12 @@ fn regler_ventilateur(h: &Path, fan: u8, preset: FanPreset, mode: Mode) -> io::R
 /// chaque changement de profil, même décidé ailleurs (Fn+F5, curseur d'énergie de KDE, tuned) : `pwmN_enable` se relit
 /// alors à 2 (lecture en mémoire du noyau, aucun appel au firmware). « usine » : rien à remettre.
 pub fn courbe_perdue(root: &Path, preset: FanPreset) -> bool {
-    preset != FanPreset::Usine
-        && fan_hwmon(root).is_some_and(|h| {
-            [1u8, 2u8].iter().any(|f| read_trim(&h.join(format!("pwm{}_enable", f))).is_some_and(|v| v != "1"))
-        })
+    preset != FanPreset::Usine && fan_hwmon(root).is_some_and(|h| courbe_coupee(&h))
+}
+
+/// Même question, dossier des ventilateurs déjà trouvé (relevé léger de smokyd : pas de recherche toutes les 3 s).
+pub fn courbe_coupee(hwmon: &Path) -> bool {
+    [1u8, 2u8].iter().any(|f| read_trim(&hwmon.join(format!("pwm{}_enable", f))).is_some_and(|v| v != "1"))
 }
 
 #[cfg(test)]

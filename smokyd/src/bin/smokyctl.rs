@@ -8,8 +8,9 @@
 //!   smokyctl charge <20-100>          limite de charge de la batterie
 //!   smokyctl ventilos <auto|usine|silencieux|perf>
 //!   smokyctl clavier <0-3>            rétroéclairage du clavier (0 = éteint)
+//!   smokyctl suivre [planner] <jeton> pour les widgets : attend un changement et l'affiche (smokyd/src/suivre.rs)
 
-use smokyd::RUN_DIR;
+use smokyd::{suivre, RUN_DIR};
 use std::fs;
 use std::io::{BufRead, BufReader, ErrorKind, Write};
 use std::os::unix::net::UnixStream;
@@ -139,6 +140,24 @@ fn main() {
         }
         Some("ventilos") => print_reply(&send(&format!("ventilos {}", a1))),
         Some("clavier") => print_reply(&send(&format!("clavier {}", a1))),
+        Some("suivre") => {
+            // « suivre <jeton> [n°] [--top] [--pause] » ou « suivre planner <jeton> [n°] ». Le numéro ne sert qu'à Plasma :
+            // une source au même nom rendrait l'ancien résultat sans relancer la commande.
+            let sortie = if a1 == "planner" {
+                suivre::fichier(&suivre::planner_json(), args.get(2).map_or("", |s| s))
+            } else {
+                let racine = std::env::var("SMOKY_SYSFS_ROOT").unwrap_or_else(|_| "/".into());
+                let d = suivre::Demande {
+                    jeton: a1.to_string(),
+                    top: args.iter().any(|a| a == "--top"),
+                    pause: args.iter().any(|a| a == "--pause"),
+                };
+                suivre::etat(&run_dir(), &PathBuf::from(racine), &d)
+            };
+            if let Some(t) = sortie {
+                let _ = std::io::stdout().write_all(t.as_bytes());
+            }
+        }
         Some("-h") | Some("--help") | Some("aide") => println!(
             "smokyctl — SMOKY Helper en ligne de commande\n\n  smokyctl                               état\n  smokyctl profil <auto|silent|secteur|beast>\n  smokyctl gpu <eco|standard|ultimate|xg>  (au prochain redémarrage)\n  smokyctl beast | retirer               XG Mobile : activer / préparer le débranchement\n  smokyctl charge <20-100>               limite de charge\n  smokyctl ventilos <auto|usine|silencieux|perf>\n  smokyctl clavier <0-3>                 rétroéclairage du clavier (0 = éteint)\n  smokyctl maj                           chercher et préparer une mise à jour (sans redémarrer)\n  smokyctl sante garder|reessayer        après un retour arrière automatique"
         ),

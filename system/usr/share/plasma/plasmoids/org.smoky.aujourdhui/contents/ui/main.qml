@@ -1,5 +1,5 @@
 // Aujourd'hui : panneau de bureau de la maquette (prochains cours et devoirs de SMOKY PLANNER).
-// Lit ~/.local/share/smoky-planner/planner.json toutes les 30 s ; un clic ouvre SMOKY PLANNER.
+// Lit ~/.local/share/smoky-planner/planner.json quand il change (Suivi) ; un clic ouvre SMOKY PLANNER.
 import QtQuick
 import QtQuick.Layouts
 import org.kde.plasma.plasmoid
@@ -82,15 +82,22 @@ PlasmoidItem {
     preferredRepresentation: fullRepresentation
     toolTipMainText: "Aujourd'hui"
 
-    P5Support.DataSource {
-        engine: "executable"
-        connectedSources: ["sh -c 'cat \"${XDG_DATA_HOME:-$HOME/.local/share}/smoky-planner/planner.json\" 2>/dev/null'"]
-        interval: 30000
-        onNewData: function (sourceName, data) {
-            try { root.planner = JSON.parse(data["stdout"]) } catch (e) { root.planner = ({ sessions: [], homework: [] }) }
-            root.now = new Date()
-        }
+    Suivi {
+        sujet: "planner"
+        onRecu: function (d) { root.planner = d || ({ sessions: [], homework: [] }); root.now = new Date() }
     }
+    // Le temps passe sans rien relire : à chaque minute pile, et le panneau n'est refait que si un cours commence ou
+    // finit, ou si le jour change (sinon KWin redessinerait le bureau pour rien).
+    function moment(d) {
+        var jour = new Date(d.getFullYear(), d.getMonth(), d.getDate())
+        return iso(d) + sessionsOn(jour).map(function (x) { return x.end <= d ? "f" : x.start <= d ? "e" : "a" }).join("")
+    }
+    function passerLeTemps() {
+        var d = new Date()
+        if (moment(d) !== moment(root.now)) root.now = d
+        minute.interval = 60050 - d % 60000
+    }
+    Timer { id: minute; interval: 1000; running: true; repeat: true; onTriggered: root.passerLeTemps() }
     P5Support.DataSource {
         id: launcher
         engine: "executable"

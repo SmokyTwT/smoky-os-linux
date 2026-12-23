@@ -581,61 +581,32 @@ class Sobriete(unittest.TestCase):
                 else:   # période calculée : vérifiée par un test de comportement (ci-dessous pour Énergie)
                     self.assertIn(m.group(2), ("root.periodeMesures", "root.periodeEtat"), f.parent.parent.parent.name)
 
-    def test_energie_mesures_espacees_sur_batterie(self):
-        """SILENT : le script de mesures (Python, tout /proc) tourne 3 fois moins souvent que sur secteur."""
+    def test_aucun_etat_relu_en_boucle(self):
+        """L'état et l'emploi du temps arrivent quand ils changent (Suivi) : seul le centre, panneau ouvert, relit."""
+        for f in sorted(PLASMOIDS.glob("org.smoky.*/contents/ui/*.qml")):
+            if "org.smoky.centre" not in str(f):
+                self.assertNotIn("cat /run/smoky", f.read_text(), str(f))
+                self.assertNotIn("planner.json\\\"", f.read_text(), str(f))
+
+    def test_energie_carte_graphique_seulement_en_beast(self):
+        """Hors BEAST : aucun script Python, les applis viennent avec l'état. En BEAST : toutes les 10 s, 30 s sur batterie,
+        par la même commande que la pastille (Plasma n'en lance qu'une)."""
         global STATE
         old = STATE
+        gpu = ["/usr/libexec/smoky/stats --gpu-seul"]
         try:
-            for etat, attendu in ((dict(old, mode="SILENT", on_ac=False), 30000),
-                                  (dict(old, mode="SECTEUR", on_ac=True), 10000),
-                                  (old, 10000)):                                     # BEAST (secteur)
+            for etat, sources, periode in ((dict(old, mode="SILENT", on_ac=False), [], 30000),
+                                           (dict(old, mode="SECTEUR", on_ac=True), [], 10000),
+                                           (old, gpu, 10000), (dict(old, on_ac=False), gpu, 30000)):
                 STATE = etat
                 v, errors = load("org.smoky.energie", "desktop", 300, 430)
                 QTest.qWait(100)
-                mesures = [c for c in v.rootObject().childItems() if c.objectName() == "mesures"]
-                self.assertEqual(len(mesures), 1)
-                self.assertEqual(mesures[0].property("interval"), attendu, etat["mode"])
-                self.assertGreaterEqual(mesures[0].property("interval"), 5000)
-        finally:
-            STATE = old
-
-    def test_energie_etat_espace_sur_batterie(self):
-        """Autonomie : sur batterie, le widget du bureau lit l'état de smokyd toutes les 10 s (un « cat » à chaque
-        fois) au lieu de 5 ; sur secteur, rien ne change."""
-        global STATE
-        old = STATE
-        try:
-            for etat, attendu in ((dict(old, mode="SILENT", on_ac=False), 10000),
-                                  (dict(old, mode="SECTEUR", on_ac=True), 5000),
-                                  (old, 5000)):                                      # BEAST (secteur)
-                STATE = etat
-                v, errors = load("org.smoky.energie", "desktop", 300, 430)
-                QTest.qWait(100)
-                lecteurs = [c for c in v.rootObject().childItems() if c.objectName() == "etat"]
-                self.assertEqual(len(lecteurs), 1)
-                self.assertEqual(lecteurs[0].property("connectedSources").toVariant(), ["cat /run/smoky/state.json"])
-                self.assertEqual(lecteurs[0].property("interval"), attendu, etat["mode"])
-        finally:
-            STATE = old
-
-    def test_energie_relit_l_etat_apres_un_changement_de_mode(self):
-        """Lecture espacée : après « smokyctl profil », l'état est relu 1 s plus tard, avant la fin de l'affichage
-        provisoire (4 s), pour ne pas montrer l'ancien mode jusqu'à la lecture suivante."""
-        global STATE
-        old = STATE
-        STATE = dict(old, mode="SILENT", on_ac=False, egpu_connected=False, egpu_enabled=False,
-                     helper=dict(old["helper"], gpu_current="eco"))
-        try:
-            v, errors = load("org.smoky.energie", "desktop", 300, 440)
-            t = find_text(v.rootObject(), "Beast")
-            c = t.mapToScene(QPointF(t.width() / 2, t.height() / 2))
-            QTest.mouseClick(v, Qt.LeftButton, Qt.NoModifier, c.toPoint())
-            QTest.qWait(300)
-            self.assertIn("smokyctl profil beast", v._log.calls)
-            self.assertNotIn("cat /run/smoky/state.json", v._log.calls)        # pas tout de suite
-            QTest.qWait(1100)
-            self.assertIn("cat /run/smoky/state.json", v._log.calls)
-            self.assertEqual(v.rootObject().property("profile"), "beast")      # encore provisoire, sans retour en arrière
+                mesures, = [c for c in v.rootObject().childItems() if c.objectName() == "mesures"]
+                self.assertEqual(mesures.property("connectedSources").toVariant(), sources, etat["mode"])
+                self.assertEqual(mesures.property("interval"), periode, etat["mode"])
+                suivi, = [c for c in v.rootObject().childItems() if c.objectName() == "suivi"]
+                self.assertEqual(suivi.property("options"), "" if sources else "--top", etat["mode"])
+                self.assertEqual([e for e in errors if "propagateSizeHints" not in e], [])
         finally:
             STATE = old
 

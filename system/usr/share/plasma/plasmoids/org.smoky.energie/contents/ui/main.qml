@@ -1,7 +1,8 @@
 // Énergie / Performance — panneau de bureau de la maquette SMOKY, avec de vraies mesures.
 // SILENT / SECTEUR : batterie, autonomie, conso, processeur, dGPU, applis les plus gourmandes.
 // BEAST : RTX 3080 du XG Mobile (watts, fréquence, température, VRAM, applis sur la carte).
-// Données : /run/smoky/state.json (smokyd) + /usr/libexec/smoky/stats (nvidia-smi seulement en BEAST).
+// Données : état de smokyd et applis gourmandes, reçus quand ils changent (Suivi) ; carte graphique par
+// /usr/libexec/smoky/stats (nvidia-smi), seulement en BEAST.
 // Le mode se change au doigt en bas du panneau (smokyctl).
 import QtQuick
 import QtQuick.Layouts
@@ -61,36 +62,26 @@ PlasmoidItem {
     preferredRepresentation: fullRepresentation
     toolTipMainText: "Mode " + mode
 
-    // état de smokyd : toutes les 5 s sur secteur, 10 s sur batterie (un « cat » lancé à chaque lecture, et le widget
-    // du bureau tourne même caché sous les fenêtres ; la pastille de la barre, elle, reste à 5 s). Après un
-    // changement de mode au doigt, l'état est relu 1 s plus tard, bien avant la fin de l'attente « settle ».
-    readonly property int periodeEtat: st.on_ac === false ? 10000 : 5000
-    P5Support.DataSource {
-        id: etat
-        objectName: "etat"
-        engine: "executable"
-        connectedSources: ["cat /run/smoky/state.json"]
-        interval: root.periodeEtat     // smokyd n'écrit son état que toutes les 3 s
-        onNewData: function (sourceName, data) {
-            try { root.st = JSON.parse(data["stdout"]) } catch (e) { root.st = ({}) }
+    // Rien n'est relu tant que rien ne change : smokyctl attend (mode et chargeur : tout de suite ; mesures : 5 s sur
+    // secteur, 15 s sur batterie ; applis : 10 et 30 s), écran éteint ou session verrouillée : aucune mesure.
+    Suivi {
+        id: suivi
+        options: root.beast ? "" : "--top"
+        onRecu: function (d) {
+            root.st = (d && d.etat) || ({})
+            if (d && d.top) root.stats = Object.assign({}, root.stats, { top: d.top })
         }
     }
-    Timer {
-        id: relire; interval: 1000
-        onTriggered: { var src = etat.connectedSources[0]; etat.disconnectSource(src); etat.connectSource(src) }
-    }
-    // mesures : le GPU n'est interrogé qu'en BEAST (l'interroger le réveille et vide la batterie)
-    // Sur batterie (SILENT) : toutes les 30 s au lieu de 10 (un Python qui parcourt tout /proc à chaque fois,
-    // et le widget du bureau tourne même caché sous les fenêtres). La part de processeur des applis reste
-    // juste : elle est calculée entre deux relevés, donc moyennée sur 30 s.
+    // Carte graphique : interrogée seulement en BEAST (l'interroger la réveille et vide la batterie), 3 fois moins
+    // souvent sur batterie. Même commande et même cadence que la pastille : Plasma n'en lance qu'une pour les deux.
     readonly property int periodeMesures: st.on_ac === false ? 30000 : 10000
     P5Support.DataSource {
         objectName: "mesures"
         engine: "executable"
-        connectedSources: [root.beast ? "/usr/libexec/smoky/stats --gpu" : "/usr/libexec/smoky/stats"]
-        interval: root.periodeMesures  // script Python (et nvidia-smi en BEAST) : 13 % du processeur toutes les 3 s
+        connectedSources: root.beast && !suivi.verrouille ? ["/usr/libexec/smoky/stats --gpu-seul"] : []
+        interval: root.periodeMesures
         onNewData: function (sourceName, data) {
-            try { root.stats = JSON.parse(data["stdout"]) } catch (e) { }
+            try { root.stats = Object.assign({}, root.stats, { gpu: JSON.parse(data["stdout"]).gpu }) } catch (e) { }
         }
     }
     P5Support.DataSource {
@@ -101,7 +92,6 @@ PlasmoidItem {
             var out = (data["stdout"] || "") + (data["stderr"] || "")
             lastError = out.indexOf("err") >= 0 ? out.substring(out.indexOf("err") + 3).trim() : ""
             disconnectSource(sourceName)
-            if (sourceName.indexOf("smokyctl profil") === 0) relire.restart()
         }
     }
     Timer { id: settle; interval: 4000; onTriggered: root.pendingProfile = "" }
