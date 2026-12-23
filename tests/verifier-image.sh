@@ -621,6 +621,7 @@ rm -rf "$tmp"
 
 check "v1.18 : Helper, carte Automatique" bash -c 'test -s /usr/libexec/smoky-helper/CarteAutomatique.qml && test -s /usr/libexec/smoky-helper/automatique.py && grep -q "cle: \"automatique\"" /usr/libexec/smoky-helper/main.qml && grep -q "\"automatique\"" /usr/lib/smoky-recherche/smoky_recherche/reglages.py'
 check "v1.18 : alerte ventilateur arrêté" grep -q "class Chaleur" /usr/libexec/smoky-helper/smoky_notify.py
+check "v1.19 : base maison : versions relevées, noyau inchangé depuis" bash -c 'test -s /usr/share/smoky/base-paquets.txt && k=$(rpm -q --qf "%{VERSION}-%{RELEASE}.%{ARCH}" kernel-core) && grep -q "\"noyau\": \"$k\"" /usr/share/smoky/base.json'
 
 check "v1.18 : applis à la demande installées" bash -c 'test -x /usr/bin/smoky-appli && cd /usr/share/applications && grep -q "^Exec=smoky-appli bureautique %F$" smoky-bureautique.desktop && grep -q "^Exec=smoky-appli lecteur %F$" smoky-lecteur.desktop && grep -q "^Exec=smoky-appli pdf %F$" smoky-pdf.desktop && grep -q "wordprocessingml.document=smoky-bureautique.desktop" /etc/xdg/mimeapps.list && grep -q "^video/mp4=smoky-lecteur.desktop" /etc/xdg/mimeapps.list'
 check "v1.18 : flatpak, kdialog, flock et Ark présents" bash -c 'command -v flatpak && command -v kdialog && command -v flock && test -f /usr/share/applications/org.kde.ark.desktop'
