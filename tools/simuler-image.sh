@@ -33,6 +33,6 @@ for s in "${suites[@]}"; do
   { echo "$entete"; echo 'tmp=$(mktemp -d)'
     awk -v d="$travail/tests/$s " 'index($0, "if [[ -d " d) == 1 {p=1} p {print} p && /^fi$/ {p=0}' "$script"
     echo 'rm -rf "$tmp"; exit $echec'; } > "suite-$s.sh"
-  grep -q unittest "suite-$s.sh" || { echo "  ÉCHEC $s : pas lancée par verifier-image.sh"; exit 1; }
+  grep -qE 'unittest|lancer\.py' "suite-$s.sh" || { echo "  ÉCHEC $s : pas lancée par verifier-image.sh"; exit 1; }
 done
 printf '%s\n' "${suites[@]}" | xargs -P 4 -I{} bash suite-{}.sh
