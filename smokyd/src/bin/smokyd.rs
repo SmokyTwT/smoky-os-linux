@@ -186,6 +186,7 @@ fn now() -> u64 {
 /// Matériel lu pour la partie « SMOKY Helper » de l'état : une seule lecture par relevé.
 /// Avant v0.95, l'état JSON et l'état .env relisaient chacun le mode graphique (jusqu'à 3 appels ACPI/WMI
 /// chacun) et la limite de charge, en plus de la vérification de la limite : tout est lu une fois ici.
+/// v1.21 : egpu_enable et dgpu_disable viennent du relevé (lecture tenue, voir Suivi), sans second appel au micrologiciel.
 struct HelperHw {
     gpu_current: Option<GpuMode>,
     gpu_supported: Vec<GpuMode>,
@@ -196,10 +197,21 @@ struct HelperHw {
     clavier: Option<Clavier>,
 }
 
+/// Mode graphique, même règle qu'asus::current_gpu ; seul gpu_mux_mode, absent du relevé, est lu ici.
+fn gpu_du_releve(root: &Path, s: &Snapshot) -> Option<GpuMode> {
+    if s.egpu_enabled == Some(true) {
+        return Some(GpuMode::Xg);
+    }
+    if asus::read_attr(root, "gpu_mux_mode").as_deref() == Some("0") {
+        return Some(GpuMode::Ultimate);
+    }
+    s.dgpu_disabled.map(|coupee| if coupee { GpuMode::Eco } else { GpuMode::Standard })
+}
+
 impl HelperHw {
-    fn read(root: &Path, charge_limit: Option<u8>, clavier: Option<Clavier>) -> HelperHw {
+    fn read(root: &Path, snap: &Snapshot, charge_limit: Option<u8>, clavier: Option<Clavier>) -> HelperHw {
         HelperHw {
-            gpu_current: asus::current_gpu(root),
+            gpu_current: gpu_du_releve(root, snap),
             gpu_supported: asus::supported_gpu(root),
             charge_limit,
             fan_curves: asus::fan_hwmon(root).is_some(),
@@ -825,7 +837,7 @@ fn main() {
         let repos = !once && smokyd::repos::au_repos(&snap, mode, en_attente);
 
         let mut json = state_json(&snap, mode, forced, h, now());
-        let hw = HelperHw::read(&root, charge_lue, clavier_lu);
+        let hw = HelperHw::read(&root, &snap, charge_lue, clavier_lu);
         let helper = helper_json(&hw, &settings);
         let jeu_json = smokyd::jeu::json(nom_jeu.as_deref());
         let exact = state_json(&smokyd::repos::Publie::sans_mesures(&snap), mode, forced, h, 0) + &helper + &jeu_json;

@@ -154,7 +154,7 @@ class Fenetre(Base):
         self.lus = 0
         for _ in range(6):
             self.mon.actualiser()
-        self.assertEqual(self.lus, 6)                               # liste montrée : chaque seconde, comme avant
+        self.assertEqual(self.lus, 3)                               # liste montrée : toutes les 2 s (v1.21)
         self.mon.setProperty("processusVus", False)
         self.lus = 0
         for _ in range(6):
@@ -163,7 +163,7 @@ class Fenetre(Base):
 
     def test_fenetre_basse_liste_sous_le_bord_comptee_cachee(self):
         """La page défile en fenêtre basse : la liste a toujours sa hauteur, mais sous le bord elle n'est pas montrée.
-        Elle n'est relue chaque seconde qu'une fois une ligne entière à l'écran, et la page ne remonte pas toute seule."""
+        Elle n'est relue toutes les 2 s qu'une fois une ligne entière à l'écran, et la page ne remonte pas toute seule."""
         self.ouvrir()
         page = self.items("page")[0]
         self.assertEqual(page.property("contentHeight"), page.height())       # hauteur d'origine : rien ne défile

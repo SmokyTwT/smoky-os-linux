@@ -95,9 +95,11 @@ shims_image() {
   done | sort -u
 }
 
-# Signataires Microsoft d'un shim (lus dans sa signature Authenticode) : « 2011 », « 2023 » ou les deux.
+# Signataires Microsoft d'un shim (lus dans sa signature Authenticode) : « 2011 », « 2023 » ou les deux ; « illisible »
+# si ce compte n'a pas le droit de le lire (rapport en compte normal, v1.21 : il disait « signé par aucun »).
 signataires() {
   local s=""
+  [[ -r "$1" ]] || { echo illisible; return; }
   grep -qaF -- "$CA2011" "$1" 2>/dev/null && s="2011"
   grep -qaF -- "$CA2023" "$1" 2>/dev/null && s="${s:+$s+}2023"
   printf '%s\n' "${s:-aucun}"
@@ -120,6 +122,7 @@ verdict_chargeur() {
   for f in $(shims_image); do
     n=$((n + 1))
     sig=$(signataires "$f")
+    [[ "$sig" != illisible ]] || { echo "shim de l'image illisible sans droits administrateur : pas de verdict ici (le service, lui, le lit : voir son dernier lancement et son journal)"; return 0; }
     [[ "$sig" == *2023* ]] || { echo "shim de l'image signé par : $sig : lancé normalement"; return 0; }
   done
   [[ $n -gt 0 ]] || { echo "aucun shim trouvé dans l'image : lancé normalement"; return 0; }
@@ -136,6 +139,8 @@ connu() {
       echo "connu, sans effet : bootupd refuse le nouveau shim tant que le micrologiciel n'a pas le certificat $CA2023 ; le chargeur actuel démarre" ;;
     systemd-tmpfiles-setup.service|systemd-tmpfiles-setup-dev.service|systemd-tmpfiles-setup-dev-early.service)
       echo "connu, sans effet : /home, /srv, /root sont des liens vers /var sur une image ostree" ;;
+    drkonqi-coredump-pickup.service)      # session ; KDE/drkonqi : « --settle-first --pickup », arrêté au bout de 30 min
+      echo "connu, sans effet : KDE relit une fois les anciens plantages pour proposer un rapport ; ils restent gardés (coredumpctl)" ;;
     *) return 1 ;;
   esac
 }
@@ -166,7 +171,8 @@ etat() {
   echo "certificat $CA2023 dans le micrologiciel : $v"
   local f IFS=$'\n'
   for f in $(shims_image); do
-    echo "shim de l'image ${f#/usr/lib/} : signé par $(signataires "$f")"
+    v=$(signataires "$f"); [[ "$v" == illisible ]] && v="signature illisible sans droits administrateur" || v="signé par $v"
+    echo "shim de l'image ${f#/usr/lib/} : $v"
   done
   v=$(verdict_chargeur); echo "condition SMOKY : $v"
   echo "dernier lancement : $(resultat bootloader-update.service)"

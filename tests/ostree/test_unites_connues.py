@@ -146,6 +146,21 @@ class Chargeur(Base):
                 self.z13(); self.shim("shim/16.1/EFI/fedora/shimx64.efi", *sig)
                 self.assertEqual(lancer(["chargeur"], self.env).returncode, 0)
 
+    @unittest.skipIf(os.geteuid() == 0 and not shutil.which("setpriv"), "setpriv absent")
+    def test_shim_illisible_dit_illisible(self):
+        """Rapport du Z13 du 23 déc., en compte normal : « signé par aucun … lancé normalement », alors que le service le saute."""
+        self.z13()
+        shutil.copy(SCRIPT, self.d / "uc")
+        self.d.chmod(0o755)
+        (self.d / "efi/shim/16.1/EFI/fedora/shimx64.efi").chmod(0)
+        compte = ["setpriv", "--reuid=65534", "--regid=65534", "--clear-groups"] if os.geteuid() == 0 else []
+        r = subprocess.run([*compte, "bash", str(self.d / "uc"), "etat"], env=self.env, capture_output=True, text=True, timeout=30)
+        chargeur = r.stdout.split("-- bootloader-update.service", 1)[1]
+        self.assertIn("shimx64.efi : signature illisible sans droits administrateur", chargeur)
+        self.assertIn("condition SMOKY : shim de l'image illisible sans droits administrateur : pas de verdict ici", chargeur)
+        self.assertNotIn("aucun", chargeur)
+        self.assertNotIn("lancé normalement", chargeur)
+
     def test_un_seul_shim_2011_suffit_a_lancer(self):
         self.z13(); self.shim("bootupd/EFI/fedora/shimx64.efi", CA2011)
         self.assertEqual(lancer(["chargeur"], self.env).returncode, 0)

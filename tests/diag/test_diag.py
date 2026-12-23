@@ -1,7 +1,7 @@
 """Rapport de diagnostic (/usr/libexec/smoky/diag) : toutes les rubriques, rien de privé, jamais bloqué.
     python3 -m unittest discover -s tests/diag
 """
-import json, os, stat, subprocess, tempfile, time, unittest
+import re, json, os, stat, subprocess, tempfile, time, unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -70,7 +70,7 @@ class Diag(unittest.TestCase):
         b = self.home / "bin"
         (b / "systemctl").write_text("""#!/bin/sh
 case "$*" in
-  "--system show "*) printf 'MemoryCurrent=5000000\\nCPUUsageNSec=1500000000\\nId=petit.service\\n\\nId=gros.service\\nMemoryCurrent=90000000\\nCPUUsageNSec=[not set]\\n' ;;
+  "--system show "*) printf 'MemoryCurrent=5000000\\nCPUUsageNSec=1500000000\\nId=petit.service\\n\\nId=gros.service\\nMemoryCurrent=90000000\\nCPUUsageNSec=[not set]\\nControlGroup=/system.slice/gros.service\\n' ;;
   "--user show "*) printf 'Id=app-x@autostart.service\\nMemoryCurrent=[not set]\\nCPUUsageNSec=2000000000\\n' ;;
 esac
 """)
@@ -78,15 +78,24 @@ esac
         for n in ("systemctl", "rpm"):
             (b / n).chmod(0o755)
         proc = self.home / "proc"; (proc / "pressure").mkdir(parents=True); (proc / "sys/vm").mkdir(parents=True)
-        (proc / "vmstat").write_text("nr_free_pages 9\npswpin 3\npswpout 42\noom_kill 0\n")
+        (proc / "vmstat").write_text("nr_free_pages 9\npswpin 3\npswpout 42\noom_kill 0\n"
+                                     "workingset_refault_anon 1000\nworkingset_refault_file 500000\n")
+        cg = self.home / "cg/system.slice/gros.service"; cg.mkdir(parents=True)
+        (cg / "memory.stat").write_text("anon 12500000\nfile 77000000\nanon_thp 0\n")
+        tu = self.home / "tuned"; (tu / "profiles/rapide").mkdir(parents=True); (tu / "profiles/base-rapide").mkdir()
+        (tu / "active_profile").write_text("rapide\n")
+        (tu / "profiles/rapide/tuned.conf").write_text("[main]\ninclude=base-rapide\n")
+        (tu / "profiles/base-rapide/tuned.conf").write_text("[sysctl]\nvm.swappiness=10\n")
         (proc / "pressure/memory").write_text("some avg10=0.10 avg60=0.00 avg300=0.00 total=7\nfull avg10=0\n")
         (proc / "sys/vm/swappiness").write_text("60\n"); (proc / "sys/vm/page-cluster").write_text("3\n")
-        out = subprocess.run(["bash", SCRIPT, "-"], env=dict(self.env, SMOKY_PROC=str(proc)), capture_output=True, text=True,
+        out = subprocess.run(["bash", SCRIPT, "-"], env=dict(self.env, SMOKY_PROC=str(proc), SMOKY_CGROUP=str(self.home / 'cg'), SMOKY_TUNED=str(tu)), capture_output=True, text=True,
                              timeout=120).stdout
         p = out.split("== Poids du système", 1)[1].split("\n== ", 1)[0]
         self.assertIn("pswpin=3 pswpout=42 oom_kill=0", p)
-        self.assertIn("swappiness=60 page-cluster=3", p)
-        self.assertRegex(p, r"(?s)90\.0 Mo +0\.0 s  gros\.service\n +5\.0 Mo +1\.5 s  petit\.service")
+        self.assertIn("relu trop tôt : fichiers 2048 Mo, applis (zram) 4 Mo", p)
+        self.assertIn("total=7 full avg10=0 (µs", p)
+        self.assertIn("swappiness=60 page-cluster=3 · profil tuned : rapide, qui pose swappiness=10\n", p)
+        self.assertRegex(p, r"(?s)90\.0 Mo +12\.5 Mo +0\.0 s  gros\.service\n +5\.0 Mo +\? Mo +1\.5 s  petit\.service")
         self.assertRegex(p, r"\? Mo +2\.0 s  app-x@autostart\.service")
         self.assertRegex(p, r"2 paquets, 493 Mo\n +491 Mo  cuda\.x86_64\n +2 Mo  petit\.noarch")
 
@@ -121,12 +130,18 @@ esac""")
         self._outil(b, "journalctl", f"""case "$*" in
   *MESSAGE_ID=fc2e22bc6ee647b6b90729ab34a250b1*) echo '{entree}' ;;
   *"-b autre"*) echo '{fin}' ;;
+  *"--user -b -u app-truc@1.service -t systemd"*) echo '[ 9.1] z13 systemd[1]: app-truc@1.service: Failed with result signal.' ;;
+  *"--user -b -u app-truc"*) echo '[ 9.0] z13 truc[2]: page PRIVEE exited' ;;
   *--since=@*) echo 'Dec 19 10:00:00.1 z13 kwin_wayland[900]: Xwayland a quitté' ; echo 'Dec 19 10:00:00.2 z13 sans[1]: rien' ;;
   *--user*--since=-2d*) echo 'Dec 19 10:00:01.0 z13 plasmashell[800]: epic: refresh_token=SECRETJOURNAL ok' ;;
 esac
 exit 0""")
         self._outil(b, "flatpak", "exit 0")
-        self._outil(b, "systemctl", """case "$1" in
+        self._outil(b, "systemctl", """case "$*" in
+  --user*--failed*) echo 'drkonqi-coredump-pickup.service loaded failed failed Consume pending crashes using DrKonqi'
+            echo 'app-truc@1.service loaded failed failed Truc' ; exit ;;
+esac
+case "$1" in
   --failed) echo 'bootloader-update.service loaded failed failed Update bootloader on boot'
             echo 'inconnu.service loaded failed failed Autre chose' ;;
 esac
@@ -169,6 +184,10 @@ exit 0""")
         self.assertIn("bootloader-update.service loaded failed failed Update bootloader on boot   ← connu, sans effet", o)
         self.assertIn("inconnu.service loaded failed failed Autre chose\n", o)        # inconnue : pas d'étiquette
         self.assertIn("-- bootloader-update.service -- (connu, sans effet", o)
+        self.assertIn("Consume pending crashes using DrKonqi   ← connu, sans effet : KDE relit", o)       # session (v1.21)
+        self.assertIn("app-truc@1.service loaded failed failed Truc\n", o)
+        self.assertIn("app-truc@1.service: Failed with result signal.", o)
+        self.assertNotIn("PRIVEE", o)                                # ce que l'appli écrit n'est jamais repris
         self.assertIn("-- inconnu.service --\n", o)
 
     def test_epic_erreurs_bornees_et_masquees(self):
@@ -301,6 +320,73 @@ class DiagBloque(unittest.TestCase):
             self.assertEqual((r.returncode != 0, r.stdout), (True, ""))
             self.assertIn("rapport impossible à écrire", r.stderr)
             self.assertEqual(list(Path(t, "Documents").iterdir()), [])
+
+
+def une_rubrique(home, titre, **env):
+    """Exécute une seule rubrique du rapport (entier : ≈ 20 s) : outils communs du script, puis son texte exact.
+    Les faux outils sont dans home/bin."""
+    texte = Path(SCRIPT).read_text(); debut = texte.index(f'  rubrique "{titre}')
+    mini = home / "mini.sh"
+    mini.write_text(texte[:texte.index("\nrapport() {")].replace('$(readlink -f "${BASH_SOURCE[0]}")', str(Path(SCRIPT).resolve()))
+                    + "\n" + texte[debut:texte.index("\n  rubrique ", debut)] + "\n")
+    r = subprocess.run(["bash", str(mini), "-"], capture_output=True, text=True, timeout=60,
+                       env=dict(os.environ, HOME=str(home), PATH=f"{home / 'bin'}:/usr/bin:/bin", **env))
+    return r.stdout, r.stderr
+
+
+class DiagVeille(unittest.TestCase):
+    """23 déc. 2026 : trois veilles, aucune ligne du crochet, et rien dans le rapport pour dire pourquoi."""
+
+    def rubrique(self, crochet=True, refus=False):
+        h = Path(tempfile.mkdtemp(prefix="diagveille")); (h / "bin").mkdir()
+        t0 = int(time.time()) - 86400
+        def l(t, qui, m, boot):
+            return json.dumps({"__REALTIME_TIMESTAMP": str((t0 + t) * 10**6), "SYSLOG_IDENTIFIER": qui, "MESSAGE": m, "_BOOT_ID": boot})
+        def veille(t, boot, ligne=None, qui="smoky-veille"):          # comme sur le Z13 : un essai refusé, repris aussitôt
+            v = [l(t, "systemd-sleep", "Performing sleep operation 'suspend'...", boot)]
+            v += [l(t, "kernel", "PM: suspend " + s, boot) for s in ("entry (s2idle)", "exit", "entry (s2idle)")]
+            v += [l(t + 1800, "kernel", "PM: suspend exit", boot)]
+            return v + ([l(t + 1801, qui, ligne, boot)] if ligne else [])
+        (h / "veilles").write_text("\n".join(
+            veille(0, "efface") + veille(4000, "ancien") + veille(8000, "actuel", "veille de 30 min (1800 s), mode SILENT")
+            + veille(12000, "actuel")
+            + veille(16000, "actuel", "/usr/lib/systemd/system-sleep/smoky-veille failed with exit status 126.", "systemd-sleep")) + "\n")
+        for boot, n in (("efface", "a"), ("ancien", "b"), ("actuel", "c")):
+            (h / f"boot-{boot}").write_text(l(-9, "kernel", f"Command line: x ostree=/ostree/boot.1/default/{n * 64}/0 rhgb", boot) + "\n")
+        for n in "bc":
+            d = h / f"sysroot/ostree/deploy/default/deploy/{n}.0"; (d / "usr/lib/systemd/system-sleep").mkdir(parents=True)
+            if n == "c":
+                (d / "usr/lib/systemd/system-sleep/smoky-veille").touch()
+            b = h / f"sysroot/ostree/boot.1.1/default/{n * 64}"; b.mkdir(parents=True)
+            (b / "0").symlink_to(d)
+        (h / "avc").write_text(l(5, "audit", 'avc:  denied  { write } for comm="systemd-sleep"', "actuel") + "\n" if refus else "")
+        j = h / "bin/journalctl"
+        j.write_text(f"""#!/bin/bash
+case "$*" in *"-b "*"Command line"*) cat "{h}/boot-$(sed 's/.*-b \\([a-z]*\\) .*/\\1/' <<<"$*")" ;; *avc*) cat "{h}/avc" ;; *'PM: suspend'*) cat "{h}/veilles" ;; esac
+"""); j.chmod(0o755)
+        c = h / "crochet"
+        if crochet is not None:
+            c.write_text("#!/bin/sh\n"); c.chmod(0o755 if crochet else 0o644)
+        out, err = une_rubrique(h, "Veille (s2idle)", SMOKY_VEILLE_HOOK=str(c), SMOKY_SYSROOT=str(h / "sysroot"))
+        self.assertEqual(err, "")
+        return out
+
+    def test_chaque_veille_expliquee(self):
+        o = self.rubrique()
+        self.assertIn("crochet dans la version en marche : présent, exécutable", o)
+        v = [x for x in o.splitlines() if re.match(r"\d\d/\d\d \d\d:\d\d : ", x)]
+        self.assertEqual(len(v), 5, o)                               # l'essai refusé puis repris ne compte pas double
+        self.assertIn("n'est plus sur le disque", v[0])
+        self.assertIn("ne l'avait pas encore", v[1])
+        self.assertTrue(v[2].endswith(": mesurée"), v[2])
+        self.assertIn("il était pourtant dans la version en marche   ← ATTENTION", v[3])
+        self.assertIn("systemd dit : /usr/lib/systemd/system-sleep/smoky-veille failed with exit status 126", v[4])
+        self.assertIn("refus SELinux pendant une veille : 0", o)
+
+    def test_crochet_absent_pas_executable_ou_refuse(self):
+        self.assertIn("PAS exécutable   ← ATTENTION", self.rubrique(crochet=False))
+        self.assertIn("ABSENT   ← ATTENTION", self.rubrique(crochet=None, refus=True))
+        self.assertIn("refus SELinux pendant une veille : 1 ; le dernier : avc:", self.rubrique(refus=True))
 
 
 class DiagVerrouillage(unittest.TestCase):
