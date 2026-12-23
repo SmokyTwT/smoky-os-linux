@@ -14,7 +14,8 @@ toutes les mises à jour. Il faut ajouter une signature **avec clé**, comme Uni
 
 ## Étapes, dans cet ordre
 
-1. **Clé** (Smoky, une fois) : `cosign generate-key-pair`. `cosign.key` et son mot de passe vont dans les secrets du dépôt
+1. **Clé** (Smoky, une fois) : `skopeo generate-sigstore-key --output-prefix smoky-os` (`cosign` n'est plus dans l'image
+   depuis la v1.20). `smoky-os.private` et son mot de passe vont dans les secrets du dépôt
    GitHub (`COSIGN_PRIVATE_KEY`, `COSIGN_PASSWORD`) **et** dans une copie hors ligne ; jamais dans le dépôt. En faire deux :
    la seconde, gardée hors ligne, sert de secours (`keyPaths` accepte les deux clés publiques).
 2. **CI** : signer aussi avec la clé (`cosign sign --key env://COSIGN_PRIVATE_KEY`), au format « attachments » (étiquette
