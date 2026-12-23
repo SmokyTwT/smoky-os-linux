@@ -82,7 +82,7 @@ class Moodle:
 
         class Redirections(urllib.request.HTTPRedirectHandler):
             def redirect_request(self, req, fp, code, msg, headers, newurl):
-                if urllib.parse.urlsplit(newurl).scheme != urllib.parse.urlsplit(moodle.site).scheme:
+                if urllib.parse.urlsplit(newurl).scheme not in ("https", urllib.parse.urlsplit(moodle.site).scheme):
                     raise MoodleError("redirection vers une adresse non chiffrée : refusée")
                 if moodle.token and moodle.token in urllib.parse.unquote(newurl) and not moodle.meme_site(newurl):
                     raise MoodleError("redirection hors de la Moodle : refusée")
