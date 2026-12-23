@@ -32,7 +32,8 @@ case "$1" in
     echo "$(maintenant) $(compteur) ${mode:-?} $prise" > "$NOTE" 2>/dev/null
     ;;
   post)
-    [ -r "$NOTE" ] || exit 0
+    # v1.21 : un crochet muet ne se distinguait pas d'un crochet jamais lancé (rapport du 23 déc.)
+    [ -r "$NOTE" ] || { log "veille non mesurée : la note d'avant la veille manque ($NOTE)"; exit 0; }
     read -r t0 h0 mode prise < "$NOTE"
     rm -f "$NOTE"
     t1=$(maintenant); h1=$(compteur)

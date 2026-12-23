@@ -253,7 +253,12 @@ print(f'{int((time.time()-max(r))//86400)} j' if r else 'aucune réussie')" "${X
   echo "-- services en échec (système) --"
   cmd 10 systemctl --failed --no-legend --plain | annoter
   echo "-- services en échec (session) --"
-  cmd 10 systemctl --user --failed --no-legend --plain
+  cmd 10 systemctl --user --failed --no-legend --plain | annoter
+  # Pourquoi : les lignes de systemd seulement (code de sortie, signal, délai), jamais ce que l'appli a écrit elle-même
+  for u in $(systemctl --user --failed --no-legend --plain 2>/dev/null | awk '{print $1}' | head -5); do
+    timeout 5 journalctl --user -b -u "$u" -t systemd --no-pager -o short-monotonic -n 20 2>/dev/null \
+      | grep -E 'exited|Failed with|timed out|dumped|killed' | tail -3 | cut -c1-200 | sed 's/^/   /'
+  done
 
   rubrique "Services SMOKY"
   for u in smokyd smoky-boot smoky-grub smoky-sante.timer smoky-maj-auto.timer smoky-applis.timer; do
@@ -629,12 +634,84 @@ PY
   echo "mode de veille : $(cat /sys/power/mem_sleep 2>/dev/null)"
   st=/sys/power/suspend_stats
   if [ -r "$st/success" ]; then
-    echo "réussies : $(cat $st/success 2>/dev/null)  échouées : $(cat $st/fail 2>/dev/null) (dernière erreur : $(cat $st/last_failed_errno 2>/dev/null))"
+    echo "réussies : $(cat $st/success 2>/dev/null)  échouées : $(cat $st/fail 2>/dev/null) (dernière erreur : $(cat $st/last_failed_errno 2>/dev/null), étape $(cat $st/last_failed_step 2>/dev/null), appareil $(cat $st/last_failed_dev 2>/dev/null))"
     echo "veille matérielle depuis le démarrage : $(( $(cat $st/total_hw_sleep 2>/dev/null || echo 0) / 1000000 )) s ; dernière : $(( $(cat $st/last_hw_sleep 2>/dev/null || echo 0) / 1000000 )) s"
   fi
   echo "-- chaque veille (crochet smoky-veille, 7 derniers jours) --"
   timeout 10 journalctl --since -7d --no-pager -o short -t smoky-veille 2>/dev/null | grep -v '^-- ' | tail -15 \
     | cut -c1-200
+  echo "-- le crochet a-t-il été lancé à chaque veille ? --"
+  VEILLE_HOOK="${SMOKY_VEILLE_HOOK:-/usr/lib/systemd/system-sleep/smoky-veille}"
+  if [ -x "$VEILLE_HOOK" ]; then echo "crochet dans la version en marche : présent, exécutable · étiquette SELinux : $(timeout 5 stat -c %C "$VEILLE_HOOK" 2>/dev/null) (attendu : …:bin_t:…)"
+  elif [ -e "$VEILLE_HOOK" ]; then echo "crochet dans la version en marche : présent mais PAS exécutable   ← ATTENTION : systemd ne le lance pas"
+  else echo "crochet dans la version en marche : ABSENT   ← ATTENTION"; fi
+  timeout 60 python3 -I - <<'PY'
+# Pour chaque veille du noyau : la ligne du crochet, sinon pourquoi elle manque. La version en marche ce jour-là se
+# reconnaît à son dossier de démarrage (« ostree= » dans la ligne de commande du noyau). Lecture seule.
+import glob, json, os, re, subprocess, time
+
+SYSROOT, CROCHET = os.environ.get("SMOKY_SYSROOT", "/sysroot"), "usr/lib/systemd/system-sleep/smoky-veille"
+
+
+def journal(*args):
+    try:
+        t = subprocess.run(["journalctl", "--no-pager", "-o", "json", "--output-fields=MESSAGE,SYSLOG_IDENTIFIER,_BOOT_ID", *args],
+                           capture_output=True, text=True, timeout=12).stdout
+    except (OSError, subprocess.SubprocessError):
+        return []
+    out = []
+    for l in t.splitlines():
+        try:
+            e = json.loads(l)
+            if isinstance(e.get("MESSAGE"), str):
+                out.append((int(e["__REALTIME_TIMESTAMP"]) / 1e6, e.get("SYSLOG_IDENTIFIER", ""), e["MESSAGE"], e.get("_BOOT_ID", "")))
+        except (ValueError, KeyError, AttributeError):
+            pass
+    return out
+
+
+def version(boot):
+    """Le crochet était-il dans la version démarrée ce jour-là ? True, False, ou None (version effacée du disque, inconnue)."""
+    for _, _, m, _ in journal("-b", boot, "-t", "kernel", "-n", "1", "-g", "Command line:")[-1:]:
+        r = re.search(r"\bostree=/ostree/boot\.\d+/([\w.-]+)/([0-9a-f]+)/(\d+)", m)
+        d = r and glob.glob(f"{SYSROOT}/ostree/boot.[0-9]*/{r[1]}/{r[2]}/{r[3]}/usr")
+        if d:
+            return os.path.exists(os.path.join(os.path.dirname(d[0]), CROCHET))
+    return None
+
+
+veilles = []                                   # [début, fin, démarrage] ; un premier essai refusé et repris aussitôt = une seule
+lignes = journal("--since=-7d", "-t", "kernel", "-t", "smoky-veille", "-t", "systemd-sleep",
+                 "-g", "PM: suspend (entry|exit)|veille|[Ss]leep operation|system-sleep")
+for t, qui, m, boot in lignes:
+    if qui == "kernel" and "suspend entry" in m:
+        if not (veilles and veilles[-1][2] == boot and veilles[-1][1] and t - veilles[-1][1] < 5):
+            veilles.append([t, None, boot])
+    elif qui == "kernel" and "suspend exit" in m and veilles:
+        veilles[-1][1] = t
+connues = {}
+for debut, fin, boot in veilles[-8:]:
+    quand = time.strftime("%d/%m %H:%M", time.localtime(debut))
+    if fin is None:
+        print(quand, ": pas de réveil dans le journal (arrêt forcé, batterie vide ?)")
+        continue
+    pres = [(qui, m) for t, qui, m, b in lignes if b == boot and debut - 60 <= t <= fin + 120]
+    if any(qui == "smoky-veille" for qui, _ in pres):
+        print(quand, ": mesurée")
+        continue
+    erreur = next((m for qui, m in pres if qui == "systemd-sleep" and "smoky-veille" in m), "")
+    if boot not in connues:
+        connues[boot] = version(boot)
+    print(quand, ": pas de ligne du crochet ;", f"systemd dit : {erreur[:140]}" if erreur else
+          {True: "il était pourtant dans la version en marche   ← ATTENTION : lancé sans résultat, ou refusé",
+           False: "normal : la version en marche ce jour-là ne l'avait pas encore",
+           None: "la version de ce jour-là n'est plus sur le disque : impossible de dire si elle avait le crochet (v1.13)"}[connues[boot]]
+          + ("" if any(qui == "systemd-sleep" for qui, _ in pres) else " ; systemd-sleep n'a rien écrit non plus"))
+if not veilles:
+    print("(aucune veille en 7 jours)")
+refus = [m for _, _, m, _ in journal("--since=-7d", "-g", "avc: +denied.*(smoky-veille|systemd_sleep_t|comm=.systemd-sleep)")]
+print(f"refus SELinux pendant une veille : {len(refus)}" + (f" ; le dernier : {refus[-1][:180]}" if refus else ""))
+PY
 
   rubrique "Écran de verrouillage (réglages effectifs, lecture seule)"
   # C'est celui de KDE (paquet « shell », pas le thème global) ; en cas d'erreur, kscreenlocker_greet affiche son écran

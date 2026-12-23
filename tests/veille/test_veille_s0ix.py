@@ -59,11 +59,13 @@ class Veille(unittest.TestCase):
         self.horloge.write_text("800\n")
         self.assertIn("veille matérielle illisible", self.hook("post").stdout)
 
-    def test_hibernation_ignoree_et_reveil_sans_note_muet(self):
+    def test_hibernation_ignoree_et_reveil_sans_note_dit(self):
         self.assertEqual(self.hook("pre", "hibernate").stdout, "")
         self.assertFalse((self.t / "run/veille").exists())
         r = self.hook("post")
-        self.assertEqual((r.returncode, r.stdout), (0, ""))
+        self.assertEqual(r.returncode, 0)
+        self.assertIn("veille non mesurée : la note d'avant la veille manque", r.stdout)
+        self.assertEqual(self.hook("post", "hibernate").stdout, "")
 
     def test_note_effacee_au_reveil(self):
         self.veille("SILENT", False, 900, 900_000_000)
