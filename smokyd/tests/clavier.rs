@@ -113,7 +113,8 @@ fn reglage_rendu_au_demarrage_et_au_rebranchement_jamais_impose() {
     // 1. Démarrage : le niveau choisi dans Helper est rendu, et publié pour Helper et smokyctl
     assert!(attendre(|| b.niveau() == "2"), "niveau {}", b.niveau());
     assert!(attendre(|| b.etat().contains("\"kbd_backlight\":{\"level\":2,\"max\":3}")), "{}", b.etat());
-    assert!(b.env().contains("KBD_BACKLIGHT=2\nKBD_BACKLIGHT_MAX=3\n"), "{}", b.env());
+    // state.env est écrit juste après state.json : on l'attend aussi
+    assert!(attendre(|| b.env().contains("KBD_BACKLIGHT=2\nKBD_BACKLIGHT_MAX=3\n")), "{}", b.env());
 
     // 2. Choix dans Helper : appliqué, enregistré sans perdre les autres réglages
     assert_eq!(b.commande("clavier 1"), "ok clavier 1");
@@ -133,7 +134,7 @@ fn reglage_rendu_au_demarrage_et_au_rebranchement_jamais_impose() {
     assert!(attendre(|| b.etat().contains("\"kbd_backlight\":null")), "{}", b.etat());
     assert!(b.commande("clavier 2").starts_with("err "), "absent : refus");
     assert!(!b.root.join(LED).exists());
-    assert!(b.env().contains("KBD_BACKLIGHT=\n"), "{}", b.env());
+    assert!(attendre(|| b.env().contains("KBD_BACKLIGHT=\n")), "{}", b.env());
 
     // 5. Clavier rebranché (le firmware le rallume à 0) : le choix de Helper revient
     put(&b.root, &format!("{}/max_brightness", LED), "3");

@@ -130,7 +130,9 @@ fn sur_secteur_le_materiel_suit_le_jeu_puis_revient_seul() {
     assert!(b.dans(3, || b.materiel() == (40, "35".into())).is_some(), "{:?}", b.materiel());
     assert_eq!(b.profils(), "balanced performance ");
     // le mode publié ne change pas : ni fond BEAST ni notification en plein lancement
-    assert!(b.etat().contains("\"mode\":\"SECTEUR\"") && b.env("GAME=1") && b.env("GAME_BOOST=1"), "{}", b.etat());
+    // (state.env est écrit juste après state.json : on l'attend)
+    assert!(b.dans(3, || b.env("GAME=1") && b.env("GAME_BOOST=1")).is_some());
+    assert!(b.etat().contains("\"mode\":\"SECTEUR\""), "{}", b.etat());
     assert!(b.smokyctl().contains("Jeu          : Hades II (profil performance"), "{}", b.smokyctl());
 
     b.jouer(false);
@@ -139,7 +141,7 @@ fn sur_secteur_le_materiel_suit_le_jeu_puis_revient_seul() {
     assert!(b.dans(15, || b.etat().contains(SANS_JEU)).is_some(), "{}", b.etat());
     assert!(b.dans(3, || b.materiel() == (30, "40".into())).is_some(), "{:?}", b.materiel());
     assert_eq!(b.profils(), "balanced performance balanced ");
-    assert!(b.env("GAME=0") && b.env("GAME_BOOST=0") && !b.smokyctl().contains("Jeu "));
+    assert!(b.dans(3, || b.env("GAME=0") && b.env("GAME_BOOST=0")).is_some() && !b.smokyctl().contains("Jeu "));
 }
 
 #[test]
