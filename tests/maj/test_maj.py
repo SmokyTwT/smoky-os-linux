@@ -8,7 +8,7 @@ MAJ = os.environ.get("SMOKY_MAJ", str(Path(__file__).resolve().parents[2] / "sys
 
 class Maj(unittest.TestCase):
     def run_maj(self, staged, rc=0, ac="1", auto=False, sante_rc=0, etat=None, pendant=None, check="", panne="", nm="4 0",
-                lent=False, avant=None, sante_etat=None, env=None):
+                lent=False, avant=None, sante_etat=None, env=None, pannes_etat=0):
         """pendant(dossier) : appelé une fois « maj » en attente (partie en cours) ou, avec lent=True, pendant que le faux
         bootc télécharge. check : sortie de « bootc upgrade --check ». nm : Connectivity et Metered de NetworkManager.
         avant : update.json déjà là. sante_etat : /var/lib/smoky/sante.json."""
@@ -29,8 +29,11 @@ class Maj(unittest.TestCase):
             if [ "$2" = --check ]; then cat {d}/check; exit 0; fi
             if [ "$1" = upgrade ] && [ -e {d}/lent ]; then echo $$ > {d}/telecharge; sleep 60; exit 0; fi
             if [ "$1" = upgrade ]; then [ {rc} -eq 0 ] || {{ cat {d}/panne >&2; exit {rc}; }}; exit 0; fi
+            n=$(cat {d}/pannes-etat); echo $((n-1)) > {d}/pannes-etat
+            if [ "$n" -gt 0 ]; then echo "error: occupé" >&2; exit 1; fi
             cat {d}/status.json
             """))
+        (d / "pannes-etat").write_text(f"{pannes_etat}\n")
         fake.chmod(0o755)
         (d / "check").write_text(check)
         (d / "panne").write_text((panne or "error: réseau injoignable") + "\n")
@@ -45,7 +48,7 @@ class Maj(unittest.TestCase):
         (ps / "type").write_text("Mains\n"); (ps / "online").write_text(ac + "\n")
         env = {**os.environ, "PATH": f"{d}/bin:{os.environ['PATH']}", "SMOKY_RUN_DIR": str(d / "run"), "SMOKY_SYSFS_ROOT": str(d),
                "SMOKY_SANTE": str(sante), "SMOKY_MAJ_PAS_JEU": "0.05",
-               "SMOKY_MAJ_PAS_SUIVI": "0.05", "SMOKY_SANTE_STATE": str(d / "sante.json"), **(env or {})}
+               "SMOKY_MAJ_PAS_SUIVI": "0.05", "SMOKY_MAJ_PAS_ESSAI": "0", "SMOKY_SANTE_STATE": str(d / "sante.json"), **(env or {})}
         (d / "run").mkdir()
         if etat is not None:
             (d / "run/state.json").write_text(etat)
@@ -82,6 +85,16 @@ class Maj(unittest.TestCase):
         _, up, d = self.run_maj("sha256:new")
         self.assertEqual((d / "sante-appels").read_text().split(), ["arme", "sha256:new", "sha256:old"])
         self.assertTrue(up["watched"])
+
+    def test_version_prete_toujours_armee(self):
+        """bootc occupé juste après avoir préparé la version : elle restait prête mais sans surveillance, donc sans retour
+        automatique si elle ne démarre pas."""
+        r, up, d = self.run_maj("sha256:new", pannes_etat=2)
+        self.assertEqual((r.returncode, up["state"], up.get("watched")), (0, "ready", True), r.stderr)
+        self.assertEqual((d / "sante-appels").read_text().split(), ["arme", "sha256:new", "sha256:old"])
+        r, up, _ = self.run_maj("sha256:new", pannes_etat=9)
+        self.assertEqual((r.returncode, up["state"]), (1, "error"))
+        self.assertNotIn("Expecting value", up["message"])
 
     def test_version_ratee_ignoree(self):
         _, up, d = self.run_maj("sha256:new", sante_rc=3)

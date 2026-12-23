@@ -32,6 +32,7 @@ SYS = os.environ.get("SMOKY_SYSFS_ROOT", "")
 PAS_JEU = float(os.environ.get("SMOKY_MAJ_PAS_JEU", "600"))      # s entre deux regards pendant une partie
 JEU_MAX = 6 * 3600                                                # s : une sécurité n'attend pas plus longtemps
 PAS_SUIVI = float(os.environ.get("SMOKY_MAJ_PAS_SUIVI", "30"))   # s entre deux regards pendant un téléchargement
+PAS_ESSAI = float(os.environ.get("SMOKY_MAJ_PAS_ESSAI", "20"))   # s entre deux « bootc status » sans réponse
 DUREE_MAX = float(os.environ.get("SMOKY_MAJ_DUREE_MAX", str(6 * 3600)))    # s : 4,3 Go passent même à 2 Mbit/s
 FRAIS = 6 * 3600 - 600                                            # s : le minuteur passe toutes les 30 min, voir recent()
 SANTE_STATE = Path(os.environ.get("SMOKY_SANTE_STATE", "/var/lib/smoky/sante.json"))
@@ -159,8 +160,16 @@ def image(entry):
 
 
 def status():
-    out = subprocess.run(["bootc", "status", "--json"], capture_output=True, text=True, timeout=60)
-    st = json.loads(out.stdout).get("status", {})
+    """Trois essais : sans réponse ici, la version qui vient d'être préparée démarrerait sans surveillance."""
+    for reste in (2, 1, 0):
+        try:
+            out = subprocess.run(["bootc", "status", "--json"], capture_output=True, text=True, timeout=60)
+            st = json.loads(out.stdout).get("status", {})
+            break
+        except (ValueError, subprocess.SubprocessError):
+            if not reste:
+                raise ValueError("bootc ne répond pas : l'état des versions est inconnu, nouvel essai plus tard") from None
+            time.sleep(PAS_ESSAI)
     return image(st.get("booted")), (image(st.get("staged")) if st.get("staged") else None)
 
 
