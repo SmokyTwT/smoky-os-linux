@@ -647,6 +647,8 @@ check "v1.20 : lanceurs sans code du dossier courant" bash -c '! grep -lE "^exec
 check "v1.20 : lanceurs essayés dans un dossier piégé" python3 -m unittest /tests/securite/test_lanceurs.py
 check "v1.20 : son coupé en cours, commande et outil présents" bash -c 'command -v wpctl >/dev/null && HOME=$(mktemp -d) XDG_CONFIG_HOME= python3 -B -S /usr/libexec/smoky-helper/smoky_auto.py | grep -qx "son : oui"'
 check "v1.20 : smokyd garde un profil d'énergie choisi à la main" grep -aq "choisi à la main : gardé" /usr/bin/smokyd
+check "v1.20 : diag ne réveille pas la RTX, python3 isolé, durée bornée" bash -c 'd=/usr/libexec/smoky/diag; ! grep -qE "cmd [0-9]+ lspci|python3 (-c|- )" $d && grep -q SMOKY_DIAG_DELAI $d && grep -q "mesure-jeu" $d'
+check "v1.20 : sauvegarde sans reste après une coupure" grep -q "_sans_restes" /usr/lib/smoky-sauvegarde/smoky_sauvegarde/restauration.py
 # Firefox et éclairage nocturne : valeurs par défaut, jamais verrouillées
 tmp=$(mktemp -d)
 if [[ -d /tests/web ]]; then
