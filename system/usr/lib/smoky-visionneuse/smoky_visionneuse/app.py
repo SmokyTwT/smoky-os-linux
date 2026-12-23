@@ -37,10 +37,15 @@ HAUTEUR_MAX = 16_384           # page de PDF entière : au-delà, la carte graph
 RAPPORT_MAX = 200              # hauteur / largeur d'une page de PDF (72 × 14 400 points, le plus que le format prévoit)
 VECTORIELS = {"svg", "svgz"}   # se dessinent nets à toute taille
 
-try:                                   # QtPdf (Qt WebEngine) : rendu natif et rapide
-    from PySide6.QtPdf import QPdfDocument, QPdfDocumentRenderOptions
-except ImportError:                    # pragma: no cover - dépend de l'installation
-    QPdfDocument = None
+
+def _qtpdf():
+    """QtPdf (Qt WebEngine) : rendu natif et rapide. Chargé au premier PDF seulement, une photo n'en a pas besoin ;
+    None s'il n'est pas installé (secours : poppler)."""
+    try:
+        from PySide6 import QtPdf
+    except ImportError:                    # pragma: no cover - dépend de l'installation
+        return None
+    return QtPdf
 
 
 def human_size(n: int) -> str:
@@ -139,10 +144,11 @@ class PdfFile:
         self.doc = None
         self.sizes: list[tuple[float, float]] = []
         self._tmp = None
-        if QPdfDocument is not None:
-            self.doc = QPdfDocument()
+        self._qtpdf = _qtpdf()
+        if self._qtpdf is not None:
+            self.doc = self._qtpdf.QPdfDocument()
             self.doc.load(path)
-            if self.doc.status() == QPdfDocument.Status.Ready:
+            if self.doc.status() == self._qtpdf.QPdfDocument.Status.Ready:
                 self.sizes = [self._bornee(self.doc.pagePointSize(i).width(), self.doc.pagePointSize(i).height())
                               for i in range(self.doc.pageCount())]
                 return
@@ -184,7 +190,7 @@ class PdfFile:
             if zone is None:
                 img = self.doc.render(page, size)
             else:
-                options = QPdfDocumentRenderOptions()
+                options = self._qtpdf.QPdfDocumentRenderOptions()
                 options.setScaledSize(size)
                 # Qt mesure ce cadre de sa première à sa dernière colonne : sans ce pixel de plus, l'échelle est fausse
                 # de 1/largeur et le carreau se décale (4 px au bord d'une page à 400 %, plus pour un carreau étroit)

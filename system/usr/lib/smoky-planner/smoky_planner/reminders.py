@@ -22,7 +22,7 @@ import time
 from datetime import datetime, timedelta
 from pathlib import Path
 
-from . import ics, model as m
+from . import model as m
 
 JOURS = ["lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi", "dimanche"]
 MOIS = ["janv.", "févr.", "mars", "avr.", "mai", "juin", "juil.", "août", "sept.", "oct.", "nov.", "déc."]
@@ -123,14 +123,17 @@ def a_actualiser(src, n: datetime) -> bool:
     return not timedelta(0) <= age < ACTUALISATION        # négatif : importé avec une horloge fausse
 
 
-def actualiser(planner: m.Planner, fetch=ics.fetch, essais: dict | None = None) -> list:
+def actualiser(planner: m.Planner, fetch=None, essais: dict | None = None) -> list:
     """Réimporte les emplois du temps en ligne vieux de plus de 12 h. Renvoie None si rien n'a été écrit,
     sinon les nouveaux partiels [(titre, début)] (déjà signalés). Un échec réseau ne change rien : nouvel essai après
     1, 2, 4… 60 min (`essais`, en mémoire : adresse → [échecs, heure du prochain essai])."""
     n, essais = m.now(), {} if essais is None else essais
     dues = [src for src in planner.sources if src.url and a_actualiser(src, n)
             and time.monotonic() >= essais.get(src.url, (0, 0))[1]]
-    recus = {}
+    if not dues:
+        return None
+    from . import ics                            # réseau (http, ssl) : chargé seulement quand il y a de quoi actualiser
+    fetch, recus = fetch or ics.fetch, {}
     for src in dues:                             # hors du verrou : l'appli enregistre pendant ce temps
         echecs = essais.get(src.url, (0, 0))[0]  # effacé seulement une fois les cours enregistrés
         essais[src.url] = (echecs + 1, time.monotonic() + min(3600, 60 * 2 ** min(echecs, 6)))
@@ -183,6 +186,12 @@ def save_sent(path: Path, sent: dict):
         print(f"rappels envoyés non enregistrés : {e}", file=sys.stderr)
 
 
+def attente(t: float) -> float:
+    """Secondes jusqu'au début de la minute suivante : cours et délais sont à la minute, un tour par minute suffit et le
+    rappel part à l'heure juste (avant : toutes les 30 s, donc jusqu'à 30 s trop tard)."""
+    return 60 - t % 60 + 0.05
+
+
 def main():
     path = state_path()
     sent = load_sent(path)
@@ -205,7 +214,7 @@ def main():
         if os.environ.get("SMOKY_PLANNER_ONCE"):
             save_sent(path, sent)
             return
-        time.sleep(30)
+        time.sleep(attente(time.time()))
 
 
 if __name__ == "__main__":

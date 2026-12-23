@@ -116,6 +116,8 @@ class DelaiRappel(Base):
                 super().load()
 
         class Horloge:
+            time = staticmethod(lambda: 0.0)
+
             @staticmethod
             def sleep(s):
                 pauses.append((s, len(lectures), list(test.notifs)))
@@ -132,7 +134,7 @@ class DelaiRappel(Base):
                 r.main()
         finally:
             r.time, m.Planner = vraie_horloge, vrai_planner
-        self.assertEqual({s for s, _, _ in pauses}, {30})                  # même rythme qu'avant : 30 s
+        self.assertEqual({round(s) for s, _, _ in pauses}, {60})           # un réveil par minute, pas un de plus
         self.assertEqual([n for _, n, _ in pauses], [1, 1, 1, 2, 2])       # fichier relu une fois, au changement
         self.assertEqual(pauses[2][2], [])
         self.assertEqual(pauses[3][2], ["Dans 25 min : TD Allemand"])      # dès le passage suivant

@@ -35,6 +35,18 @@ class Demarrage(unittest.TestCase):
             lignes = [l for l in r.stderr.splitlines() if l.startswith("LOURDS :")]
             self.assertEqual(lignes, ["LOURDS : "], r.stderr[-1500:])
 
+    def test_rappels_sans_le_reseau_en_memoire(self):
+        """Service de fond : http, ssl et email pesaient 4,3 Mo en permanence. Chargés s'il y a de quoi actualiser."""
+        code = ("import sys\nfrom smoky_planner import model as m, reminders as r\np = m.Planner()\n"
+                "r.actualiser(p); r.check(p, {})\nprint([x for x in %r if x in sys.modules])\n"
+                "p.sources.append(p.new_source('ADE', 'https://ade.exemple.fr/cal.ics'))\n"
+                "r.actualiser(p, lambda url: 'BEGIN:VCALENDAR\\nEND:VCALENDAR\\n')\n"
+                "print('smoky_planner.ics' in sys.modules)" % (LOURDS,))
+        with tempfile.TemporaryDirectory() as d:
+            env = dict(os.environ, SMOKY_PLANNER_DIR=d, PYTHONPATH=LIB, SMOKY_PLANNER_NOW="2026-12-08T10:40", HOME=d)
+            r = subprocess.run([sys.executable, "-c", code], env=env, capture_output=True, text=True, timeout=30)
+        self.assertEqual(r.stdout.split("\n")[:2], ["[]", "True"], r.stderr)
+
     def test_import_dun_fichier_ics_marche_toujours(self):
         os.environ["QT_QPA_PLATFORM"] = "offscreen"
         from PySide6.QtGui import QGuiApplication
