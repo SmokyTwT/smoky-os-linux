@@ -117,7 +117,9 @@ def resolve_color(color: str, light: bool) -> QColor:
     return QColor(color)
 
 
-def draw_stroke(p: QPainter, s: m.Stroke, scale: float, light: bool, dx=0.0, dy=0.0):
+def draw_stroke(p: QPainter, s: m.Stroke, scale: float, light: bool, dx=0.0, dy=0.0, zone=None):
+    """`zone` (x0, y0, x1, y1, en unités page) : seuls les morceaux de stylo qui peuvent la toucher sont tracés (trait en
+    cours : son début n'est pas redessiné à chaque point). L'appelant y compte la longueur du plus grand morceau."""
     pts = s.points
     if not pts:
         return
@@ -150,8 +152,15 @@ def draw_stroke(p: QPainter, s: m.Stroke, scale: float, light: bool, dx=0.0, dy=
     def mid(a, b):
         return QPointF((a.x() + b.x()) / 2, (a.y() + b.y()) / 2)
 
-    start = pt(0)
-    for i in range(1, len(pts)):
+    start, suivant = pt(0), 1
+    morceaux = range(1, len(pts))
+    if zone is not None:
+        a, b, c, d = zone
+        morceaux = [i for i, (x, y, _p) in enumerate(pts) if a <= x <= c and b <= y <= d and i]
+    for i in morceaux:
+        if i != suivant:
+            start = mid(pt(i - 1), pt(i)) if i > 1 else pt(0)
+        suivant = i + 1
         cur = pt(i)
         end = mid(cur, pt(i + 1)) if i + 1 < len(pts) else cur
         path = QPainterPath(start)
@@ -248,6 +257,7 @@ class PageWidget(QWidget):
         self._tiles_dpr = None
         self._boxes = None              # boîtes des traits (unités page), dans l'ordre de page.strokes
         self._live = None               # trait en cours [(x, y, p)]
+        self._pas_max = 0.0             # plus grand écart entre deux de ses points (unités page)
         self._live_tool = None
         self._erase_group = []
         self._lasso = None
@@ -334,11 +344,18 @@ class PageWidget(QWidget):
         img.setDevicePixelRatio(dpr)
         img.fill(Qt.transparent)
         p = QPainter(img)
+        z = self.zoom
+        # zone de la tuile en unités page (les boîtes des traits comptent déjà leur épaisseur ; marge d'arrondi)
+        self._dessiner_tuile(p, c, r, t, (c * t / z - 4, r * t / z - 4, (c + 1) * t / z + 4, (r + 1) * t / z + 4))
+        p.end()
+        return img
+
+    def _dessiner_tuile(self, p, c, r, t, zone):
+        """Traits et formules qui touchent `zone` (unités page), dans l'ordre de la page, sur la tuile (c, r)."""
         p.setRenderHint(QPainter.Antialiasing)
         p.translate(-c * t, -r * t)
         z = self.zoom
-        # zone de la tuile en unités page (les boîtes des traits comptent déjà leur épaisseur ; marge d'arrondi)
-        x0, y0, x1, y1 = c * t / z - 4, r * t / z - 4, (c + 1) * t / z + 4, (r + 1) * t / z + 4
+        x0, y0, x1, y1 = zone
 
         def dedans(b):
             return b[2] >= x0 and b[0] <= x1 and b[3] >= y0 and b[1] <= y1
@@ -357,19 +374,43 @@ class PageWidget(QWidget):
         for i, s in enumerate(self.page.strokes):
             if s.tool != "surligneur" and i not in moving and dedans(boxes[i]):
                 draw_stroke(p, s, z, self.light)
-        p.end()
-        return img
+
+    def _refaire_zone(self, b):
+        """Le contenu a changé dans la boîte `b` (unités page) : efface et redessine cette seule zone des tuiles déjà
+        rendues (gomme, surligneur). Zone alignée sur les pixels de l'écran : même image qu'une tuile refaite."""
+        t, z, dpr, n = self._tile_side(), self.zoom, self.devicePixelRatioF(), self.TUILE
+        bords = (math.floor(b[0] * z * dpr) - 2, math.floor(b[1] * z * dpr) - 2,
+                 math.ceil(b[2] * z * dpr) + 2, math.ceil(b[3] * z * dpr) + 2)
+        for (_u, c, r), img in self.tools.tuiles.owned(self._uid):
+            x0, y0 = max(0, bords[0] - c * n), max(0, bords[1] - r * n)
+            x1, y1 = min(n, bords[2] - c * n), min(n, bords[3] - r * n)
+            if x0 >= x1 or y0 >= y1:
+                continue
+            p = QPainter(img)
+            p.setClipRect(QRectF(x0 / dpr, y0 / dpr, (x1 - x0) / dpr, (y1 - y0) / dpr))
+            p.setCompositionMode(QPainter.CompositionMode_Clear)
+            p.fillRect(QRectF(0, 0, t, t), Qt.transparent)
+            p.setCompositionMode(QPainter.CompositionMode_SourceOver)
+            k = z * dpr
+            self._dessiner_tuile(p, c, r, t, ((x0 + c * n) / k - 2, (y0 + r * n) / k - 2, (x1 + c * n) / k + 2, (y1 + r * n) / k + 2))
+            p.end()
+        self._repeindre(b)
+
+    def _repeindre(self, b):
+        """Repeint l'écran dans la boîte `b` (unités page) seulement."""
+        z = self.zoom
+        self.update(QRectF(b[0] * z, b[1] * z, (b[2] - b[0]) * z, (b[3] - b[1]) * z).adjusted(-3, -3, 3, 3).toAlignedRect())
 
     def _add_to_tiles(self, stroke, b):
         """Trait d'encre ajouté : dessiné dans les seules tuiles déjà rendues qu'il touche (les autres le
-        dessineront quand elles deviendront visibles). Un surligneur doit repasser sous l'encre : ses tuiles
-        sont oubliées et refaites."""
+        dessineront quand elles deviendront visibles). Un surligneur doit repasser sous l'encre : sa zone est
+        redessinée."""
         t = self._tile_side()
         z = self.zoom
         c0, c1 = int(b[0] * z // t), int(b[2] * z // t)
         r0, r1 = int(b[1] * z // t), int(b[3] * z // t)
         if stroke.tool == "surligneur":
-            self.tools.tuiles.drop(self._uid, keep=lambda c, r: not (c0 <= c <= c1 and r0 <= r <= r1))
+            self._refaire_zone(b)
             return
         for (_u, c, r), img in self.tools.tuiles.owned(self._uid):
             if c0 <= c <= c1 and r0 <= r <= r1:
@@ -404,7 +445,9 @@ class PageWidget(QWidget):
             for f in self._preview_formulas():
                 draw_formula(p, f, self.zoom, self.light)
         if self._live and len(self._live) >= 1:
-            draw_stroke(p, self._current_stroke(), self.zoom, self.light)
+            z, marge = self.zoom, self._pas_max + 1.5 * self.tools.width + 2 / self.zoom
+            draw_stroke(p, self._current_stroke(), z, self.light, zone=(
+                clip.left() / z - marge, clip.top() / z - marge, clip.right() / z + marge, clip.bottom() / z + marge))
         if self._lasso and len(self._lasso) > 1:
             pen = QPen(QColor("#9FB8FF"), 1.5, Qt.DashLine)
             p.setPen(pen)
@@ -620,11 +663,16 @@ class PageWidget(QWidget):
                 self._lasso = [(x, y)]
             self._live_tool = "lasso"
         else:
+            choisi = self._selection or self._sel_formulas or self._paste_at is not None
             self._selection = []
             self._sel_formulas = []
             self._live_tool = tool
-            self._live = [(x, y, pressure)]
-            self.update()
+            self._live, self._pas_max = [(x, y, pressure)], 0.0
+            if choisi:
+                self.update()                           # le cadre de la sélection et ses boutons s'effacent
+            else:
+                w = max(self.tools.width * 1.5, self.tools.highlight_width)
+                self._repeindre((x - w, y - w, x + w, y + w))
 
     def _move(self, pos, pressure):
         x, y = self._to_page(pos)
@@ -648,12 +696,13 @@ class PageWidget(QWidget):
                 self._lasso.append((x, y))
                 self.update()
         elif self._live is not None:
-            last = self._live[-1]
+            last, avant = self._live[-1], self._live[-2:][0]     # l'arrondi du dernier morceau change aussi
             self._live.append((x, y, pressure))
+            self._pas_max = max(self._pas_max, math.hypot(x - last[0], y - last[1]))
             z = self.zoom
             w = (self.tools.highlight_width if t == "surligneur" else self.tools.width * 1.5) * z + 6
-            r = QRectF(QPointF(min(last[0], x) * z, min(last[1], y) * z),
-                       QPointF(max(last[0], x) * z, max(last[1], y) * z)).adjusted(-w, -w, w, w)
+            r = QRectF(QPointF(min(avant[0], last[0], x) * z, min(avant[1], last[1], y) * z),
+                       QPointF(max(avant[0], last[0], x) * z, max(avant[1], last[1], y) * z)).adjusted(-w, -w, w, w)
             self.update(r.toAlignedRect())
 
     def _release(self):
@@ -715,6 +764,7 @@ class PageWidget(QWidget):
         elif self._live:
             stroke = self._current_stroke(t)
             stroke.points = m.smooth_points(self._live)
+            brut = self._current_stroke(t).bbox()       # tout ce que le trait en cours a pu montrer
             self._live = None
             self.page.strokes.append(stroke)
             self.page.dirty = True
@@ -723,15 +773,20 @@ class PageWidget(QWidget):
             if self._boxes is not None and len(self._boxes) == len(self.page.strokes) - 1:
                 self._boxes.append(box)
             self._add_to_tiles(stroke, box)
-            self.update()
+            self._repeindre((brut[0] - stroke.width, brut[1] - stroke.width, brut[2] + stroke.width, brut[3] + stroke.width))
             self.grow(box)                  # page infinie : un palier de plus si on a écrit près du bord
             self.changed.emit(self.page)
 
     def _erase(self, x, y):
-        removed = m.erase_at(self.page, x, y, self.tools.eraser_radius)
+        boites = self.stroke_boxes()
+        removed = m.erase_at(self.page, x, y, self.tools.eraser_radius, boites)
         if removed:
             self._erase_group.append(("suppr", self.page, removed))
-            self.invalidate()
+            zones = [boites[i] for i, _s in removed]
+            for i, _s in reversed(removed):
+                del boites[i]
+            for b in zones:
+                self._refaire_zone(b)
 
     def clear_selection(self):
         if self._selection or self._sel_formulas or self._paste_at is not None:

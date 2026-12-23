@@ -752,9 +752,12 @@ def scaled_formula(f: Formula, x0, y0, k) -> Formula:
     return Formula(f.source, x0 + (f.x - x0) * k, y0 + (f.y - y0) * k, f.size * k, f.color)
 
 
-def erase_at(page: Page, x, y, radius):
-    """Supprime les traits touchés ; renvoie [(index, trait)] pour pouvoir annuler."""
-    removed = [(i, s) for i, s in enumerate(page.strokes) if stroke_hit(s, x, y, radius)]
+def erase_at(page: Page, x, y, radius, boites=None):
+    """Supprime les traits touchés ; renvoie [(index, trait)] pour pouvoir annuler. `boites` : celles des traits, déjà
+    calculées (sinon chaque point de chaque trait est relu à chaque mouvement de la gomme)."""
+    removed = [(i, s) for i, s in enumerate(page.strokes)
+               if (boites is None or boites[i][0] - radius <= x <= boites[i][2] + radius
+                   and boites[i][1] - radius <= y <= boites[i][3] + radius) and stroke_hit(s, x, y, radius)]
     for i, _ in reversed(removed):
         del page.strokes[i]
     if removed:
