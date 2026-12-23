@@ -108,13 +108,20 @@ jobs:
           { echo "IMAGE=$IMAGE"; echo "TAG=$TAG"; } >> "$GITHUB_ENV"
           echo "Publication prévue : $IMAGE:$TAG"
 
-      - name: Choisir la base (Universal Blue, sinon BlueBuild)
+      # Une seule base, figée par son empreinte (kinoite-nvidia:latest du 7 nov. 2026 ; la même que dans Containerfile).
+      # Jamais de base de secours : BlueBuild signe noyau et modules avec une clé que le Secure Boot du Z13 ne connaît
+      # pas. Base injoignable = échec, rien n'est publié, le Z13 garde sa version.
+      - name: Choisir la base (figée, sans repli)
         run: |
-          for base in ghcr.io/ublue-os/kinoite-nvidia:latest ghcr.io/blue-build/base-images/fedora-kinoite-nvidia:latest; do
-            if sudo podman pull "$base"; then echo "BASE=$base" >> "$GITHUB_ENV"; echo "Base : $base" >> "$GITHUB_STEP_SUMMARY"; exit 0; fi
-            echo "::warning::Base indisponible : $base"
+          for base in ghcr.io/ublue-os/kinoite-nvidia@sha256:64e88b062afef86b16f3b4a42a99ae6b4089170e93118a96fa7797b4d3a71df0; do
+            for essai in 1 2 3; do
+              if sudo podman pull "$base"; then
+                echo "BASE=$base" >> "$GITHUB_ENV"; echo "Base : $base" >> "$GITHUB_STEP_SUMMARY"; exit 0
+              fi
+              echo "::warning::Base injoignable (essai $essai sur 3) : $base"; sleep $((essai * 20))
+            done
           done
-          echo "::error::Aucune base Kinoite + NVIDIA disponible"; exit 1
+          echo "::error::Base indisponible : construction arrêtée, aucune autre base n'est essayée"; exit 1
 
       # Avant la construction : une image qu'on ne pourrait pas signer n'est pas publiée
       - uses: sigstore/cosign-installer@398d4b0eeef1380460a10c8013a76f728fb906ac  # v3 (commit vu dans la CI le 20 déc. 2026)
@@ -125,8 +132,7 @@ jobs:
         continue-on-error: true
         run: |
           case "$BASE" in
-            ghcr.io/ublue-os/*)   cle=build/cles/ublue-os.pub ;;
-            ghcr.io/blue-build/*) cle=build/cles/blue-build.pub ;;
+            ghcr.io/ublue-os/*) cle=build/cles/ublue-os.pub ;;
             *) echo "::warning::Base sans clé connue : $BASE"; exit 1 ;;
           esac
           for ref in $(sudo podman image inspect --format '{{range .RepoDigests}}{{.}} {{end}}' "$BASE"); do
