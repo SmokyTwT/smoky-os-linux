@@ -180,7 +180,8 @@ class Planner:
                 "homework": [asdict(h) for h in self.homework],
                 "sources": [asdict(s) for s in self.sources]}
         tmp = self.path.with_suffix(".json.tmp")
-        with open(tmp, "w") as f:
+        # 0600 : l'adresse privée d'un agenda en ligne (Google, ADE) vaut un mot de passe
+        with open(tmp, "w", opener=lambda p, o: os.open(p, o, 0o600)) as f:
             f.write(json.dumps(data, ensure_ascii=False, indent=1))
             f.flush()
             os.fsync(f.fileno())     # sur le disque avant de prendre le nom : une coupure laisse l'ancien ou le nouveau

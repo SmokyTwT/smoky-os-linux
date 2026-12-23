@@ -56,7 +56,7 @@ def notify(title, body, urgency="normal"):
         subprocess.run(["notify-send", "-a", "SMOKY PLANNER", "-i", "smoky-planner", "-u", urgency, title,
                         html.escape(body, quote=False)],        # corps balisé : titres et salles viennent de l'ICS
                        timeout=10, check=False)
-    except (OSError, subprocess.SubprocessError):
+    except (OSError, ValueError, subprocess.SubprocessError):     # ValueError : caractère nul dans un titre enregistré
         pass
 
 

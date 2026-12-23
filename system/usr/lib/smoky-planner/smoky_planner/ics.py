@@ -17,19 +17,27 @@ from .model import guess_kind
 
 LOCAL = None  # fuseau du système
 
+# Un calendrier vient d'un serveur ou d'une pièce jointe : ces bornes, très au-dessus d'un vrai emploi du temps (une année
+# ≈ 1 000 séances), évitent qu'un fichier piégé fige Planner et ses rappels, ou remplisse la mémoire.
+TAILLE_MAX = 10_000_000                     # caractères
+SEANCES_MAX = 20_000                        # après dépliage des répétitions
+REPETITION_MAX = timedelta(days=3660)       # une répétition s'arrête au plus tard dix ans après son début
+TEXTES = {"SUMMARY": 500, "LOCATION": 500, "UID": 1000, "DESCRIPTION": 20_000}       # longueur gardée
+CONTROLE = re.compile(r"[\x00-\x08\x0b-\x1f\x7f]")       # illisibles ; un caractère nul arrêtait les rappels
+
 
 def unfold(text: str):
     lines = []
     for raw in text.replace("\r\n", "\n").replace("\r", "\n").split("\n"):
         if raw.startswith((" ", "\t")) and lines:
-            lines[-1] += raw[1:]
+            lines[-1].append(raw[1:])         # morceaux réunis à la fin : « += » recopiait toute la ligne à chaque pli
         else:
-            lines.append(raw)
-    return lines
+            lines.append([raw])
+    return ["".join(x) for x in lines]
 
 
 def unescape(v: str) -> str:
-    return v.replace("\\n", "\n").replace("\\N", "\n").replace("\\,", ",").replace("\\;", ";").replace("\\\\", "\\").strip()
+    return CONTROLE.sub("", v).replace("\\n", "\n").replace("\\N", "\n").replace("\\,", ",").replace("\\;", ";").replace("\\\\", "\\").strip()
 
 
 def parse_dt(value: str, params: dict):
@@ -51,6 +59,8 @@ def parse_dt(value: str, params: dict):
 
 def parse(text: str):
     """Liste de séances prêtes pour Planner.import_events (dict par séance)."""
+    if len(text) > TAILLE_MAX:
+        raise ValueError("calendrier trop gros")
     events, cur = [], None
     for line in unfold(text):
         if line == "BEGIN:VEVENT":
@@ -70,7 +80,7 @@ def parse(text: str):
         if name in ("DTSTART", "DTEND"):
             cur[name] = parse_dt(value, params)
         elif name in ("SUMMARY", "LOCATION", "DESCRIPTION", "UID"):
-            cur[name] = unescape(value)
+            cur[name] = unescape(value[:2 * TEXTES[name]])[:TEXTES[name]]
         elif name == "RRULE":
             cur["RRULE"] = dict(p.split("=", 1) for p in value.split(";") if "=" in p)
         elif name == "EXDATE":
@@ -103,6 +113,7 @@ def parse(text: str):
                 until = (start + timedelta(weeks=int(rr["COUNT"]) - 1)).date()
             else:
                 until = (start + timedelta(weeks=30)).date()
+            until = min(until, (start + REPETITION_MAX).date())
             out.append({**base, "start": start.isoformat(timespec="minutes"),
                         "end": end.isoformat(timespec="minutes"), "weekly_until": until.isoformat()})
         elif rr:
@@ -112,6 +123,8 @@ def parse(text: str):
                             "exdates": []})
         else:
             out.append({**base, "start": start.isoformat(timespec="minutes"), "end": end.isoformat(timespec="minutes")})
+        if len(out) > SEANCES_MAX:
+            raise ValueError(f"calendrier trop gros (plus de {SEANCES_MAX} séances)")
     return out
 
 
@@ -122,7 +135,9 @@ def expand(start, end, rr, exdates, max_weeks=30):
     freq = rr.get("FREQ")
     step = max(1, int(rr.get("INTERVAL", "1")))      # 0 : boucle sans fin
     until = parse_dt(rr["UNTIL"], {})[0] if "UNTIL" in rr else start + timedelta(weeks=max_weeks)
-    count = int(rr["COUNT"]) if "COUNT" in rr else 10_000
+    until = min(until, start + REPETITION_MAX)
+    count = min(int(rr.get("COUNT", SEANCES_MAX)), SEANCES_MAX)
+    exdates = set(exdates)
     dur = end - start
     res = []
     if freq == "DAILY":
@@ -168,7 +183,7 @@ def fetch(url: str, timeout=20, total=60) -> str:
     req = urllib.request.Request(url, headers={"User-Agent": "SMOKY-PLANNER/0.6"})
     with urllib.request.urlopen(req, timeout=timeout) as r:
         data, fin = bytearray(), time.monotonic() + total
-        while len(data) < 10_000_000 and (bloc := r.read1(65536)):
+        while len(data) <= TAILLE_MAX and (bloc := r.read1(65536)):
             data += bloc
             if time.monotonic() > fin:
                 raise ValueError("le serveur répond trop lentement")

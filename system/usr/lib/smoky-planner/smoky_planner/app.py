@@ -518,9 +518,11 @@ class Backend(QObject):
 
     @Slot(str)
     def importFile(self, url):
+        from . import ics
         path = Path(QUrl(url).toLocalFile() if url.startswith("file:") else url)
         try:
-            text = path.read_text(errors="replace")
+            with open(path, errors="replace") as f:
+                text = f.read(ics.TAILLE_MAX + 1)      # au-delà : refusé par ics.parse, sans tout lire
         except OSError as e:
             self.say(f"Fichier illisible : {e}")
             return
