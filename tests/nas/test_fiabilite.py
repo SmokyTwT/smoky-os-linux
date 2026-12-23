@@ -1,4 +1,4 @@
-"""SMOKY NAS, fiabilité (audit v1.19) : trousseau muet, disque plein, synchro coupée, deux synchros à la fois, heure
+"""SMOKY NAS, fiabilité (audit v1.18) : trousseau muet, disque plein, synchro coupée, deux synchros à la fois, heure
 fausse, état perdu.
     QT_QPA_PLATFORM=offscreen python3 -m unittest discover -s tests/nas
 """

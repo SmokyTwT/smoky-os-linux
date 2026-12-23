@@ -1,4 +1,4 @@
-"""SMOKY PLANNER, fiabilité (audit v1.19) : coupure pendant une écriture, fichier abîmé, disque plein, réseau absent,
+"""SMOKY PLANNER, fiabilité (audit v1.18) : coupure pendant une écriture, fichier abîmé, disque plein, réseau absent,
 lent ou coupé, calendrier vide ou tronqué, heure fausse. Chaque cas perdait des cours ou bloquait avant la correction.
     python3 -m unittest discover -s tests/planner
 """

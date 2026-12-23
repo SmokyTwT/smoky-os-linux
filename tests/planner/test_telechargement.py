@@ -120,7 +120,7 @@ class Telechargement(unittest.TestCase):
         self.assertEqual(sorted(s.title for s in relu.sessions), ["CM Maths", "TD Physique quantique"])
 
     def test_calendrier_vide_en_ligne_garde_les_cours(self):
-        """v1.19 : serveur de l'université en maintenance, calendrier valide mais sans aucun cours."""
+        """v1.18 : serveur de l'université en maintenance, calendrier valide mais sans aucun cours."""
         self.b.importUrl(self.serveur.url + "/l1.ics", "L1")
         self.attendre(lambda: self.b.events)
         self.serveur.titre = None

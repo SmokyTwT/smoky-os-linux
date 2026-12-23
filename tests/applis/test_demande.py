@@ -1,4 +1,4 @@
-"""Applis à la demande (smoky-appli, v1.19) : documents Office, vidéos et musique, PDF à remplir s'ouvrent ; l'appli
+"""Applis à la demande (smoky-appli, v1.18) : documents Office, vidéos et musique, PDF à remplir s'ouvrent ; l'appli
 officielle de Flathub est installée au premier besoin, après une question. flatpak et kdialog sont remplacés.
     python3 -m unittest discover -s tests/applis
 """

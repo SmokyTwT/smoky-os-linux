@@ -578,7 +578,7 @@ check "v1.18 : widgets prévenus par smokyctl (plus de relecture en boucle)" bas
 check "v1.18 : pause au verrouillage (module D-Bus de Plasma présent)" bash -c 'test -s "$(qtpaths6 --query QT_INSTALL_QML 2>/dev/null || echo /usr/lib64/qt6/qml)/org/kde/plasma/workspace/dbus/qmldir"'
 check "v1.18 : mesure d'autonomie (lecture seule, sans root)" bash -c 'export XDG_STATE_HOME=$(mktemp -d); /usr/libexec/smoky/autonomie 0.02 | grep -q "programmes les plus actifs" && /usr/libexec/smoky/autonomie --resume | grep -q "dernier rapport"'
 check "v1.18 : smokyd.service confiné, /sys et /dev/nvidia* laissés ouverts" bash -c 'u=/usr/lib/systemd/system/smokyd.service; grep -q "^RestrictAddressFamilies=AF_UNIX AF_NETLINK$" $u && grep -q "^SystemCallErrorNumber=EPERM$" $u && ! grep -qE "^(ProtectKernelTunables|PrivateDevices|ProtectClock|DevicePolicy|ProtectSystem)=" $u && ! systemd-analyze verify --man=no smokyd.service 2>&1 | grep "smokyd.service"'
-check "v1.18 : rappels, sauvegarde et synchro NAS sans droits inutiles" bash -c 'cd /usr/lib/systemd/user && grep -q "^RestrictAddressFamilies=AF_UNIX$" smoky-planner-rappels.service && grep -q "^RestrictAddressFamilies=AF_UNIX$" smoky-sauvegarde.service && grep -q "^RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK$" smoky-nas-sync.service'
+check "v1.18 : rappels, sauvegarde et synchro NAS sans droits inutiles" bash -c 'cd /usr/lib/systemd/user && grep -q "^RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK$" smoky-planner-rappels.service && grep -q "^RestrictAddressFamilies=AF_UNIX$" smoky-sauvegarde.service && grep -q "^RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK$" smoky-nas-sync.service'
 check "v1.18 : redirections ICMP ignorées" grep -qF "net.ipv4.conf.*.accept_redirects = 0" /usr/lib/sysctl.d/60-smoky-reseau.conf
 check "v1.18 : diag dit si la signature des mises à jour est exigée" grep -q "signature exigée" /usr/libexec/smoky/diag
 
@@ -621,6 +621,10 @@ rm -rf "$tmp"
 
 check "v1.18 : Helper, carte Automatique" bash -c 'test -s /usr/libexec/smoky-helper/CarteAutomatique.qml && test -s /usr/libexec/smoky-helper/automatique.py && grep -q "cle: \"automatique\"" /usr/libexec/smoky-helper/main.qml && grep -q "\"automatique\"" /usr/lib/smoky-recherche/smoky_recherche/reglages.py'
 check "v1.18 : alerte ventilateur arrêté" grep -q "class Chaleur" /usr/libexec/smoky-helper/smoky_notify.py
+
+check "v1.18 : applis à la demande installées" bash -c 'test -x /usr/bin/smoky-appli && cd /usr/share/applications && grep -q "^Exec=smoky-appli bureautique %F$" smoky-bureautique.desktop && grep -q "^Exec=smoky-appli lecteur %F$" smoky-lecteur.desktop && grep -q "^Exec=smoky-appli pdf %F$" smoky-pdf.desktop && grep -q "wordprocessingml.document=smoky-bureautique.desktop" /etc/xdg/mimeapps.list && grep -q "^video/mp4=smoky-lecteur.desktop" /etc/xdg/mimeapps.list'
+check "v1.18 : flatpak, kdialog, flock et Ark présents" bash -c 'command -v flatpak && command -v kdialog && command -v flock && test -f /usr/share/applications/org.kde.ark.desktop'
+check "v1.18 : rclone connaît les options de reprise de bisync" bash -c 'h=$(rclone bisync --help) && for o in --recover --max-lock --resync-mode; do grep -q -- "$o" <<<"$h" || exit 1; done'
 
 # Informations (ne bloquent pas) : l'unité de bootupd existe-t-elle dans la base, et qui signe le shim de l'image ?
 echo "  info  bootloader-update.service dans la base : $([ -e /usr/lib/systemd/system/bootloader-update.service ] && echo oui || echo 'non (drop-in sans effet)')"

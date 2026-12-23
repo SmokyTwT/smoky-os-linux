@@ -1,4 +1,4 @@
-"""SMOKY NOTES, fiabilité (audit v1.19) : coupure pendant un enregistrement, page abîmée, disque plein, export raté.
+"""SMOKY NOTES, fiabilité (audit v1.18) : coupure pendant un enregistrement, page abîmée, disque plein, export raté.
     QT_QPA_PLATFORM=offscreen python3 -m unittest discover -s tests/notes
 """
 import json, os, sys, tempfile, unittest

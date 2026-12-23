@@ -12,7 +12,7 @@ image/heic=smoky-visionneuse.desktop;
 application/pdf=smoky-visionneuse.desktop;
 inode/directory=smoky-fichiers.desktop;
 x-scheme-handler/smokycampus=smoky-campus.desktop
-# v1.19 : applis à la demande (smoky-appli) et archives
+# v1.18 : applis à la demande (smoky-appli) et archives
 application/msword=smoky-bureautique.desktop;
 application/vnd.openxmlformats-officedocument.wordprocessingml.document=smoky-bureautique.desktop;
 application/vnd.openxmlformats-officedocument.wordprocessingml.template=smoky-bureautique.desktop;

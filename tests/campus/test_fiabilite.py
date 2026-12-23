@@ -1,4 +1,4 @@
-"""SMOKY CAMPUS, fiabilité (audit v1.19) : connexion coupée, réponse HTTP abîmée, trousseau verrouillé, devoir ajouté à
+"""SMOKY CAMPUS, fiabilité (audit v1.18) : connexion coupée, réponse HTTP abîmée, trousseau verrouillé, devoir ajouté à
 Planner pendant qu'une autre appli écrit. Faux Moodle local.
     QT_QPA_PLATFORM=offscreen python3 -m unittest discover -s tests/campus
 """

@@ -1,4 +1,4 @@
-"""SMOKY FICHIERS, fiabilité (audit v1.19) : disque plein, clé retirée ou appli fermée pendant une copie ; original jamais
+"""SMOKY FICHIERS, fiabilité (audit v1.18) : disque plein, clé retirée ou appli fermée pendant une copie ; original jamais
 perdu, jamais de fichier à moitié copié sous son vrai nom.
     QT_QPA_PLATFORM=offscreen python3 -m unittest discover -s tests/fichiers
 """

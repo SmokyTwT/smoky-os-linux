@@ -1,4 +1,4 @@
-"""SMOKY BUDGET, fiabilité (audit v1.19) : coupure pendant une écriture, fichiers abîmés, disque plein.
+"""SMOKY BUDGET, fiabilité (audit v1.18) : coupure pendant une écriture, fichiers abîmés, disque plein.
     QT_QPA_PLATFORM=offscreen python3 -m unittest discover -s tests/budget
 """
 import json, os, sys, tempfile, unittest
