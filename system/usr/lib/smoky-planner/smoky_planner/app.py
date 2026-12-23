@@ -619,7 +619,10 @@ class Backend(QObject):
             return
         self._external_change()              # le widget « Aujourd'hui » a pu écrire pendant le téléchargement
         url = res["url"]
-        src = next((s for s in self.p.sources if s.url == url), None) or self.p.new_source(res["nom"] or "Emploi du temps", url)
+        src = next((s for s in self.p.sources if s.url == url), None) or self._sans_adresse(res)
+        if src is None:
+            src = self.p.new_source(res["nom"] or "Emploi du temps", url)
+        src.url = url
         if not res["events"] and any(s.source == f"ics:{src.id}" for s in self.p.sessions):
             self.say(f"« {src.name} » est vide en ligne : les cours déjà là sont gardés.")
             return
@@ -628,6 +631,20 @@ class Backend(QObject):
         self._commit(f"{n} séance{'s' if n > 1 else ''} importée{'s' if n > 1 else ''} depuis « {src.name} »")
         if messages:                         # vus ici, les rappels ne les verront plus : c'est à la fenêtre de le dire
             threading.Thread(target=self._annoncer, args=(messages,), daemon=True).start()
+
+    def _sans_adresse(self, res):
+        """L'emploi du temps déjà là, sans adresse, auquel elle est maintenant donnée : retirée d'une sauvegarde restaurée,
+        ou venu d'un fichier. Reconnu à ses cours (même UID), jamais au nom seul. Traité comme nouveau, chaque cours était
+        en double. Ses cours passés, que l'adresse ne montre souvent plus, restent dans la semaine."""
+        uids = {e["uid"] for e in res["events"] if e.get("uid")}
+        connus = {s.source for s in self.p.sessions if s.uid and s.uid in uids}
+        src = next((s for s in self.p.sources if not s.url and f"ics:{s.id}" in connus), None)
+        if src is not None:
+            debut = min(e["start"] for e in res["events"])[:10]
+            for s in self.p.sessions:
+                if s.source == f"ics:{src.id}" and s.uid not in uids and (s.weekly_until or s.start)[:10] < debut:
+                    s.source = "manuel"
+        return src
 
     @staticmethod
     def _annoncer(messages):

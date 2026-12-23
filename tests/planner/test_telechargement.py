@@ -119,6 +119,36 @@ class Telechargement(unittest.TestCase):
         self.assertEqual([h.title for h in relu.homework], ["Exercices 1 à 3"])
         self.assertEqual(sorted(s.title for s in relu.sessions), ["CM Maths", "TD Physique quantique"])
 
+    def _cours(self, titre, debut, uid, **autres):
+        return {"title": titre, "kind": "", "start": debut, "end": debut[:11] + "23:00", "uid": uid, **autres}
+
+    def test_adresse_redonnee_apres_une_restauration(self):
+        """v1.21 : l'adresse à clé personnelle n'est jamais dans une sauvegarde. Redonnée sur le PC neuf, elle créait un second
+        emploi du temps : chaque cours en double, et l'ancien jamais mis à jour."""
+        p = self.b.p
+        fac = p.new_source("Fac")
+        p.import_events(fac, [self._cours("Vieux TD", "2026-11-02T08:00", "0"), self._cours("TD Physique", "2026-12-09T09:00", "1"),
+                              self._cours("Cours annulé", "2026-12-10T08:00", "2")])
+        autre = p.new_source("Sport")
+        p.import_events(autre, [self._cours("Escalade", "2026-12-09T18:00", "sport")])
+        p.save()
+        self.b.importUrl(self.serveur.url + "/l1.ics?authtoken=X", "")
+        self.attendre(lambda: "importée" in self.b.message)
+        relu = m.Planner(Path(self.d.name) / "planner.json")
+        self.assertEqual(sorted((s.title, s.source) for s in relu.sessions), [
+            ("Cours annulé", f"ics:{fac.id}"), ("Escalade", f"ics:{autre.id}"), ("TD Physique", f"ics:{fac.id}"),
+            ("Vieux TD", "manuel")][1:])                          # disparu en ligne : retiré ; passé : gardé
+        self.assertEqual([(s.name, bool(s.url)) for s in relu.sources], [("Fac", True), ("Sport", False)])
+
+    def test_autre_calendrier_du_meme_nom_jamais_melange(self):
+        p = self.b.p
+        fac = p.new_source("L1")
+        p.import_events(fac, [self._cours("Cours du fichier", "2026-12-10T08:00", "fichier")])
+        p.save()
+        self.b.importUrl(self.serveur.url + "/l1.ics", "L1")
+        self.attendre(lambda: len(self.b.p.sources) == 2)
+        self.assertEqual(sorted(s.title for s in self.b.p.sessions), ["Cours du fichier", "TD Physique"])
+
     def test_calendrier_vide_en_ligne_garde_les_cours(self):
         """v1.18 : serveur de l'université en maintenance, calendrier valide mais sans aucun cours."""
         self.b.importUrl(self.serveur.url + "/l1.ics", "L1")

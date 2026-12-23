@@ -1081,7 +1081,7 @@ ApplicationWindow {
                     required property var modelData
                     Layout.fillWidth: true
                     Text { textFormat: Text.PlainText; text: modelData.name; color: win.ink; font.pixelSize: 14; Layout.fillWidth: true; elide: Text.ElideRight }
-                    Text { text: modelData.last ? "mis à jour le " + modelData.last : ""; color: win.dim; font.pixelSize: 12 }
+                    Text { textFormat: Text.PlainText; text: modelData.url === "" ? "sans adresse, n'est plus mis à jour" : modelData.last ? "mis à jour le " + modelData.last : ""; color: win.dim; font.pixelSize: 12 }
                 }
             }
             RowLayout {
