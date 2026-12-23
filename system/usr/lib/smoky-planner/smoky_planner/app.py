@@ -51,6 +51,7 @@ class Backend(QObject):
         # jusqu'à 20 s sur un réseau lent). Un seul fil à la fois, qui vide la file d'attente.
         self._verrou = threading.Lock()
         self._attente = []                   # [(adresse, nom)] pas encore téléchargées
+        self._en_cours = ""                  # adresse que le fil télécharge : plus en attente, pas encore finie
         self._fil = None
         self._arret = threading.Event()
         self._telecharge.connect(self._appliquer)
@@ -537,12 +538,12 @@ class Backend(QObject):
 
     def _telecharger(self, demandes):
         """Ajoute des adresses à la file ; lance le fil de fond s'il ne tourne pas déjà (une seule actualisation à
-        la fois : une adresse déjà en attente n'est pas redemandée)."""
+        la fois : une adresse déjà en attente, ou en cours de téléchargement, n'est pas redemandée)."""
         with self._verrou:
             if self._arret.is_set():
                 return
             for d in demandes:
-                if d[0] and all(d[0] != a for a, _ in self._attente):
+                if d[0] and d[0] != self._en_cours and all(d[0] != a for a, _ in self._attente):
                     self._attente.append(d)
             if not self._attente or (self._fil is not None and self._fil.is_alive()):
                 return
@@ -559,11 +560,13 @@ class Backend(QObject):
                     self._fil = None
                     return
                 url, nom = self._attente.pop(0)
+                self._en_cours = url
             try:
                 res = {"url": url, "nom": nom, "events": ics.parse(ics.fetch(url))}
             except Exception as e:           # réseau, adresse refusée, calendrier illisible : rien n'est perdu
                 res = {"url": url, "nom": nom, "erreur": str(e)}
             with self._verrou:
+                self._en_cours = ""
                 if self._arret.is_set():
                     return
                 self._telecharge.emit(res)

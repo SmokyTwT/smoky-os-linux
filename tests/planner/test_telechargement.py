@@ -162,6 +162,21 @@ class Telechargement(unittest.TestCase):
         self.attendre(self.fil_fini)
         self.assertEqual(self.serveur.demandes, {"/l1.ics": 1})
 
+    def test_adresse_en_cours_de_telechargement_pas_redemandee(self):
+        """Échec au hasard du test précédent : dès que le fil prenait l'adresse, elle n'était plus « en attente » et la
+        demande suivante la téléchargeait une seconde fois. Ici, on attend exprès que le serveur l'ait reçue."""
+        self.b.importUrl(self.serveur.url + "/l1.ics", "L1")
+        self.attendre(lambda: self.b.events)
+        self.serveur.demandes.clear()
+        self.b.refreshSources()
+        self.attendre(lambda: self.serveur.demandes)                    # téléchargement en cours
+        self.b.refreshSources()
+        self.attendre(self.fil_fini)
+        self.assertEqual(self.serveur.demandes, {"/l1.ics": 1})
+        self.b.refreshSources()                                         # fini : une nouvelle demande repart
+        self.attendre(lambda: self.serveur.demandes == {"/l1.ics": 2})
+        self.attendre(self.fil_fini)
+
     def test_erreur_reseau_ne_perd_aucun_cours(self):
         self.b.importUrl(self.serveur.url + "/l1.ics", "L1")
         self.attendre(lambda: self.b.events)
