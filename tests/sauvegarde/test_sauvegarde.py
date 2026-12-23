@@ -430,6 +430,87 @@ class Restaurer(Bac):
         restauration.annuler()
         self.assertEqual(self.photo(), avant)
 
+    def test_coupure_ou_erreur_a_chaque_ecriture(self):
+        """Coupure, puis erreur du disque, à CHAQUE appel qui le modifie, pendant restaurer et pendant annuler : jamais de
+        mélange sans moyen de revenir, aucune copie provisoire oubliée, et « rien n'a changé » n'est dit que si c'est vrai."""
+        b = self.home / ".local/share/smoky-budget/budget.json"
+        b.write_text('{"v": 1}')
+        (self.cahier / "page-neuve.json").write_text("{}")
+        shutil.rmtree(self.home / "Documents/SMOKY Notes/Physique")
+        modele, restaure, avant = self.d / "modele", self.d / "restaure", self.photo()
+        shutil.copytree(self.home, modele, symlinks=True)
+        restauration.restaurer(self.a)
+        shutil.copytree(self.home, restaure, symlinks=True)
+        apres = self.photo()
+        appels = ("replace", "unlink", "mkdir", "fsync", "utime", "rmdir")
+
+        def essai(k, f, coupure):
+            """(code de sortie, message) d'un fils dont le k-ième appel est fatal ou rate. 0 : k dépasse le nombre d'appels."""
+            r, w = os.pipe()
+            if not (pid := os.fork()):
+                n = [0]
+
+                def rate(vrai):
+                    def appel(*a, **kw):
+                        n[0] += 1
+                        if n[0] == k:
+                            if coupure:
+                                os._exit(77)
+                            raise OSError(errno.EIO, "x")
+                        return vrai(*a, **kw)
+                    return appel
+                for nom in appels:
+                    setattr(os, nom, rate(getattr(os, nom)))
+                try:
+                    f()
+                except BaseException as e:
+                    os.write(w, f"{type(e).__name__} {e}".encode()[:4000])
+                os._exit(78 if n[0] >= k else 0)
+            os.close(w)
+            with os.fdopen(r, "rb") as t:
+                message = t.read().decode()
+            return os.waitstatus_to_exitcode(os.waitpid(pid, 0)[1]), message
+
+        for nom, depart, f, debut, fin in (("restaurer", modele, lambda: restauration.restaurer(self.a), avant, apres),
+                                           ("annuler", restaure, restauration.annuler, apres, avant)):
+            for coupure in (True, False):
+                for k in range(1, 400):
+                    shutil.rmtree(self.home)
+                    shutil.copytree(depart, self.home, symlinks=True)
+                    code, message = essai(k, f, coupure)
+                    if not code:
+                        break
+                    with self.subTest(nom, coupure=coupure, k=k, message=message):
+                        if message:
+                            self.assertRegex(message, "^Erreur ")
+                        if restauration.interrompue():
+                            self.assertTrue(coupure, "interrompue alors qu'une seule écriture a raté")
+                            restauration.annuler()
+                            self.assertEqual(self.photo(), debut)
+                            self.assertIsNone(restauration.interrompue())
+                        else:
+                            self.assertIn(self.photo(), (debut, fin))
+                            if "rien n'a changé" in message or "comme avant" in message:
+                                self.assertEqual(self.photo(), debut)
+                self.assertGreater(k, 40)
+                self.assertEqual(self.photo(), fin)
+
+    def test_tout_perdu(self):
+        """PC neuf : plus aucun dossier d'appli. Chaque fichier revient à l'octet près, sauf les secrets retirés."""
+        avant = self.photo()
+        for d in ("Documents/SMOKY Notes", ".local", ".config"):
+            shutil.rmtree(self.home / d)
+        r = restauration.restaurer(self.a)
+        apres, m = self.photo(), archive.verifier(self.a)
+        self.assertEqual(r["change"], len(m["fichiers"]))
+        self.assertEqual(r["sans_adresse"], ["Fac"])
+        with zipfile.ZipFile(self.a) as z:
+            for x in m["fichiers"]:
+                f = (sources.racine(x["appli"]) / x["rel"]).relative_to(self.home).as_posix()
+                self.assertEqual(apres[f], z.read(f"{x['appli']}/{x['rel']}"), f)
+                if x["appli"] in ("notes", "budget"):
+                    self.assertEqual(apres[f], avant[f], f)
+
     def test_mise_de_cote_durable_avant_de_remplacer(self):
         """fsync du fichier ne garde pas son renommage : sans celui des dossiers, une coupure peut perdre « avant/ » alors que
         le remplacement, lui, est sur le disque. Tout « avant/ » est donc sûr avant le journal, puis les vrais dossiers."""
@@ -496,12 +577,12 @@ class Restaurer(Bac):
         self.assertEqual(list(restauration.dossier_avant().iterdir()), [])
         self.assertIn("INUTILISABLE", (self.a.write_bytes(bon[:-30]), self.cli("liste"))[1])
 
-    def pieger(self, fichiers, comment=None, extra=(), attr=0o100600, taille=None):
+    def pieger(self, fichiers, comment=None, extra=(), attr=0o100600, taille=None, **autres):
         """Archive bien formée (sommaire juste), au contenu hostile."""
         p = self.d / "piege.zip"
         p.unlink(missing_ok=True)
         m = {"format": 1, "createur": "smoky-sauvegarde", "identifiant": "a" * 12, "nom": p.name, "quand": "2026-12-22T10:00:00+01:00",
-             "laisses": [], "abimes": [], "adresses_retirees": [], "fichiers": [
+             "laisses": [], "abimes": [], "adresses_retirees": [], **autres, "fichiers": [
                  {"appli": a, "rel": r, "taille": len(c) if taille is None else taille, "mtime": 1, "sha256": hashlib.sha256(c).hexdigest()}
                  for a, r, c in fichiers]}
         brut = json.dumps(m).encode()
@@ -513,6 +594,19 @@ class Restaurer(Bac):
             z.writestr("manifeste.json", brut)
             z.comment = comment if comment is not None else hashlib.sha256(brut).hexdigest().encode()
         return p
+
+    def test_autre_version(self):
+        """Archive d'une version plus récente : refusée avec le bon conseil. D'une plus ancienne (Budget d'avant les comptes) :
+        tout Budget revient à cet état, sans mélange, et « annuler » rend les fichiers que l'archive ne connaissait pas."""
+        x = b'{"operations": []}'
+        with self.assertRaisesRegex(Erreur, "version plus récente"):
+            restauration.restaurer(self.pieger([("budget", "budget.json", x)], format=2))
+        avant = self.photo()
+        r = restauration.restaurer(self.pieger([("budget", "budget.json", x)], cle_inconnue=1))
+        self.assertGreater(r["applis"][0]["retires"], 0)
+        self.assertEqual([p.name for p in sources.racine("budget").glob("*.json*")], ["budget.json"])
+        restauration.annuler()
+        self.assertEqual(self.photo(), avant)
 
     def test_archive_piegee(self):
         x = b'{"name": "x"}'
@@ -651,6 +745,25 @@ class Automatique(Bac):
         d.unlink()
         self.cli("faire")
         self.assertIsNone(json.loads(self.cli("etat", "--json"))["echec"])
+
+    def test_disque_du_pc_plein(self):
+        """Le disque du PC est plein. Copie dans Documents : l'échec est dit même si la note ne s'écrit pas (il était muet).
+        Copie sur une clé : elle est bonne et relue, donc pas annoncée comme ratée."""
+        from smoky_sauvegarde import app
+        archive.regler_auto(True)
+        vrai = archive.ecrire_json
+
+        def plein(p, d):
+            if p == archive.chemin_etat():
+                raise OSError(errno.ENOSPC, "x")
+            vrai(p, d)
+        with mock.patch.object(archive, "ecrire_json", plein):
+            with mock.patch.object(archive, "faire", side_effect=Erreur("plus assez de place")), self.assertRaises(Erreur):
+                app._faire(["--auto"])
+            self.assertIn("plus assez de place", (self.d / "notify-send.log").read_text())
+            archive.choisir(str(self.cle()))
+            r = archive.faire(auto=True)
+        archive.verifier(Path(r["dossier"]) / r["nom"])
 
     def test_minuteur_pendant_une_sauvegarde_demandee(self):
         """Bouton touché à l'heure du minuteur : la copie se fait déjà, ce n'est pas une panne à annoncer."""

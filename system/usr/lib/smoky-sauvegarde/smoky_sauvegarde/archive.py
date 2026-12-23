@@ -480,8 +480,9 @@ def _faire(c: dict, d: Path) -> dict:
     e = lire_json(chemin_etat())
     e["reussie"] = {"nom": nom, "quand": m["quand"], "dossier": str(d), "taille": taille, "empreinte": empreinte(fichiers)}
     e.pop("echec", None)
-    ecrire_json(chemin_etat(), e)
-    relier(c)
+    with contextlib.suppress(OSError):       # disque du PC plein, copie sur une clé : elle est bonne, ne pas dire le contraire
+        ecrire_json(chemin_etat(), e)
+        relier(c)
     # une copie d'un fichier déjà abîmé n'est pas une bonne copie : elle ne pousse aucune ancienne vers la sortie
     effacees = [] if m["abimes"] else _eclaircir(d, nom, c)
     return {"nom": nom, "dossier": str(d), "taille": taille, "fichiers": len(m["fichiers"]), "laisses": m["laisses"],

@@ -15,6 +15,7 @@
 """
 from __future__ import annotations
 
+import contextlib
 import html
 import json
 import subprocess
@@ -89,7 +90,8 @@ def _faire(args) -> tuple[dict, list[str]]:
         r = archive.faire(auto)
     except Erreur as e:
         if auto:                         # personne ne regarde : on le note pour Helper et on le dit
-            archive.noter_echec(str(e))
+            with contextlib.suppress(OSError):               # disque plein : la note échoue aussi, l'avis doit partir
+                archive.noter_echec(str(e))
             try:
                 subprocess.run(["notify-send", "-a", "SMOKY OS", "-i", "smoky-helper", "Sauvegarde automatique échouée",
                                 html.escape(str(e), quote=False)], timeout=10, check=False)

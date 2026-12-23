@@ -170,9 +170,10 @@ def _adresse_sans_cle(url: str) -> str:
     except ValueError:
         return ""
     garde = [(c, v) for c, v in q if not PARAMETRE_SECRET.search(c)]
-    if len(garde) == len(q) and not (u.username or u.password):
+    chemin = re.sub(r"(/tokenpluginfile\.php/)[^/]+", r"\1", u.path)     # Moodle : jeton personnel de fichiers, dans le chemin
+    if len(garde) == len(q) and chemin == u.path and not (u.username or u.password):
         return url
-    return urlunsplit((u.scheme, u.netloc.rpartition("@")[2], u.path, urlencode(garde), u.fragment))
+    return urlunsplit((u.scheme, u.netloc.rpartition("@")[2], chemin, urlencode(garde), u.fragment))
 
 
 def _sans_secret(v):

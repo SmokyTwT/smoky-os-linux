@@ -17,6 +17,7 @@ import errno
 import hashlib
 import json
 import os
+import re
 import shutil
 import signal
 from datetime import datetime
@@ -202,7 +203,7 @@ def _poser(source: Path | None, dest: Path, mtime: int):
         dest.unlink(missing_ok=True)
         return
     dest.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-    tmp = dest.with_name(f".smoky-{os.getpid()}.tmp")
+    tmp = dest.with_name(f".smoky-{os.getpid()}.tmp")    # après une coupure : retiré par _sans_restes()
     tmp.unlink(missing_ok=True)
     try:
         with archive._ouvrir_lecture(source) as e, _creer(tmp) as s:
@@ -250,7 +251,12 @@ def _appliquer(d: Path, ops: list[dict], origine: str, annulation=False) -> None
         for p in (d, d.parent, d.parent.parent, d.parent.parent.parent):
             archive.fsync_dossier(p)
         with _sans_interruption():
-            archive.ecrire_json(d / "journal.json", j)
+            try:
+                archive.ecrire_json(d / "journal.json", j)
+            except OSError:                              # rien n'a bougé : ne pas laisser croire à une coupure
+                with contextlib.suppress(OSError):
+                    (d / "journal.json").unlink(missing_ok=True)
+                raise
             try:
                 for o in ops:
                     dest = destination_sure(o["appli"], o["rel"])
@@ -260,7 +266,11 @@ def _appliquer(d: Path, ops: list[dict], origine: str, annulation=False) -> None
                 for p in {destination_sure(o["appli"], o["rel"]).parent for o in ops}:
                     if p.is_dir():
                         archive.fsync_dossier(p)
-                archive.ecrire_json(d / "journal.json", {**j, "etat": "fini"})
+                try:
+                    archive.ecrire_json(d / "journal.json", {**j, "etat": "fini"})
+                except OSError:                          # écrit quand même (seul son fsync a raté) : tout est en place
+                    if archive.lire_json(d / "journal.json").get("etat") != "fini":
+                        raise
             except (OSError, Erreur) as e:
                 raison = archive.en_clair(e, "ton dossier personnel") if isinstance(e, OSError) else str(e)
                 try:
@@ -272,6 +282,15 @@ def _appliquer(d: Path, ops: list[dict], origine: str, annulation=False) -> None
                     archive.ecrire_json(d / "journal.json", {**j, "etat": "annule"})
                 raise Erreur(f"restauration impossible ({raison}) : tout a été remis comme avant") from e
     shutil.rmtree(d / "nouveau", ignore_errors=True)
+
+
+def _sans_restes(ops):
+    """Copies provisoires laissées par une coupure à côté des fichiers des applis (un PDF de cours pèse lourd)."""
+    for p in {destination_sure(o["appli"], o["rel"]).parent for o in ops}:
+        for reste in p.glob(".smoky-*.tmp") if p.is_dir() else ():
+            if re.fullmatch(r"\.smoky-\d+\.tmp", reste.name):
+                with contextlib.suppress(OSError):
+                    reste.unlink()
 
 
 def _remettre(d: Path, ops):
@@ -349,6 +368,7 @@ def annuler() -> dict:
         if d is None:
             raise Erreur("aucune restauration à annuler")
         try:
+            _sans_restes(j["ops"])
             n = _nouveau_dossier()
             try:
                 ops = []
@@ -371,11 +391,16 @@ def annuler() -> dict:
             finally:
                 if not (n / "journal.json").exists():
                     shutil.rmtree(n, ignore_errors=True)
-            archive.ecrire_json(d / "journal.json", {**j, "etat": "annule"})
+            try:
+                archive.ecrire_json(d / "journal.json", {**j, "etat": "annule"})
+            except OSError:
+                if not ops:                              # sinon tout est déjà remis : ne pas dire « rien n'a changé »
+                    raise
             if ops and j["etat"] == "en cours" and j.get("annulation"):
                 # une annulation coupée vient d'être défaite : la prochaine « annuler » reprend la restauration elle-même,
                 # pas le mélange laissé par la coupure
-                archive.ecrire_json(n / "journal.json", {**archive.lire_json(n / "journal.json"), "etat": "annule"})
+                with contextlib.suppress(OSError):
+                    archive.ecrire_json(n / "journal.json", {**archive.lire_json(n / "journal.json"), "etat": "annule"})
             _ranger()
             return {"annulee": j["archive"], "change": len(ops)}
         except OSError as e:
