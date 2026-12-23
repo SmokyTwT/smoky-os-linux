@@ -74,7 +74,11 @@ jobs:
   build:
     needs: tests
     runs-on: ubuntu-24.04
-    timeout-minutes: 150      # la base maison en plus, quand sa recette change
+    timeout-minutes: 180      # la base maison en plus, quand sa recette change, et le redécoupage
+    env:
+      # Interrupteur du redécoupage (build/decouper.sh). Pour revenir à la publication d'avant sans toucher au code :
+      # Settings → Secrets and variables → Actions → Variables → DECOUPER = non, puis relancer la construction.
+      DECOUPER: ${{ vars.DECOUPER || 'oui' }}
     permissions:
       contents: read
       packages: write   # publier l'image sur ghcr.io
@@ -173,6 +177,15 @@ jobs:
             --label org.opencontainers.image.title="SMOKY OS" \
             -t localhost/smoky-os:build .
 
+      # Avant les contrôles : l'image vérifiée, publiée et signée est exactement celle qui sort d'ici.
+      # Outil : la base maison ($MAISON), toujours sur la machine à ce stade ; $BASE ne l'est que si elle vient d'être refaite.
+      - name: Redécouper l'image en couches par paquets
+        run: |
+          set -o pipefail
+          sudo bash build/decouper.sh decouper localhost/smoky-os:build "$MAISON" "$IMAGE:latest" "$DECOUPER" \
+            | tee /tmp/decoupage.txt
+          { echo '### Redécoupage'; echo '```'; cat /tmp/decoupage.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+
       - name: Vérifier l'image avant de la publier
         run: |
           set -o pipefail
@@ -219,22 +232,23 @@ jobs:
           JETON: ${{ secrets.GITHUB_TOKEN }}
         run: |
           printf '%s' "$JETON" | sudo podman login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
-          sudo podman push --digestfile /tmp/digest localhost/smoky-os:build "docker://$IMAGE:$TAG"
+          sudo bash build/decouper.sh publier localhost/smoky-os:build "$IMAGE:$TAG" /tmp/digest
           echo "DIGEST=$(cat /tmp/digest)" >> "$GITHUB_ENV"
           if [[ "$TAG" == latest ]]; then
-            sudo podman push localhost/smoky-os:build "docker://$IMAGE:$(date -u +%Y%m%d)"
+            sudo bash build/decouper.sh publier localhost/smoky-os:build "$IMAGE:$(date -u +%Y%m%d)" /tmp/digest-date
           fi
           echo "Publiée : $IMAGE:$TAG" >> "$GITHUB_STEP_SUMMARY"
 
-      - name: Taille de la mise à jour et correctifs en attente (informatif)
+      - name: Poids de la mise à jour (informatif)
         continue-on-error: true
         run: |
-          # ce que le Z13 téléchargera pour cette version : les couches que la base maison n'a pas
-          sudo skopeo inspect --raw "docker://$IMAGE@$MAISON_DIGEST" > /tmp/m-base.json
-          sudo skopeo inspect --raw "docker://$IMAGE@$DIGEST" > /tmp/m-image.json
-          jq -r --slurpfile b /tmp/m-base.json '[$b[0].layers[].digest] as $d | [.layers[] | select(.digest as $x | $d | index($x) | not)]
-            | "Couches propres à cette version : \(length), \((map(.size) | add // 0) / 1048576 | floor) Mo"' /tmp/m-image.json \
-            | tee -a "$GITHUB_STEP_SUMMARY"
+          set -o pipefail
+          sudo bash build/decouper.sh mesurer "$IMAGE@$DIGEST" | tee /tmp/poids.txt
+          { echo '### Poids de la mise à jour'; echo '```'; cat /tmp/poids.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Correctifs de sécurité en attente (informatif)
+        continue-on-error: true
+        run: |
           # rien n'est installé ni publié ici : c'est un rappel pour renouveler la base (RENOUVELEE, Containerfile.base)
           sudo podman run --rm localhost/smoky-os:build bash -c \
             'cat /usr/share/smoky/base.json; dnf5 -q advisory list --updates --security' > /tmp/attente.txt
