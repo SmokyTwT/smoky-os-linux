@@ -1,0 +1,465 @@
+#!/usr/bin/python3
+"""SMOKY OS — ce qui limite un jeu : la carte, le processeur ou la chaleur (lecture seule, sans administrateur).
+
+    mesure-jeu                 10 s pour revenir dans le jeu, puis 60 s de mesure
+    mesure-jeu 120             mesure de 120 s (10 à 600) ; --attendre 0 : commence tout de suite
+    mesure-jeu --dernier       la dernière mesure ; --historique : une ligne par mesure gardée
+    mesure-jeu --systeme       seulement les réglages du système qui comptent pour les jeux (instantané)
+    … --json                   la même chose en JSON
+
+À lancer pendant une vraie partie, pas dans un menu ni un écran de chargement. Le résultat est affiché et gardé dans
+~/.local/state/smoky/jeu/ (les 20 derniers). Rien n'est réglé, rien n'est envoyé.
+
+Lit /sys (température, fréquence, bridages, ventilateurs : les fonctions de « thermique »), /proc (charge, mémoire,
+attentes), la puissance publiée par smokyd, et nvidia-smi toutes les 2 s, seulement sur une carte déjà éveillée (celle de
+« stats »). Aucune ligne de commande n'est lue : Epic y met des jetons. Le nom du jeu est celui que smokyd publie, déjà nettoyé.
+"""
+import importlib.machinery
+import importlib.util
+import json
+import os
+import resource
+import subprocess
+import sys
+import time
+import xml.etree.ElementTree as ET
+from datetime import datetime
+from pathlib import Path
+
+sys.dont_write_bytecode = True
+PROC = Path(os.environ.get("SMOKY_PROC", "/proc"))
+SYS = os.environ.get("SMOKY_SYSFS_ROOT", "")
+RUN = Path(os.environ.get("SMOKY_RUN_DIR", "/run/smoky"))
+GARDE = Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local/state") / "smoky/jeu"
+PAS = float(os.environ.get("SMOKY_MESURE_PAS", "1"))            # s entre deux relevés ; la carte : un relevé sur deux
+HZ = os.sysconf("SC_CLK_TCK")
+# Seuils du verdict : des repères pour lire les chiffres, pas des mesures du Z13
+CARTE_PLEINE, CARTE_VIDE = 92, 5        # % d'utilisation moyenne
+FIL_PLEIN, TOUT_PLEIN = 85, 85          # % d'un cœur pour le fil le plus chargé ; % de tout le processeur
+BRIDE = 5                               # % du temps bridé par la chaleur
+PL1_ATTEINTE = 0.93                     # part de la limite de puissance
+
+
+def voisin(nom):
+    """Fonctions d'un autre outil, à côté de ce script."""
+    ch = importlib.machinery.SourceFileLoader(nom, str(Path(__file__).resolve().with_name(nom)))
+    m = importlib.util.module_from_spec(importlib.util.spec_from_loader(nom, ch))
+    ch.exec_module(m)
+    return m
+
+
+thermique, stats = voisin("thermique"), voisin("stats")
+
+
+def lire(p):
+    try:
+        return Path(p).read_text()
+    except (OSError, UnicodeDecodeError):
+        return ""
+
+
+def moyenne(v, chiffres=0):
+    v = [x for x in v if x is not None]
+    return round(sum(v) / len(v), chiffres or None) if v else None
+
+
+def etat():
+    try:
+        d = json.loads(lire(RUN / "state.json"))
+    except ValueError:
+        d = {}
+    return d if isinstance(d, dict) else {}
+
+
+# ---------------------------------------------------------------- relevés
+def cpu_total():
+    """(tics occupés, tics en tout) depuis le démarrage."""
+    f = [int(x) for x in lire(PROC / "stat").partition("\n")[0].split()[1:9]]
+    return (sum(f) - f[3] - f[4], sum(f)) if len(f) == 8 else (0, 0)
+
+
+def tics(texte):
+    f = texte[texte.rfind(")") + 2:].split()
+    return int(f[11]) + int(f[12]) if len(f) > 12 else None
+
+
+def programmes():
+    out = {}
+    for d in PROC.iterdir():
+        if d.name.isdigit():
+            t = tics(lire(d / "stat"))
+            if t is not None:
+                out[d.name] = t
+    return out
+
+
+def plus_gourmand(avant):
+    """Numéro du programme qui a le plus travaillé depuis « avant » : pendant une partie, le jeu."""
+    apres = programmes()
+    ecarts = {p: t - avant[p] for p, t in apres.items() if p in avant and p != str(os.getpid())}
+    p = max(ecarts, key=ecarts.get, default=None)
+    return p if p and ecarts[p] > 0 else None
+
+
+def fils(pid):
+    out = {}
+    try:
+        for d in (PROC / pid / "task").iterdir():
+            t = tics(lire(d / "stat"))
+            if t is not None:
+                out[d.name] = t
+    except OSError:
+        pass
+    return out
+
+
+def nombre(noeud, *chemins):
+    for c in chemins:
+        try:
+            return float((noeud.findtext(c) or "").split()[0])
+        except (IndexError, ValueError):
+            continue
+    return None
+
+
+def cartes():
+    """Un relevé par carte NVIDIA éveillée ; [] si elles dorment (nvidia-smi n'est alors pas lancé)."""
+    eveillees, _ = stats.cartes_nvidia()
+    if not eveillees:
+        return []
+    try:
+        racine = ET.fromstring(subprocess.run([stats.NVIDIA_SMI, "-q", "-x", "-i", ",".join(eveillees)],
+                                              capture_output=True, text=True, timeout=4).stdout)
+    except (OSError, ET.ParseError, subprocess.SubprocessError):
+        return []
+    out = []
+    for g in racine.findall("gpu"):
+        # « clocks_throttle_reasons » s'appelle « clocks_event_reasons » dans les pilotes récents
+        freins = {r.tag.split("_reason_", 1)[-1] for b in ("clocks_event_reasons", "clocks_throttle_reasons")
+                  for r in g.findall(f"{b}/*") if (r.text or "").strip() == "Active"}
+        w = ("gpu_power_readings", "power_readings")
+        out.append({
+            "nom": g.findtext("product_name", "carte NVIDIA").replace("NVIDIA GeForce ", ""),
+            "util": nombre(g, "utilization/gpu_util"), "temp": nombre(g, "temperature/gpu_temp"),
+            "w": nombre(g, *(f"{b}/{n}" for n in ("instant_power_draw", "power_draw", "average_power_draw") for b in w)),
+            "limite_w": nombre(g, *(f"{b}/{n}" for n in ("current_power_limit", "enforced_power_limit") for b in w)),
+            "mhz": nombre(g, "clocks/graphics_clock"),
+            "mem": nombre(g, "fb_memory_usage/used"), "mem_max": nombre(g, "fb_memory_usage/total"),
+            "puissance": "sw_power_cap" in freins,
+            "chaleur": any("thermal" in f for f in freins),
+            "frein_materiel": "hw_power_brake_slowdown" in freins})
+    return out
+
+
+def memoire():
+    d = {l.split(":")[0]: int(l.split()[1]) for l in lire(PROC / "meminfo").splitlines() if len(l.split()) >= 2}
+    if not d.get("MemTotal"):
+        return None
+    return {"totale_go": round(d["MemTotal"] / 1048576, 1), "libre_go": round(d.get("MemAvailable", 0) / 1048576, 1),
+            "echange_go": round((d.get("SwapTotal", 0) - d.get("SwapFree", 0)) / 1048576, 1)}
+
+
+def attentes():
+    """Temps d'attente cumulé, en µs : au moins un programme a attendu le processeur, la mémoire ou le disque."""
+    out = {}
+    for quoi in ("cpu", "memory", "io"):
+        for l in lire(PROC / "pressure" / quoi).splitlines():
+            if l.startswith("some ") and "total=" in l:
+                out[quoi] = int(l.rsplit("total=", 1)[1])
+    return out
+
+
+def temps_bride():
+    return thermique.lire("/sys/devices/system/cpu/cpu0/thermal_throttle/package_throttle_total_time_ms", int)
+
+
+def ecran():
+    """Taux de l'écran allumé, en Hz (le plus rapide s'il y en a plusieurs)."""
+    try:
+        r = subprocess.run([os.environ.get("SMOKY_KSCREEN_CMD", "kscreen-doctor"), "-j"], capture_output=True, text=True, timeout=5)
+        hz = [m["refreshRate"] for o in json.loads(r.stdout)["outputs"] if o.get("enabled")
+              for m in o["modes"] if str(m.get("id")) == str(o.get("currentModeId"))]
+        return round(max(hz)) if hz else None
+    except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError):
+        return None
+
+
+# ---------------------------------------------------------------- réglages du système (ce que la base fait déjà)
+def systeme():
+    s = lambda p: lire(PROC / "sys" / p).strip() or None
+    cache = Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache") / "nvidia/GLCache"
+    taille = 0
+    for d, _, noms in os.walk(cache):
+        for n in noms:
+            try:
+                taille += os.lstat(os.path.join(d, n)).st_size
+            except OSError:
+                pass
+    try:
+        # le noyau note une fois par programme les « split locks », qu'il ralentit exprès (kernel.split_lock_mitigate)
+        r = subprocess.run(["journalctl", "-k", "-b", "--no-pager", "-o", "cat", "-g", r"took a (split|bus)_lock trap"],
+                           capture_output=True, text=True, timeout=15)
+        verrous = sum("_lock trap" in l for l in r.stdout.splitlines()) if r.returncode in (0, 1) else None
+        if r.returncode == 1 and "not seeing messages" in r.stderr:
+            verrous = None                                       # journal du noyau réservé : on ne sait pas
+    except (OSError, subprocess.SubprocessError):
+        verrous = None
+    choisi = lambda t: t[t.find("[") + 1:t.find("]")] if t and "[" in t else t
+    disque = {}
+    for f in sorted(Path(f"{SYS}/sys/block").glob("nvme*/queue/scheduler")):
+        disque[f.parent.parent.name] = choisi(lire(f).strip())
+    return {
+        "ntsync": os.access(os.environ.get("SMOKY_NTSYNC", "/dev/ntsync"), os.R_OK),
+        "max_map_count": s("vm/max_map_count"), "split_lock_mitigate": s("kernel/split_lock_mitigate"),
+        "split_locks": verrous, "hugepages": choisi(thermique.lire("/sys/kernel/mm/transparent_hugepage/enabled")),
+        "sched_ext": thermique.lire("/sys/kernel/sched_ext/state"),
+        "fichiers_max": resource.getrlimit(resource.RLIMIT_NOFILE)[1],
+        "cgroup_racine": thermique.lire("/sys/fs/cgroup/cgroup.subtree_control"),
+        "fond_idle": thermique.lire("/sys/fs/cgroup/smokyfond.slice/cpu.idle"), "disque": disque,
+        "cache_shaders_mo": round(taille / 1e6), "cache_shaders_max": os.environ.get("__GL_SHADER_DISK_CACHE_SIZE"),
+        "preference_energie": thermique.lire("/sys/devices/system/cpu/cpu0/cpufreq/energy_performance_preference"),
+        "profil": thermique.lire("/sys/firmware/acpi/platform_profile"),
+    }
+
+
+def texte_systeme(s):
+    v = lambda x: "?" if x in (None, "") else str(x)
+    maxi = s["cache_shaders_max"]
+    maxi = f"{int(maxi) / 2 ** 30:g} Gio" if maxi and maxi.isdigit() else "réglage du pilote"
+    return "\n".join([
+        f"ntsync : {'prêt' if s['ntsync'] else 'absent'} · vm.max_map_count {v(s['max_map_count'])} · "
+        f"fichiers ouverts au plus {s['fichiers_max']}",
+        f"split_lock_mitigate {v(s['split_lock_mitigate'])} · programmes ralentis par lui depuis le démarrage : {v(s['split_locks'])}",
+        f"cache de shaders NVIDIA : {s['cache_shaders_mo']} Mo (maximum : {maxi})",
+        f"pages de 2 Mo : {v(s['hugepages'])} · sched_ext : {v(s['sched_ext'])} · disque : "
+        + (", ".join(f"{k} {x}" for k, x in s["disque"].items()) or "?"),
+        f"préférence d'énergie {v(s['preference_energie'])} · profil {v(s['profil'])} · tâches de fond du système "
+        + {"1": "derrière les jeux", None: "aucune depuis le démarrage"}.get(s["fond_idle"], "priorité normale")
+        + f" (groupes : {v(s['cgroup_racine'])})"])
+
+
+# ---------------------------------------------------------------- mesure
+def mesurer(duree):
+    core, asus = thermique.hwmon("coretemp"), thermique.hwmon("asus")
+    debut = {"cpu": cpu_total(), "att": attentes(), "bride": temps_bride(), "t": time.monotonic()}
+    avant, pid, fil = programmes(), None, {}
+    ech, gpu, charge_fil, dort, n = [], [], [], 0, 0
+    fin = debut["t"] + duree
+    while True:
+        ech.append(thermique.echantillon(core, asus))
+        if n % 2 == 0:
+            c = cartes()
+            gpu.append(c)
+            dort += not c
+        if n >= 5 and not (pid and (PROC / pid).exists()):
+            pid, fil = plus_gourmand(avant), {}
+        if pid:
+            neuf, t = fils(pid), time.monotonic()
+            if fil and t > fil["t"]:
+                ecarts = [neuf[k] - x for k, x in fil["f"].items() if k in neuf]
+                if ecarts:
+                    charge_fil.append(min(100, max(ecarts) / HZ / (t - fil["t"]) * 100))
+            fil = {"t": t, "f": neuf}
+        n += 1
+        reste = fin - time.monotonic()
+        if reste <= 0:
+            break
+        time.sleep(min(PAS, reste))
+    t = time.monotonic() - debut["t"]
+    occupe, tout = (b - a for a, b in zip(debut["cpu"], cpu_total()))
+    att, bride = attentes(), temps_bride()
+    d, f, st = ech[0], ech[-1], etat()
+    # part du temps bridé : compteur du noyau en ms ; sinon part des relevés où le compteur de bridages a bougé
+    if None not in (bride, debut["bride"]):
+        part = min(100, (bride - debut["bride"]) / 10 / t) if t else 0
+    else:
+        paires = [(a["bride_p"], b["bride_p"]) for a, b in zip(ech, ech[1:]) if None not in (a["bride_p"], b["bride_p"])]
+        part = 100 * sum(b > a for a, b in paires) / len(paires) if paires else None
+    temps = [e["max"] for e in ech if e["max"] is not None]
+    pl1 = thermique.lire("/sys/class/powercap/intel-rapl:0/constraint_0_power_limit_uw", int)
+    jeu = st.get("game") if isinstance(st.get("game"), dict) else {}
+    vent = {}
+    for e in ech:
+        for k, x in e["ventilos"].items():
+            vent[k] = max(vent.get(k) or 0, x or 0)
+    m = {
+        "date": datetime.now().astimezone().isoformat(timespec="seconds"), "duree_s": round(t, 1),
+        "jeu": jeu.get("name") if jeu.get("active") else None, "mode": st.get("mode"), "secteur": st.get("on_ac"),
+        "ecran_hz": ecran(),
+        "processeur": {
+            "temp_moy": moyenne([e["paquet"] for e in ech]), "temp_max": max(temps) if temps else None,
+            "w": moyenne([e["smokyd_w"] for e in ech], 1), "pl1": round(pl1 / 1e6) if pl1 else None,
+            "mhz": moyenne([moyenne(e["freqs"]) for e in ech]), "mhz_max": moyenne([max(e["freqs"], default=None) for e in ech]),
+            "charge": round(100 * occupe / tout) if tout > 0 else None, "fil": moyenne(charge_fil),
+            "bride_pct": round(part, 1) if part is not None else None,
+            "bridages": f["bride_p"] - d["bride_p"] if None not in (f["bride_p"], d["bride_p"]) else None},
+        "ventilateurs": vent, "carte": resume_carte(gpu), "cartes_nvidia": stats.cartes_nvidia()[1],
+        "carte_dort_pct": round(100 * dort / len(gpu)), "memoire": memoire(),
+        "attentes_pct": {k: round((x - debut["att"][k]) / 1e4 / t, 1) for k, x in att.items() if k in debut["att"]} if t else {},
+        "systeme": systeme()}
+    m["verdict"] = verdict(m)
+    return m
+
+
+def resume_carte(releves):
+    """La carte qui travaille le plus (XG Mobile ou RTX 3050 Ti), moyenne sur les relevés où elle était éveillée."""
+    par_nom = {}
+    for r in releves:
+        for c in r:
+            par_nom.setdefault(c["nom"], []).append(c)
+    if not par_nom:
+        return None
+    nom, l = max(par_nom.items(), key=lambda kv: moyenne([c["util"] for c in kv[1]], 1) or 0)
+    part = lambda k: round(100 * sum(c[k] for c in l) / len(l))
+    maxi = lambda k: max((c[k] for c in l if c[k] is not None), default=None)
+    return {"nom": nom, "util": moyenne([c["util"] for c in l]), "w": moyenne([c["w"] for c in l], 1), "limite_w": maxi("limite_w"),
+            "temp_moy": moyenne([c["temp"] for c in l]), "temp_max": maxi("temp"), "mhz": moyenne([c["mhz"] for c in l]),
+            "mem_mo": maxi("mem"), "mem_max_mo": maxi("mem_max"), "puissance_pct": part("puissance"),
+            "chaleur_pct": part("chaleur"), "frein_pct": part("frein_materiel")}
+
+
+# ---------------------------------------------------------------- verdict
+def verdict(m):
+    """{limite, phrase, pl1} : ce qui limite, dit en français, et ce que ça veut dire pour pl1_jeu."""
+    p, c = m["processeur"], m["carte"]
+    bride = (p["bride_pct"] or 0) >= BRIDE
+    au_pl1 = bool(p["w"] and p["pl1"] and p["w"] >= PL1_ATTEINTE * p["pl1"])
+    pl1 = f"{p['pl1']} W" if p["pl1"] else "sa limite"
+    sans_rtx = lambda quoi: dict(limite="puce Intel", phrase=f"la puce graphique Intel : {quoi}, le jeu ne l'utilise pas",
+                                 pl1="à régler d'abord : faire tourner le jeu sur la RTX")
+    if not m["cartes_nvidia"]:
+        return sans_rtx("la carte NVIDIA est coupée (mode Éco) ou absente")
+    if not c or m["carte_dort_pct"] >= 50:
+        return sans_rtx("la carte NVIDIA dort")
+    if (c["util"] or 0) >= CARTE_PLEINE:
+        if c["chaleur_pct"] >= 20:
+            return dict(limite="chaleur", phrase=f"la chaleur : la {c['nom']} est à fond et ralentit pour refroidir ({c['temp_max']:.0f} °C)",
+                        pl1="ne monte pas pl1_jeu ; une valeur plus basse laisserait plus de refroidissement à la carte")
+        return dict(limite="carte", phrase=f"la carte : la {c['nom']} est à fond ({c['util']} %)"
+                    + (f", à sa limite de puissance {c['puissance_pct']} % du temps" if c["puissance_pct"] >= 20 else ""),
+                    pl1="monter pl1_jeu n'apporterait rien ici : le processeur attend la carte"
+                    + (" ; il est même bridé par la chaleur, une valeur plus basse est à essayer" if bride else ""))
+    if bride:
+        return dict(limite="chaleur", phrase=f"la chaleur : le processeur est bridé {p['bride_pct']:g} % du temps ({p['temp_max']:.0f} °C au plus)",
+                    pl1=f"ne monte pas pl1_jeu ({pl1}) ; une valeur plus basse est à essayer")
+    if (p["fil"] or 0) >= FIL_PLEIN or (p["charge"] or 0) >= TOUT_PLEIN:
+        quoi = f"un fil du jeu occupe {p['fil']} % d'un cœur" if (p["fil"] or 0) >= FIL_PLEIN else f"tous les cœurs sont occupés ({p['charge']} %)"
+        chaud = (p["temp_max"] or 0) >= 90
+        return dict(limite="processeur", phrase=f"le processeur : {quoi}" + (f", à la limite de puissance ({pl1})" if au_pl1 else ""),
+                    pl1=("la limite est atteinte, mais il fait déjà 90 °C ou plus : garde pl1_jeu" if chaud else
+                         "la limite est atteinte et il reste de la marge : 5 W de plus sont à essayer, puis refais cette mesure") if au_pl1
+                    else "le processeur n'atteint pas sa limite de puissance : pl1_jeu n'y change rien")
+    if (c["util"] or 0) < CARTE_VIDE:
+        # après le processeur : un jeu bloqué par lui (shaders en préparation) laisse aussi la carte presque vide
+        return sans_rtx("la carte NVIDIA ne travaille pas")
+    au_pl1 = " Le processeur est tout de même à sa limite de puissance." if au_pl1 else ""
+    return dict(limite="rien", phrase="ni la carte, ni le processeur, ni la chaleur : le jeu est sans doute limité par son "
+                f"plafond d'images, la synchro avec l'écran ({m['ecran_hz'] or '?'} Hz), un menu ou un chargement." + au_pl1,
+                pl1="rien à changer si le jeu est fluide")
+
+
+def texte(m):
+    v = lambda x, u="": "?" if x is None else f"{x:g}{u}" if isinstance(x, (int, float)) else f"{x}{u}"
+    p, c, mem, a = m["processeur"], m["carte"], m["memoire"], m["attentes_pct"]
+    l = [f"SMOKY OS · mesure en jeu · {m['date'][:16].replace('T', ' ')} · {m['duree_s']:g} s",
+         f"jeu : {m['jeu'] or 'aucun reconnu par smokyd (mesure faite quand même)'} · mode {m['mode'] or '?'} · "
+         + {True: "sur secteur", False: "sur batterie"}.get(m["secteur"], "alimentation ?") + f" · écran {v(m['ecran_hz'], ' Hz')}",
+         "", f"CE QUI LIMITE : {m['verdict']['phrase']}", f"pl1_jeu : {m['verdict']['pl1']}", "",
+         f"processeur : {v(p['temp_moy'], ' °C')} en moyenne, {v(p['temp_max'], ' °C')} au plus · {v(p['w'], ' W')} "
+         f"(limite {v(p['pl1'], ' W')}) · {v(p['mhz'], ' MHz')} en moyenne, {v(p['mhz_max'], ' MHz')} pour le cœur le plus rapide",
+         f"             charge {v(p['charge'], ' %')} · fil le plus chargé du jeu {v(p['fil'], ' % d’un cœur')} · bridé "
+         f"{v(p['bride_pct'], ' %')} du temps ({v(p['bridages'])} fois)"]
+    if c:
+        l += [f"carte : {c['nom']} · {v(c['util'], ' %')} · {v(c['w'], ' W')} (limite {v(c['limite_w'], ' W')}) · "
+              f"{v(c['temp_moy'], ' °C')} en moyenne, {v(c['temp_max'], ' °C')} au plus · {v(c['mhz'], ' MHz')}",
+              f"        mémoire {v(c['mem_mo'])} / {v(c['mem_max_mo'], ' Mo')} · freinée par sa limite de puissance "
+              f"{c['puissance_pct']} % du temps, par la chaleur {c['chaleur_pct']} %, par l'alimentation {c['frein_pct']} %"]
+        if c["mem_mo"] and c["mem_max_mo"] and c["mem_mo"] >= 0.95 * c["mem_max_mo"]:
+            l.append("        mémoire de la carte pleine : à-coups probables, baisse la qualité des textures dans le jeu")
+    else:
+        l.append("carte : " + ("endormie pendant toute la mesure" if m["cartes_nvidia"] else "aucune carte NVIDIA visible"))
+    if mem:
+        l.append(f"mémoire : {mem['libre_go']:g} Go libres sur {mem['totale_go']:g} · {mem['echange_go']:g} Go mis de côté (zram)"
+                 + (" · presque pleine : ferme des applis" if mem["libre_go"] < 1 else ""))
+    if a:
+        l.append(f"attentes : processeur {v(a.get('cpu'), ' %')} du temps, mémoire {v(a.get('memory'), ' %')}, disque {v(a.get('io'), ' %')}")
+    l.append("ventilateurs (au plus) : " + (", ".join(f"{k} {x} tr/min" for k, x in m["ventilateurs"].items()) or "?"))
+    return "\n".join(l + ["", "réglages du système :", texte_systeme(m["systeme"])])
+
+
+# ---------------------------------------------------------------- mesures gardées
+def garder(m):
+    GARDE.mkdir(mode=0o700, parents=True, exist_ok=True)
+    f = GARDE / (m["date"][:19].replace(":", "-") + ".json")
+    t = f.with_suffix(".tmp")
+    t.write_text(json.dumps(m, ensure_ascii=False, indent=1))
+    os.replace(t, f)
+    for vieux in sorted(GARDE.glob("*.json"))[:-20]:
+        vieux.unlink()
+
+
+def gardees():
+    out = []
+    for f in sorted(GARDE.glob("*.json")):
+        try:
+            m = json.loads(f.read_text())
+            texte(m)
+            out.append(m)
+        except (OSError, ValueError, KeyError, TypeError, AttributeError):
+            continue                                             # abîmée, ou d'une autre version
+    return out
+
+
+def ligne(m):
+    p, c = m["processeur"], m["carte"] or {}
+    v = lambda x: "?" if x is None else f"{x:g}"
+    return (f"{m['date'][:16].replace('T', ' ')} · {m['jeu'] or '?'} · {m['mode'] or '?'} · limite : {m['verdict']['limite']} · "
+            f"processeur {v(p['temp_max'])} °C, {v(p['w'])}/{v(p['pl1'])} W, bridé {v(p['bride_pct'])} % · "
+            f"carte {v(c.get('util'))} %, {v(c.get('w'))} W, {v(c.get('temp_max'))} °C")
+
+
+def main(argv):
+    js = "--json" in argv
+    argv = [a for a in argv if a != "--json"]
+    sortir = lambda d, t: print(json.dumps(d, ensure_ascii=False) if js else t)
+    if argv == ["--systeme"]:
+        s = systeme()
+        sortir(s, texte_systeme(s))
+        return 0
+    if argv in (["--dernier"], ["--historique"]):
+        g = gardees()
+        if not g:
+            sortir(None, "aucune mesure gardée (pendant une partie : /usr/libexec/smoky/mesure-jeu)")
+        elif argv == ["--dernier"]:
+            sortir(g[-1], texte(g[-1]))
+        else:
+            sortir(g, "\n".join(map(ligne, g)))
+        return 0
+    attendre, duree = 10.0, 60.0
+    try:
+        if "--attendre" in argv:
+            i = argv.index("--attendre")
+            attendre = min(max(0.0, float(argv[i + 1])), 600.0)
+            del argv[i:i + 2]
+        if argv:
+            duree = float(argv.pop(0))
+        if argv or duree != duree:
+            raise ValueError
+    except (ValueError, IndexError):
+        print(__doc__, file=sys.stderr)
+        return 64
+    duree = min(max(float(os.environ.get("SMOKY_MESURE_MIN", "10")), duree), 600.0)
+    if attendre:
+        print(f"Reviens dans le jeu : la mesure commence dans {attendre:g} s et dure {duree:g} s.", file=sys.stderr, flush=True)
+        time.sleep(attendre)
+    m = mesurer(duree)
+    garder(m)
+    sortir(m, texte(m))
+    return 0
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main(sys.argv[1:]))
+    except KeyboardInterrupt:
+        sys.exit(130)
