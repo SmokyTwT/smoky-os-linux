@@ -276,9 +276,19 @@ Source de vérité : `system/usr/lib/smoky-ui/qml/Smoky/Theme.qml` (Notes la rel
   XG Mobile à chaud **refusés** (gels et redémarrages constatés ailleurs, méthode `setpci` interdite par Secure Boot). Rester en
   Standard : la carte dort en D3cold.
 - **Bases figées** : `ublue-os/kinoite-nvidia` (7 nov. 2026) et `kinoite-main:44` (4 déc.) ne sont plus mises à jour. **BlueBuild signe
-  avec une autre clé : le Z13 ne démarrerait pas.** `build/signatures.py` refuse l'image si la clé « ublue kernel » manque. La v1.19
-  doit apporter les correctifs Fedora (base « maison », `dnf5 upgrade` sans noyau ni pilote) et le redécoupage de l'image
-  (aujourd'hui une seule couche SMOKY : retirer un paquet de la base ne libère ni disque ni téléchargement).
+  avec une autre clé : le Z13 ne démarrerait pas.** `build/signatures.py` refuse l'image si la clé « ublue kernel » manque. Depuis la
+  v1.19 : base « maison » (`build/base/`, `dnf5 upgrade` sans noyau, pilote ni GRUB, renouvelée par `RENOUVELEE`) et image
+  redécoupée en 201 couches (`build/decouper.sh`) : ce que `build/apps.py` retire disparaît du disque et du téléchargement.
+- v1.19 (validée le 23 déc., pas encore vue sur le Z13), deux pièges trouvés avant publication :
+  - **`dnf upgrade` efface les adaptations d'ostree** (`file_contexts.subs_dist` : /var/home) : `maj-paquets.sh` les garde
+    (`GARDES`), compare les étiquettes et s'arrête sur toute adaptation perdue inconnue.
+  - **ostree met les dates à zéro : un `.pyc` daté est refusé** et Python recompile tout à chaque lancement. `build.sh` les passe en
+    « sans contrôle de date » (6 238 convertis). Tout paquet Python ajouté doit l'être AVANT ce passage.
+- v1.20 (pas encore vue sur le Z13) : **`latest` n'est posée que par `build/publier.sh`**, sur l'empreinte signée et vérifiée (Sigstore en
+  panne : `gh run rerun --failed`, rien n'est publié). `maj` : minuteur de 30 min, une vérification aboutie vaut 6 h, pause sur
+  batterie / réseau limité (NetworkManager `Metered`) / jeu. `smoky-appli` et `smoky-eduroam` ; PDF annotés (`pdf_vecteur.py` :
+  au moindre doute `NonPris`, fond en image ; `pdf.json` à part). `cosign` n'est plus dans l'image (`skopeo` signe et vérifie).
+  **À vérifier** : `Metered` sur le partage du téléphone (`u 1` ou `u 3`), eduroam réel, fenêtre Notes qui passe devant.
 - Tests lancés dans l'image : les vraies commandes sont dans /usr/bin ; ne jamais supposer qu'une commande est absente.
 - **Double signature (mesuré en CI, v1.18)** : les modules NVIDIA d'Universal Blue portent deux signataires dans un même PKCS#7 ;
   le noyau en accepte un seul valide, `openssl cms -verify` les veut tous. `build/signatures.py` cherche « ublue kernel » parmi eux

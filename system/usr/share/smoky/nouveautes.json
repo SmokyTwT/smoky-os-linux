@@ -1,5 +1,30 @@
 [
   {
+    "version": "1.20",
+    "points": [
+      "Fichiers : choisis un PDF puis « Annoter » : il s'ouvre dans Notes, prêt pour le stylet. Le même PDF retrouve toujours son cahier.",
+      "Notes : un PDF annoté s'exporte avec ses pages d'origine, nettes et légères ; le PDF de départ n'est jamais modifié. Les diapositives gardent leurs proportions.",
+      "Scanner, caméra, calculatrice, dictaphone, écran et voix : dans le menu, installés au premier besoin, avec leur taille et un bouton Annuler.",
+      "Rien n'est téléchargé hors ligne ou sur le partage du téléphone : SMOKY OS le dit et attend un vrai Wi-Fi.",
+      "Wi-Fi eduroam : réglé avec le fichier officiel de ton université, serveur vérifié, mot de passe gardé dans le portefeuille KDE.",
+      "VPN de l'université : openconnect (AnyConnect, GlobalProtect, Fortinet) et OpenVPN dans les réglages réseau.",
+      "En cours, le son se coupe tout seul au début et revient comme avant à la fin. Si tu le remets, il reste. À régler dans Helper, carte Automatique.",
+      "En jeu, un profil d'énergie que tu choisis toi-même est gardé, et rien ne clignote si le moteur de SMOKY redémarre.",
+      "Mises à jour : en pause si tu débranches, passes sur le téléphone ou lances un jeu, puis reprise sans retélécharger ce qui est déjà reçu.",
+      "Mises à jour : une image n'est proposée au PC qu'une fois signée et vérifiée. Une version que tu as écartée n'est plus retéléchargée.",
+      "Contrôle du démarrage plus sûr : un simple raté passager ne fait plus revenir SMOKY OS à la version précédente sans raison.",
+      "Firefox plus sobre au départ : pas de pages téléchargées d'avance, onglets en veille si la mémoire manque, traceurs bloqués. Tout se change dans ses Paramètres.",
+      "Le soir, l'écran passe en couleurs chaudes, de 20 h à 7 h, sans demander où tu es. Heures et arrêt : Configuration du système → Lumière nocturne.",
+      "Sécurité : une appli SMOKY lancée depuis un dossier téléchargé n'exécute plus jamais un programme qui s'y trouve ; calendriers et PDF piégés ne figent plus rien.",
+      "Campus : ton jeton Moodle ne suit plus une redirection vers un autre site ou une adresse non chiffrée.",
+      "Rappels de Planner : à l'heure juste, un tiers de mémoire en moins, deux fois moins de réveils.",
+      "Rapport de diagnostic : noms de Wi-Fi, adresses, fichiers personnels et jetons retirés partout ; il ne réveille plus la RTX et finit toujours.",
+      "Sauvegarde : plus de reste après une coupure, et un disque plein est toujours annoncé.",
+      "Chargeur retiré pendant la veille : l'écran repasse à 60 Hz même si le bureau tarde à répondre au réveil.",
+      "Ménage : outils inutiles sur ce PC retirés (client Amazon, Vim complet, saisie du chinois et du japonais). nano et vi restent."
+    ]
+  },
+  {
     "version": "1.19",
     "points": [
       "Firefox, openssl et le reste du système reçoivent à nouveau les correctifs de sécurité de Fedora ; noyau et pilote NVIDIA inchangés.",
