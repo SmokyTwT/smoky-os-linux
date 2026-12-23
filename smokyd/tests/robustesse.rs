@@ -238,6 +238,8 @@ fn xg_mobile_illisible_un_instant_reste_en_beast() {
     for f in ["egpu_connected", "egpu_enable"] {
         b.put(&format!("{}/{}", ASUS, f), "");
         sleep(Duration::from_millis(1500));
+        // une seule lecture par relevé (v1.21) : avant, relu à part pour Helper, il disait « Éco » pendant BEAST
+        assert!(b.etat().contains("\"gpu_current\":\"xg\""), "{} vide : {}", f, b.etat());
         b.put(&format!("{}/{}", ASUS, f), "1\n");
         sleep(Duration::from_millis(1200));
     }
