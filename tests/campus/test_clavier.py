@@ -179,16 +179,16 @@ class ListeDesCours(unittest.TestCase):
     def puce(self, url):
         return next(x for x in tous(self.w.contentItem()) if x.isVisible() and str(x.property("cle")).endswith(" " + url))
 
-    def telecharger(self, action):
+    def telecharger(self, action, fait="Téléchargé"):
         def download(_s, url, dest, *a, **k):
             dest.parent.mkdir(parents=True, exist_ok=True)
             dest.write_text("x")
             return dest
         self.b.token = "jeton"
-        with mock.patch.object(self.b, "_moodle", lambda: SimpleNamespace(download=lambda url, dest: download(None, url, dest))):
+        with mock.patch.object(self.b, "_moodle", lambda: SimpleNamespace(gardes=0, download=lambda url, dest, ranger=None: download(None, url, dest))):
             action()
             fin = time.monotonic() + 5
-            while "Téléchargé" not in self.b.message and time.monotonic() < fin:
+            while fait not in self.b.message and time.monotonic() < fin:
                 QTest.qWait(10)
         QTest.qWait(40)
 
@@ -205,6 +205,27 @@ class ListeDesCours(unittest.TestCase):
         self.assertEqual((self.nom(), self.anneau()), ("Ouvrir : cours-3-1.pdf", 1))
         self.assertEqual(self.w.activeFocusItem(), self.puce(url))
         self.assertEqual(l.property("contentY"), y)
+
+    def test_mettre_a_jour_un_fichier_remplace(self):
+        """Le bouton de la nouvelle version n'apparaît que pour le fichier remplacé ; fait, il part et le focus reste sur la même ligne."""
+        self.long_cours()
+        url = "https://m.example/0/1"
+        maj = lambda: [x for x in tous(self.w.contentItem()) if x.isVisible() and " maj " in str(x.property("cle"))]
+        self.assertEqual(maj(), [])
+        f = next(f for f in self.b._fichiers_du_cours(self.b._course) if f["url"] == url)
+        f["dest"].parent.mkdir(parents=True, exist_ok=True)
+        f["dest"].write_text("ancien")
+        e = self.b.places._d["dossiers"][f["dossier"]][f["id"]]
+        e.update(taille=6, modifie=1)
+        self.b.changed.emit()
+        QTest.qWait(40)
+        self.assertEqual([x.property("cle") for x in maj()], ["1000 maj " + url])
+        maj()[0].forceActiveFocus(Qt.TabFocusReason)
+        self.assertEqual(self.nom(), "Télécharger la nouvelle version : cours-0-1.pdf")
+        e.update(taille=10)                                    # noté par ranger(), que le faux téléchargement n'appelle pas
+        self.telecharger(lambda: self.touche(Qt.Key_Space), "Mis à jour")
+        self.assertEqual(maj(), [])
+        self.assertEqual(self.nom(), "Ouvrir : cours-0-1.pdf")
 
     def test_contenu_change_focus_et_position_rendus(self):
         """La Moodle ajoute un fichier : la liste est vraiment refaite, sans remonter ni lâcher le bouton."""

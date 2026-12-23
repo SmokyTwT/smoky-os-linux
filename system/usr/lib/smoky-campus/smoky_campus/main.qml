@@ -27,6 +27,7 @@ ApplicationWindow {
     // Contenu du cours et échéances : la liste n'est refaite que si elle change ; elle reste alors où elle était, et
     // le bouton qui avait le focus le retrouve (reconnu par sa clé), avec ou sans anneau comme avant.
     readonly property var locaux: campus.locaux
+    readonly property var nouvelles: campus.nouvelles
     function parmi(racine, test) {
         for (const x of racine.children) { const r = test(x) ? x : parmi(x, test); if (r) return r }
         return null
@@ -355,16 +356,36 @@ ApplicationWindow {
                                                 id: fichier
                                                 required property var modelData
                                                 readonly property bool local: win.locaux[modelData.path] === true
+                                                readonly property bool nouvelle: win.nouvelles[modelData.path] === true
                                                 Layout.fillWidth: true
-                                                Text { textFormat: Text.PlainText; objectName: "libelleLibre"; text: "▸ " + modelData.name; color: win.dim; font.pixelSize: 13; Layout.fillWidth: true; elide: Text.ElideMiddle }
+                                                ColumnLayout {
+                                                    Layout.fillWidth: true; spacing: 0
+                                                    Text { textFormat: Text.PlainText; objectName: "libelleLibre"; text: "▸ " + modelData.name; color: win.dim; font.pixelSize: 13; Layout.fillWidth: true; elide: Text.ElideMiddle }
+                                                    // sous le nom : deux boutons sur la ligne ne lui laissent pas de place
+                                                    Text { visible: fichier.nouvelle; text: "nouvelle version"; color: win.glacier; font.pixelSize: 12; Layout.leftMargin: 13 }
+                                                }
                                                 Text { text: modelData.size; color: Theme.faint; font.pixelSize: 12 }
-                                                Text { visible: fichier.local; text: "hors ligne ✓"; color: win.glacier; font.pixelSize: 12 }
+                                                Text { visible: fichier.local && !fichier.nouvelle; text: "hors ligne ✓"; color: win.glacier; font.pixelSize: 12 }
                                                 Chip {
+                                                    id: ouvrir
                                                     readonly property string cle: itemBox.modelData.id + " " + modelData.url
                                                     text: fichier.local ? "Ouvrir" : "Télécharger"; implicitHeight: Theme.touch
                                                     active: !fichier.local
                                                     Accessible.name: text + " : " + modelData.name
                                                     onClicked: campus.openFile(modelData.url, modelData.name)
+                                                }
+                                                // remplacé par l'enseignant depuis le téléchargement : l'ancien reste ouvrable
+                                                Chip {
+                                                    visible: fichier.nouvelle
+                                                    readonly property string cle: itemBox.modelData.id + " maj " + modelData.url
+                                                    text: "Télécharger"; implicitHeight: Theme.touch
+                                                    active: true
+                                                    Accessible.name: "Télécharger la nouvelle version : " + modelData.name
+                                                    onVisibleChanged: if (!visible && activeFocus) {      // fait : le focus reste sur la ligne
+                                                        const origine = focusReason
+                                                        ouvrir.forceActiveFocus(origine); ouvrir.focusReason = origine
+                                                    }
+                                                    onClicked: campus.updateFile(modelData.url)
                                                 }
                                             }
                                         }

@@ -10,6 +10,7 @@ Dans les deux cas, on ne garde que le jeton ; le mot de passe n'est jamais enreg
 from __future__ import annotations
 
 import base64
+import errno
 import filecmp
 import hashlib
 import json
@@ -203,9 +204,14 @@ class Moodle:
         base = s.path.rstrip("/")
         return u.path == base or u.path.startswith(base + "/")
 
-    def download(self, fileurl: str, dest: Path, stop=None) -> Path:
-        """Télécharge un fichier de cours (jeton ajouté à l'adresse), écrit à côté puis renommé.
-        `stop` (threading.Event, facultatif) : annulation entre deux morceaux ; le .part est alors effacé."""
+    def download(self, fileurl: str, dest: Path, stop=None, ranger=None) -> Path:
+        """Télécharge un fichier de cours (jeton ajouté à l'adresse), écrit à côté (caché) puis renommé.
+        `stop` (threading.Event, facultatif) : annulation entre deux morceaux ; ce qui est reçu est alors effacé.
+        `ranger` (facultatif) : met le fichier reçu à sa place (voir horsligne.py) ; sinon garder_ancien puis renommage.
+
+        Coupé en route (Wi-Fi, veille, fenêtre fermée), ce qui est reçu est gardé et le prochain essai demande la suite
+        (Range). Elle n'est ajoutée que si le serveur prouve que c'est le même fichier : même ETag (ou même date) et même
+        taille totale. Sinon tout est recommencé : jamais la moitié de deux versions."""
         import http.client
         import urllib.error
         import urllib.request
@@ -213,33 +219,106 @@ class Moodle:
             raise MoodleError("fichier hors de la Moodle : refusé")
         sep = "&" if "?" in fileurl else "?"
         url = f"{fileurl}{sep}token={urllib.parse.quote(self.token or '')}"
-        req = urllib.request.Request(url, headers={"User-Agent": UA})
         dest.parent.mkdir(parents=True, exist_ok=True)
-        tmp = dest.with_name(dest.name + ".part")
+        part, info = partiels(dest)
+        repere, debut = _lire_repere(part, info)
+
+        def effacer():
+            info.unlink(missing_ok=True)
+            part.unlink(missing_ok=True)
+
         try:
-            with self._ouvrir(req) as r, open(tmp, "wb") as f:
+            while True:
+                req = urllib.request.Request(url, headers={"User-Agent": UA})
+                if debut:
+                    req.add_header("Range", f"bytes={debut}-")
+                    req.add_header("If-Range", repere["etag"] or repere["date"])
+                try:
+                    r = self._ouvrir(req)
+                except urllib.error.HTTPError as e:
+                    if debut and e.code in (412, 416):
+                        debut = 0
+                        continue
+                    raise
+                if debut and r.status == 206 and not _est_la_suite(r.headers, repere, debut):
+                    r.close()
+                    debut = 0
+                    continue
+                break
+            with r:
+                if r.status != 206:
+                    debut = 0                    # le serveur renvoie tout : Range ignoré, ou fichier changé
                 head = r.read(4096)
-                if head.lstrip().startswith(b"{") and b"errorcode" in head:
+                if not debut and head.lstrip().startswith(b"{") and b"errorcode" in head:
                     raise MoodleError(json.loads(head + r.read(REPONSE_MAX)).get("error", "téléchargement refusé"))
-                recu = f.write(head)
-                while chunk := r.read(1 << 16):
-                    if stop is not None and stop.is_set():
-                        raise MoodleError("téléchargement annulé")
-                    recu += f.write(chunk)
                 attendu = r.headers.get("Content-Length", "")
-                if attendu.isdecimal() and recu != int(attendu):      # coupé en route : http.client ne lève rien
-                    raise MoodleError("fichier reçu incomplet, réessaie")
-                f.flush()
-                os.fsync(f.fileno())      # sinon une coupure laisse un fichier vide sous le bon nom, « déjà hors ligne »
-        except MoodleError:
-            tmp.unlink(missing_ok=True)
-            raise
+                total = debut + int(attendu) if attendu.isdecimal() else None
+                if not debut:
+                    info.unlink(missing_ok=True)
+                with open(part, "ab" if debut else "wb") as f:
+                    if not debut:
+                        _ecrire_repere(info, r.headers, total)
+                    recu = debut + f.write(head)
+                    while chunk := r.read(1 << 16):
+                        if stop is not None and stop.is_set():
+                            effacer()
+                            raise MoodleError("téléchargement annulé")
+                        recu += f.write(chunk)
+                    if total is not None and recu != total:      # coupé en route : http.client ne lève rien
+                        raise http.client.IncompleteRead(b"")
+                    f.flush()
+                    os.fsync(f.fileno())  # sinon une coupure laisse un fichier vide sous le bon nom, « déjà hors ligne »
         except (urllib.error.URLError, http.client.HTTPException, OSError) as e:       # HTTPException : réponse coupée
-            tmp.unlink(missing_ok=True)
+            if getattr(e, "errno", None) in (errno.ENOSPC, errno.EDQUOT):
+                effacer()
+                raise MoodleError("disque plein") from e
+            if not info.exists():                # rien ne prouverait que la suite est celle du même fichier
+                effacer()
+            if isinstance(e, http.client.IncompleteRead):
+                raise MoodleError("connexion coupée, le prochain essai reprendra la suite" if info.exists()
+                                  else "fichier reçu incomplet, réessaie") from e
             raise MoodleError(f"téléchargement impossible ({getattr(e, 'reason', e)})") from e
-        self.gardes += garder_ancien(dest, tmp)
-        os.replace(tmp, dest)
+        info.unlink(missing_ok=True)
+        if ranger is not None:
+            self.gardes += ranger(part)
+        else:
+            self.gardes += garder_ancien(dest, part)
+            os.replace(part, dest)
         return dest
+
+
+def partiels(dest: Path) -> tuple[Path, Path]:
+    """Fichier en cours de réception et ce qui permet de le reprendre. Cachés, et en .tmp : SMOKY NAS ne les copie pas."""
+    return dest.with_name(f".{dest.name}.part.tmp"), dest.with_name(f".{dest.name}.part.i.tmp")
+
+
+def _reperes(entetes) -> dict:
+    etag = entetes.get("ETag", "")
+    return {"etag": "" if etag.startswith("W/") else etag, "date": entetes.get("Last-Modified", "")}
+
+
+def _ecrire_repere(info: Path, entetes, total):
+    r = _reperes(entetes)
+    if total and (r["etag"] or r["date"]):
+        info.write_text(json.dumps({**r, "total": total}))
+
+
+def _lire_repere(part: Path, info: Path) -> tuple[dict, int]:
+    """(repères, octets déjà reçus) ; 0 : tout est à demander."""
+    try:
+        r, n = json.loads(info.read_text()), part.stat().st_size
+        if isinstance(r["etag"], str) and isinstance(r["date"], str) and (r["etag"] or r["date"]) and 0 < n < r["total"] \
+                and (r["etag"] + r["date"]).isprintable():
+            return r, n
+    except (OSError, ValueError, KeyError, TypeError):
+        pass
+    return {}, 0
+
+
+def _est_la_suite(entetes, repere: dict, debut: int) -> bool:
+    m = re.fullmatch(r"bytes (\d+)-(\d+)/(\d+)", entetes.get("Content-Range", "").strip())
+    cle = "etag" if repere["etag"] else "date"
+    return bool(m) and int(m[1]) == debut and int(m[2]) + 1 == int(m[3]) == repere["total"] and _reperes(entetes)[cle] == repere[cle]
 
 
 def garder_ancien(dest: Path, nouveau: Path) -> bool:

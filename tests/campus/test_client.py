@@ -65,7 +65,7 @@ class Client(unittest.TestCase):
         m = md.Moodle(self.url, fake_moodle.TOKEN)
         cache = store.sync(m, store.Cache())
         f = cache.data["contents"]["7"][0]["modules"][0]["contents"][0]
-        dest = store.local_path("Automatique L1", f["filename"])
+        dest = store.files_dir() / "Automatique L1" / f["filename"]
         m.download(f["fileurl"], dest)
         self.assertEqual(dest.read_bytes(), fake_moodle.PDF)
         self.assertFalse(any(dest.parent.glob("*.part")))

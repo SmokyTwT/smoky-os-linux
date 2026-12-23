@@ -23,7 +23,7 @@ class Reseau(tt.ToutTelecharger):
         self.srv.coupes = ("td1.pdf",)
         self.lancer()
         self.assertFalse((self.dossier() / "td1.pdf").exists())
-        self.assertFalse(list(self.docs.rglob("*.part")))
+        self.assertEqual([p.name for p in self.dossier().iterdir() if "td1" in p.name and not p.name.startswith(".")], [])
         self.assertIn("2 / 4 fichiers téléchargés, 2 en erreur", self.b.message)
         self.srv.coupes = ()
         self.lancer()                                                       # repris à l'essai suivant

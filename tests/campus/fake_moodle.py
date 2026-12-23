@@ -1,5 +1,5 @@
 """Faux serveur Moodle pour les tests de SMOKY CAMPUS (mêmes adresses et réponses que Moodle 4.x)."""
-import json, threading, time, urllib.parse
+import hashlib, json, threading, time, urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 TOKEN = "tok123"
@@ -101,6 +101,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json({"exception": "dml_read_exception", "errorcode": "dmlreadexception",
                                    "message": "Error reading from database"})
             st = server_state(base)
+            self.server.retouche(st, base)
             key = fn
             if fn in ("core_course_get_contents", "gradereport_user_get_grade_items"):
                 key = f"{fn}:{form.get('courseid')}"
@@ -130,13 +131,26 @@ class Handler(BaseHTTPRequestHandler):
             finally:
                 with self.server.verrou:
                     self.server.en_cours -= 1
-            self.send_response(200)
+            corps = self.server.corps.get(self.path.split("?")[0].removeprefix("/webservice/pluginfile.php"), PDF)
+            debut, plage = 0, self.headers.get("Range", "")
+            self.server.plages.append((nom, plage))
+            if plage and self.server.reprise:                    # comme Moodle : If-Range n'est pas regardé
+                debut = int(plage.removeprefix("bytes=").rstrip("-"))
+            if debut >= len(corps):
+                self.send_response(416); self.end_headers()
+                return
+            self.send_response(206 if debut else 200)
             self.send_header("Content-Type", "application/pdf")
-            self.send_header("Content-Length", str(len(PDF)))
+            self.send_header("Content-Length", str(len(corps) - debut))
+            if debut:
+                self.send_header("Content-Range", f"bytes {debut}-{len(corps) - 1}/{len(corps)}")
+            if self.server.etag:
+                self.send_header("ETag", '"' + hashlib.sha1(corps).hexdigest() + '"')
             self.end_headers()
             try:
                 # connexion coupée en route : moins d'octets que le Content-Length annoncé
-                self.wfile.write(PDF[:len(PDF) // 2] if nom in getattr(self.server, "coupes", ()) else PDF)
+                reste = corps[debut:]
+                self.wfile.write(reste[:len(reste) // 2] if nom in self.server.coupes else reste)
             except (BrokenPipeError, ConnectionResetError):
                 pass                       # téléchargement annulé, ou appli fermée pendant l'envoi
             return
@@ -150,6 +164,11 @@ def start(typeoflogin=1):
     srv.refus = set()        # fonctions refusées (« accessexception »)
     srv.pannes = set()       # fonctions en erreur côté serveur
     srv.lenteur = {}         # nom de fichier → secondes d'attente avant de l'envoyer
+    srv.coupes = ()          # fichiers dont l'envoi s'arrête à la moitié
+    srv.corps = {}           # « /14/mod_folder/content/0/td1.pdf » → contenu (PDF sinon)
+    srv.reprise, srv.etag = True, True       # le serveur accepte Range, annonce un ETag
+    srv.plages = []          # (fichier, en-tête Range reçu)
+    srv.retouche = lambda etat, base: None   # change les réponses de la Moodle avant l'envoi
     srv.telecharges = []     # fichiers demandés, dans l'ordre
     srv.en_cours = srv.max_en_cours = 0
     srv.verrou = threading.Lock()

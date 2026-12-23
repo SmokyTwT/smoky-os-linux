@@ -4,6 +4,7 @@
   Jamais dans un fichier. Sans trousseau, on reste connecté seulement le temps de la session.
 - Copie hors ligne des cours, devoirs et notes : ~/.local/share/smoky-campus/cache.json
 - États des devoirs et autres échéances (v1.12) : echeances.json à côté, fichier à part (voir echeances.py)
+- Place et version de chaque fichier téléchargé (v1.21) : telechargements.json, à part aussi (voir horsligne.py)
 - Fichiers téléchargés : ~/Documents/SMOKY Campus/<cours>/
 """
 
@@ -212,7 +213,3 @@ def espace_libre(path: Path) -> int:
     while not p.exists() and p != p.parent:
         p = p.parent
     return shutil.disk_usage(p).free
-
-
-def local_path(course_name: str, filename: str) -> Path:
-    return files_dir() / safe_name(course_name) / safe_name(filename)

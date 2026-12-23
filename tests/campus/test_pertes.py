@@ -11,12 +11,14 @@ import test_telechargement as tt  # noqa: E402
 
 class Fichiers(tt.ToutTelecharger):
     def test_sujet_annote_jamais_remplace(self):
-        """Annoter un PDF change sa taille : Campus le croyait incomplet et le remplaçait par l'original."""
+        """Annoter un PDF change sa taille : Campus le croyait incomplet et le remplaçait par l'original. Ici sans version
+        connue (téléchargé avant la v1.21) ; la suite est dans test_horsligne.py."""
         self.lancer()
         td = self.dossier() / "td1.pdf"
         original = td.read_bytes()
         for annotation in (b" annote", b" encore"):
             td.write_bytes(original + annotation)
+            self.b.places._d["dossiers"].clear()
             self.lancer()
             self.assertEqual(td.read_bytes(), original)
         gardes = sorted(p for p in self.dossier().iterdir() if "gardé du" in p.name)
