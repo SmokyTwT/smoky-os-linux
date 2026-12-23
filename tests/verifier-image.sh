@@ -658,6 +658,7 @@ check "v1.20 : export PDF au fond d'origine et « Annoter » dans Fichiers" bash
 check "v1.20 : Fichiers n'efface un original qu'une fois la copie écrite, corbeille des clés" bash -c 'f=/usr/lib/smoky-fichiers/smoky_fichiers/core.py; grep -q "syncfs(fd)" $f && grep -q "def corbeille_du_disque" $f'
 check "v1.20 : Planner, changements signalés, réseau vérifié, adresse jamais au journal" bash -c 'cd /usr/lib/smoky-planner/smoky_planner && grep -q "def poser" changements.py && grep -q "Metered" reseau.py && grep -q "ics.raison(e)" reminders.py'
 check "v1.20 : Campus, échéances relues sans fenêtre ni déverrouiller le trousseau" bash -c 'grep -q "SearchItems" /usr/lib/smoky-campus/smoky_campus/auto.py && grep -q "smoky_campus.auto" /usr/lib/smoky-planner/smoky_planner/campus.py && PYTHONPATH=/usr/lib/smoky-campus python3 -P -c "import smoky_campus.auto"'
+check "v1.20 : écritures croisées fusionnées (Planner, Budget), PDF annoté jamais remplacé (Campus)" bash -c 'grep -q "def fusionner" /usr/lib/smoky-planner/smoky_planner/model.py && grep -q "def fusionner" /usr/lib/smoky-budget/smoky_budget/model.py && grep -q "def garder_ancien" /usr/lib/smoky-campus/smoky_campus/moodle.py'
 # Firefox et éclairage nocturne : valeurs par défaut, jamais verrouillées
 tmp=$(mktemp -d)
 if [[ -d /tests/web ]]; then
