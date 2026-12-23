@@ -65,6 +65,31 @@ class Diag(unittest.TestCase):
         out = subprocess.run(["bash", SCRIPT, "-"], env=env, capture_output=True, text=True, timeout=120).stdout
         self.assertIn("asus::kbd_backlight absent : le noyau ne donne pas ce réglage", out)
 
+    def test_poids_du_systeme(self):
+        # Chiffres pour alléger : mémoire et calcul par service, plus gros paquets, mémoire mise en zram ; sans rien changer
+        b = self.home / "bin"
+        (b / "systemctl").write_text("""#!/bin/sh
+case "$*" in
+  "--system show "*) printf 'MemoryCurrent=5000000\\nCPUUsageNSec=1500000000\\nId=petit.service\\n\\nId=gros.service\\nMemoryCurrent=90000000\\nCPUUsageNSec=[not set]\\n' ;;
+  "--user show "*) printf 'Id=app-x@autostart.service\\nMemoryCurrent=[not set]\\nCPUUsageNSec=2000000000\\n' ;;
+esac
+""")
+        (b / "rpm").write_text("#!/bin/sh\n[ \"$1\" = -qa ] && printf '2000000 petit.noarch\\n491000000 cuda.x86_64\\n'\n")
+        for n in ("systemctl", "rpm"):
+            (b / n).chmod(0o755)
+        proc = self.home / "proc"; (proc / "pressure").mkdir(parents=True); (proc / "sys/vm").mkdir(parents=True)
+        (proc / "vmstat").write_text("nr_free_pages 9\npswpin 3\npswpout 42\noom_kill 0\n")
+        (proc / "pressure/memory").write_text("some avg10=0.10 avg60=0.00 avg300=0.00 total=7\nfull avg10=0\n")
+        (proc / "sys/vm/swappiness").write_text("60\n"); (proc / "sys/vm/page-cluster").write_text("3\n")
+        out = subprocess.run(["bash", SCRIPT, "-"], env=dict(self.env, SMOKY_PROC=str(proc)), capture_output=True, text=True,
+                             timeout=120).stdout
+        p = out.split("== Poids du système", 1)[1].split("\n== ", 1)[0]
+        self.assertIn("pswpin=3 pswpout=42 oom_kill=0", p)
+        self.assertIn("swappiness=60 page-cluster=3", p)
+        self.assertRegex(p, r"(?s)90\.0 Mo +0\.0 s  gros\.service\n +5\.0 Mo +1\.5 s  petit\.service")
+        self.assertRegex(p, r"\? Mo +2\.0 s  app-x@autostart\.service")
+        self.assertRegex(p, r"2 paquets, 493 Mo\n +491 Mo  cuda\.x86_64\n +2 Mo  petit\.noarch")
+
     def test_ecrit_dans_documents(self):
         r = subprocess.run(["bash", SCRIPT], env=self.env, capture_output=True, text=True, timeout=120)
         p = Path(r.stdout.strip())

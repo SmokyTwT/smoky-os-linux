@@ -57,8 +57,10 @@ rapport() {
 
   rubrique "Démarrage"
   cmd 20 systemd-analyze
-  echo "-- services les plus lents --"
-  cmd 20 systemd-analyze blame | head -10
+  echo "-- services les plus lents (sans les périphériques, qui ne sont que de l'attente du matériel) --"
+  cmd 20 systemd-analyze blame --no-pager | grep -v '\.device$' | head -12
+  echo "-- ce qui retarde l'écran de connexion --"
+  cmd 20 systemd-analyze critical-chain --no-pager graphical.target | tail -n +4 | head -10
 
   rubrique "Parcours « À essayer » (Helper)"
   if [ -f /usr/libexec/smoky-helper/essais.py ]; then
@@ -351,6 +353,34 @@ print(f'{int((time.time()-max(r))//86400)} j' if r else 'aucune réussie')" "${X
   echo "-- partitions (sans numéros de série) --"
   cmd 10 lsblk -o NAME,FSTYPE,SIZE,MOUNTPOINTS
   echo "Secure Boot : $(cmd 10 mokutil --sb-state | head -1)"
+
+  rubrique "Poids du système (mémoire, services, stockage)"
+  # Pour décider quoi alléger d'après des chiffres. Lecture seule, une seule lecture de chaque valeur.
+  pr="${SMOKY_PROC:-/proc}"
+  echo "-- la mémoire manque-t-elle ? (pages mises en zram puis relues depuis le démarrage : 0 = jamais eu besoin) --"
+  awk '/^(pswpout|pswpin|oom_kill) /{printf "%s=%s ", $1, $2} END {print ""}' "$pr/vmstat" 2>/dev/null
+  echo "attente due à la mémoire : $(head -1 "$pr/pressure/memory" 2>/dev/null || echo '?')"
+  echo "swappiness=$(cat "$pr/sys/vm/swappiness" 2>/dev/null) page-cluster=$(cat "$pr/sys/vm/page-cluster" 2>/dev/null)"
+  cmd 5 zramctl --noheadings --output NAME,ALGORITHM,DISKSIZE,DATA,COMPR,TOTAL
+  poids_unites() {   # poids_unites <options de systemctl> : services en marche, par mémoire, avec le calcul depuis le démarrage
+    timeout 15 systemctl "$@" show '*.service' --state=running -p Id -p MemoryCurrent -p CPUUsageNSec 2>/dev/null \
+      | awk -F= 'function fin() { if (id != "") printf "%8s Mo  %8.1f s  %s\n", (m ~ /^[0-9]+$/ && m < 1e15 ? sprintf("%.1f", m / 1e6) : "?"), (c ~ /^[0-9]+$/ && c < 1e18 ? c / 1e9 : 0), id; id = m = c = "" }
+          /^$/ { fin() } $1 == "Id" { id = $2 } $1 == "MemoryCurrent" { m = $2 } $1 == "CPUUsageNSec" { c = $2 } END { fin() }' \
+      | sort -rn | head -"$n_unites"
+  }
+  n_unites=20
+  echo "-- services du système : mémoire (cache des fichiers compris), calcul depuis le démarrage --"
+  poids_unites --system
+  echo "-- services de la session (applis « app-… » lancées à l'ouverture comprises) --"
+  poids_unites --user
+  echo "-- paquets : nombre, taille installée, les 15 plus gros --"
+  if command -v rpm >/dev/null 2>&1; then
+    timeout 30 rpm -qa --qf '%{SIZE} %{NAME}.%{ARCH}\n' 2>/dev/null | sort -rn \
+      | awk '{t += $1; n++; if (n <= 15) l = l sprintf("%8.0f Mo  %s\n", $1 / 1e6, $2)} END {printf "%d paquets, %.0f Mo\n%s", n, t / 1e6, l}'
+  else echo "(rpm absent)"; fi
+  echo "versions gardées sur le disque : $(timeout 20 rpm-ostree status --json 2>/dev/null | python3 -c 'import json, sys; print(len(json.load(sys.stdin)["deployments"]))' 2>/dev/null || echo '?')"
+  echo "journal : $(timeout 15 journalctl --disk-usage 2>/dev/null | grep -oE '[0-9.]+[KMGT]' | head -1 || true) (SMOKY : 1 Go au plus) · plantages gardés : $(timeout 10 du -sh /var/lib/systemd/coredump 2>/dev/null | cut -f1) (1 Go au plus)"
+  echo "applis Flatpak et caches : $(for d in /var/lib/flatpak "$HOME/.local/share/flatpak" "$HOME/.cache"; do [ -d "$d" ] && printf '%s=%s  ' "$d" "$(timeout 15 du -sh "$d" 2>/dev/null | tail -1 | cut -f1)"; done)"
 
   rubrique "Apparence et applis"
   echo "-- barre du haut --"
