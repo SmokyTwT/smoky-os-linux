@@ -321,7 +321,7 @@ PIXELS_MAX = 16_000_000          # 64 Mo : une page A4 à 300 % tient presque de
 class PdfCache:
     """Pages de PDF rendues en images, seulement quand elles s'affichent. Mémoire bornée en octets : les moins récemment
     vues sont oubliées d'abord (avant la v1.20 : 40 images quelle que soit leur taille, plus de 400 Mo sur le Z13)."""
-    OCTETS = 160 << 20
+    OCTETS = 128 << 20
 
     def __init__(self):
         self.docs, self.images, self.octets = {}, OrderedDict(), 0
@@ -1390,8 +1390,10 @@ class NotesWindow(QMainWindow):
             w.setParent(None)
             w.deleteLater()
         self.pages = []
+        self.column.hide()                  # une seule mise en place à la fin, pas une par page (PDF de 2 000 pages : 6 s)
         for page in self.nb.pages:
             self._add_widget(page)
+        self.column.show()
         self._fit()
 
     def _add_widget(self, page, index=None):
