@@ -1,0 +1,12 @@
+[Desktop Entry]
+# Même identifiant que l'appli Flathub : une fois installée, sa propre fiche prend la place de celle-ci
+Type=Application
+Name=Enregistrer écran et voix
+GenericName=Enregistrement vidéo
+Comment=Enregistrer l'écran avec la voix et la caméra (OBS Studio, installé au premier besoin)
+Exec=smoky-appli enregistrer
+Icon=media-record
+Categories=AudioVideo;Recorder;
+Keywords=enregistrer;écran;exposé;présentation;vidéo;tutoriel;obs;
+Terminal=false
+StartupNotify=false

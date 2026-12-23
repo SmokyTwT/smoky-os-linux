@@ -1,0 +1,12 @@
+[Desktop Entry]
+# Même identifiant que l'appli Flathub : une fois installée, sa propre fiche prend la place de celle-ci
+Type=Application
+Name=Numériser
+GenericName=Scanner de documents
+Comment=Numériser des feuilles en un seul PDF (Skanpage, installé au premier besoin)
+Exec=smoky-appli numeriser
+Icon=scanner
+Categories=Graphics;Scanning;
+Keywords=scanner;scan;numériser;numérisation;pdf;feuille;imprimante;skanpage;
+Terminal=false
+StartupNotify=false

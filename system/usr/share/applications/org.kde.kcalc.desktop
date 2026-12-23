@@ -1,0 +1,12 @@
+[Desktop Entry]
+# Même identifiant que l'appli Flathub : une fois installée, sa propre fiche prend la place de celle-ci
+Type=Application
+Name=Calculatrice
+GenericName=Calculatrice scientifique
+Comment=Calculer (KCalc, installé au premier besoin)
+Exec=smoky-appli calculatrice
+Icon=accessories-calculator
+Categories=Utility;Calculator;
+Keywords=calculatrice;calcul;sinus;logarithme;kcalc;
+Terminal=false
+StartupNotify=false
