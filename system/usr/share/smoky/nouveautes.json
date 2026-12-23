@@ -18,7 +18,10 @@
       "Après une restauration, Helper dit ce qu'il reste à faire : reconnecter Campus et le NAS, redonner l'adresse de ton emploi du temps.",
       "Sauvegarde automatique : une archive est relue chaque semaine, sur secteur. Si elle est abîmée, SMOKY te prévient.",
       "Planner : redonner l'adresse d'un emploi du temps restauré ne met plus les cours en double.",
-      "Restaurer Planner seul ne fait plus disparaître les échéances Moodle arrivées depuis."
+      "Restaurer Planner seul ne fait plus disparaître les échéances Moodle arrivées depuis.",
+      "Helper ne travaille plus quand sa fenêtre est cachée ou réduite, par exemple derrière un jeu.",
+      "Moniteur est plus léger : la liste des programmes est relue toutes les 2 secondes, le reste chaque seconde.",
+      "Le rapport de diagnostic explique les veilles non mesurées, les services en échec et ce que coûte chaque capteur."
     ]
   },
   {
