@@ -283,13 +283,30 @@ ApplicationWindow {
         }
 
         // ---------------------------------------------------------------- colonne de droite
-        ColumnLayout {
+        // Elle défile quand la fenêtre est trop basse (jusqu'à 560 px, ou clavier tactile ouvert) : la liste des devoirs
+        // n'avait plus de hauteur, « Ajouter » sortait de la fenêtre.
+        Flickable {
+            id: volet
             objectName: "panneauDroite"
             visible: win.showPanel
             Layout.preferredWidth: win.narrow ? -1 : 320
             Layout.maximumWidth: win.narrow ? -1 : 320
             Layout.fillWidth: win.narrow
             Layout.fillHeight: true
+            clip: true
+            contentWidth: width
+            contentHeight: Math.max(height, voletCol.implicitHeight)
+            boundsBehavior: Flickable.StopAtBounds
+            // Le clavier tactile rétrécit la fenêtre pendant qu'on écrit : le champ du devoir reste à l'écran
+            function montrerSaisie() {
+                if (!hwTitle.activeFocus) return
+                const y = hwTitle.mapToItem(voletCol, 0, 0).y
+                contentY = Math.max(0, Math.min(y, Math.max(contentY, y + hwTitle.height - height)))
+            }
+            onHeightChanged: Qt.callLater(montrerSaisie)
+        ColumnLayout {
+            id: voletCol
+            width: volet.width; height: volet.contentHeight
             spacing: 16
 
             // Prochain partiel : bandeau braise avec compte à rebours (rappels J-7, J-3, veille, matin)
@@ -411,7 +428,9 @@ ApplicationWindow {
             Glass {
                 Layout.fillWidth: true
                 Layout.fillHeight: true
+                implicitHeight: devoirsCol.implicitHeight + 36
                 ColumnLayout {
+                    id: devoirsCol
                     anchors.fill: parent
                     anchors.margins: 18
                     spacing: 10
@@ -420,9 +439,20 @@ ApplicationWindow {
                         id: hwList
                         Layout.fillWidth: true
                         Layout.fillHeight: true
+                        Layout.minimumHeight: 118               // deux devoirs
                         clip: true
                         spacing: 6
-                        model: planner.homework
+                        interactive: contentHeight > height     // tout est visible : le doigt fait défiler la colonne
+                        boundsBehavior: Flickable.StopAtBounds
+                        // planner.homework est relu chaque minute : lignes gardées s'il n'a pas changé, et sinon même
+                        // position (la liste remontait en haut)
+                        property string devoirs: JSON.stringify(planner.homework)
+                        onDevoirsChanged: {
+                            const y = contentY
+                            model = JSON.parse(devoirs)
+                            forceLayout()
+                            contentY = Math.max(0, Math.min(y, contentHeight - height))
+                        }
                         delegate: Rectangle {
                             required property var modelData
                             property alias suppression: supprimer
@@ -501,14 +531,13 @@ ApplicationWindow {
                             text: "Aucun devoir en attente"; color: win.dim; font.pixelSize: 13
                         }
                     }
-                    Field { id: hwTitle; Layout.fillWidth: true; placeholderText: "Nouveau devoir…"; onAccepted: hwAdd.clicked() }
+                    Field { id: hwTitle; Layout.fillWidth: true; placeholderText: "Nouveau devoir…"; onAccepted: hwAdd.clicked()
+                            onActiveFocusChanged: volet.montrerSaisie() }
                     // Cours du devoir (facultatif) : choisi dans l'emploi du temps (v1.12)
                     Chip {
                         id: hwCours
                         objectName: "coursDevoir"
                         property string cours: ""
-                        // fenêtre basse : sa place va à la liste (elle n'avait plus de hauteur), il revient dès qu'on écrit un devoir
-                        visible: win.height >= 620 || cours !== "" || hwTitle.text !== ""
                         Layout.fillWidth: true
                         libre: cours !== ""
                         text: cours !== "" ? cours : "Cours : aucun (facultatif)"
@@ -535,7 +564,7 @@ ApplicationWindow {
                     }
                 }
             }
-        }
+        } }
     }
 
     // Coupe un intitulé en lignes aux limites de mots seulement (règle « aucun texte coupé ») : un mot plus large que

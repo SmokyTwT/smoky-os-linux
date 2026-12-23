@@ -4,7 +4,8 @@ Audit v0.97 : horaire « 09:45 – 11:15 · D1… » coupé avec la salle, éch�
 case « devoir fait » de 26 × 26 px, « Importer » hors de la fenêtre à la largeur minimale (720 px).
     QT_QPA_PLATFORM=offscreen python3 -m unittest discover -s tests/planner
 """
-import os, re, subprocess, sys, tempfile, unittest
+import os, re, shutil, subprocess, sys, tempfile, unittest
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -94,6 +95,31 @@ class Ergonomie(unittest.TestCase):
                         defauts, err = self.ouvrir(largeur, police, volet, sortie=True)
                         self.assertEqual(defauts, [])
                         self.verifier_titres(err, attendus=0 if volet and largeur < 980 else 12)
+
+    def test_fenetre_basse_sans_defaut(self):
+        """Hauteur minimale, puis plus bas encore (clavier tactile ouvert) : la colonne de droite défile. Avant, la liste
+        des devoirs tombait à 0-38 px et « Ajouter » sortait de la fenêtre."""
+        polices = ("maquette", "classique")
+        cas = ([(560, l, p, etat) for l in (MINI, 770, 960, 1180) for p in polices for etat in ("conflits", "Supprimer ?")]
+               + [(560, l, p, "liste des cours") for l in (MINI, 1180) for p in polices]
+               + [(420, l, p, "conflits") for l in (MINI, 1180) for p in polices])
+        modeles = {}                    # préparés une fois (l'heure simulée passe par l'environnement), puis copiés
+        for nom, donnees in (("charge", semaine_chargee), ("conflits", semaine_en_conflit)):
+            modeles[nom] = Path(tempfile.mkdtemp())
+            donnees(modeles[nom])
+
+        def une(c):
+            hauteur, largeur, police, etat = c
+            modele = modeles["conflits" if etat == "conflits" else "charge"]
+            extra = {"Supprimer ?": {"SMOKY_PLANNER_ARMER": "1"},
+                     "liste des cours": {"SMOKY_PLANNER_COURS": "TP Programmation orientée objet (Java)"}}.get(etat, {})
+            return self.ouvrir(largeur, police, volet=True, SMOKY_PLANNER_HEIGHT=str(hauteur),
+                               donnees=lambda d: shutil.copy(modele / "planner.json", d), **extra)
+
+        with ThreadPoolExecutor(4) as pool:
+            for c, defauts in zip(cas, pool.map(une, cas)):
+                with self.subTest(hauteur=c[0], largeur=c[1], police=c[2], etat=c[3]):
+                    self.assertEqual(defauts, [])
 
     def verifier_titres(self, stderr, attendus):
         """Intitulés des cours dans la grille (v1.12) : jamais coupés au milieu d'un mot (« Révisio/ns »). Chaque
