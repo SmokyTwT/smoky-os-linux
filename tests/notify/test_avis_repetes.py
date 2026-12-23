@@ -259,6 +259,64 @@ class Attente(unittest.TestCase):
         self.assertEqual(len(s.avis("Mise à jour")), 1)
 
 
+class Duree(unittest.TestCase):
+    """Le service vit des jours : ni fuite, ni commandes en rafale, et un écran muet au réveil finit par être réglé."""
+
+    def scene(self, **k):
+        s = Scene(**k)
+        self.addCleanup(s.arreter)
+        return s
+
+    def test_ecran_muet_au_reveil_retente_puis_abandonne(self):
+        s = self.scene(SMOKY_NOTIFY_ECRAN="0.3")
+        s.faux("kscreen-doctor", f"""[ -e {s.d}/muet ] && exit 1
+[ "$1" = -j ] && echo '{{"outputs":[{{"name":"eDP-1","connected":true,"enabled":true,"currentModeId":"1",'\\
+'"modes":[{{"id":"1","refreshRate":120.0,"size":1}},{{"id":"2","refreshRate":60.0,"size":1}}]}}]}}'
+exit 0""")
+        s.etat(); s.demarrer()
+        (s.d / "muet").touch()                                  # veille, chargeur retiré, réveil : KWin ne répond pas encore
+        s.etat("SILENT", on_ac=False); s.calme()
+        self.assertEqual(s.appels("kscreen-doctor output"), [])
+        (s.d / "muet").unlink()
+        s.etat("SILENT", on_ac=False); s.calme()                # état suivant de smokyd, rien n'a changé
+        self.assertEqual(s.appels("kscreen-doctor output"), ["kscreen-doctor output.eDP-1.mode.2"])
+        (s.d / "muet").touch()                                  # jamais de réponse : cinq essais, pas un par état
+        avant = len(s.appels("kscreen-doctor"))
+        s.etat(); s.calme()
+        for _ in range(12):
+            s.etat(attente=0.4)
+        s.calme()
+        self.assertEqual(len(s.appels("kscreen-doctor")) - avant, 6)
+
+    def test_mille_changements_sans_fuite(self):
+        """smokyd et /run/smoky disparaissent et reviennent, l'état change mille fois : mémoire et descripteurs stables."""
+        s = self.scene()
+        for i in range(5):
+            s.etat()
+        s.demarrer()
+
+        def mesure():
+            p = Path(f"/proc/{s.p.pid}")
+            return (int((p / "status").read_text().split("VmRSS:")[1].split()[0]), len(os.listdir(p / "fd")),
+                    len(os.listdir(p / "task")))
+
+        def etats(n):
+            for i in range(n):
+                s.etat("SECTEUR", attente=0.002, hint=("none", "xg_detected")[i % 2], cpu_temp_c=50 + i % 45)
+                if i % 100 == 50:                               # smokyd relancé : le fichier disparaît un instant
+                    (s.d / "run/state.json").unlink()
+                    time.sleep(0.12)
+            s.calme()
+        etats(300)
+        (rss, fd, _), avis = mesure(), len(s.appels())
+        etats(1000)
+        rss2, fd2, fils = mesure()
+        self.assertEqual((fd2, fils), (fd, 1))
+        self.assertLess(rss2 - rss, 1024, "ko de plus")
+        self.assertEqual(len(s.appels()), avis)                 # et aucune commande de plus
+        self.assertEqual(len(s.appels("fenetre")), 1)
+
+
 class Service(unittest.TestCase):
     def test_commande_du_service_demarre(self):
         """La commande exacte de smoky-notify.service (module lancé depuis son dossier) tourne et annonce BEAST."""

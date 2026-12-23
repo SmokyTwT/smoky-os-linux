@@ -43,6 +43,7 @@ RUN_DIR = Path(os.environ.get("SMOKY_RUN_DIR", "/run/smoky"))
 POLL = float(os.environ.get("SMOKY_NOTIFY_POLL", "3"))
 REPOS = float(os.environ.get("SMOKY_NOTIFY_REPOS", "30"))   # s sans la cause avant qu'un avis puisse revenir
 ENCORE = float(os.environ.get("SMOKY_NOTIFY_ENCORE", "20"))  # s avant de renvoyer un avis que Plasma n'a pas pris
+ECRAN = float(os.environ.get("SMOKY_NOTIFY_ECRAN", "10"))   # s avant de retenter un écran qui n'a pas pu être réglé, 5 fois au plus
 SECOURS = 90.0      # s : relecture de sûreté si aucune écriture n'est vue ; smokyd écrit au moins toutes les 60 s
 APP = ["-a", "SMOKY OS", "-i", "smoky-helper"]
 
@@ -474,7 +475,7 @@ def set_refresh(hz):
 def sync_refresh(mode, on_ac):
     """Écran à 60 Hz sur batterie (SILENT), 120 Hz sur secteur ou en BEAST : moins de travail pour
     l'écran et le GPU intégré. Désactivé si tu choisis 60 ou 120 Hz toi-même dans Helper ; un choix fait depuis la
-    tuile du centre de contrôle est gardé tant que le chargeur ne change pas."""
+    tuile du centre de contrôle est gardé tant que le chargeur ne change pas (None). False : l'écran n'a pas répondu."""
     garde, rendre = hz_provisoire(on_ac)
     if garde:
         return None
@@ -483,7 +484,7 @@ def sync_refresh(mode, on_ac):
     hz = 60 if (mode == "SILENT" and not on_ac) else 120
     got = set_refresh(hz)
     print(f"SMOKY notify : écran {got or '?'} Hz (mode {mode}, {'secteur' if on_ac else 'batterie'})", flush=True)
-    return got
+    return got or False
 
 
 QDBUS_NOMS = ("qdbus6", "qdbus-qt6", "qdbus")   # Fedora 44 n'a que « qdbus-qt6 » (mesuré sur le Z13, v0.90)
@@ -668,7 +669,8 @@ def main():
     last_power = None   # (mode, secteur ?) : la fréquence suit le branchement, pas seulement le mode
     avis = Avis()
     last_jeu = False
-    hz = None           # dernier taux posé par l'automatique (None : échec, ou choix de Smoky)
+    hz = None           # dernier taux posé par l'automatique (None : choix de Smoky ; False : échec)
+    encore = (0, 0.0)   # essais restants pour l'écran, et pas avant (horloge monotone)
     auto = smoky_auto.Auto(inhibe)
     chaleur = Chaleur(avis)
     guetteur = Guetteur(RUN_DIR / "state.json", auto.dossiers())
@@ -722,10 +724,16 @@ def main():
             debut_jeu, fin_jeu = auto.jeu and not last_jeu, last_jeu and not auto.jeu
             avant = last_power[1] if last_power else None
             # en jeu : 120 Hz est déjà le taux sur secteur ; seulement un nouvel essai s'il n'avait pas pu être posé
-            if power != last_power or (debut_jeu and power[1] and hz is None):
-                hz = sync_refresh(*power)
-            if power != last_power:
-                sync_effets(*power)
+            if power != last_power or (debut_jeu and power[1] and not hz):
+                hz, encore = sync_refresh(*power), (5, time.monotonic() + ECRAN)
+                if power != last_power:
+                    sync_effets(*power)
+            elif hz is False and encore[0] and time.monotonic() >= encore[1]:
+                # chargeur retiré pendant la veille : au réveil, KWin n'est pas toujours prêt. Sans nouvel essai, l'écran
+                # resterait à 120 Hz sur batterie. Seulement quand smokyd écrit : aucun réveil en plus.
+                hz, encore = sync_refresh(*power), (encore[0] - 1, time.monotonic() + ECRAN)
+                if hz:
+                    sync_effets(*power)
             if auto.jeu and power[1]:
                 if debut_jeu or power[1] != avant:
                     indexation_en_jeu(avis, avant is False)
