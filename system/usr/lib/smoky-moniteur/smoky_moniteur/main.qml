@@ -116,9 +116,20 @@ ApplicationWindow {
         }
     }
 
-    ColumnLayout {
+    // La page défile quand la fenêtre est trop basse (jusqu'à 560 px, ou clavier tactile ouvert) : le disque et la
+    // santé de la batterie sortaient de « Capteurs », la liste des programmes n'avait plus de hauteur.
+    Flickable {
+        id: page
+        objectName: "page"
         anchors.fill: parent
         anchors.margins: Theme.space6
+        clip: true
+        contentWidth: width
+        contentHeight: Math.max(height, colonnes.implicitHeight)
+        boundsBehavior: Flickable.StopAtBounds
+    ColumnLayout {
+        id: colonnes
+        width: page.width; height: page.contentHeight
         spacing: Theme.space4
 
         // ============================================================ chiffres
@@ -161,6 +172,7 @@ ApplicationWindow {
 
         // ============================================================ détails
         RowLayout {
+            id: details
             Layout.fillWidth: true
             Layout.fillHeight: true
             spacing: Theme.space4
@@ -225,7 +237,9 @@ ApplicationWindow {
                 Glass {
                     Layout.fillWidth: true
                     Layout.fillHeight: true
+                    implicitHeight: capteursCol.implicitHeight + 2 * Theme.space4
                     ColumnLayout {
+                        id: capteursCol
                         anchors.fill: parent; anchors.margins: Theme.space4
                         spacing: Theme.space2
                         Caption { text: "CAPTEURS" }
@@ -270,8 +284,9 @@ ApplicationWindow {
 
             // ======================================================== smokyd (v1.13)
             // Ce que smokyd publie dans /run/smoky/state.json (déjà relu pour le mode : aucune mesure en plus).
-            // Colonne de droite : la liste des programmes rétrécit (elle coupe proprement), la colonne de gauche non.
+            // Colonne de droite : la liste des programmes rétrécit (elle coupe proprement), jusqu'à trois lignes.
             ColumnLayout {
+                id: droite
                 Layout.fillWidth: true
                 Layout.fillHeight: true
                 spacing: Theme.space4
@@ -346,9 +361,12 @@ ApplicationWindow {
 
                 // ======================================================== programmes
                 Glass {
+                    id: carteProgrammes
                     Layout.fillWidth: true
                     Layout.fillHeight: true
+                    implicitHeight: programmesCol.implicitHeight + 2 * Theme.space4
                     ColumnLayout {
+                        id: programmesCol
                         anchors.fill: parent; anchors.margins: Theme.space4
                         spacing: Theme.space2
                         // Titre sur sa ligne, en-têtes de colonnes en dessous (v0.97 : les trois titres en capitales se
@@ -360,13 +378,18 @@ ApplicationWindow {
                             Text { text: "Processeur"; color: Theme.dim; font.family: Theme.text; font.pixelSize: Theme.sizeSmall; Layout.preferredWidth: 110; horizontalAlignment: Text.AlignRight }
                             Text { text: "Mémoire"; color: Theme.dim; font.family: Theme.text; font.pixelSize: Theme.sizeSmall; Layout.preferredWidth: 90; horizontalAlignment: Text.AlignRight }
                         }
-                        // liste sans aucune ligne visible (fenêtre trop basse) : programmes relus toutes les 3 s seulement
-                        Binding { target: moniteur; property: "processusVus"; value: liste.height >= 40 }
+                        // liste sans une ligne entière à l'écran (fenêtre basse, page pas descendue jusqu'à elle) :
+                        // programmes relus toutes les 3 s seulement
+                        Binding { target: moniteur; property: "processusVus"; value: liste.montree >= 40 }
                         ListView {
                             id: liste
                             objectName: "listeProcessus"
                             Layout.fillWidth: true
                             Layout.fillHeight: true
+                            Layout.minimumHeight: 120
+                            readonly property real haut: details.y + droite.y + carteProgrammes.y + programmesCol.y + y
+                            readonly property real montree: Math.min(haut + height, page.contentY + page.height)
+                                                            - Math.max(haut, page.contentY)
                             clip: true
                             interactive: false
                             model: (d.processus || []).length
@@ -397,5 +420,5 @@ ApplicationWindow {
                 }
             }
         }
-    }
+    } }
 }

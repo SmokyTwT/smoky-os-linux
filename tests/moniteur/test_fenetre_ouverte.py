@@ -161,6 +161,27 @@ class Fenetre(Base):
             self.mon.actualiser()
         self.assertEqual(self.lus, 2)
 
+    def test_fenetre_basse_liste_sous_le_bord_comptee_cachee(self):
+        """La page défile en fenêtre basse : la liste a toujours sa hauteur, mais sous le bord elle n'est pas montrée.
+        Elle n'est relue chaque seconde qu'une fois une ligne entière à l'écran, et la page ne remonte pas toute seule."""
+        self.ouvrir()
+        page = self.items("page")[0]
+        self.assertEqual(page.property("contentHeight"), page.height())       # hauteur d'origine : rien ne défile
+        self.win.setProperty("height", 480)
+        self.attendre(200)
+        self.assertGreater(page.property("contentHeight"), page.height())
+        liste = self.items("listeProcessus")[0]
+        self.assertGreaterEqual(liste.height(), 120)
+        self.assertFalse(self.mon.property("processusVus"))
+        bas = page.property("contentHeight") - page.height()
+        page.setProperty("contentY", bas)
+        self.attendre(100)
+        self.assertTrue(self.mon.property("processusVus"))
+        avancer(self.d)
+        self.mon.actualiser()
+        self.attendre(100)
+        self.assertEqual(page.property("contentY"), bas)
+
 
 if __name__ == "__main__":
     unittest.main()

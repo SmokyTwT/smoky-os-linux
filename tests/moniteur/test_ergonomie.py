@@ -22,14 +22,14 @@ MINI = int(re.search(r"minimumWidth:\s*(\d+)", (Path(LIB) / "smoky_moniteur/main
 
 
 class Ergonomie(unittest.TestCase):
-    def ouvrir(self, largeur, police):
+    def ouvrir(self, largeur, police, hauteur=760):
         d = Path(tempfile.mkdtemp())
         faux_z13(d)
         ecrire(d, "/proc/404/stat", "404 (WebKitWebProcess-epic-games-launcher) S 1 1 1 0 -1 0 0 0 0 0 900 0 0 0 20 0 1 0 0 0 25000 0")
         shot = d / "m.png"
         env = dict(os.environ, QT_QPA_PLATFORM="offscreen", PYTHONPATH=LIB, SMOKY_RACINE=str(d), HOME=str(d),
                    SMOKY_MONITEUR_SCREENSHOT=str(shot), SMOKY_MONITEUR_DELAY="1500", SMOKY_MONITEUR_WIDTH=str(largeur),
-                   SMOKY_POLICE=police, **FONTS)
+                   SMOKY_MONITEUR_HEIGHT=str(hauteur), SMOKY_POLICE=police, **FONTS)
         r = subprocess.run([sys.executable, "-m", "smoky_moniteur.app"], env=env, capture_output=True, text=True, timeout=60)
         self.assertTrue(shot.is_file(), r.stderr[-1500:])
         return [l for l in r.stderr.splitlines() if l.startswith(DEFAUTS)]
@@ -39,6 +39,15 @@ class Ergonomie(unittest.TestCase):
             for police in ("maquette", "classique"):
                 with self.subTest(largeur=largeur, police=police):
                     self.assertEqual(self.ouvrir(largeur, police), [])
+
+    def test_fenetre_basse_sans_defaut(self):
+        """Hauteur minimale, puis plus bas encore (clavier tactile ouvert) : la page défile. Avant, le disque et la santé de
+        la batterie sortaient de « Capteurs » et la liste des programmes n'avait plus de hauteur."""
+        for hauteur in (560, 420):
+            for largeur in (MINI, 770, 960, 1180):
+                for police in ("maquette", "classique"):
+                    with self.subTest(hauteur=hauteur, largeur=largeur, police=police):
+                        self.assertEqual(self.ouvrir(largeur, police, hauteur), [])
 
     def test_largeur_minimale_tient_dans_le_demi_ecran(self):
         self.assertLessEqual(MINI, 768)

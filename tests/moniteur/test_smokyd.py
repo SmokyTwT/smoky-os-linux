@@ -120,11 +120,11 @@ class Lecture(Base):
 class Fenetre(Base):
     """Carte « Pilotage · smokyd » : zéro défaut (rien de coupé, rien qui déborde) aux largeurs du Z13."""
 
-    def ouvrir(self, largeur, police, capture=None):
+    def ouvrir(self, largeur, police, capture=None, hauteur=760):
         shot = Path(capture or self.d / "m.png")
         env = dict(os.environ, QT_QPA_PLATFORM="offscreen", PYTHONPATH=LIB, HOME=str(self.d),
                    SMOKY_MONITEUR_SCREENSHOT=str(shot), SMOKY_MONITEUR_DELAY="1500", SMOKY_MONITEUR_WIDTH=str(largeur),
-                   SMOKY_POLICE=police, **FONTS)
+                   SMOKY_MONITEUR_HEIGHT=str(hauteur), SMOKY_POLICE=police, **FONTS)
         qml = ROOT / "system/usr/lib/smoky-ui/qml"
         if qml.is_dir():
             env["SMOKY_QML_DIR"] = str(qml)
@@ -140,6 +140,7 @@ class Fenetre(Base):
                 with self.subTest(largeur=largeur, police=police):
                     capture = os.environ.get("SMOKY_MONITEUR_CAPTURE_SMOKYD") if (largeur, police) == (MINI, "maquette") else None
                     self.assertEqual(self.ouvrir(largeur, police, capture), [])
+                    self.assertEqual(self.ouvrir(largeur, police, hauteur=560), [])     # avis + fenêtre basse
 
     def test_smokyd_absent(self):
         self.etat(None)
