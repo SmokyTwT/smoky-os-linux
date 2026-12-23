@@ -1,13 +1,22 @@
 #!/bin/bash
-# Applis à la demande : un document Word, une vidéo ou un PDF à remplir s'ouvre avec l'appli officielle de Flathub,
-# installée au premier besoin, après une question. Rien n'est ajouté à l'image, rien ne tourne en fond ; les mises à
-# jour sont celles des autres Flatpak. Une autre appli déjà installée pour le même usage est prise telle quelle.
-#   smoky-appli bureautique|lecteur|pdf [fichiers…]
-# Désinstaller : Logithèque, ou « flatpak uninstall <identifiant> ». Choisir une autre appli : Paramètres →
-# Associations de fichiers (le choix du compte passe avant celui de SMOKY OS).
+# Applis à la demande : un document Word, une vidéo, un scanner ou une calculatrice s'ouvre avec l'appli officielle de
+# Flathub, installée au premier besoin, après une question qui donne la taille. Rien n'est ajouté à l'image, rien ne
+# tourne en fond ; les mises à jour sont celles des autres Flatpak. Une autre appli déjà installée pour le même usage est
+# prise telle quelle. Hors ligne ou sur une connexion limitée (partage du téléphone), rien n'est téléchargé.
+#   smoky-appli <usage> [fichiers…]     usages : bureautique lecteur pdf numeriser camera calculatrice enregistrer dictaphone
+#   smoky-appli retirer <usage>         désinstalle l'appli proposée (les documents et les réglages restent)
+#   smoky-appli liste                   ce qui est installé (lecture seule)
+# Pas d'usage « archives » : Ark est dans l'image. Écran seul : Spectacle est dans l'image (Impr. écran).
+# Choisir une autre appli : Paramètres → Associations de fichiers (le choix du compte passe avant celui de SMOKY OS).
+# Les fiches du menu de numeriser, camera, calculatrice, enregistrer et dictaphone portent l'identifiant de l'appli : une
+# fois installée, sa propre fiche (dossiers Flatpak lus en premier) prend la place, jamais deux icônes.
 set -u
-# Première de la liste : celle qu'on propose. Tailles : pages Flathub, déc. 2026 (téléchargement).
-case "${1:-}" in
+USAGES="bureautique lecteur pdf numeriser camera calculatrice enregistrer dictaphone"
+
+# Première de la liste : celle qu'on propose. Tailles : pages Flathub, déc. 2026 (téléchargement) ; elles ne servent que si
+# Flathub ne donne pas la taille du jour. Identifiants vérifiés dans les dépôts officiels (github.com/flathub ; OBS : obs-studio).
+fiche() {
+case "$1" in
   bureautique)
     nom="LibreOffice" taille="environ 320 Mo" usage="Les documents Word, Excel et PowerPoint s'ouvrent avec LibreOffice (gratuit, hors ligne)"
     applis=(org.libreoffice.LibreOffice org.onlyoffice.desktopeditors) ;;
@@ -17,15 +26,32 @@ case "${1:-}" in
   pdf)
     nom="Okular" taille="environ 40 Mo" usage="Remplir un formulaire ou signer un PDF se fait avec Okular, le lecteur de documents de KDE"
     applis=(org.kde.okular) ;;
-  *) echo "usage : smoky-appli bureautique|lecteur|pdf [fichiers…]" >&2; exit 2 ;;
+  numeriser)
+    nom="Skanpage" taille="environ 110 Mo" usage="Numériser des feuilles en un seul PDF se fait avec Skanpage, l'outil de numérisation de KDE"
+    applis=(org.kde.skanpage org.gnome.SimpleScan org.kde.skanlite) ;;
+  camera)
+    nom="Kamoso" taille="environ 2 Mo" usage="Prendre une photo ou une vidéo avec la caméra se fait avec Kamoso, l'appli de KDE"
+    applis=(org.kde.kamoso org.gnome.Snapshot org.gnome.Cheese) ;;
+  calculatrice)
+    nom="KCalc" taille="environ 1 Mo" usage="Calculer se fait avec KCalc, la calculatrice scientifique de KDE"
+    applis=(org.kde.kcalc org.gnome.Calculator org.kde.kalk) ;;
+  enregistrer)
+    nom="OBS Studio" taille="environ 200 Mo, 535 Mo une fois installé" usage="Enregistrer l'écran avec la voix et la caméra se fait avec OBS Studio. Pour l'écran seul, « Capture d'écran » suffit (touche Impr. écran)"
+    applis=(com.obsproject.Studio) ;;
+  dictaphone)
+    nom="KRecorder" taille="environ 1 Mo" usage="Enregistrer la voix se fait avec KRecorder, le dictaphone de KDE"
+    applis=(org.kde.krecorder org.gnome.SoundRecorder) ;;
+  *) echo "usage : smoky-appli ${USAGES// /|} [fichiers…] | retirer <usage> | liste" >&2; exit 2 ;;
 esac
-cle=$1; shift
+}
 dire() { notify-send -a "SMOKY OS" -i plasmadiscover "$@" >/dev/null 2>&1 || true; }
+if [ -n "${SMOKY_FLATPAK_DIRS:-}" ]; then dossiers=($SMOKY_FLATPAK_DIRS)
+else dossiers=(/var/lib/flatpak "${XDG_DATA_HOME:-$HOME/.local/share}/flatpak"); fi
 
 installee() {
   local a d
   for a in "${applis[@]}"; do
-    for d in ${SMOKY_FLATPAK_DIRS:-/var/lib/flatpak "${XDG_DATA_HOME:-$HOME/.local/share}/flatpak"}; do
+    for d in "${dossiers[@]}"; do
       [ -e "$d/app/$a/current" ] && { echo "$a"; return 0; }
     done
   done
@@ -42,12 +68,80 @@ ouvrir() {      # @@ … @@ : seuls ces fichiers sont montrés à l'appli si son
   exec flatpak run --file-forwarding "$a" @@ "${fichiers[@]}" @@
 }
 
+# Pourquoi on ne peut pas télécharger maintenant (rien = on peut). NetworkManager : Connectivity 1 aucune, 2 page de
+# connexion, 3 limitée, 4 complète ; Metered 1 oui, 3 sans doute (partage du téléphone). Illisible : on essaie.
+empechement() {
+  local c m
+  { read -r _ c; read -r _ m; } < <(timeout 5 busctl --system get-property org.freedesktop.NetworkManager \
+    /org/freedesktop/NetworkManager org.freedesktop.NetworkManager Connectivity Metered 2>/dev/null)
+  case "${c:-}" in
+    1|3) echo "Pas d'accès à Internet pour le moment." ;;
+    2) echo "Ce réseau attend que tu te connectes sur sa page web : ouvre Firefox d'abord." ;;
+    *) case "${m:-}" in
+         1|3) echo "Cette connexion est limitée (partage du téléphone ?) : rien n'est téléchargé pour ne pas vider ton forfait. Réessaie sur le Wi-Fi." ;;
+       esac ;;
+  esac
+}
+
+infos() { LC_ALL=C.UTF-8 timeout 8 flatpak remote-info --system flathub "$1" 2>/dev/null | LC_ALL=C sed 's/\xc2\xa0/ /g'; }
+champ() { sed -nE "s/^ *$1: *//p" | head -n 1; }
+francais() { sed 's/\./,/; s/ kB$/ ko/; s/ MB$/ Mo/; s/ GB$/ Go/; s/ bytes$/ octets/'; }
+
+# Taille du jour, donnée par Flathub : l'appli, et sa base commune si elle n'est pas encore là.
+taille_du_jour() {
+  local i t base d b
+  i=$(infos "$1"); t=$(champ "Download( Size)?" <<<"$i" | francais)
+  [ -n "$t" ] || { echo "$taille ; la première fois, une base commune de plusieurs centaines de Mo s'y ajoute"; return; }
+  base=$(champ Runtime <<<"$i")
+  for d in "${dossiers[@]}"; do [ -n "$base" ] && [ -e "$d/runtime/$base/active" ] && { echo "$t"; return; }; done
+  b=$(infos "runtime/$base" | champ "Download( Size)?" | francais)
+  echo "$t, plus ${b:-plusieurs centaines de Mo} pour la base commune, partagée avec les autres applis"
+}
+
+liste() {
+  local c a
+  for c in $USAGES; do
+    fiche "$c"
+    if a=$(installee); then printf '%-13s %-12s installée : %s\n' "$c" "$nom" "$a"
+    else printf '%-13s %-12s à la demande : %s\n' "$c" "$nom" "${applis[0]}"; fi
+  done
+}
+
+retirer() {     # seulement l'appli proposée par SMOKY OS, jamais une autre choisie par le compte
+  local a=${applis[0]} d ou=""
+  for d in "${dossiers[@]}"; do
+    [ -e "$d/app/$a/current" ] && { [ "$d" = /var/lib/flatpak ] && ou=--system || ou=--user; break; }
+  done
+  [ -n "$ou" ] || { dire "$nom" "$nom n'est pas installé : rien à retirer."; exit 0; }
+  command -v kdialog >/dev/null 2>&1 || { dire "$nom" "Retire $nom depuis la Logithèque → Installées."; exit 1; }
+  kdialog --title "$nom" --icon plasmadiscover --yes-label "Retirer" --no-label "Garder" \
+    --yesno "Retirer $nom ? Tes documents et ses réglages restent. Il pourra être réinstallé au prochain besoin." || exit 0
+  if ! flatpak uninstall "$ou" -y --noninteractive "$a" >&2; then
+    dire -u critical "$nom" "Retrait impossible : ferme $nom, puis réessaie (ou passe par la Logithèque)."
+    exit 1
+  fi
+  dire "$nom" "$nom est retiré. La base commune reste pour les autres applis."
+  exit 0
+}
+
+case "${1:-}" in
+  liste) liste; exit 0 ;;
+  retirer) fiche "${2:-}"; retirer ;;
+esac
+fiche "${1:-}"
+cle=$1; shift
+
 a=$(installee) && ouvrir "$a" "$@"
 
 exec 9>"${XDG_RUNTIME_DIR:-/tmp}/smoky-appli-$cle.lock"
 if ! flock -n 9; then
   dire "$nom" "Installation déjà en cours : le document s'ouvrira avec $nom une fois prêt."
   exit 0
+fi
+non=$(empechement)
+if [ -n "$non" ]; then
+  dire "$nom" "$nom n'est pas encore installé. $non"
+  exit 1
 fi
 if ! command -v kdialog >/dev/null 2>&1; then
   dire "$nom" "$usage. Installe $nom depuis la Logithèque, puis rouvre le document."
@@ -56,17 +150,40 @@ fi
 kdialog --title "$nom" --icon plasmadiscover --yes-label "Installer" --no-label "Plus tard" \
   --yesno "$usage.
 
-$nom n'est pas encore installé. Le télécharger maintenant depuis Flathub ? ($taille ; la première fois, une base commune s'y ajoute.)" 9>&- || exit 0
+$nom n'est pas encore installé. Le télécharger maintenant depuis Flathub ?
+À télécharger : $(taille_du_jour "${applis[0]}" 9>&-).
+Pour le retirer un jour : Logithèque → Installées." 9>&- || exit 0
 
-dire "$nom" "Téléchargement en cours, l'ouverture suivra toute seule…"
 if ! flatpak remotes --system --columns=name 2>/dev/null | grep -qx flathub; then
   flatpak remote-add --system --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo 9>&-
 fi
-if ! erreur=$(flatpak install --system -y --noninteractive flathub "${applis[0]}" 2>&1 9>&-); then
-  echo "$erreur" >&2                       # détail dans le journal de la session
+# Une fenêtre pendant le téléchargement : la fermer l'annule. Quoi qu'il arrive, rien ne continue sans elle ni après ce script.
+journal=$(mktemp); travail=""; fenetre=""
+trap 'kill $travail $fenetre 2>/dev/null; rm -f "$journal"' EXIT
+trap 'exit 143' HUP INT TERM
+flatpak install --system -y --noninteractive flathub "${applis[0]}" >"$journal" 2>&1 9>&- & travail=$!
+kdialog --title "$nom" --icon plasmadiscover --ok-label "Annuler" \
+  --msgbox "Téléchargement de $nom en cours…
+
+L'ouverture suivra toute seule. Fermer cette fenêtre annule le téléchargement." >/dev/null 2>&1 9>&- & fenetre=$!
+wait -n -p fini "$travail" "$fenetre"; code=$?
+if [ "$fini" = "$fenetre" ]; then
+  fenetre=""
+  if [ $code -eq 0 ]; then
+    kill "$travail" 2>/dev/null; wait "$travail" 2>/dev/null; travail=""
+    if installee >/dev/null; then dire "$nom" "L'installation venait de finir : $nom est dans le menu."
+    else dire "$nom" "Téléchargement annulé : $nom n'est pas installé."; fi
+    exit 0
+  fi
+  wait "$travail"; code=$?                 # fenêtre impossible à afficher : on termine sans elle
+fi
+travail=""
+[ -z "$fenetre" ] || { kill "$fenetre" 2>/dev/null; wait "$fenetre" 2>/dev/null; fenetre=""; }
+if [ $code -ne 0 ]; then
+  cat "$journal" >&2                       # détail dans le journal de la session
   dire -u critical "$nom" "Installation impossible : vérifie la connexion Internet et la place libre, puis réessaie."
   exit 1
 fi
-exec 9>&-
 a=$(installee) || { dire -u critical "$nom" "Installé, mais introuvable : ouvre-le depuis le menu."; exit 1; }
+rm -f "$journal"; exec 9>&-
 ouvrir "$a" "$@"

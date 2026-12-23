@@ -29,7 +29,7 @@ PlasmoidItem {
     function fr(x, d) { return Number(x).toFixed(d).replace(".", ",") }
     function hm(m) { return (m === null || m === undefined) ? "" : Math.floor(m / 60) + " h " + ("0" + (m % 60)).slice(-2) }
     function has(x) { return x !== null && x !== undefined }
-    function fans() { return hp.fans === "perf" ? "Turbo" : (hp.fans === "quiet" || hp.fans === "silencieux") ? "Silencieux" : "Auto" }
+    function fans() { return hp.fans === "perf" ? "Turbo" : hp.fans === "usine" ? "Usine" : (hp.fans === "quiet" || hp.fans === "silencieux") ? "Silencieux" : "Auto" }
     function dgpu() {
         var c = hp.gpu_current
         return c === "eco" ? "Coupé" : c === "standard" ? "En veille" : c === "ultimate" ? "Actif (MUX)" : c === "xg" ? "XG Mobile" : "—"

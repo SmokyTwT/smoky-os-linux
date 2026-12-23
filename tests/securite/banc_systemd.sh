@@ -24,6 +24,8 @@ done
 umount -l /proc; mount -t proc proc /proc         # remplacés, pas empilés : systemd ne protégerait que celui du dessous
 umount -R -l /sys; mount --bind "$T/sys" /sys
 mount -t cgroup2 cgroup2 /sys/fs/cgroup
+umount -R -l /boot 2>/dev/null || true             # la machine de la CI a le sien, et /boot/efi dessous
+mount -t tmpfs tmpfs /boot                         # deux montages empilés : findmnt donne alors deux lignes (v1.21)
 mount -t tmpfs tmpfs /boot; mkdir -p /boot/grub2; echo '# GRUB Environment Block' > /boot/grub2/grubenv
 mount -o remount,ro /boot                         # comme sur une image ostree : « sante » le rouvre le temps d'écrire
 mkdir -p /etc/systemd/system

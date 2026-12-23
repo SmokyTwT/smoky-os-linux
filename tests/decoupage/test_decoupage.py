@@ -113,8 +113,8 @@ class Chaine(unittest.TestCase):
     def decouper(self, choix="oui", panne=""):
         return self.lancer("decouper", "localhost/smoky-os:build", BASE, "ghcr.io/x/smoky:latest", choix, panne=panne)
 
-    def publier(self):
-        return self.lancer("publier", "localhost/smoky-os:build", "ghcr.io/x/smoky:test", str(self.t / "digest"))
+    def publier(self, etiquette="candidate-test"):
+        return self.lancer("publier", "localhost/smoky-os:build", f"ghcr.io/x/smoky:{etiquette}", str(self.t / "digest"))
 
     def journal(self):
         return (self.etat / "journal").read_text()
@@ -161,9 +161,18 @@ class Chaine(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stdout)
         self.assertNotIn("podman", self.journal())
         self.assertEqual(self.publier().returncode, 0)
-        self.assertIn("podman push", self.journal())                 # exactement la publication d'avant
+        self.assertIn("podman push", self.journal())                 # comme avant le redécoupage
         self.assertEqual(self.decouper("non", panne="reseau").returncode, 0)
         self.assertNotEqual(self.decouper("Non").returncode, 0)      # une faute de frappe ne choisit pas à sa place
+
+    def test_jamais_une_etiquette_definitive(self):
+        """L'image n'est pas encore signée : « latest » et les autres viennent de build/publier.sh, dans les deux chemins."""
+        for choix in ("non", "oui"):
+            self.assertEqual(self.decouper(choix).returncode, 0)
+            for etiquette in ("latest", "test", "20261223", "candidate-"):
+                r = self.publier(etiquette)
+                self.assertNotEqual(r.returncode, 0, r.stdout)
+        self.assertNotRegex(self.journal(), "podman push|skopeo copy")
 
     def test_image_changee_apres_les_controles_jamais_publiee(self):
         self.assertEqual(self.decouper().returncode, 0)
@@ -236,7 +245,7 @@ class Workflow(unittest.TestCase):
     def test_ordre_et_image_unique(self):
         build = (DEPOT / ".github/workflows/build.yml").read_text()
         ordre = [build.index(x) for x in ("- name: Construire l'image", "decouper.sh decouper", "/tests/verifier-image.sh | tee",
-                                          "decouper.sh publier", "decouper.sh mesurer", "- name: Signer l'image")]
+                                          "decouper.sh publier", "- name: Signer l'image", "decouper.sh mesurer")]
         self.assertEqual(ordre, sorted(ordre))
         self.assertNotIn("podman push", build)                       # une seule porte de sortie, qui revérifie l'image
         self.assertIn("DECOUPER: ${{ vars.DECOUPER || 'oui' }}", build)

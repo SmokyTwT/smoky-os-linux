@@ -11,6 +11,7 @@ import json
 from contextlib import contextmanager
 import os
 import re
+import time as horloge
 import uuid
 from dataclasses import asdict, dataclass, field, fields
 from datetime import date, datetime, time, timedelta
@@ -35,7 +36,9 @@ def data_path() -> Path:
 
 
 def now() -> datetime:
-    """Heure actuelle (remplaçable pour les tests : SMOKY_PLANNER_NOW=2026-12-07T07:50)."""
+    """Heure actuelle (remplaçable pour les tests : SMOKY_PLANNER_NOW=2026-12-07T07:50).
+    tzset : un programme déjà lancé garde sinon le fuseau de son démarrage (rappels décalés jusqu'à la reconnexion)."""
+    horloge.tzset()
     fake = os.environ.get("SMOKY_PLANNER_NOW")
     return datetime.fromisoformat(fake) if fake else datetime.now().replace(microsecond=0)
 
@@ -120,6 +123,44 @@ def _lire(cls, d: dict):
     return cls(**{k: v for k, v in d.items() if k in connues})
 
 
+_ABSENT = object()
+
+
+def fusionner(avant, moi, autre):
+    """Deux écritures croisées (fenêtre, widget, rappels, Campus) : ce que j'ai changé depuis `avant`, reporté sur
+    ce que l'autre a enregistré. Les listes d'éléments à « id » se fusionnent élément par élément. Le même élément changé
+    des deux côtés : le mien ; supprimé d'un côté et changé de l'autre : gardé, jamais perdu."""
+    if all(isinstance(x, list) for x in (avant, moi, autre)):
+        if not all(isinstance(e, dict) and "id" in e for x in (avant, moi, autre) for e in x):
+            return moi
+        return list(fusionner(*({e["id"]: e for e in x} for x in (avant, moi, autre))).values())
+    if not all(isinstance(x, dict) for x in (avant, moi, autre)):
+        return moi
+    if "id" in moi:                      # un élément est pris entier (montant et comptes vont ensemble), sauf ses listes
+        return {k: fusionner(avant.get(k, []), v, autre.get(k, [])) if isinstance(v, list) else v for k, v in moi.items()}
+    out = {}
+    for k in {**autre, **moi}:
+        a, m, o = (x.get(k, _ABSENT) for x in (avant, moi, autre))
+        if m == a or m is _ABSENT and o != a:
+            v = o
+        elif o == a or o is _ABSENT:
+            v = m
+        else:
+            v = fusionner(type(m)() if a is _ABSENT else a, m, o)
+        if v is not _ABSENT:
+            out[k] = v
+    return out
+
+
+def _signature(path: Path):
+    """De quoi savoir si quelqu'un d'autre a réécrit le fichier ; None s'il n'existe pas."""
+    try:
+        st = path.stat()
+    except OSError:
+        return None
+    return st.st_ino, st.st_size, st.st_mtime_ns
+
+
 class Planner:
     def __init__(self, path: Path | None = None):
         self.path = Path(path) if path else data_path()
@@ -129,22 +170,33 @@ class Planner:
         self.reminder_minutes = 15
         self.abimes: list[Path] = []     # fichiers illisibles au dernier chargement : mis de côté, jamais écrasés
         self.perdu = False               # rien de lisible alors qu'il y avait un fichier : à dire à l'ouverture
+        self._vu, self._base = None, {}  # le fichier tel qu'on l'a lu ou écrit en dernier (voir save)
         self.load()
 
     # -- fichier
+    @staticmethod
+    def _comprendre(d: dict):
+        return ([_lire(Session, s) for s in d.get("sessions", [])], [_lire(Homework, h) for h in d.get("homework", [])],
+                [_lire(IcsSource, s) for s in d.get("sources", [])], int(d.get("reminder_minutes", 15)))
+
+    @staticmethod
+    def _donnees(sessions, homework, sources, reminder_minutes) -> dict:
+        return {"format": FORMAT, "reminder_minutes": reminder_minutes, "sessions": [asdict(s) for s in sessions],
+                "homework": [asdict(h) for h in homework], "sources": [asdict(s) for s in sources]}
+
     def load(self):
-        self.abimes, self.perdu = [], False
+        self.abimes, self.perdu, self._vu = [], False, _signature(self.path)
         for candidate in (self.path, self.path.with_suffix(".json.bak")):
             try:
                 d = json.loads(candidate.read_text())
-                lu = ([_lire(Session, s) for s in d.get("sessions", [])], [_lire(Homework, h) for h in d.get("homework", [])],
-                      [_lire(IcsSource, s) for s in d.get("sources", [])], int(d.get("reminder_minutes", 15)))
+                lu = self._comprendre(d)
             except FileNotFoundError:
                 continue
             except (OSError, ValueError, TypeError, AttributeError):       # coupé, vide, ou pas un emploi du temps
                 self.abimes.append(candidate)
                 continue
             self.sessions, self.homework, self.sources, self.reminder_minutes = lu
+            self._base = d
             return
         self.perdu = bool(self.abimes)
 
@@ -173,14 +225,37 @@ class Planner:
                 return True
         return False
 
+    def _reprendre(self):
+        """Le fichier a été réécrit depuis notre lecture (widget, rappels, Campus) : on y reporte nos changements, au lieu
+        d'effacer les siens. Illisible : mis de côté par save, notre version reste."""
+        try:
+            d = json.loads(self.path.read_text())
+            autre = self._donnees(*self._comprendre(d))
+        except (OSError, ValueError, TypeError, AttributeError):
+            self.abimes.append(self.path)
+            return
+        avant = self._donnees(*self._comprendre(self._base))
+        moi = self._donnees(self.sessions, self.homework, self.sources, self.reminder_minutes)
+        # le même cours importé des deux côtés a reçu deux identifiants : un seul reste
+        def cle(s):
+            return s["source"], s["uid"] or s["title"], s["start"]
+        connus, ids = {s["id"] for s in avant["sessions"]}, {}
+        for s in autre["sessions"]:
+            if s["source"] != "manuel" and s["id"] not in connus:
+                ids.setdefault(cle(s), []).append(s["id"])
+        for s in moi["sessions"]:
+            if s["id"] not in connus and ids.get(cle(s)):
+                s["id"] = ids[cle(s)].pop(0)
+        self.sessions, self.homework, self.sources, self.reminder_minutes = self._comprendre(fusionner(avant, moi, autre))
+
     def save(self):
         self.path.parent.mkdir(parents=True, exist_ok=True)
-        data = {"format": FORMAT, "reminder_minutes": self.reminder_minutes,
-                "sessions": [asdict(s) for s in self.sessions],
-                "homework": [asdict(h) for h in self.homework],
-                "sources": [asdict(s) for s in self.sources]}
+        if _signature(self.path) not in (None, self._vu):
+            self._reprendre()
+        data = self._donnees(self.sessions, self.homework, self.sources, self.reminder_minutes)
         tmp = self.path.with_suffix(".json.tmp")
-        with open(tmp, "w") as f:
+        # 0600 : l'adresse privée d'un agenda en ligne (Google, ADE) vaut un mot de passe
+        with open(tmp, "w", opener=lambda p, o: os.open(p, o, 0o600)) as f:
             f.write(json.dumps(data, ensure_ascii=False, indent=1))
             f.flush()
             os.fsync(f.fileno())     # sur le disque avant de prendre le nom : une coupure laisse l'ancien ou le nouveau
@@ -191,6 +266,7 @@ class Planner:
         if self.path.exists():
             self.path.replace(self.path.with_suffix(".json.bak"))
         tmp.replace(self.path)
+        self._vu, self._base = _signature(self.path), data
 
     # -- séances
     def add_session(self, **kw) -> Session:
@@ -245,16 +321,22 @@ class Planner:
     # -- import ICS
     def import_events(self, source: IcsSource, events: list[dict]):
         """Remplace les séances d'une source par celles d'un import (les séances manuelles restent). Une séance déjà là
-        (même UID, même heure) garde son identifiant : sa fiche, ouverte pendant l'actualisation, la désigne encore."""
+        (même UID, même heure) garde son identifiant : sa fiche, ouverte pendant l'actualisation, la désigne encore.
+        Déplacée (même UID, autre heure), elle le garde aussi : ses rappels d'examen déjà envoyés ne sont pas répétés."""
         tag = f"ics:{source.id}"
         ids: dict[tuple, list[str]] = {}
         for s in self.sessions:
             if s.source == tag:
                 ids.setdefault((s.uid or s.title, s.start), []).append(s.id)
         self.sessions = [s for s in self.sessions if s.source != tag]
-        for ev in events:
-            connus = ids.get((ev.get("uid") or ev["title"], ev["start"]))
-            self.sessions.append(Session(id=connus.pop(0) if connus else uuid.uuid4().hex[:10], source=tag, **ev))
+        gardes = [ids[c].pop(0) if ids.get(c := (ev.get("uid") or ev["title"], ev["start"])) else "" for ev in events]
+        libres: dict[str, list[str]] = {}
+        for (cle, _), restants in ids.items():
+            libres.setdefault(cle, []).extend(restants)
+        for ev, sid in zip(events, gardes):
+            if not sid and ev.get("uid") and libres.get(ev["uid"]):
+                sid = libres[ev["uid"]].pop(0)
+            self.sessions.append(Session(id=sid or uuid.uuid4().hex[:10], source=tag, **ev))
         source.last_import = now().isoformat(timespec="minutes")
         if source not in self.sources:
             self.sources.append(source)

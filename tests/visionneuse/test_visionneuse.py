@@ -34,6 +34,17 @@ class Base(unittest.TestCase):
         make_pdf(self.d / "cours.pdf")
 
 
+class Demarrage(Base):
+    def test_qtpdf_charge_au_premier_pdf_seulement(self):
+        code = ("import sys\nfrom PySide6.QtGui import QGuiApplication\na = QGuiApplication([])\n"
+                "from smoky_visionneuse.app import Viewer\nv = Viewer(sys.argv[1] + '/b.png')\n"
+                "avant = 'PySide6.QtPdf' in sys.modules\nv.load(sys.argv[1] + '/cours.pdf')\n"
+                "print(avant, v.pageCount, v.pdf.render(0, 300).width())")
+        r = subprocess.run([sys.executable, "-c", code, str(self.d)], env=dict(os.environ, PYTHONPATH=LIB, HOME=str(self.d)),
+                           capture_output=True, text=True, timeout=60)
+        self.assertEqual(r.stdout.split(), ["False", "3", "300"], r.stderr[-1500:])
+
+
 class Photos(Base):
     def test_voisines_triees_et_navigation(self):
         v = Viewer(str(self.d / "b.png"))

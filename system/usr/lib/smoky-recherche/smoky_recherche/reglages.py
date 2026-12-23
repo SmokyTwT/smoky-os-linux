@@ -11,6 +11,7 @@ REGLAGES = (
     ("clavier", "Clavier", "retroeclairage lumiere eclairage touches"),
     ("charge", "Limite de charge", "batterie chargeur 60 80 100 pourcent"),
     ("automatique", "Automatique", "jeu cours silence notifications ne pas deranger automatismes concentration"),
+    ("jeux", "Réglage des jeux", "prereglage qualite equilibre perf fps images seconde latence input lag graphismes textures steam epic"),
     ("ventilateurs", "Ventilateurs", "ventilos ventilation courbe bruit chaleur temperature silencieux usine"),
     ("police", "Police du système", "caracteres texte typo inter unbounded nunito"),
     ("animations", "Animations", "effets mouvements fluidite"),

@@ -13,6 +13,7 @@ from pathlib import Path
 from PySide6.QtCore import Property, QObject, QUrl, Signal, Slot
 
 COMMANDE = os.environ.get("SMOKY_SAUVEGARDE_CMD", "/usr/bin/smoky-sauvegarde")
+RAPPEL = 7                      # jours pendant lesquels la carte redit ce qu'il reste à faire après une restauration
 RETARD = 14                     # jours sans sauvegarde avant de le montrer en ambre
 MOIS = ("janv.", "févr.", "mars", "avr.", "mai", "juin", "juil.", "août", "sept.", "oct.", "nov.", "déc.")
 
@@ -51,6 +52,13 @@ def jours(iso, maintenant=None) -> int:
     return ((maintenant or datetime.now().astimezone()).date() - d.date()).days if d else 0
 
 
+def _rappels(ann, auto) -> list:
+    """Ce qu'il reste à faire après la dernière restauration ; plus rien une fois annulée, ou passé RAPPEL jours."""
+    if ann.get("interrompue") or not 0 <= jours(ann.get("quand")) < RAPPEL:
+        return []
+    return [str(x) for x in ann.get("rappels") or [] if not (auto and str(x).startswith("Sauvegarde automatique"))]
+
+
 def presenter(e: dict) -> dict:
     """État de smoky-sauvegarde, avec les textes de la carte."""
     if not isinstance(e.get("dossier"), str):
@@ -72,6 +80,7 @@ def presenter(e: dict) -> dict:
             "detail": f"{date(der['quand'])} · {taille(der['taille'])}" if der else "Tes cours, ton budget et ton emploi du temps "
                       "n'existent qu'à un seul endroit.",
             "retard": not der or jours(der["quand"]) > RETARD,
+            "rappels": _rappels(ann, e.get("auto") is True) if ann else [],
             "annuler": f"Annuler la restauration du {date(ann['quand'])}" if ann else ""}
 
 
@@ -89,6 +98,7 @@ class Sauvegarde(QObject):
         self._avis = ""
         self._apercu = {}
         self._lecture = False
+        self._relire = False                    # relecture demandée pendant une commande ou une lecture : faite juste après
         self._fini.connect(self._terminer)
 
     etat = Property("QVariantMap", lambda self: self._etat, notify=change)
@@ -101,7 +111,8 @@ class Sauvegarde(QObject):
     def _lancer(self, quoi, *args):
         """Une seule commande à la fois ; la lecture de l'état ne retient pas les boutons."""
         if quoi == "etat":
-            if self._lecture or self._occupe:
+            self._relire = self._lecture or bool(self._occupe)
+            if self._relire:
                 return
             self._lecture = True
         else:
@@ -132,20 +143,22 @@ class Sauvegarde(QObject):
                 self._erreur = self._phrase(erreur)
             self._etat = presenter(r)
             self.change.emit()
+            if self._relire:
+                self.lire()
             return
         self._occupe = ""
         self._erreur = self._phrase(erreur)
         if quoi == "apercu":
             self._apercu = {} if erreur else {"nom": r["nom"], "date": date(r["quand"]), "change": r["change"],
                                               "lignes": r["lignes"], "ouvertes": r["ouvertes"],
-                                              "sans_adresse": r["sans_adresse"]}
+                                              "rappels": r.get("rappels") or []}
         elif not erreur:
             if quoi in ("restaurer", "annuler"):
                 self._apercu = {}
                 self.restauree.emit()
             self._dire(self._bilan(quoi, r))
         self.change.emit()
-        if quoi != "apercu":
+        if quoi != "apercu" or self._relire:
             self.lire()
 
     @staticmethod
@@ -159,8 +172,8 @@ class Sauvegarde(QObject):
                 return "Sauvegarde faite, mais déjà abîmé : " + ", ".join(r["abimes"][:2])
             return f"Sauvegarde faite et relue ({taille(r['taille'])})"
         if quoi == "restaurer":
-            if r["sans_adresse"]:
-                return "Restauré. Dans Planner, redonne l'adresse de : " + ", ".join(r["sans_adresse"][:2])
+            if r.get("rappels"):
+                return "Restauré. Il reste à faire : c'est écrit dans la carte"
             return "Restauré" if r["change"] else "Tout était déjà identique"
         if quoi == "annuler":
             return "Restauration annulée : tout est comme avant"

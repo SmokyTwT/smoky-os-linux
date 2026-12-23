@@ -276,9 +276,19 @@ Source de vérité : `system/usr/lib/smoky-ui/qml/Smoky/Theme.qml` (Notes la rel
   XG Mobile à chaud **refusés** (gels et redémarrages constatés ailleurs, méthode `setpci` interdite par Secure Boot). Rester en
   Standard : la carte dort en D3cold.
 - **Bases figées** : `ublue-os/kinoite-nvidia` (7 nov. 2026) et `kinoite-main:44` (4 déc.) ne sont plus mises à jour. **BlueBuild signe
-  avec une autre clé : le Z13 ne démarrerait pas.** `build/signatures.py` refuse l'image si la clé « ublue kernel » manque. La v1.19
-  doit apporter les correctifs Fedora (base « maison », `dnf5 upgrade` sans noyau ni pilote) et le redécoupage de l'image
-  (aujourd'hui une seule couche SMOKY : retirer un paquet de la base ne libère ni disque ni téléchargement).
+  avec une autre clé : le Z13 ne démarrerait pas.** `build/signatures.py` refuse l'image si la clé « ublue kernel » manque. Depuis la
+  v1.19 : base « maison » (`build/base/`, `dnf5 upgrade` sans noyau, pilote ni GRUB, renouvelée par `RENOUVELEE`) et image
+  redécoupée en 201 couches (`build/decouper.sh`) : ce que `build/apps.py` retire disparaît du disque et du téléchargement.
+- v1.19 (validée le 23 déc., pas encore vue sur le Z13), deux pièges trouvés avant publication :
+  - **`dnf upgrade` efface les adaptations d'ostree** (`file_contexts.subs_dist` : /var/home) : `maj-paquets.sh` les garde
+    (`GARDES`), compare les étiquettes et s'arrête sur toute adaptation perdue inconnue.
+  - **ostree met les dates à zéro : un `.pyc` daté est refusé** et Python recompile tout à chaque lancement. `build.sh` les passe en
+    « sans contrôle de date » (6 238 convertis). Tout paquet Python ajouté doit l'être AVANT ce passage.
+- v1.20 (pas encore vue sur le Z13) : **`latest` n'est posée que par `build/publier.sh`**, sur l'empreinte signée et vérifiée (Sigstore en
+  panne : `gh run rerun --failed`, rien n'est publié). `maj` : minuteur de 30 min, une vérification aboutie vaut 6 h, pause sur
+  batterie / réseau limité (NetworkManager `Metered`) / jeu. `smoky-appli` et `smoky-eduroam` ; PDF annotés (`pdf_vecteur.py` :
+  au moindre doute `NonPris`, fond en image ; `pdf.json` à part). `cosign` n'est plus dans l'image (`skopeo` signe et vérifie).
+  **À vérifier** : `Metered` sur le partage du téléphone (`u 1` ou `u 3`), eduroam réel, fenêtre Notes qui passe devant.
 - Tests lancés dans l'image : les vraies commandes sont dans /usr/bin ; ne jamais supposer qu'une commande est absente.
 - **Double signature (mesuré en CI, v1.18)** : les modules NVIDIA d'Universal Blue portent deux signataires dans un même PKCS#7 ;
   le noyau en accepte un seul valide, `openssl cms -verify` les veut tous. `build/signatures.py` cherche « ublue kernel » parmi eux
@@ -288,8 +298,35 @@ Source de vérité : `system/usr/lib/smoky-ui/qml/Smoky/Theme.qml` (Notes la rel
 - **`tools/tests.sh [suites]`** : toutes les suites du dépôt, trois à la fois, comme la CI (≈ 10 min). La CI les lance **sans être
   root**, l'image **en root** : un test doit passer dans les deux cas. smokyd écrit `state.json` puis `state.env` : un test qui lit
   le second doit l'attendre.
+- **Vu sur le Z13 (v1.18, diag du 23 déc. 16 h 50, BEAST forcé, Ultimate, écran externe, Path of Exile 2)** : le mode jeu marche
+  (notifications coupées, NAS en pause, mise à jour repoussée à la fin de la partie : unité « 1 h 30 », normal). Connexion au doigt,
+  lumière du clavier et zoom à deux doigts : OK. « Fn+F5 » en PROBLÈME, mais `fans` = **usine** (choisi dans Helper) : smokyd ne
+  touche alors à rien ; à refaire sur Auto. **40 W refusés aussi en Ultimate** (relue 35 W), contrairement à la v1.05. Mémoire vidéo
+  pleine à 16 h 43 (rafale `nv_drm_dumb_create`, curseur de KWin). Limite MMIO du micrologiciel : 35 W sur 56 s, sous les 60 W de
+  BEAST. Mémoire vive : 3,4 Go relus du zram, 12 s d'attente en 2 h. Les 3 veilles du 22 déc. n'ont **aucune ligne smoky-veille**.
+- **`tests/lancer.py`** (v1.20) remplace `python3 -m unittest` dans la CI et l'image : le ramasse-miettes ne passe qu'entre deux tests.
+  Sinon il détruit des fenêtres Qt depuis un fil de travail : plantage ou blocage au hasard (« Timers cannot be stopped from
+  another thread », prouvé). Une suite qui plante parfois : la lancer par lui.
 - **Qt de Fedora** : sans terminal il écrit au journal ; `QT_FORCE_STDERR_LOGGING=1` (posé par verifier-image.sh depuis la v1.19)
   pour qu'un test voie les erreurs QML dans l'image.
+- v1.21 (contient v1.19 et v1.20, jamais publiées seules ; pas encore vue sur le Z13) : Visionneuse « Présenter » (F5, écran
+  externe), silence si les notifications iraient sur l'écran externe, Notes enregistré au plus toutes les 4 s et export dans un
+  autre processus, Campus hors ligne (`telechargements.json` : places et versions), restauration complète avec rappels et
+  relecture hebdomadaire, diag des veilles non mesurées et `reveils` par script Python. **À mesurer** : 554 réveils/s de python3
+  (rapport du 23 déc., cause non prouvée) avec `/usr/libexec/smoky/reveils 10`, Moniteur ouvert puis fermé.
+- v1.22 (pas encore vue sur le Z13) :
+  - **Régulateur thermique** (`smokyd/src/regul.rs`) : en SECTEUR et BEAST, la PL2 descend juste assez au-dessus de `temp_max`
+    (90 °C dans `smokyd.conf`, 0 = coupé), jamais sous 28 W, la PL1 la suit, puis l'usine est rendue ; jamais en SILENT. La limite MMIO du
+    micrologiciel (35 W / 56 s) n'est pas touchée. **À mesurer** : `smoky-chaleur` en SECTEUR puis BEAST, `journalctl -u smokyd`,
+    clé `thermal_limit_w` de state.json. Un premier pic au-dessus de 90 °C reste possible (pas de 1 s).
+  - **Réglage des jeux** (`smoky-jeu`, Rust ; `~/.config/smoky/jeu.conf`) : jeu / qualite (60) / equilibre (120) / perf. Agit par
+    DXVK, VKD3D-Proton et les fichiers Unreal, jamais dans un jeu ouvert. Défaut `jeu` = rien changé. L'option Steam
+    `$(command -v smoky-jeu) %command%` reste valable après un retour arrière. **Limite** : un jeu Vulkan natif n'est pas plafonné.
+    **À vérifier** : effet réel dans Fortnite (lanceur Epic) et un jeu Steam.
+  - **Claude dans les 9 applis** (`smoky_ui/assistant.py`, `Regard.qml`, `PanneauClaude.qml`) : Claude Code en `-p`, compte de
+    l'utilisateur, jamais de clé d'API (retirée de l'environnement), aucun outil. La fenêtre (texte et image, en mémoire, sans les
+    mots de passe) ne part qu'à l'envoi. Essayé avec le vrai Claude Code dans le conteneur, pas sur le Z13.
+- `/boot` en lecture seule : ne jamais lire `findmnt -no OPTIONS` (une ligne par montage empilé), demander au noyau (`statvfs`).
 - **`sudo tools/simuler-image.sh [suites]`** (et `--controles v1.N`, ou `v` pour tous) : lance ici les suites de `verifier-image.sh` comme dans
   l'image. À passer avant de pousser. La CI n'a que DejaVu : un test qui mesure du texte charge les polices du dépôt.
 - **Règle des données (retour arrière ostree)** : une ancienne appli réécrit son fichier sans les clés qu'elle ne connaît

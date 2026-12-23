@@ -2,7 +2,7 @@
 import os, stat, sys, tempfile, unittest
 from pathlib import Path
 sys.path.insert(0, os.environ.get("SMOKY_PLANNER_LIB", str(Path(__file__).resolve().parents[2] / "system/usr/lib/smoky-planner")))
-from smoky_planner import model as m, reminders as r
+from smoky_planner import ics, model as m, reminders as r
 
 
 class Base(unittest.TestCase):
@@ -47,6 +47,11 @@ class Rappels(Base):
         self.assertEqual(self.at("2026-12-08T18:02", sent), ["devoirs:2026-12-09"])
         self.assertEqual(self.at("2026-12-08T21:00", sent), [])
         self.assertIn("Pour demain : 1 devoir", self.log.read_text())
+
+    def test_un_tour_par_minute_a_l_heure_juste(self):
+        for t, attendu in ((0, 60), (59.9, 0.1), (125, 55)):          # réveil au début de la minute suivante
+            self.assertAlmostEqual(r.attente(t), attendu, delta=0.06)
+            self.assertGreaterEqual((t + r.attente(t)) % 60, 0.04)     # jamais juste avant : le rappel attendrait 60 s
 
     def test_service_complet_une_passe(self):
         os.environ["SMOKY_PLANNER_NOW"] = "2026-12-08T10:00"
@@ -112,7 +117,7 @@ class Actualisation(Base):
         super().setUp()
         self.src = self.p.new_source("ADE", "https://ade.exemple.fr/cal.ics")
         os.environ["SMOKY_PLANNER_NOW"] = "2026-12-07T08:00"
-        self.p.import_events(self.src, r.ics.parse(ICS.format(plus="")))
+        self.p.import_events(self.src, ics.parse(ICS.format(plus="")))
         self.p.save()
         self.appels = []
 

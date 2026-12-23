@@ -2,6 +2,8 @@
 Description=SMOKY OS : vérification automatique des mises à jour (sur secteur)
 Wants=network-online.target
 After=network-online.target
+# le minuteur passe souvent, mais sur batterie aucun processus n'est lancé (« maj » revérifie ensuite)
+ConditionACPower=true
 
 [Service]
 Type=oneshot

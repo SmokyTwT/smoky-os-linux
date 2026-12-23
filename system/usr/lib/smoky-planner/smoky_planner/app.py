@@ -32,6 +32,7 @@ class Backend(QObject):
     changed = Signal()
     messageChanged = Signal()
     montrer = Signal(str, str)              # --ouvrir : (« seance » ou « devoir », identifiant ou « » s'il n'existe plus)
+    _reseauLa = Signal()                     # actualisation à l'ouverture : le réseau est là et n'est pas limité
     _telecharge = Signal(object)            # résultat d'un téléchargement .ics, émis depuis le fil de fond
 
     def __init__(self, planner: m.Planner):
@@ -55,6 +56,7 @@ class Backend(QObject):
         self._fil = None
         self._arret = threading.Event()
         self._telecharge.connect(self._appliquer)
+        self._reseauLa.connect(self.refreshSources)
 
     def _external_change(self, *_):
         st = self.p.stamp()
@@ -259,7 +261,14 @@ class Backend(QObject):
         return [{"id": s.id, "name": s.name, "url": s.url, "last": s.last_import.replace("T", " à ")}
                 for s in self.p.sources]
 
-    @Property("QVariantList", notify=changed)
+    @Property(str, notify=changed)
+    def campusLast(self):
+        """Date des échéances de SMOKY CAMPUS reportées dans les devoirs ; « » : Campus n'a jamais servi."""
+        from . import campus
+        t = campus.derniere()
+        return f"{datetime.fromtimestamp(t):%Y-%m-%d à %H:%M}" if t else ""
+
+    @Property("QVariantList", constant=True)
     def kinds(self):
         return [{"key": k, "color": m.KIND_COLORS[k]} for k in m.KINDS]
 
@@ -506,26 +515,42 @@ class Backend(QObject):
         return f"{d.day} {MOIS[d.month - 1]} {d.year}"
 
     # ------------------------------------------------------------ import ICS
-    def _import(self, text, source):
+    def _import(self, text, nom):
+        """Un fichier .ics ne montre souvent qu'une période : les cours déjà là en dehors sont gardés. Le même calendrier
+        téléchargé deux fois (« ADECal (1).ics ») ne met pas chaque cours en double."""
         from . import ics
         try:
             events = ics.parse(text)
         except Exception as e:     # fichier mal formé
             self.say(f"Calendrier illisible : {e}")
             return
+        if not events:
+            self.say(f"Aucun cours dans « {nom} » : rien n'a changé")
+            return
+        source = next((s for s in self.p.sources if s.name == nom and not s.url), None) or self.p.new_source(nom)
+        uids = {e["uid"] for e in events if e["uid"]}
+        debut, fin = min(e["start"] for e in events)[:10], max(e.get("weekly_until") or e["start"] for e in events)[:10]
+        hors = [s for s in self.p.sessions if s.source == f"ics:{source.id}" and s.uid not in uids
+                and ((s.weekly_until or s.start)[:10] < debut or s.start[:10] > fin)]
         n = self.p.import_events(source, events)
+        autres = {f"ics:{s.id}" for s in self.p.sources if not s.url and s is not source}
+        doubles = {s.source for s in self.p.sessions if s.source in autres and s.uid in uids}
+        self.p.sessions = [s for s in self.p.sessions if not (s.source in doubles and s.uid in uids)] + hors
+        reste = {s.source for s in self.p.sessions}
+        self.p.sources = [s for s in self.p.sources if f"ics:{s.id}" not in doubles - reste]
         self._commit(f"{n} séance{'s' if n > 1 else ''} importée{'s' if n > 1 else ''} depuis « {source.name} »")
 
     @Slot(str)
     def importFile(self, url):
+        from . import ics
         path = Path(QUrl(url).toLocalFile() if url.startswith("file:") else url)
         try:
-            text = path.read_text(errors="replace")
+            with open(path, errors="replace") as f:
+                text = f.read(ics.TAILLE_MAX + 1)      # au-delà : refusé par ics.parse, sans tout lire
         except OSError as e:
             self.say(f"Fichier illisible : {e}")
             return
-        src = next((s for s in self.p.sources if s.name == path.stem and not s.url), None) or self.p.new_source(path.stem)
-        self._import(text, src)
+        self._import(text, path.stem)
 
     @Slot(str, str)
     def importUrl(self, url, name):
@@ -535,6 +560,18 @@ class Backend(QObject):
     @Slot()
     def refreshSources(self):
         self._telecharger([(s.url, s.name) for s in self.p.sources if s.url])
+
+    def refreshAuto(self):
+        """À l'ouverture : hors ligne ou sur une connexion limitée, les derniers cours connus restent, sans message
+        d'erreur. NetworkManager est interrogé hors du fil graphique."""
+        if not any(s.url for s in self.p.sources):
+            return
+
+        def fond():
+            from .reseau import Reseau
+            if Reseau()() and not self._arret.is_set():
+                self._reseauLa.emit()
+        threading.Thread(target=fond, name="smoky-planner-reseau", daemon=True).start()
 
     def _telecharger(self, demandes):
         """Ajoute des adresses à la file ; lance le fil de fond s'il ne tourne pas déjà (une seule actualisation à
@@ -582,12 +619,38 @@ class Backend(QObject):
             return
         self._external_change()              # le widget « Aujourd'hui » a pu écrire pendant le téléchargement
         url = res["url"]
-        src = next((s for s in self.p.sources if s.url == url), None) or self.p.new_source(res["nom"] or "Emploi du temps", url)
+        src = next((s for s in self.p.sources if s.url == url), None) or self._sans_adresse(res)
+        if src is None:
+            src = self.p.new_source(res["nom"] or "Emploi du temps", url)
+        src.url = url
         if not res["events"] and any(s.source == f"ics:{src.id}" for s in self.p.sessions):
             self.say(f"« {src.name} » est vide en ligne : les cours déjà là sont gardés.")
             return
-        n = self.p.import_events(src, res["events"])
+        from . import changements            # tire subprocess : seulement quand un emploi du temps arrive
+        n, messages = len(res["events"]), changements.messages(changements.poser(self.p, src, res["events"]) or [])
         self._commit(f"{n} séance{'s' if n > 1 else ''} importée{'s' if n > 1 else ''} depuis « {src.name} »")
+        if messages:                         # vus ici, les rappels ne les verront plus : c'est à la fenêtre de le dire
+            threading.Thread(target=self._annoncer, args=(messages,), daemon=True).start()
+
+    def _sans_adresse(self, res):
+        """L'emploi du temps déjà là, sans adresse, auquel elle est maintenant donnée : retirée d'une sauvegarde restaurée,
+        ou venu d'un fichier. Reconnu à ses cours (même UID), jamais au nom seul. Traité comme nouveau, chaque cours était
+        en double. Ses cours passés, que l'adresse ne montre souvent plus, restent dans la semaine."""
+        uids = {e["uid"] for e in res["events"] if e.get("uid")}
+        connus = {s.source for s in self.p.sessions if s.uid and s.uid in uids}
+        src = next((s for s in self.p.sources if not s.url and f"ics:{s.id}" in connus), None)
+        if src is not None:
+            debut = min(e["start"] for e in res["events"])[:10]
+            for s in self.p.sessions:
+                if s.source == f"ics:{src.id}" and s.uid not in uids and (s.weekly_until or s.start)[:10] < debut:
+                    s.source = "manuel"
+        return src
+
+    @staticmethod
+    def _annoncer(messages):
+        from . import reminders
+        for message in messages:
+            reminders.notify(*message)
 
     @Slot()
     def arreter(self, attente=1.0):
@@ -685,6 +748,7 @@ def main():
             break
     engine.rootContext().setContextProperty("planner", backend)
     engine.rootContext().setContextProperty("logoUrl", QUrl.fromLocalFile(str(LOGO)) if LOGO.exists() else "")
+    _smoky_ui("assistant").brancher(engine, "Planner")
     engine.load(QUrl.fromLocalFile(str(HERE / "main.qml")))
     if not engine.rootObjects():
         return 1
@@ -693,7 +757,7 @@ def main():
         QTimer.singleShot(0, lambda: backend.montrerElement(element))
     # Met à jour les emplois du temps en ligne au démarrage (sans bloquer l'ouverture)
     if os.environ.get("SMOKY_PLANNER_NO_SYNC") is None:
-        QTimer.singleShot(1500, backend.refreshSources)
+        QTimer.singleShot(1500, backend.refreshAuto)
     shot = os.environ.get("SMOKY_PLANNER_SCREENSHOT")
     if shot:
         from PySide6.QtQuick import QQuickItem

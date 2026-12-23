@@ -3,7 +3,7 @@ la clé, voir puis restaurer, annuler, erreurs, clavier, noms lus par le lecteur
     QT_QPA_PLATFORM=offscreen python3 -m unittest discover -s tests/sauvegarde
 SMOKY_CAPTURES=<dossier> : y enregistre les captures.
 """
-import json, os, subprocess, sys, unittest
+import json, os, shutil, subprocess, sys, unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -36,7 +36,7 @@ engine.rootContext().setContextProperty("helper", helper)
 engine.rootContext().setContextProperty("logoUrl", "")
 engine.load(QUrl.fromLocalFile(helper_dir + "/main.qml"))
 w = capture.fenetre(engine.rootObjects()[0])
-w.setWidth(int(largeur)); w.setHeight(int(os.environ.get("HAUTEUR", "2400")))
+w.setWidth(int(largeur)); w.setHeight(int(os.environ.get("HAUTEUR", "2800")))
 w.requestActivate()
 QTest.qWaitForWindowExposed(w)
 s = {"defauts": []}
@@ -97,7 +97,12 @@ def image(n):
         k = r.devicePixelRatio()
         r.copy(0, int((p.y() - 14) * k), r.width(), int((c.height() + 28) * k)).save(f"{os.environ['SMOKY_CAPTURES']}/sauvegarde-{n}-{largeur}.png")
 
-exec(open(sys.argv[5]).read())
+try:
+    exec(open(sys.argv[5]).read())
+finally:                                                  # une commande a sa propre session : elle écrirait encore dans le bac effacé
+    fin = time.monotonic() + 30
+    while (sv.occupe or sv._lecture) and time.monotonic() < fin:
+        QTest.qWait(20)
 print("RESULTAT " + json.dumps(s, ensure_ascii=False), flush=True)
 os._exit(0)
 """
@@ -221,6 +226,69 @@ image("cle-retiree")
         self.assertEqual(s["retiree"][1], "Aujourd'hui ")          # la dernière sauvegarde reste connue sans la clé
         self.assertEqual(s["defauts"], [])
 
+    def test_pc_neuf_ce_qu_il_reste_a_faire(self):
+        """Après une restauration sur un PC neuf, la carte garde à l'écran quoi reconnecter (l'avis ne durait qu'un instant et
+        ne parlait que de Planner)."""
+        cle = self.cle()
+        self.cli("dossier", str(cle))
+        self.cli("faire")
+        for x in ("Documents", ".local", ".config"):
+            shutil.rmtree(self.home / x)
+        self.cli("dossier", str(cle))
+        for largeur in (400, 770):
+            s = self.piloter(r"""
+attendre(libre)
+if not sv.etat["annuler"]:
+    clic("ouvrirRestauration"); clic("sauvegardeDatee")
+    attendre(lambda: libre() and "nom" in sv.apercu)
+    s["apercu"] = [l for l in lisibles() if "reconnecte-toi à la Moodle" in l]
+    image("neuf-apercu")
+    clic("restaurerSauvegarde"); clic("restaurerSauvegarde")
+    attendre(lambda: libre() and sv.etat["annuler"])
+    s["avis"] = sv.avis
+s["rappels"] = [i.property("text") for i in tous("sauvegardeRappel")]
+image("neuf-restauree")
+if "avis" not in s:
+    clic("sauvegardeAuto")
+    attendre(lambda: libre() and sv.etat["auto"])
+    s["apres_auto"] = len(tous("sauvegardeRappel"))
+    clic("annulerRestauration"); clic("annulerRestauration")
+    attendre(lambda: libre() and not sv.etat["annuler"])
+    s["annulee"] = len(tous("sauvegardeRappel"))
+""", largeur)
+            self.assertEqual([r.split(" :")[0] for r in s["rappels"]],
+                             ["•  Campus", "•  NAS", "•  Planner › Importer", "•  Sauvegarde automatique"])
+            self.assertEqual(s["defauts"], [])
+            if largeur == 400:
+                self.assertEqual((len(s["apercu"]), s["avis"]), (1, "Restauré. Il reste à faire : c'est écrit dans la carte"))
+        self.assertEqual((s["apres_auto"], s["annulee"]), (3, 0))
+
+    def test_lecture_en_route_pendant_une_annulation(self):
+        """Retour dans la fenêtre puis « Annuler » aussitôt : la lecture partie avant l'annulation répond après elle. La carte
+        gardait cet état périmé (« restauration à annuler », voire « interrompue : annule-la »)."""
+        self.cli("faire")
+        (self.home / ".local/share/smoky-budget/budget.json").write_text('{"operations": []}')
+        self.cli("restaurer", next(iter((self.home / "Documents/SMOKY Sauvegardes").glob("*.zip"))).name, "--oui")
+        executable(self.d / "traine", f'''#!/bin/sh
+if [ "$1" = etat ] && [ -e "{self.d}/trainer" ]; then
+    rm "{self.d}/trainer"; r=$("{self.commande}" "$@"); touch "{self.d}/lu"; sleep 3; echo "$r"
+else exec "{self.commande}" "$@"; fi
+''')
+        s = self.piloter(r"""
+attendre(libre)
+s["avant"] = bool(sv.etat["annuler"])
+d = Path(sys.argv[5]).parent
+(d / "trainer").touch()
+sv.lire()
+attendre((d / "lu").exists)                               # l'état d'avant est lu, pas encore rendu
+sv.annuler()
+attendre(lambda: not sv.occupe)
+s["encore"] = sv._lecture
+attendre(lambda: not sv._lecture and not sv.occupe)
+s["apres"] = [sv.etat["annuler"], sv.etat["probleme"]]
+""", SMOKY_SAUVEGARDE_CMD=str(self.d / "traine"))
+        self.assertEqual((s["avant"], s["encore"], s["apres"]), (True, True, ["", ""]))
+
     def test_fenetre_jamais_figee(self):
         """Une clé qui met 2 s à répondre : la fenêtre continue de vivre."""
         executable(self.d / "lente", f'#!/bin/sh\nsleep 2\nexec "{self.commande}" "$@"\n')
@@ -238,6 +306,32 @@ s["duree"], s["trou"] = time.monotonic() - debut, max(trous)
 """, SMOKY_SAUVEGARDE_CMD=str(self.d / "lente"))
         self.assertGreater(s["duree"], 2)
         self.assertLess(s["trou"], 0.8)
+
+    def test_l_etat_lu_pendant_une_sauvegarde_n_est_pas_garde(self):
+        """Une lecture commencée avant la fin d'une commande rend l'état d'avant : la carte le gardait (« Annuler la
+        restauration » proposé après l'annulation), sa relecture étant refusée puisqu'une lecture était en cours."""
+        lent = f'''#!/bin/sh
+if [ "$1" = etat ] && [ -e "{self.d}/lent" ]; then
+  r=$("{self.commande}" "$@"); rm "{self.d}/lent"
+  while [ ! -e "{self.d}/reponds" ]; do sleep 0.05; done
+  echo "$r"; exit
+fi
+exec "{self.commande}" "$@"
+'''
+        executable(self.d / "lente", lent)
+        s = self.piloter(r"""
+bac = Path(sys.argv[5]).parent
+attendre(libre)
+(bac / "lent").touch()
+sv.lire()
+attendre(lambda: not (bac / "lent").exists())             # l'état d'avant est lu, pas encore rendu
+clic("sauvegarderMaintenant")
+attendre(lambda: not sv.occupe)
+(bac / "reponds").touch()
+attendre(libre)
+s["titre"] = texte("sauvegardeTitre")
+""", SMOKY_SAUVEGARDE_CMD=str(self.d / "lente"))
+        self.assertIn("Aujourd'hui", s["titre"])
 
     def test_clavier_et_lecteur_d_ecran(self):
         self.cle()

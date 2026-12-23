@@ -103,7 +103,7 @@ class ToutTelecharger(unittest.TestCase):
         for p in self.docs.rglob("*"):                                       # jamais de jeton dans un nom de fichier
             self.assertNotIn(fake_moodle.TOKEN, p.name)
         self.assertNotIn(fake_moodle.TOKEN, b.message)
-        self.assertFalse(list(self.docs.rglob("*.part")))
+        self.assertFalse(list(self.docs.rglob("*.part*")))
         b.locaux                                                              # « hors ligne ✓ » sur chaque fichier
         self.assertTrue(all(f["path"] in b.locaux for s in b.sections for i in s["items"] for f in i["files"]
                             if f["name"] != "annexe.pdf"))
@@ -125,7 +125,7 @@ class ToutTelecharger(unittest.TestCase):
         self.b.cancelDownload()
         attendre(lambda: not self.b.dlActive)
         self.assertTrue(self.b.message.startswith("Téléchargement annulé : "), self.b.message)
-        self.assertFalse(list(self.docs.rglob("*.part")))
+        self.assertFalse(list(self.docs.rglob("*.part*")))
         self.assertFalse((self.dossier() / "td1.pdf").exists())
         self.assertFalse((self.dossier() / "td2.pdf").exists())
 
@@ -165,7 +165,7 @@ class ToutTelecharger(unittest.TestCase):
         self.assertFalse(self.b.busy)
         self.b.logout()                                                       # annule aussi le téléchargement
         attendre(lambda: not self.b.dlActive)
-        self.assertFalse(list(self.docs.rglob("*.part")))
+        self.assertFalse(list(self.docs.rglob("*.part*")))
 
 
 class FenetrePendantTelechargement(unittest.TestCase):

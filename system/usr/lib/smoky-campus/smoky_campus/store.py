@@ -4,6 +4,7 @@
   Jamais dans un fichier. Sans trousseau, on reste connecté seulement le temps de la session.
 - Copie hors ligne des cours, devoirs et notes : ~/.local/share/smoky-campus/cache.json
 - États des devoirs et autres échéances (v1.12) : echeances.json à côté, fichier à part (voir echeances.py)
+- Place et version de chaque fichier téléchargé (v1.21) : telechargements.json, à part aussi (voir horsligne.py)
 - Fichiers téléchargés : ~/Documents/SMOKY Campus/<cours>/
 """
 
@@ -151,6 +152,26 @@ class Cache:
         return self.data.get("site", "")
 
 
+def date_sure(v) -> int:
+    """Date Unix reçue de la Moodle ; 0 (« sans date ») si elle est absurde (millisecondes, texte, après 2100) : une seule
+    faisait échouer toute la liste."""
+    try:
+        v = int(v or 0)
+    except (TypeError, ValueError, OverflowError):
+        return 0
+    return v if 0 < v < 4_102_444_800 else 0
+
+
+def devoirs(m: Moodle, courses: list) -> list:
+    """Devoirs de ces cours, au format de cache.json, du plus proche au plus lointain (sans date à la fin)."""
+    assigns = [{"id": a["id"], "course": course.get("fullname", ""), "courseid": course.get("id"),
+                "name": a.get("name", ""), "due": date_sure(a.get("duedate")),
+                "cmid": a.get("cmid"), "intro": a.get("intro", "")}
+               for course in (m.assignments([c["id"] for c in courses]) if courses else [])
+               for a in course.get("assignments", [])]
+    return sorted(assigns, key=lambda a: a["due"] or 1 << 40)
+
+
 def sync(m: Moodle, cache: Cache, log=lambda s: None):
     """Récupère tout ce qu'il faut pour travailler hors ligne. Lève AuthError si le jeton est refusé."""
     info = m.site_info()
@@ -173,22 +194,15 @@ def sync(m: Moodle, cache: Cache, log=lambda s: None):
             raise
         except Exception:
             grades[cid] = cache.data.get("grades", {}).get(cid, [])
-    assigns = []
-    if courses:
-        try:
-            for course in m.assignments([c["id"] for c in courses]):
-                for a in course.get("assignments", []):
-                    assigns.append({"id": a["id"], "course": course.get("fullname", ""), "courseid": course.get("id"),
-                                    "name": a.get("name", ""), "due": int(a.get("duedate") or 0),
-                                    "cmid": a.get("cmid"), "intro": a.get("intro", "")})
-        except AuthError:
-            raise
-        except Exception:
-            assigns = cache.data.get("assignments", [])
+    try:
+        assigns = devoirs(m, courses)
+    except AuthError:
+        raise
+    except Exception:
+        assigns = cache.data.get("assignments", [])
     cache.data = {"site": m.site, "fetched": int(time.time()), "user": info.get("fullname", ""),
                   "userid": userid, "sitename": info.get("sitename", ""), "courses": courses,
-                  "contents": contents, "grades": grades,
-                  "assignments": sorted(assigns, key=lambda a: a["due"] or 1 << 40)}
+                  "contents": contents, "grades": grades, "assignments": assigns}
     cache.save()
     return cache
 
@@ -199,7 +213,3 @@ def espace_libre(path: Path) -> int:
     while not p.exists() and p != p.parent:
         p = p.parent
     return shutil.disk_usage(p).free
-
-
-def local_path(course_name: str, filename: str) -> Path:
-    return files_dir() / safe_name(course_name) / safe_name(filename)

@@ -45,9 +45,57 @@ ApplicationWindow {
     property int dureePhoto: 5000              // temps d'affichage d'une photo, compté une fois qu'elle est décodée
     property int photosRestantes: 0
     property bool pleinEcranAvant: false
-    onLectureChanged: { viewer.garderEcranEveille(lecture); diapoArmer() }
-    onIsPdfChanged: if (isPdf) { diapoArreter(); chrome = true }      // un PDF n'a pas de toucher pour rappeler la barre
-    onClosing: { diapoArreter(); pages.retenir(); viewer.enregistrerPositions() }
+    onLectureChanged: diapoArmer()
+    onIsPdfChanged: if (isPdf) { diapoArreter(); chrome = true } else presArreter()     // un PDF n'a pas de toucher pour rappeler la barre
+    onClosing: { diapoArreter(); presArreter(); pages.retenir(); viewer.enregistrerPositions(); viewer.garderEcranEveille(false) }
+
+    // ---- écran gardé éveillé : diaporama, présentation, PDF lu en plein écran. Celui-ci est rendu si une autre fenêtre
+    //      (ou le verrouillage) prend la main, et après une heure sans tourner de page : une tablette oubliée s'éteint.
+    readonly property bool lectureEntiere: isPdf && viewer.pageCount > 0 && pleinEcran && !enArrierePlan
+    readonly property bool eveil: lecture || presentation || (lectureEntiere && !oublie)
+    property bool oublie: false
+    onEveilChanged: viewer.garderEcranEveille(eveil)
+    onLectureEntiereChanged: vivant()
+    function vivant() { oublie = false; if (lectureEntiere) oubliTimer.restart(); else oubliTimer.stop() }
+    Timer { id: oubliTimer; objectName: "oubliTimer"; interval: 3600000; onTriggered: win.oublie = true }
+
+    // ---- présentation d'un PDF, une page entière à la fois (Presentation.qml), ici ou sur un écran externe
+    property bool presentation: false
+    property bool surExterne: false
+    property bool ecranNoir: false
+    property int pagePresentee: 0
+    property int pageDepart: 0
+    property var ecrans: Qt.application.screens
+    readonly property var ecranPC: ecranParmi(ecrans, e => interne(e))
+    // en copie d'écran, les deux sont au même endroit : le vidéoprojecteur montrerait la vue du PC, rien n'est proposé
+    readonly property var ecranExterne: ecranPC === null ? null
+        : ecranParmi(ecrans, e => !interne(e) && (e.virtualX !== ecranPC.virtualX || e.virtualY !== ecranPC.virtualY))
+    function interne(e) { return /^(eDP|LVDS|DSI)/.test(e.name) }
+    function ecranParmi(liste, accepte) {
+        for (let i = 0; i < liste.length; i++) if (accepte(liste[i])) return liste[i]
+        return null
+    }
+    function presDemarrer(externe) {
+        if (!isPdf || viewer.pageCount < 1 || presentation) return
+        pages.figer()
+        pleinEcranAvant = pleinEcran
+        pageDepart = pagePresentee = pages.current - 1
+        ecranNoir = false
+        surExterne = externe && ecranExterne !== null
+        if (surExterne && contentItem.Screen.name !== ecranPC.name) {      // la fenêtre était sur le vidéoprojecteur
+            if (pleinEcran) showNormal()
+            screen = ecranPC
+        }
+        presentation = true
+        mettrePleinEcran(true)
+    }
+    function presArreter() {
+        if (!presentation) return
+        presentation = false
+        if (pagePresentee !== pageDepart) { pages.haut = { i: pagePresentee, x: 0, y: 0 }; pages.placer(pages.haut, 0, 0) }
+        mettrePleinEcran(pleinEcranAvant)
+    }
+    function presAller(p) { ecranNoir = false; pagePresentee = Math.max(0, Math.min(viewer.pageCount - 1, p)) }
 
     function diapoDemarrer() {
         if (isPdf || viewer.photoCount < 2) return
@@ -91,6 +139,7 @@ ApplicationWindow {
 
     // ---- clavier : flèches = photo voisine, ou déplacement dans l'image (la page) agrandie
     function fleche(dx, dy) {
+        if (presentation) { presAller(pagePresentee + dx + dy); return }
         if (isPdf) {
             if (dy !== 0) defilerPdf(dy * 80)
             else if (pages.contentWidth > pages.width + 1) pages.deplacer(dx * 80, 0)
@@ -99,33 +148,42 @@ ApplicationWindow {
         else if (dx > 0) viewer.next()
         else if (dx < 0) viewer.prev()
     }
-    function voisine(pas) { if (isPdf) defilerPdf(pas * pages.height * 0.9); else if (pas > 0) viewer.next(); else viewer.prev() }
+    function voisine(pas) { if (presentation) presAller(pagePresentee + pas); else if (isPdf) defilerPdf(pas * pages.height * 0.9); else if (pas > 0) viewer.next(); else viewer.prev() }
     function defilerPdf(dy) { pages.figer(); pages.deplacer(0, dy) }
     function pivoter(quarts) { photo.animerRotation = true; viewer.rotateBy(quarts); photo.animerRotation = false }
 
-    Shortcut { sequence: "Right"; onActivated: win.fleche(1, 0) }
-    Shortcut { sequence: "Left"; onActivated: win.fleche(-1, 0) }
-    Shortcut { sequence: "Down"; enabled: win.isPdf || photo.agrandie; onActivated: win.fleche(0, 1) }
-    Shortcut { sequence: "Up"; enabled: win.isPdf || photo.agrandie; onActivated: win.fleche(0, -1) }
-    Shortcut { sequence: "PgDown"; onActivated: win.voisine(1) }
-    Shortcut { sequences: ["PgUp", "Backspace"]; onActivated: win.voisine(-1) }
+    // « ApplicationShortcut » : la télécommande marche aussi quand la fenêtre projetée a la main
+    Shortcut { context: Qt.ApplicationShortcut; sequence: "Right"; onActivated: win.fleche(1, 0) }
+    Shortcut { context: Qt.ApplicationShortcut; sequence: "Left"; onActivated: win.fleche(-1, 0) }
+    Shortcut { context: Qt.ApplicationShortcut; sequence: "Down"; enabled: win.isPdf || photo.agrandie; onActivated: win.fleche(0, 1) }
+    Shortcut { context: Qt.ApplicationShortcut; sequence: "Up"; enabled: win.isPdf || photo.agrandie; onActivated: win.fleche(0, -1) }
+    Shortcut { context: Qt.ApplicationShortcut; sequence: "PgDown"; onActivated: win.voisine(1) }
+    Shortcut { context: Qt.ApplicationShortcut; sequences: ["PgUp", "Backspace"]; onActivated: win.voisine(-1) }
     Shortcut {
+        context: Qt.ApplicationShortcut
         sequence: "Space"; enabled: !win.focusBarre
         onActivated: win.lecture ? win.diapoPause() : win.diaporama === "pause" ? win.diapoReprendre() : win.voisine(1)
     }
-    Shortcut { sequence: "Home"; enabled: win.isPdf; onActivated: pages.positionViewAtBeginning() }
-    Shortcut { sequence: "End"; enabled: win.isPdf; onActivated: pages.positionViewAtEnd() }
-    Shortcut { sequences: [StandardKey.ZoomIn, "+", "="]; onActivated: win.isPdf ? win.zoomPdf(1.2) : photo.zoomBy(1.4) }
-    Shortcut { sequences: [StandardKey.ZoomOut, "-"]; onActivated: win.isPdf ? win.zoomPdf(1 / 1.2) : photo.zoomBy(1 / 1.4) }
-    Shortcut { sequences: ["0", "Ctrl+0"]; onActivated: { const v = win.isPdf ? pages : photo; v.animerVers(1, v.width / 2, v.height / 2) } }
+    Shortcut { context: Qt.ApplicationShortcut; sequence: "Home"; enabled: win.isPdf; onActivated: win.presentation ? win.presAller(0) : pages.positionViewAtBeginning() }
+    Shortcut { context: Qt.ApplicationShortcut; sequence: "End"; enabled: win.isPdf; onActivated: win.presentation ? win.presAller(viewer.pageCount - 1) : pages.positionViewAtEnd() }
+    Shortcut { enabled: !win.presentation; sequences: [StandardKey.ZoomIn, "+", "="]; onActivated: win.isPdf ? win.zoomPdf(1.2) : photo.zoomBy(1.4) }
+    Shortcut { enabled: !win.presentation; sequences: [StandardKey.ZoomOut, "-"]; onActivated: win.isPdf ? win.zoomPdf(1 / 1.2) : photo.zoomBy(1 / 1.4) }
+    Shortcut { enabled: !win.presentation; sequences: ["0", "Ctrl+0"]; onActivated: { const v = win.isPdf ? pages : photo; v.animerVers(1, v.width / 2, v.height / 2) } }
     Shortcut { sequence: "R"; enabled: !win.isPdf; onActivated: win.pivoter(1) }
     Shortcut { sequence: "Shift+R"; enabled: !win.isPdf; onActivated: win.pivoter(-1) }
-    Shortcut { sequence: "F5"; enabled: !win.isPdf; onActivated: win.diaporama === "" ? win.diapoDemarrer() : win.diapoArreter() }
-    Shortcut { sequence: "F11"; onActivated: win.mettrePleinEcran(!win.pleinEcran) }
+    Shortcut {
+        context: Qt.ApplicationShortcut; sequences: ["F5", "Shift+F5"]
+        onActivated: win.presentation ? win.presArreter() : win.isPdf ? win.presDemarrer(true)
+                     : win.diaporama === "" ? win.diapoDemarrer() : win.diapoArreter()
+    }
+    // écran noir : une télécommande envoie la touche « . » d'un clavier américain, qui écrit « : » en français
+    Shortcut { context: Qt.ApplicationShortcut; enabled: win.presentation; sequences: ["B", ".", ":"]; onActivated: win.ecranNoir = !win.ecranNoir }
+    Shortcut { enabled: !win.presentation; sequence: "F11"; onActivated: win.mettrePleinEcran(!win.pleinEcran) }
     Shortcut {                                 // du plus récent au plus général : rien ne se ferme par surprise
-        sequence: "Escape"
+        context: Qt.ApplicationShortcut; sequence: "Escape"
         onActivated: {
-            if (corbeille.armed) corbeille.armed = false
+            if (win.presentation) win.presArreter()
+            else if (corbeille.armed) corbeille.armed = false
             else if (win.diaporama !== "") win.diapoArreter()
             else if (win.pleinEcran) win.mettrePleinEcran(false)
             else Qt.quit()
@@ -339,6 +397,7 @@ ApplicationWindow {
         id: pages
         objectName: "pagesPdf"
         visible: win.isPdf
+        enabled: !win.presentation
         anchors.fill: parent
         anchors.topMargin: win.chrome ? bar.height + 8 : 0
         Behavior on anchors.topMargin { NumberAnimation { duration: Theme.fast } }
@@ -436,7 +495,7 @@ ApplicationWindow {
             haut = repere(0, 0)
         }
         function retenir() { if (win.isPdf && doc === viewer.docId && haut) viewer.noterPositionPdf(haut.i, haut.y) }
-        Timer { id: positionTimer; objectName: "positionTimer"; interval: 3000; onTriggered: { pages.retenir(); viewer.enregistrerPositions() } }
+        Timer { id: positionTimer; objectName: "positionTimer"; interval: 3000; onTriggered: { win.vivant(); pages.retenir(); viewer.enregistrerPositions() } }
         Connections {
             target: viewer
             function onAvantChangement() { if (win.isPdf) { pages.retenir(); positionTimer.restart() } }
@@ -471,7 +530,7 @@ ApplicationWindow {
                 Image {
                     id: entiere
                     anchors.fill: parent
-                    source: pages.pixels > 0 ? "image://pdf/" + feuille.index + "/" + Math.min(pages.pixels, pages.pageMax) + "?" + pages.doc : ""
+                    source: pages.pixels > 0 && !win.presentation ? "image://pdf/" + feuille.index + "/" + Math.min(pages.pixels, pages.pageMax) + "?" + pages.doc : ""
                     asynchronous: true
                     retainWhileLoading: true       // l'ancien dessin reste jusqu'au nouveau : pas d'éclair blanc
                     cache: false
@@ -496,7 +555,7 @@ ApplicationWindow {
                         property bool charge: false
                         x: px * k; y: py * k; width: pl * k; height: ph * k
                         // pendant un geste, rien de nouveau n'est dessiné : ce serait à refaire à la fin
-                        source: proche && (pages.nette || charge)
+                        source: proche && !win.presentation && (pages.nette || charge)
                                 ? "image://pdf/" + feuille.index + "/" + pages.pixels + "/" + [px, py, pl, ph].join(",") + "?" + pages.doc : ""
                         onStatusChanged: charge = status === Image.Ready
                         asynchronous: true
@@ -569,9 +628,11 @@ ApplicationWindow {
     // ================================================================ barre du haut
     Rectangle {
         id: bar
+        Regard { id: regard }
         anchors.left: parent.left; anchors.right: parent.right
         height: Math.max(64, grille.implicitHeight + 20)
         y: win.chrome ? 0 : -height
+        enabled: !win.presentation
         Behavior on y { NumberAnimation { duration: Theme.base; easing.type: Easing.OutCubic } }
         color: Theme.alpha(Theme.bar, 0.92)
         Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: Theme.stroke }
@@ -620,6 +681,13 @@ ApplicationWindow {
                     inputMethodHints: Qt.ImhDigitsOnly
                     onAccepted: { var n = parseInt(text); if (n >= 1 && n <= viewer.pageCount) { pages.figer(); pages.positionViewAtIndex(n - 1, ListView.Beginning) }; text = "" }
                 }
+                Chip {
+                    objectName: "boutonPresenter"
+                    visible: win.isPdf && viewer.pageCount > 0
+                    text: win.ecranExterne ? "Présenter sur l'écran externe" : "Présenter"
+                    onClicked: win.presDemarrer(true)
+                }
+                Chip { visible: win.isPdf && viewer.pageCount > 0 && win.ecranExterne !== null; text: "Présenter ici"; onClicked: win.presDemarrer(false) }
                 // photo
                 Chip { visible: !win.isPdf; text: "Pivoter"; onClicked: win.pivoter(1) }
                 Chip {
@@ -632,6 +700,7 @@ ApplicationWindow {
                 Chip { objectName: "boutonArreter"; visible: win.diaporama === "pause"; text: "Arrêter"; onClicked: win.diapoArreter() }
                 // commun
                 Chip { text: "Dossier"; onClicked: viewer.showInFolder() }
+                Chip { objectName: "boutonClaude"; visible: regard.branche; text: "✦ Claude"; onClicked: regard.ouvrir(); Accessible.name: "Demander à Claude" }
                 ConfirmButton {
                     id: corbeille
                     text: "Corbeille"
@@ -647,6 +716,20 @@ ApplicationWindow {
         }
         // prise exclusive : un toucher sur le fond de la barre ne traverse plus jusqu'à la photo (il masquait la barre)
         TapHandler { gesturePolicy: TapHandler.ReleaseWithinBounds; onTapped: if (win.diaporama === "") hideTimer.restart() }
+    }
+
+    Loader {
+        anchors.fill: parent
+        active: win.presentation
+        focus: active
+        onLoaded: item.forceActiveFocus()
+        sourceComponent: Presentation {
+            page: win.pagePresentee; total: viewer.pageCount; noir: win.ecranNoir
+            surExterne: win.surExterne; ecran: win.ecranExterne
+            onAller: (pas) => win.presAller(win.pagePresentee + pas)
+            onBasculerNoir: win.ecranNoir = !win.ecranNoir
+            onFinir: Qt.callLater(win.presArreter)           // jamais détruit depuis son propre bouton
+        }
     }
 
     // message (erreurs, corbeille) : composant partagé, v1.03 (borné à la fenêtre, 2 lignes au plus)

@@ -2,7 +2,7 @@
 passe mal : disque plein, clé retirée, coupure, archive abîmée ou piégée, appli ouverte, restauration interrompue.
     python3 -m unittest discover -s tests/sauvegarde
 """
-import errno, hashlib, json, os, random, re, shutil, signal, subprocess, sys, threading, unittest, warnings, zipfile
+import errno, hashlib, json, os, random, re, shutil, signal, subprocess, sys, threading, time, unittest, warnings, zipfile
 from datetime import datetime, timedelta
 from pathlib import Path
 from unittest import mock
@@ -430,6 +430,87 @@ class Restaurer(Bac):
         restauration.annuler()
         self.assertEqual(self.photo(), avant)
 
+    def test_coupure_ou_erreur_a_chaque_ecriture(self):
+        """Coupure, puis erreur du disque, à CHAQUE appel qui le modifie, pendant restaurer et pendant annuler : jamais de
+        mélange sans moyen de revenir, aucune copie provisoire oubliée, et « rien n'a changé » n'est dit que si c'est vrai."""
+        b = self.home / ".local/share/smoky-budget/budget.json"
+        b.write_text('{"v": 1}')
+        (self.cahier / "page-neuve.json").write_text("{}")
+        shutil.rmtree(self.home / "Documents/SMOKY Notes/Physique")
+        modele, restaure, avant = self.d / "modele", self.d / "restaure", self.photo()
+        shutil.copytree(self.home, modele, symlinks=True)
+        restauration.restaurer(self.a)
+        shutil.copytree(self.home, restaure, symlinks=True)
+        apres = self.photo()
+        appels = ("replace", "unlink", "mkdir", "fsync", "utime", "rmdir")
+
+        def essai(k, f, coupure):
+            """(code de sortie, message) d'un fils dont le k-ième appel est fatal ou rate. 0 : k dépasse le nombre d'appels."""
+            r, w = os.pipe()
+            if not (pid := os.fork()):
+                n = [0]
+
+                def rate(vrai):
+                    def appel(*a, **kw):
+                        n[0] += 1
+                        if n[0] == k:
+                            if coupure:
+                                os._exit(77)
+                            raise OSError(errno.EIO, "x")
+                        return vrai(*a, **kw)
+                    return appel
+                for nom in appels:
+                    setattr(os, nom, rate(getattr(os, nom)))
+                try:
+                    f()
+                except BaseException as e:
+                    os.write(w, f"{type(e).__name__} {e}".encode()[:4000])
+                os._exit(78 if n[0] >= k else 0)
+            os.close(w)
+            with os.fdopen(r, "rb") as t:
+                message = t.read().decode()
+            return os.waitstatus_to_exitcode(os.waitpid(pid, 0)[1]), message
+
+        for nom, depart, f, debut, fin in (("restaurer", modele, lambda: restauration.restaurer(self.a), avant, apres),
+                                           ("annuler", restaure, restauration.annuler, apres, avant)):
+            for coupure in (True, False):
+                for k in range(1, 400):
+                    shutil.rmtree(self.home)
+                    shutil.copytree(depart, self.home, symlinks=True)
+                    code, message = essai(k, f, coupure)
+                    if not code:
+                        break
+                    with self.subTest(nom, coupure=coupure, k=k, message=message):
+                        if message:
+                            self.assertRegex(message, "^Erreur ")
+                        if restauration.interrompue():
+                            self.assertTrue(coupure, "interrompue alors qu'une seule écriture a raté")
+                            restauration.annuler()
+                            self.assertEqual(self.photo(), debut)
+                            self.assertIsNone(restauration.interrompue())
+                        else:
+                            self.assertIn(self.photo(), (debut, fin))
+                            if "rien n'a changé" in message or "comme avant" in message:
+                                self.assertEqual(self.photo(), debut)
+                self.assertGreater(k, 40)
+                self.assertEqual(self.photo(), fin)
+
+    def test_tout_perdu(self):
+        """PC neuf : plus aucun dossier d'appli. Chaque fichier revient à l'octet près, sauf les secrets retirés."""
+        avant = self.photo()
+        for d in ("Documents/SMOKY Notes", ".local", ".config"):
+            shutil.rmtree(self.home / d)
+        r = restauration.restaurer(self.a)
+        apres, m = self.photo(), archive.verifier(self.a)
+        self.assertEqual(r["change"], len(m["fichiers"]))
+        self.assertEqual(r["sans_adresse"], ["Fac"])
+        with zipfile.ZipFile(self.a) as z:
+            for x in m["fichiers"]:
+                f = (sources.racine(x["appli"]) / x["rel"]).relative_to(self.home).as_posix()
+                self.assertEqual(apres[f], z.read(f"{x['appli']}/{x['rel']}"), f)
+                if x["appli"] in ("notes", "budget"):
+                    self.assertEqual(apres[f], avant[f], f)
+
     def test_mise_de_cote_durable_avant_de_remplacer(self):
         """fsync du fichier ne garde pas son renommage : sans celui des dossiers, une coupure peut perdre « avant/ » alors que
         le remplacement, lui, est sur le disque. Tout « avant/ » est donc sûr avant le journal, puis les vrais dossiers."""
@@ -496,12 +577,12 @@ class Restaurer(Bac):
         self.assertEqual(list(restauration.dossier_avant().iterdir()), [])
         self.assertIn("INUTILISABLE", (self.a.write_bytes(bon[:-30]), self.cli("liste"))[1])
 
-    def pieger(self, fichiers, comment=None, extra=(), attr=0o100600, taille=None):
+    def pieger(self, fichiers, comment=None, extra=(), attr=0o100600, taille=None, **autres):
         """Archive bien formée (sommaire juste), au contenu hostile."""
         p = self.d / "piege.zip"
         p.unlink(missing_ok=True)
         m = {"format": 1, "createur": "smoky-sauvegarde", "identifiant": "a" * 12, "nom": p.name, "quand": "2026-12-22T10:00:00+01:00",
-             "laisses": [], "abimes": [], "adresses_retirees": [], "fichiers": [
+             "laisses": [], "abimes": [], "adresses_retirees": [], **autres, "fichiers": [
                  {"appli": a, "rel": r, "taille": len(c) if taille is None else taille, "mtime": 1, "sha256": hashlib.sha256(c).hexdigest()}
                  for a, r, c in fichiers]}
         brut = json.dumps(m).encode()
@@ -513,6 +594,136 @@ class Restaurer(Bac):
             z.writestr("manifeste.json", brut)
             z.comment = comment if comment is not None else hashlib.sha256(brut).hexdigest().encode()
         return p
+
+    def test_autre_version(self):
+        """Archive d'une version plus récente : refusée avec le bon conseil. D'une plus ancienne (Budget d'avant les comptes) :
+        tout Budget revient à cet état, sans mélange, et « annuler » rend les fichiers que l'archive ne connaissait pas."""
+        x = b'{"operations": []}'
+        with self.assertRaisesRegex(Erreur, "version plus récente"):
+            restauration.restaurer(self.pieger([("budget", "budget.json", x)], format=2))
+        avant = self.photo()
+        r = restauration.restaurer(self.pieger([("budget", "budget.json", x)], cle_inconnue=1))
+        self.assertGreater(r["applis"][0]["retires"], 0)
+        self.assertEqual([p.name for p in sources.racine("budget").glob("*.json*")], ["budget.json"])
+        restauration.annuler()
+        self.assertEqual(self.photo(), avant)
+
+    # ------------------------------------------------------------ v1.21 : ce qui reste à faire, et ce qui se perdait
+    def echeances(self, *numeros):
+        """Campus relit la Moodle et reporte ses échéances dans Planner."""
+        from smoky_campus import echeances, versplanner
+        t, site = time.time(), "https://moodle.fac.fr"
+        with mock.patch.dict(os.environ, SMOKY_PLANNER_LIB=str(LIBS / "smoky-planner")):
+            versplanner.reporter(site, echeances.liste([{"id": i, "name": f"DM {i}", "course": "Analyse", "due": int(t + 86400 * i)}
+                                                        for i in numeros], {}, site, set(), t), t)
+
+    def devoirs(self):
+        from smoky_planner.model import Planner
+        return sorted(h.title for h in Planner().homework)
+
+    def test_pc_neuf_dit_quoi_reconnecter(self):
+        """Depuis la clé, sur un compte vide : tout revient (fichiers à part compris), et ce qui n'est pas dans l'archive
+        est dit en clair, sans jamais montrer un secret ; Helper le redit tant que la restauration est annulable."""
+        from smoky_budget.model import Budget
+        self.echeances(5, 6)
+        planner = self.home / ".local/share/smoky-planner"
+        (planner / "semaine.json").write_text('{"fuseaux": {}}')
+        (Budget.load().path.with_name("fixes.json")).write_text('{"format": 1, "sautees": []}')
+        cle = self.cle()
+        self.cli("dossier", str(cle))
+        self.cli("faire")
+        avant = self.photo()
+        for x in ("Documents", ".local", ".config"):
+            shutil.rmtree(self.home / x)
+        self.cli("dossier", str(cle))
+        nom = json.loads(self.cli("liste", "--json"))["sauvegardes"][0]["nom"]
+        for args in ((), ("--oui",)):
+            t = self.cli("restaurer", nom, *args)
+            for attendu in ("À faire ensuite :", "Campus : reconnecte-toi à la Moodle", "NAS : redonne ton mot de passe",
+                            "Planner › Importer : redonne l'adresse de Fac", "Sauvegarde automatique : désactivée sur ce PC"):
+                self.assertIn(attendu, t)
+            self.assertEqual([x for x in SECRETS if x in t], [])
+        self.assertEqual({k for k in avant if k not in self.photo()}, {      # exclus exprès, et dits par « Ce qui n'y est pas »
+            ".config/smoky/police", ".local/share/smoky-campus/sso.json", "Documents/SMOKY Campus/Analyse/TD1.pdf"})
+        self.assertEqual(len(json.loads(self.cli("etat", "--json"))["annulable"]["rappels"]), 4)
+        self.assertEqual(self.devoirs(), ["DM 3", "DM 5", "DM 6"])
+
+    def test_places_des_fichiers_de_campus(self):
+        """telechargements.json (v1.21) revient entier, même pour un cours ou un fichier dont le nom parle de jetons ou de mots
+        de passe. Restauré sans Documents/SMOKY Campus : tout est « à télécharger », rien n'est annoncé hors ligne."""
+        from smoky_campus import horsligne, store
+        cours = "Sécurité : tokens et mots de passe"
+        f = lambda n, rang: {"type": "file", "filename": n, "filesize": len(PDF), "timemodified": 5,
+                             "fileurl": f"https://moodle.fac.fr/pluginfile.php/{rang}/mod_resource/content/1/{n}?token=JETONCOPIE77"}
+        contenus = [f("sujet.pdf", 1), f("sujet.pdf", 2), f("Token ring.pdf", 3), {**f("x.pdf", 4),
+                    "fileurl": "https://drive.fac.fr/x.pdf?id=4&key=CLEPERSO9f8e7d"}]
+        c = store.Cache()
+        c.data.update(courses=[{"id": 1, "fullname": cours}], contents={"1": [{"name": "S1", "modules": [
+            {"id": 9, "name": "TD", "modname": "folder", "contents": contenus}]}]})
+        c.save()
+        places = horsligne.Emplacements()
+        for x in places.fichiers(cours, contenus):
+            x["dest"].parent.mkdir(parents=True, exist_ok=True)
+            recu = x["dest"].with_name("recu")
+            recu.write_bytes(PDF)
+            places.ranger(x, recu)
+        noms = lambda: {x["id"]: (x["dest"].name, e.etat(x)) for e in [horsligne.Emplacements()] for x in e.fichiers(cours, contenus[::-1])}
+        avant = noms()
+        self.assertEqual({e for _, e in avant.values()}, {"present"})
+        r = archive.faire()
+        with zipfile.ZipFile(Path(r["dossier"]) / r["nom"]) as z:
+            brut = z.read("campus/telechargements.json").decode()
+        self.assertEqual([s for s in SECRETS if s in brut], [])
+        shutil.move(self.home / "Documents/SMOKY Sauvegardes", self.d / "medias/copie")
+        for x in ("Documents", ".local", ".config"):
+            shutil.rmtree(self.home / x)
+        restauration.restaurer(self.d / "medias/copie" / r["nom"])
+        self.assertEqual({k: n for k, (n, _) in noms().items() if "drive" not in k}, {k: n for k, (n, _) in avant.items() if "drive" not in k})
+        self.assertEqual({e for _, e in noms().values()}, {"absent"})
+        # la vraie fenêtre de Campus ne prétend pas les avoir
+        p = subprocess.run([sys.executable, "-c", (
+            "from PySide6.QtGui import QGuiApplication; g = QGuiApplication([])\nfrom smoky_campus.app import Backend\n"
+            "b = Backend(); print(b.offlineTotal, b.offlineLocal, dict(b.locaux), dict(b.nouvelles))")], capture_output=True, text=True,
+            env={**os.environ, "PYTHONPATH": f"{LIBS / 'smoky-campus'}:{LIBS / 'smoky-ui'}", "QT_QPA_PLATFORM": "offscreen",
+                 "SMOKY_CAMPUS_NO_SYNC": "1"})
+        self.assertEqual(p.stdout.strip(), "4 0 {} {}", p.stderr[-1500:])
+
+    def test_meme_pc_ne_demande_pas_de_se_reconnecter(self):
+        """Fausse manœuvre sur le même PC : comptes et adresses sont toujours là, rien n'est à redonner."""
+        self.modifier()
+        self.assertEqual(restauration.apercu(self.a)["rappels"], [])
+        r = restauration.restaurer(self.a)
+        self.assertEqual((r["rappels"], restauration.annulable()["rappels"]), ([], []))
+
+    def test_planner_seul_ne_perd_pas_les_echeances_de_campus(self):
+        """Planner seul remis à avant : les échéances Moodle arrivées depuis reviennent à la mise à jour suivante. Campus les
+        prenait pour des devoirs supprimés par Smoky. Un devoir vraiment supprimé avant ne revient pas."""
+        from smoky_planner.model import Planner
+        self.echeances(5, 6, 7)
+        p = Planner()
+        p.homework = [h for h in p.homework if h.title != "DM 7"]            # supprimé par Smoky
+        p.save()
+        avant = self.photo()
+        restauration.restaurer(self.a, ["planner"])
+        self.assertEqual(self.devoirs(), ["DM 3"])
+        self.echeances(5, 6, 7)
+        self.assertEqual(self.devoirs(), ["DM 3", "DM 5", "DM 6"])
+        restauration.annuler()
+        self.assertEqual({k: v for k, v in self.photo().items() if not k.endswith(".bak")},
+                         {k: v for k, v in avant.items() if not k.endswith(".bak")})
+
+    def test_refuse_pendant_la_mise_a_jour_des_echeances(self):
+        """Programme sans fenêtre lancé par les rappels : il réécrirait Campus et Planner juste après la restauration."""
+        self.modifier()
+        for f in (".local/share/smoky-campus/cache.json", ".local/share/smoky-planner/planner.json"):
+            (self.home / f).unlink()
+        self.appli_ouverte("/usr/bin/python3", "-P", "-m", "smoky_campus.auto")
+        avant = self.photo()
+        for appli in ("campus", "planner"):
+            with self.assertRaisesRegex(Erreur, "mise à jour des échéances"):
+                restauration.restaurer(self.a, [appli])
+        self.assertEqual(self.photo(), avant)
+        restauration.restaurer(self.a, ["budget"])               # sans rapport : pas retenu
 
     def test_archive_piegee(self):
         x = b'{"name": "x"}'
@@ -652,6 +863,25 @@ class Automatique(Bac):
         self.cli("faire")
         self.assertIsNone(json.loads(self.cli("etat", "--json"))["echec"])
 
+    def test_disque_du_pc_plein(self):
+        """Le disque du PC est plein. Copie dans Documents : l'échec est dit même si la note ne s'écrit pas (il était muet).
+        Copie sur une clé : elle est bonne et relue, donc pas annoncée comme ratée."""
+        from smoky_sauvegarde import app
+        archive.regler_auto(True)
+        vrai = archive.ecrire_json
+
+        def plein(p, d):
+            if p == archive.chemin_etat():
+                raise OSError(errno.ENOSPC, "x")
+            vrai(p, d)
+        with mock.patch.object(archive, "ecrire_json", plein):
+            with mock.patch.object(archive, "faire", side_effect=Erreur("plus assez de place")), self.assertRaises(Erreur):
+                app._faire(["--auto"])
+            self.assertIn("plus assez de place", (self.d / "notify-send.log").read_text())
+            archive.choisir(str(self.cle()))
+            r = archive.faire(auto=True)
+        archive.verifier(Path(r["dossier"]) / r["nom"])
+
     def test_minuteur_pendant_une_sauvegarde_demandee(self):
         """Bouton touché à l'heure du minuteur : la copie se fait déjà, ce n'est pas une panne à annoncer."""
         archive.regler_auto(True)
@@ -660,6 +890,95 @@ class Automatique(Bac):
             self.cli("faire", code=1)                            # demandée à la main : dit clairement
         self.assertFalse((self.d / "notify-send.log").exists())
         self.assertIsNone(json.loads(self.cli("etat", "--json"))["echec"])
+
+    # ------------------------------------------------------------ v1.21 : relecture hebdomadaire, au passage du minuteur
+    def abimer(self, p):
+        """Un octet change au milieu d'un PDF, comme sur une clé usée : même taille, même date."""
+        with zipfile.ZipFile(p) as z:
+            i = next(i for i in z.infolist() if i.filename.endswith("source-1.pdf"))
+        s, b = p.stat(), bytearray(p.read_bytes())
+        b[i.header_offset + 30 + len(i.filename.encode()) + i.compress_size // 2] ^= 0xff
+        p.write_bytes(b)
+        os.utime(p, ns=(s.st_atime_ns, s.st_mtime_ns))
+
+    def avis(self):
+        f = self.d / "notify-send.log"
+        return f.read_text() if f.exists() else ""
+
+    def passage(self, jours):
+        """Le minuteur passe dans `jours` jours."""
+        with decalee(86400 * jours):
+            return archive.faire(auto=True)
+
+    def test_relecture_trouve_une_sauvegarde_abimee(self):
+        """Rien n'a changé et la dernière sauvegarde est morte : c'était « rien à faire » pour toujours."""
+        archive.regler_auto(True)
+        self.batterie(80, True)
+        nom = self.passage(0)["nom"]
+        d = archive.dossier_defaut()
+        self.abimer(d / nom)
+        self.assertIn("rien n'a changé", self.passage(1)["saute"])           # une relecture par semaine, pas par jour
+        with decalee(86400 * 8):
+            from smoky_sauvegarde import app
+            r = app._faire(["--auto"])[0]
+        self.assertEqual(r["mauvaise"]["nom"], nom)
+        self.assertNotEqual(r["nom"], nom)                       # une bonne est refaite aussitôt
+        archive.verifier(d / r["nom"])
+        self.assertTrue((d / nom).exists())                      # jamais effacée d'office
+        self.assertEqual({a["nom"]: a["bonne"] for a in archive.liste(d)}, {nom: False, r["nom"]: True})
+        self.assertIn("ne se relit plus", self.avis())
+        self.assertIn("vient d'être faite", self.avis())
+        self.assertNotIn("mauvaise", self.passage(9))            # dit une fois
+
+    def test_relecture_sobre(self):
+        """Jamais sur batterie, au plus une archive par semaine, chacune son tour ; une bonne archive ne dit rien."""
+        archive.regler_auto(True)
+        self.batterie(80, True)
+        noms = []
+        for j in (0, 1):
+            (self.home / ".config/smoky/hz-auto").write_text(f"{j}\n")
+            noms.append(self.passage(j)["nom"])
+        lues, vrai = [], archive._relire
+        with mock.patch.object(archive, "_relire", lambda p: lues.append(p.name) or vrai(p)):
+            self.batterie(80, False)
+            self.passage(9)
+            self.assertEqual(lues, [])
+            self.batterie(80, True)
+            for j, attendu in ((9, noms[:1]), (10, noms[:1]), (15, noms[:1]), (16, noms), (23, noms + noms[:1])):
+                self.assertIn("saute", self.passage(j))
+                self.assertEqual(lues, attendu, j)
+            archive.faire()                                      # demandée à la main : pas plus lente
+        self.assertEqual((len(lues), self.avis()), (3, ""))
+
+    def test_relecture_faux_contact_et_cle_retiree(self):
+        """Une erreur de lecture passagère ou une clé retirée n'accuse pas l'archive ; « verifier » lève une accusation."""
+        archive.regler_auto(True)
+        archive.choisir(str(self.cle()))
+        self.batterie(80, True)
+        r = self.passage(0)
+        vrai, essais = archive.verifier, []
+
+        def faux_contact(p):
+            essais.append(p)
+            if len(essais) == 1:
+                raise Erreur("lecture impossible")
+            return vrai(p)
+        with mock.patch.object(archive, "verifier", faux_contact):
+            self.assertNotIn("mauvaise", self.passage(8))
+        self.assertEqual(len(essais), 2)
+
+        def retiree(p):
+            self.montages()
+            raise Erreur("clé retirée")
+        with mock.patch.object(archive, "verifier", retiree):
+            self.assertNotIn("mauvaise", self.passage(16))
+        self.assertNotIn("mauvaises", archive.lire_json(archive.chemin_etat()))
+        self.montages(Path(archive.reglages()["montage"]))
+        with mock.patch.object(archive, "_relire", return_value="illisible"), mock.patch.object(archive, "_faire", return_value={}):
+            self.assertEqual(self.passage(24)["mauvaise"]["raison"], "illisible")
+        self.assertFalse(archive.liste(Path(r["dossier"]))[0]["bonne"])
+        self.cli("verifier", r["nom"])
+        self.assertTrue(archive.liste(Path(r["dossier"]))[0]["bonne"])
 
     def test_minuteur_refuse(self):
         with mock.patch.dict(os.environ, FAUX_CODE="1"), self.assertRaisesRegex(Erreur, "n'a pas pu être activé"):

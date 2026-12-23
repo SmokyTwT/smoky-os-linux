@@ -1,4 +1,5 @@
 #!/usr/bin/sh
 # SMOKY NOTES : notes manuscrites au stylet
+# -P : jamais de code pris dans le dossier courant (un « json.py » d'un zip téléchargé ou d'un TP serait exécuté)
 export PYTHONPATH=/usr/lib/smoky-notes${PYTHONPATH:+:$PYTHONPATH}
-exec /usr/bin/python3 -m smoky_notes.main "$@"
+exec /usr/bin/python3 -P -m smoky_notes.main "$@"

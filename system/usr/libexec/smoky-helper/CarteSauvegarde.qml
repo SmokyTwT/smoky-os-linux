@@ -66,6 +66,17 @@ Glass {
             Accessible.role: Accessible.AlertMessage
             Accessible.name: text
         }
+        // Après une restauration : ce que la sauvegarde ne contient pas, gardé à l'écran quelques jours
+        ColumnLayout {
+            visible: (carte.e.rappels || []).length > 0
+            Layout.fillWidth: true
+            spacing: 4
+            Texte { text: "Restauration faite. Il te reste à :"; color: Theme.ink; font.pixelSize: 13 }
+            Repeater {
+                model: carte.e.rappels || []
+                Texte { required property var modelData; objectName: "sauvegardeRappel"; text: "•  " + modelData; font.pixelSize: 13 }
+            }
+        }
 
         Chip {
             objectName: "sauvegarderMaintenant"
@@ -207,9 +218,10 @@ Glass {
                 model: carte.vue.change ? carte.vue.lignes : []
                 Texte { required property var modelData; text: "•  " + modelData; font.pixelSize: 13 }
             }
-            Texte {
-                visible: (carte.vue.sans_adresse || []).length > 0
-                text: "Adresse à redonner ensuite dans Planner : " + (carte.vue.sans_adresse || []).join(", ")
+            Texte { visible: (carte.vue.rappels || []).length > 0; text: "Ensuite, il restera à faire :" }
+            Repeater {
+                model: carte.vue.rappels || []
+                Texte { required property var modelData; text: "•  " + modelData; font.pixelSize: 13 }
             }
             Texte {
                 visible: carte.vue.change > 0

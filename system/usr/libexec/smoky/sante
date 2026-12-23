@@ -2,7 +2,8 @@
 """SMOKY OS — démarrage surveillé et retour arrière automatique après une mise à jour.
 
 Principe (comme greenboot, mais sans dépendance) :
-  1. arme <empreinte>   lancé par « maj » quand une nouvelle version est prête :
+  1. arme <empreinte> [empreinte démarrée]
+                        lancé par « maj » quand une nouvelle version est prête :
                         compteur GRUB smoky_essais=2 + version attendue notée dans /var/lib/smoky/sante.json
   2. GRUB (custom.cfg)  diminue le compteur à chaque démarrage ; à 0, il lance l'entrée 1 (version précédente)
   3. verifie            lancé ~3 min après chaque démarrage (smoky-sante.timer) :
@@ -29,6 +30,7 @@ STATE = Path(os.environ.get("SMOKY_SANTE_STATE", "/var/lib/smoky/sante.json"))
 RUN_DIR = Path(os.environ.get("SMOKY_RUN_DIR", "/run/smoky"))
 VAR = "smoky_essais"
 ESSAIS = "2"
+PAS_ESSAI = float(os.environ.get("SMOKY_SANTE_PAS", "20"))
 
 
 def now():
@@ -46,7 +48,8 @@ def write_json(path: Path, data: dict, mode=0o644):
 
 def read_json(path: Path) -> dict:
     try:
-        return json.loads(path.read_text())
+        d = json.loads(path.read_text())
+        return d if isinstance(d, dict) else {}
     except (OSError, ValueError):
         return {}
 
@@ -65,8 +68,8 @@ class BootRW:
         self.remounted = False
         if "SMOKY_GRUBENV" in os.environ:
             return self
-        r = subprocess.run(["findmnt", "-no", "OPTIONS", "/boot"], capture_output=True, text=True)
-        if "ro" in r.stdout.strip().split(","):
+        # v1.21 : demandé au noyau ; findmnt donne une ligne par montage empilé, et « ro » y passait inaperçu
+        if os.path.ismount("/boot") and os.statvfs("/boot").f_flag & os.ST_RDONLY:
             subprocess.run(["mount", "-o", "remount,rw", "/boot"], check=True)
             self.remounted = True
         return self
@@ -95,8 +98,15 @@ def set_counter(value: str | None):
 
 # ---------------------------------------------------------------- versions installées
 def bootc_status() -> dict:
-    r = subprocess.run(["bootc", "status", "--json"], capture_output=True, text=True, timeout=60)
-    return json.loads(r.stdout).get("status", {})
+    """Trois essais : un échec passager ici laisserait le compteur, et GRUB reviendrait en arrière sans raison."""
+    for reste in (2, 1, 0):
+        try:
+            r = subprocess.run(["bootc", "status", "--json"], capture_output=True, text=True, timeout=60)
+            return json.loads(r.stdout).get("status", {})
+        except (ValueError, subprocess.SubprocessError):
+            if not reste:
+                raise
+            time.sleep(PAS_ESSAI)
 
 
 def digest(entry) -> str:
@@ -114,11 +124,14 @@ def remplacee(st: dict, status: dict, target: str) -> bool:
     GRUB finirait par démarrer la version précédente sans raison (rapport du 16 déc., 23 h 42)."""
     if not status or target in present(status):
         return False
+    # Même version qu'avant et plus rien en attente : ostree installe à l'extinction, un arrêt brutal l'en empêche.
+    perdue = digest(status.get("booted")) == st.get("depuis") and not digest(status.get("staged"))
     set_counter(None)
-    st.pop("attendu", None)
-    st.pop("retour", None)
+    for cle in ("attendu", "retour", "depuis"):
+        st.pop(cle, None)
     write_json(STATE, st)
-    publish("ok", message="mise à jour remplacée par une version plus récente", digest=digest(status.get("booted")))
+    publish("ok", message="mise à jour pas installée à l'extinction (arrêt brutal ?) : elle sera préparée de nouveau" if perdue
+            else "mise à jour remplacée par une version plus récente", digest=digest(status.get("booted")))
     return True
 
 
@@ -141,7 +154,7 @@ def healthy(wait: int) -> tuple[bool, str]:
 
 
 # ---------------------------------------------------------------- commandes
-def cmd_arme(target: str):
+def cmd_arme(target: str, depuis: str = ""):
     st = read_json(STATE)
     if target in st.get("ignorees", []):
         publish("ignoree", message="cette version n'avait pas démarré : elle n'est pas réinstallée", digest=target)
@@ -150,7 +163,7 @@ def cmd_arme(target: str):
         publish("retour", message="décision en attente : mise à jour non armée", **st["retour"])
         return 4
     set_counter(ESSAIS)
-    st.update({"attendu": target, "arme": now()})
+    st.update({"attendu": target, "arme": now(), "depuis": depuis})
     write_json(STATE, st)
     publish("armee", digest=target)
     return 0
@@ -258,7 +271,7 @@ def main(argv):
         return 64
     c, args = argv[0], argv[1:]
     if c == "arme" and args:
-        return cmd_arme(args[0])
+        return cmd_arme(*args[:2])
     if c == "verifie":
         return cmd_verifie(int(os.environ.get("SMOKY_SANTE_WAIT", "120")))
     if c == "garder":
@@ -273,4 +286,8 @@ def main(argv):
 
 
 if __name__ == "__main__":
-    sys.exit(main(sys.argv[1:]))
+    try:
+        sys.exit(main(sys.argv[1:]))
+    except (OSError, ValueError, subprocess.SubprocessError) as e:
+        publish("erreur", message=f"contrôle du démarrage impossible : {e}")
+        sys.exit(1)

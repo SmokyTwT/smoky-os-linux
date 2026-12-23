@@ -25,7 +25,7 @@ from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 NOMS = {"notes": "Notes", "budget": "Budget", "planner": "Planner", "campus": "Campus", "reglages": "Réglages"}
 REGLAGES = ("smoky/nas.json", "smoky/essais.json", "smoky/nouveautes-vues", "smoky/hz-auto", "smoky/effets-auto",
-            "smoky-fichiers.json")
+            "smoky/jeu.conf", "smoky-fichiers.json")
 FORMES = {
     "notes": re.compile(r"(?:[^/]+/)?[^/]+\.(?:json(?:\.bak)?|pdf)"),
     "budget": re.compile(r"[^/]+\.json(?:\.bak)?"),
@@ -46,7 +46,8 @@ EXCLUS = (
     "reconnecte-toi dans Campus et NAS.",
     "Adresses d'emploi du temps contenant une clé personnelle : les cours sont gardés, l'adresse est à redonner "
     "sur un autre PC.",
-    "Fichiers téléchargés par Campus (Documents/SMOKY Campus) : à retélécharger.",
+    "Fichiers téléchargés par Campus (Documents/SMOKY Campus) : à retélécharger. Ceux que tu as modifiés avec une autre "
+    "appli ne sont pas copiés ; un PDF annoté dans Notes l'est, avec son cahier.",
     "Caches, fichiers temporaires, rappels déjà envoyés, état des synchros du NAS.",
     "Police et réglages de KDE, jeux, et tes autres documents.",
 )
@@ -170,9 +171,10 @@ def _adresse_sans_cle(url: str) -> str:
     except ValueError:
         return ""
     garde = [(c, v) for c, v in q if not PARAMETRE_SECRET.search(c)]
-    if len(garde) == len(q) and not (u.username or u.password):
+    chemin = re.sub(r"(/tokenpluginfile\.php/)[^/]+", r"\1", u.path)     # Moodle : jeton personnel de fichiers, dans le chemin
+    if len(garde) == len(q) and chemin == u.path and not (u.username or u.password):
         return url
-    return urlunsplit((u.scheme, u.netloc.rpartition("@")[2], u.path, urlencode(garde), u.fragment))
+    return urlunsplit((u.scheme, u.netloc.rpartition("@")[2], chemin, urlencode(garde), u.fragment))
 
 
 def _sans_secret(v):
@@ -183,6 +185,16 @@ def _sans_secret(v):
     if isinstance(v, str) and "://" in v:
         return re.sub(r"[a-zA-Z][a-zA-Z0-9+.-]*://[^\s\"'<>]+", lambda m: _adresse_sans_cle(m.group()), v)
     return v
+
+
+def _places_sans_secret(d: dict) -> dict:
+    """telechargements.json de Campus : les clés y sont des noms de cours et de fichiers (« Tokens et secrets », « Mots de
+    passe.pdf »), pas des réglages secrets. Seul un fichier désigné par une adresse à clé est retiré."""
+    def adresse_a_cle(ident):
+        return any(PARAMETRE_SECRET.search(c) for c, _ in parse_qsl(ident.partition("?")[2], keep_blank_values=True))
+    return {**_sans_secret({c: x for c, x in d.items() if c != "dossiers"}), "dossiers": {
+        cours: {i: _sans_secret(x) for i, x in fichiers.items() if not adresse_a_cle(i)} if isinstance(fichiers, dict) else {}
+        for cours, fichiers in d["dossiers"].items()}}
 
 
 def nettoyer(appli: str, rel: str, contenu: bytes) -> tuple[bytes, list[str]]:
@@ -198,6 +210,9 @@ def nettoyer(appli: str, rel: str, contenu: bytes) -> tuple[bytes, list[str]]:
             if isinstance(s, dict) and s.get("url") and adresse_secrete(str(s["url"])):
                 s["url"] = ""
                 retirees.append(str(s.get("name") or "Emploi du temps"))
+    elif appli == "campus" and rel.startswith("telechargements.json") and isinstance(propre, dict) \
+            and isinstance(propre.get("dossiers"), dict):
+        propre = _places_sans_secret(propre)
     else:                                # jamais les notes d'un cours de Planner : un lien Zoom y a besoin de son « pwd »
         propre = _sans_secret(propre)
     if propre == d:
@@ -258,9 +273,13 @@ def applis_ouvertes(chemins) -> list[str]:
             module, nom = MODULES_REGLAGES[rel]
             voulus[module] = nom
     trouves = set()
+    # v1.21 : lancées sans fenêtre par les rappels (smoky_campus.auto), elles écrivent les fichiers de Campus et de Planner
+    fond = {"smoky_campus.auto"} if {"smoky_campus", "smoky_planner"} & set(voulus) else set()
     for argv in _commandes():
         for avant, arg in zip(argv, argv[1:]):
             module, _, partie = arg.partition(".")
+            if avant == "-m" and arg in fond:
+                trouves.add("la mise à jour des échéances (une minute)")
             if avant != "-m" or partie not in ("app", "main"):
                 continue
             if module in voulus:

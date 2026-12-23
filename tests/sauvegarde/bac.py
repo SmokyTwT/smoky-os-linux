@@ -12,7 +12,7 @@ for _a in ("sauvegarde", "notes", "budget", "planner", "campus", "nas"):
 sys.path.insert(0, str(SYSTEME / "usr/libexec/smoky-helper"))
 
 PDF = b"%PDF-1.4\n" + bytes(range(256)) * 900 + b"\n%%EOF\n"
-SECRETS = ("JETONSSO", "JETONMOODLE", "MOTDEPASSENAS", "CLEPERSO", "JETONCOPIE")
+SECRETS = ("JETONSSO", "JETONMOODLE", "MOTDEPASSENAS", "CLEPERSO", "JETONCOPIE", "JETONCHEMIN")
 
 
 def executable(p: Path, texte: str) -> Path:
@@ -111,7 +111,8 @@ class Bac(unittest.TestCase):
         # Campus : copie hors ligne et échéances ; une connexion en attente et un fichier téléchargé, qui ne sont pas pris
         c = store.Cache()
         c.data.update(site="https://moodle.fac.fr", courses=[{"id": 1, "fullname": "Analyse", "files": [
-            {"name": "TD1.pdf", "url": "https://moodle.fac.fr/pluginfile.php/9/TD1.pdf?forcedownload=1&token=JETONCOPIE77"}]}])
+            {"name": "TD1.pdf", "url": "https://moodle.fac.fr/pluginfile.php/9/TD1.pdf?forcedownload=1&token=JETONCOPIE77"},
+            {"name": "TD2.pdf", "url": "https://moodle.fac.fr/tokenpluginfile.php/JETONCHEMIN88/9/TD2.pdf"}]}])
         c.save()
         e = echeances.Echeances()
         store.ecrire_sur(e.path, {"version": 1, "sites": {"https://moodle.fac.fr": {"devoirs": {"7": {"etat": "envoye"}}}}})

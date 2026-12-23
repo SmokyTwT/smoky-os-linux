@@ -1,4 +1,5 @@
 #!/usr/bin/sh
 # SMOKY Sauvegarde : copie locale, datée et vérifiée, des données des applis SMOKY (voir « smoky-sauvegarde --aide »)
+# -P : jamais de code pris dans le dossier courant (un « json.py » d'un zip téléchargé ou d'un TP serait exécuté)
 export PYTHONPATH=/usr/lib/smoky-sauvegarde${PYTHONPATH:+:$PYTHONPATH}
-exec /usr/bin/python3 -m smoky_sauvegarde.app "$@"
+exec /usr/bin/python3 -P -m smoky_sauvegarde.app "$@"

@@ -17,8 +17,10 @@ import errno
 import hashlib
 import json
 import os
+import re
 import shutil
 import signal
+import time
 from datetime import datetime
 from pathlib import Path
 
@@ -26,6 +28,7 @@ from . import archive, sources
 from .sources import NOMS, Erreur
 
 GARDER_AVANT = 3
+LIENS = "liens-planner.json"            # Campus : quel devoir de Planner correspond à quelle échéance
 
 
 def dossier_avant() -> Path:
@@ -82,9 +85,67 @@ def _nom_cahier(rel: str, contenu: bytes | None) -> str:
         return rel.split("/")[0]
 
 
+def _connexions(appli: str, rel: str, contenu: bytes | None, avant: bytes | None) -> list[str]:
+    """Comptes dont ce fichier parle et que ce PC ne connaissait pas : leur secret n'est pas dans l'archive (il était dans
+    le trousseau de l'autre PC), il faudra se reconnecter. Le trousseau n'est jamais lu ici."""
+    if (appli, rel) not in (("campus", "cache.json"), ("reglages", "smoky/nas.json")):
+        return []
+    cles = ("site",) if appli == "campus" else ("adresse", "utilisateur")
+
+    def compte(brut):
+        try:
+            d = json.loads(brut or b"{}")
+            return tuple(str(d.get(c) or "") for c in cles)
+        except (ValueError, AttributeError, RecursionError):
+            return ("",) * len(cles)
+    voulu = compte(contenu)
+    return [] if not voulu[0] or voulu == compte(avant) else ["Campus" if appli == "campus" else "NAS"]
+
+
+def _rappels(m: dict, resume: dict) -> list[str]:
+    """Ce qui reste à faire à la main après la restauration, en toutes lettres (terminal et Helper)."""
+    t = []
+    if "Campus" in resume["a_reconnecter"]:
+        t.append("Campus : reconnecte-toi à la Moodle (la connexion n'est jamais dans la sauvegarde)")
+    if "NAS" in resume["a_reconnecter"]:
+        t.append("NAS : redonne ton mot de passe (il n'est jamais dans la sauvegarde)")
+    if resume["sans_adresse"]:
+        t.append("Planner › Importer : redonne l'adresse de " + ", ".join(sources._lisible(n) for n in resume["sans_adresse"])
+                 + " ; d'ici là, ces cours ne se mettent plus à jour")
+    c = archive.reglages()
+    if m.get("identifiant") != c["identifiant"] and not c["auto"]:
+        t.append("Sauvegarde automatique : désactivée sur ce PC, à activer si tu la veux")
+    return t
+
+
+def _delier(restaure: bytes, avant: bytes | None, liens: bytes | None) -> bytes | None:
+    """Planner restauré seul : liens de Campus (liens-planner.json) sans ceux des devoirs créés depuis la sauvegarde, donc
+    retirés par la restauration. Sinon Campus les croirait supprimés par Smoky et ne les remettrait jamais. Un devoir déjà
+    absent avant (vraiment supprimé) garde son lien. None : rien à changer."""
+    def devoirs(brut):
+        return {h["id"] for h in json.loads(brut or b"{}").get("homework", [])}
+    try:
+        partis = devoirs(avant) - devoirs(restaure)
+        d = json.loads(liens or b"{}")
+        gardes = {c: x for c, x in d.get("liens", {}).items() if x["id"] not in partis}
+        if len(gardes) == len(d.get("liens", {})):
+            return None
+    except (ValueError, AttributeError, KeyError, TypeError, RecursionError):
+        return None                      # fichier abîmé : chaque appli le dira à son ouverture
+    return json.dumps({**d, "liens": gardes}, ensure_ascii=False, indent=1).encode()
+
+
+def _ecrire(p: Path, contenu: bytes) -> None:
+    p.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    with _creer(p) as f:
+        f.write(contenu)
+        f.flush()
+        os.fsync(f.fileno())
+
+
 def _comparer(z, m: dict, applis, vers: Path | None) -> tuple[list[dict], dict]:
     """Opérations à faire et résumé par appli. Avec `vers`, extrait aussi les nouveaux fichiers dans ce dossier."""
-    ops, resume, sans_adresse = [], {}, []
+    ops, resume, sans_adresse, a_reconnecter, planner = [], {}, [], [], None
     for appli in NOMS:
         voulus = [x for x in m["fichiers"] if x["appli"] == appli and (not applis or appli in applis)]
         if not voulus:
@@ -101,6 +162,7 @@ def _comparer(z, m: dict, applis, vers: Path | None) -> tuple[list[dict], dict]:
                 contenu, manque = sources.remettre_adresses(x["rel"], contenu, avant)
                 if x["rel"] == "planner.json":
                     sans_adresse = [n for n in manque if n in m["adresses_retirees"]]
+            a_reconnecter += _connexions(appli, x["rel"], contenu, avant)
             if x["rel"].endswith("/notebook.json"):
                 noms[_morceau(appli, x["rel"])] = _nom_cahier(x["rel"], contenu)
             sha = _sha(contenu) if petit else x["sha256"]
@@ -109,6 +171,8 @@ def _comparer(z, m: dict, applis, vers: Path | None) -> tuple[list[dict], dict]:
             if sha == sha_avant or (appli in sources.NETTOYEES and _meme_contenu(appli, x["rel"], contenu, avant)):
                 r["identiques"] += 1
                 continue
+            if (appli, x["rel"]) == ("planner", "planner.json"):
+                planner = (contenu, avant)
             r["remplaces" if existe else "ajoutes"] += 1
             if existe and int(dest.stat().st_mtime) > x["mtime"]:
                 r["plus_recents"] += 1
@@ -133,7 +197,16 @@ def _comparer(z, m: dict, applis, vers: Path | None) -> tuple[list[dict], dict]:
         if appli == "notes":
             touches = {_morceau(appli, o["rel"]) for o in ops if o["appli"] == "notes" and "/" in o["rel"]}
             r["cahiers"] = sorted(noms.get(t, t) for t in touches)
-    return ops, {"applis": list(resume.values()), "sans_adresse": sans_adresse}
+    if planner and "campus" not in resume:
+        dest = destination_sure("campus", LIENS)
+        liens = _actuel(dest)
+        nouveaux = _delier(*planner, liens)
+        if nouveaux is not None:
+            if vers:
+                _ecrire(vers / "campus" / LIENS, nouveaux)
+            ops.append({"appli": "campus", "rel": LIENS, "avant": _sha(liens), "apres": _sha(nouveaux), "mtime": int(time.time())})
+    return ops, {"applis": list(resume.values()), "sans_adresse": sans_adresse,
+                 "a_reconnecter": a_reconnecter}
 
 
 def _creer(p: Path):
@@ -141,7 +214,7 @@ def _creer(p: Path):
 
 
 def _resultat(m: dict, chemin: Path, ops, resume: dict) -> dict:
-    return {"nom": chemin.name, "quand": m["quand"], "change": len(ops),
+    return {"nom": chemin.name, "quand": m["quand"], "change": len(ops), "rappels": _rappels(m, resume) if ops else [],
             "ouvertes": sources.applis_ouvertes([(o["appli"], o["rel"]) for o in ops]), **resume}
 
 
@@ -176,7 +249,9 @@ def annulable() -> dict | None:
             continue
         if j.get("annulation") and j["etat"] == "fini":
             return None
-        return {"quand": j["quand"], "archive": j["archive"], "interrompue": j["etat"] == "en cours"}
+        rappels = j.get("rappels")
+        return {"quand": j["quand"], "archive": j["archive"], "interrompue": j["etat"] == "en cours",
+                "rappels": rappels if isinstance(rappels, list) else []}
     return None
 
 
@@ -202,7 +277,7 @@ def _poser(source: Path | None, dest: Path, mtime: int):
         dest.unlink(missing_ok=True)
         return
     dest.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-    tmp = dest.with_name(f".smoky-{os.getpid()}.tmp")
+    tmp = dest.with_name(f".smoky-{os.getpid()}.tmp")    # après une coupure : retiré par _sans_restes()
     tmp.unlink(missing_ok=True)
     try:
         with archive._ouvrir_lecture(source) as e, _creer(tmp) as s:
@@ -218,7 +293,7 @@ def _poser(source: Path | None, dest: Path, mtime: int):
         raise
 
 
-def _appliquer(d: Path, ops: list[dict], origine: str, annulation=False) -> None:
+def _appliquer(d: Path, ops: list[dict], origine: str, annulation=False, rappels=()) -> None:
     """Étapes 2 à 4 : `d`/nouveau contient déjà les nouveaux fichiers."""
     chemins = [(o["appli"], o["rel"]) for o in ops]
 
@@ -242,7 +317,7 @@ def _appliquer(d: Path, ops: list[dict], origine: str, annulation=False) -> None
             if _sha_fichier(copie) != o["avant"]:
                 raise Erreur("une appli vient d'enregistrer : rien n'a changé, réessaie")
         j = {"format": 1, "quand": datetime.now().astimezone().isoformat(timespec="seconds"), "archive": origine,
-             "annulation": annulation, "etat": "en cours", "ops": ops}
+             "annulation": annulation, "etat": "en cours", "rappels": list(rappels), "ops": ops}
         fermer()
         # une copie n'est à l'abri que si son nom l'est aussi : sinon une coupure garde le remplacement et perd « avant/ »
         for p, _, _ in os.walk(d / "avant", topdown=False):
@@ -250,7 +325,12 @@ def _appliquer(d: Path, ops: list[dict], origine: str, annulation=False) -> None
         for p in (d, d.parent, d.parent.parent, d.parent.parent.parent):
             archive.fsync_dossier(p)
         with _sans_interruption():
-            archive.ecrire_json(d / "journal.json", j)
+            try:
+                archive.ecrire_json(d / "journal.json", j)
+            except OSError:                              # rien n'a bougé : ne pas laisser croire à une coupure
+                with contextlib.suppress(OSError):
+                    (d / "journal.json").unlink(missing_ok=True)
+                raise
             try:
                 for o in ops:
                     dest = destination_sure(o["appli"], o["rel"])
@@ -260,7 +340,11 @@ def _appliquer(d: Path, ops: list[dict], origine: str, annulation=False) -> None
                 for p in {destination_sure(o["appli"], o["rel"]).parent for o in ops}:
                     if p.is_dir():
                         archive.fsync_dossier(p)
-                archive.ecrire_json(d / "journal.json", {**j, "etat": "fini"})
+                try:
+                    archive.ecrire_json(d / "journal.json", {**j, "etat": "fini"})
+                except OSError:                          # écrit quand même (seul son fsync a raté) : tout est en place
+                    if archive.lire_json(d / "journal.json").get("etat") != "fini":
+                        raise
             except (OSError, Erreur) as e:
                 raison = archive.en_clair(e, "ton dossier personnel") if isinstance(e, OSError) else str(e)
                 try:
@@ -272,6 +356,15 @@ def _appliquer(d: Path, ops: list[dict], origine: str, annulation=False) -> None
                     archive.ecrire_json(d / "journal.json", {**j, "etat": "annule"})
                 raise Erreur(f"restauration impossible ({raison}) : tout a été remis comme avant") from e
     shutil.rmtree(d / "nouveau", ignore_errors=True)
+
+
+def _sans_restes(ops):
+    """Copies provisoires laissées par une coupure à côté des fichiers des applis (un PDF de cours pèse lourd)."""
+    for p in {destination_sure(o["appli"], o["rel"]).parent for o in ops}:
+        for reste in p.glob(".smoky-*.tmp") if p.is_dir() else ():
+            if re.fullmatch(r"\.smoky-\d+\.tmp", reste.name):
+                with contextlib.suppress(OSError):
+                    reste.unlink()
 
 
 def _remettre(d: Path, ops):
@@ -330,7 +423,7 @@ def restaurer(chemin: Path, applis=()) -> dict:
                     ops, resume = _comparer(z, m, applis, d / "nouveau")
                 res = _resultat(m, chemin, ops, resume)
                 if ops:
-                    _appliquer(d, ops, chemin.name)
+                    _appliquer(d, ops, chemin.name, rappels=res["rappels"])
             finally:
                 if d and not (d / "journal.json").exists():
                     shutil.rmtree(d, ignore_errors=True)
@@ -349,6 +442,7 @@ def annuler() -> dict:
         if d is None:
             raise Erreur("aucune restauration à annuler")
         try:
+            _sans_restes(j["ops"])
             n = _nouveau_dossier()
             try:
                 ops = []
@@ -371,11 +465,16 @@ def annuler() -> dict:
             finally:
                 if not (n / "journal.json").exists():
                     shutil.rmtree(n, ignore_errors=True)
-            archive.ecrire_json(d / "journal.json", {**j, "etat": "annule"})
+            try:
+                archive.ecrire_json(d / "journal.json", {**j, "etat": "annule"})
+            except OSError:
+                if not ops:                              # sinon tout est déjà remis : ne pas dire « rien n'a changé »
+                    raise
             if ops and j["etat"] == "en cours" and j.get("annulation"):
                 # une annulation coupée vient d'être défaite : la prochaine « annuler » reprend la restauration elle-même,
                 # pas le mélange laissé par la coupure
-                archive.ecrire_json(n / "journal.json", {**archive.lire_json(n / "journal.json"), "etat": "annule"})
+                with contextlib.suppress(OSError):
+                    archive.ecrire_json(n / "journal.json", {**archive.lire_json(n / "journal.json"), "etat": "annule"})
             _ranger()
             return {"annulee": j["archive"], "change": len(ops)}
         except OSError as e:

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import importlib
 import os
 import sys
 from datetime import date
@@ -357,8 +358,10 @@ class Backend(QObject):
     @Slot(str)
     def removeOperation(self, op_id):
         virement = any(t.id == op_id for t in self.b.transfers)
+        op = self.b.find_operation(op_id)
         if self.b.remove(op_id):
-            self._commit("Virement supprimé" if virement else "Opération supprimée")
+            self._commit("Virement supprimé" if virement else "Opération supprimée"
+                         + (f" : elle ne reviendra pas en {m.month_label(op.date[:7])}" if op and op.recurring else ""))
 
     # ------------------------------------------------------------ fiche d'une opération ou d'un virement
     @Slot(str, result="QVariantMap")
@@ -506,7 +509,12 @@ class Backend(QObject):
         path = m.export_path(key)
         try:
             path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_text(self.b.csv(key, transfers), encoding="utf-8-sig")  # BOM : accents corrects dans Excel
+            tmp = path.with_name(f".{path.name}.tmp")       # disque plein : l'export précédent reste entier
+            try:
+                tmp.write_text(self.b.csv(key, transfers), encoding="utf-8-sig")  # BOM : accents corrects dans Excel
+                os.replace(tmp, path)
+            finally:
+                tmp.unlink(missing_ok=True)
         except OSError as e:
             self.say(f"Export impossible : {e}")
             return ""
@@ -551,16 +559,15 @@ def wake_on(server, window):
         w.requestActivate() if hasattr(w, "requestActivate") else w.activateWindow()
     server.newConnection.connect(incoming)
 
-def _smoky_ui():
-    """Module partagé smoky_ui.capture (mode capture des tests) : dossier smoky-ui voisin, comme le module QML."""
+def _smoky_ui(module="capture"):
+    """Module partagé smoky_ui.<module> (capture : tests ; assistant : Claude) : dossier smoky-ui voisin, comme le module QML."""
     ici = Path(__file__).resolve().parents[2]
     for d in (os.environ.get("SMOKY_UI_DIR"), ici / "smoky-ui", ici / "lib/smoky-ui", "/usr/lib/smoky-ui"):
         if d and Path(d, "smoky_ui/capture.py").is_file():
             if str(d) not in sys.path:
                 sys.path.insert(0, str(d))
             break
-    from smoky_ui import capture
-    return capture
+    return importlib.import_module("smoky_ui." + module)
 
 
 def moteur(backend) -> QQmlApplicationEngine:
@@ -576,6 +583,7 @@ def moteur(backend) -> QQmlApplicationEngine:
             break
     engine.rootContext().setContextProperty("budget", backend)
     engine.rootContext().setContextProperty("logoUrl", QUrl.fromLocalFile(str(LOGO)) if LOGO.exists() else "")
+    _smoky_ui("assistant").brancher(engine, "Budget")
     engine.load(QUrl.fromLocalFile(str(HERE / "main.qml")))
     return engine
 

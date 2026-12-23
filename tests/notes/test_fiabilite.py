@@ -7,8 +7,9 @@ from unittest import mock
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 import etat_a_part  # noqa: E402,F401
+from exporter import exporter  # noqa: E402
 sys.path.insert(0, os.environ.get("SMOKY_NOTES_LIB", str(Path(__file__).resolve().parents[2] / "system/usr/lib/smoky-notes")))
-from PySide6.QtWidgets import QApplication, QInputDialog, QFileDialog, QMessageBox  # noqa: E402
+from PySide6.QtWidgets import QApplication, QInputDialog, QMessageBox  # noqa: E402
 
 app = QApplication.instance() or QApplication([])
 from smoky_notes import main as principal, model as m  # noqa: E402
@@ -131,9 +132,8 @@ class Fenetre(Base):
     def test_export_rate_jamais_annonce_reussi(self):
         self.cahier()
         win = self.fenetre()
-        with mock.patch.object(QFileDialog, "getSaveFileName", return_value=(str(self.root / "absent/cours.pdf"), "")), \
-             mock.patch.object(QMessageBox, "warning") as avis:
-            win.export()
+        with mock.patch.object(QMessageBox, "warning") as avis:
+            exporter(win, self.root / "absent/cours.pdf")
         self.assertTrue(avis.called)
         self.assertNotIn("Exporté", win.statusBar().currentMessage())
 
@@ -141,17 +141,10 @@ class Fenetre(Base):
         self.cahier()
         win, pdf = self.fenetre(), self.root / "cours.pdf"
         pdf.write_text("ancien")
-        with mock.patch.object(QFileDialog, "getSaveFileName", return_value=(str(pdf), "")), \
-             mock.patch.object(QMessageBox, "warning") as avis, \
-             mock.patch.object(principal, "_dessiner_contenu", side_effect=PLEIN):
-            try:
-                win.export()
-            except OSError:
-                pass
+        with mock.patch.object(principal, "_dessiner_contenu", side_effect=PLEIN), self.assertRaises(OSError):
+            principal.export_pdf(win.nb, pdf, win.pdf_cache)
         self.assertEqual(pdf.read_text(), "ancien")
-        self.assertTrue(avis.called)
-        with mock.patch.object(QFileDialog, "getSaveFileName", return_value=(str(pdf), "")):
-            win.export()
+        exporter(win, pdf)
         self.assertTrue(pdf.read_bytes().startswith(b"%PDF"))
         self.assertEqual([f.name for f in self.root.iterdir() if ".export" in f.name], [])
 

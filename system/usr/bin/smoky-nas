@@ -1,4 +1,5 @@
 #!/usr/bin/sh
 # SMOKY NAS : synchronisation avec un NAS UGREEN (SMB + rclone)
+# -P : jamais de code pris dans le dossier courant (un « json.py » d'un zip téléchargé ou d'un TP serait exécuté)
 export PYTHONPATH=/usr/lib/smoky-nas${PYTHONPATH:+:$PYTHONPATH}
-exec /usr/bin/python3 -m smoky_nas.app "$@"
+exec /usr/bin/python3 -P -m smoky_nas.app "$@"

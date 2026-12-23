@@ -23,7 +23,7 @@ class Reseau(tt.ToutTelecharger):
         self.srv.coupes = ("td1.pdf",)
         self.lancer()
         self.assertFalse((self.dossier() / "td1.pdf").exists())
-        self.assertFalse(list(self.docs.rglob("*.part")))
+        self.assertEqual([p.name for p in self.dossier().iterdir() if "td1" in p.name and not p.name.startswith(".")], [])
         self.assertIn("2 / 4 fichiers téléchargés, 2 en erreur", self.b.message)
         self.srv.coupes = ()
         self.lancer()                                                       # repris à l'essai suivant
@@ -34,13 +34,13 @@ class Reseau(tt.ToutTelecharger):
         disponible hors ligne »."""
         # deux fichiers se téléchargent en même temps : la panne est choisie par adresse, jamais par un remplacement
         # limité à un fil (il toucherait aussi l'autre)
-        vrai = urllib.request.urlopen
+        vrai = urllib.request.OpenerDirector.open
 
-        def urlopen(req, *a, **k):
+        def ouvrir(self, req, *a, **k):
             if "/chapitre1.pdf" in getattr(req, "full_url", str(req)):
                 raise http.client.IncompleteRead(b"")
-            return vrai(req, *a, **k)
-        with mock.patch("urllib.request.urlopen", urlopen), mock.patch.object(threading, "excepthook"):
+            return vrai(self, req, *a, **k)
+        with mock.patch.object(urllib.request.OpenerDirector, "open", ouvrir), mock.patch.object(threading, "excepthook"):
             self.lancer()
         self.assertNotIn("Cours disponible hors ligne", self.b.message)
         self.assertIn("2 / 4 fichiers téléchargés, 2 en erreur", self.b.message)      # avant : 1, la panne était perdue
@@ -84,6 +84,8 @@ class Planner(tt.ToutTelecharger):
         """Les rappels ou la fenêtre de Planner écrivent au même moment : le devoir, ou leur écriture, était perdu."""
         from smoky_planner import model as pm
         p = pm.Planner()
+        p.homework.clear()                       # v1.20 : la mise à jour les y met déjà ; supprimés, puis redemandés
+        p.save()
         aid = self.b.assignments[0]["id"]
         with p.locked():                                                     # Planner est en train d'écrire
             t = threading.Thread(target=self.b.addToPlanner, args=(aid,), daemon=True)

@@ -4,6 +4,7 @@ Le vrai smoky_notify.py tourne contre un faux smokyd (fichiers de /run/smoky) et
     python3 -m unittest discover -s tests/notify
 """
 import json, os, subprocess, sys, tempfile, time, unittest
+from datetime import datetime, timedelta
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -27,7 +28,8 @@ class Scene:
         self.env = dict(os.environ, PATH=f"{self.d}/bin:/usr/bin:/bin", SMOKY_RUN_DIR=str(self.d / "run"),
                         XDG_CONFIG_HOME=str(self.d / "cfg"), XDG_RUNTIME_DIR=str(self.d / "session"),
                         HOME=str(self.d), XDG_STATE_HOME=str(self.d / "etat"), SMOKY_PLANNER_DIR=str(self.d / "planner"),
-                        SMOKY_XG_FENETRE=str(fen), SMOKY_NOTIFY_POLL="0.05", PYTHONDONTWRITEBYTECODE="1")
+                        SMOKY_XG_FENETRE=str(fen), SMOKY_NOTIFY_POLL="0.05", SMOKY_SYSFS_ROOT=str(self.d),
+                        PYTHONDONTWRITEBYTECODE="1")
         for k in ("SMOKY_QDBUS_CMD", "SMOKY_KSCREEN_CMD", "SMOKY_BALOOCTL", "SMOKY_APPLY_THEME", "SMOKY_KWRITECONFIG",
                   "SMOKY_NOTIFY_ONCE", "PYTHONPATH", "DBUS_SESSION_BUS_ADDRESS"):
             self.env.pop(k, None)
@@ -211,6 +213,19 @@ class Repetitions(unittest.TestCase):
             s.etat(); s.calme()
         self.assertEqual(len(s.avis("Mise à jour")), 2)
 
+    def test_mise_a_jour_oubliee_rappelee_tous_les_3_jours(self):
+        """Le PC se met en veille au lieu de redémarrer : la mise à jour prête est redite, mais pas à chaque lecture."""
+        s = self.scene()
+        s.etat(); s.demarrer()
+        for jours in (0, 1, 4, 5, 7):
+            depuis = (datetime.now().astimezone() - timedelta(days=jours)).isoformat(timespec="seconds")
+            s.ecrire("update.json", {"state": "ready", "staged": {"digest": "a"}, "since": depuis})
+            s.etat(); s.calme()
+        self.assertEqual(len(s.avis("Mise à jour")), 3)         # prête, puis après 3 et 6 jours
+        s.ecrire("update.json", {"state": "ready", "staged": {"digest": "a"}, "since": "n'importe quoi"})
+        s.etat(); s.calme()
+        self.assertTrue(s.p.poll() is None)
+
 
 class NePasDeranger(unittest.TestCase):
     def test_xg_branche_ni_fenetre_ni_avis_critique(self):
@@ -257,6 +272,64 @@ class Attente(unittest.TestCase):
         s.etat()
         s.attendre(lambda: s.avis("Mise à jour"), 5)
         self.assertEqual(len(s.avis("Mise à jour")), 1)
+
+
+class Duree(unittest.TestCase):
+    """Le service vit des jours : ni fuite, ni commandes en rafale, et un écran muet au réveil finit par être réglé."""
+
+    def scene(self, **k):
+        s = Scene(**k)
+        self.addCleanup(s.arreter)
+        return s
+
+    def test_ecran_muet_au_reveil_retente_puis_abandonne(self):
+        s = self.scene(SMOKY_NOTIFY_ECRAN="0.3")
+        s.faux("kscreen-doctor", f"""[ -e {s.d}/muet ] && exit 1
+[ "$1" = -j ] && echo '{{"outputs":[{{"name":"eDP-1","connected":true,"enabled":true,"currentModeId":"1",'\\
+'"modes":[{{"id":"1","refreshRate":120.0,"size":1}},{{"id":"2","refreshRate":60.0,"size":1}}]}}]}}'
+exit 0""")
+        s.etat(); s.demarrer()
+        (s.d / "muet").touch()                                  # veille, chargeur retiré, réveil : KWin ne répond pas encore
+        s.etat("SILENT", on_ac=False); s.calme()
+        self.assertEqual(s.appels("kscreen-doctor output"), [])
+        (s.d / "muet").unlink()
+        s.etat("SILENT", on_ac=False); s.calme()                # état suivant de smokyd, rien n'a changé
+        self.assertEqual(s.appels("kscreen-doctor output"), ["kscreen-doctor output.eDP-1.mode.2"])
+        (s.d / "muet").touch()                                  # jamais de réponse : cinq essais, pas un par état
+        avant = len(s.appels("kscreen-doctor"))
+        s.etat(); s.calme()
+        for _ in range(12):
+            s.etat(attente=0.4)
+        s.calme()
+        self.assertEqual(len(s.appels("kscreen-doctor")) - avant, 6)
+
+    def test_mille_changements_sans_fuite(self):
+        """smokyd et /run/smoky disparaissent et reviennent, l'état change mille fois : mémoire et descripteurs stables."""
+        s = self.scene()
+        for i in range(5):
+            s.etat()
+        s.demarrer()
+
+        def mesure():
+            p = Path(f"/proc/{s.p.pid}")
+            return (int((p / "status").read_text().split("VmRSS:")[1].split()[0]), len(os.listdir(p / "fd")),
+                    len(os.listdir(p / "task")))
+
+        def etats(n):
+            for i in range(n):
+                s.etat("SECTEUR", attente=0.002, hint=("none", "xg_detected")[i % 2], cpu_temp_c=50 + i % 45)
+                if i % 100 == 50:                               # smokyd relancé : le fichier disparaît un instant
+                    (s.d / "run/state.json").unlink()
+                    time.sleep(0.12)
+            s.calme()
+        etats(300)
+        (rss, fd, _), avis = mesure(), len(s.appels())
+        etats(1000)
+        rss2, fd2, fils = mesure()
+        self.assertEqual((fd2, fils), (fd, 1))
+        self.assertLess(rss2 - rss, 1024, "ko de plus")
+        self.assertEqual(len(s.appels()), avis)                 # et aucune commande de plus
+        self.assertEqual(len(s.appels("fenetre")), 1)
 
 
 class Service(unittest.TestCase):

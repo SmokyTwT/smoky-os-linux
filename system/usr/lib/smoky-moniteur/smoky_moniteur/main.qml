@@ -413,7 +413,7 @@ ApplicationWindow {
                         }
                         Text {
                             Layout.fillWidth: true
-                            text: "Mesuré chaque seconde, en pause quand la fenêtre est cachée · watts moyennés sur 10 s"; wrapMode: Text.WordWrap
+                            text: "Mesuré chaque seconde (programmes : toutes les 2 s), en pause quand la fenêtre est cachée · watts moyennés sur 10 s"; wrapMode: Text.WordWrap
                             color: Theme.faint; font.family: Theme.text; font.pixelSize: Theme.sizeSmall
                         }
                     }

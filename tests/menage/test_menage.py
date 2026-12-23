@@ -105,6 +105,29 @@ class Menage(unittest.TestCase):
         self.assertEqual(self.installes(), {"glibc", "glibc-langpack-en", "glibc-langpack-fr"})
         self.assertIn(("glibc-all-langpacks",), [g for g, _ in self.m.MENAGE])
 
+    def test_jamais_le_doublon_sans_celui_qui_reste(self):
+        """Polices CJK, vim, accélération vidéo : retirés seulement si le remplaçant est installé."""
+        for paquet, reste in (("google-noto-sans-cjk-fonts", "google-noto-sans-cjk-vf-fonts"),
+                              ("vim-common", "vim-minimal"), ("intel-mediasdk", "intel-vpl-gpu-rt")):
+            groupe = next(g for g, _ in self.m.MENAGE if paquet in g)
+            with self.subTest(paquet):
+                self.etat([paquet])
+                ok, out = self.appel(groupe)
+                self.assertFalse(ok)
+                self.assertIn(f"il manque : {reste}", out)
+                self.etat([paquet, reste])
+                self.assertTrue(self.appel(groupe)[0])
+                self.assertEqual(self.installes(), {reste})
+
+    def test_un_groupe_garde_ne_bloque_pas_les_autres(self):
+        # saisie prédictive gardée par un paquet inattendu : ses grosses données aussi, le reste part quand même
+        self.etat(["ibus", "ibus-typing-booster", "cldr-emoji-annotation", "unicode-ucd", "inconnu", "cosign"],
+                  {"ibus-typing-booster": ["inconnu"], "cldr-emoji-annotation": ["ibus-typing-booster"]})
+        with redirect_stdout(io.StringIO()):
+            for groupe, why in self.m.MENAGE:
+                self.m.menage(groupe, why)
+        self.assertEqual(self.installes(), {"ibus", "ibus-typing-booster", "cldr-emoji-annotation", "inconnu"})
+
     def test_rien_d_installe(self):
         self.etat(["kwin"])
         ok, out = self.appel(("qemu-guest-agent",))
@@ -115,7 +138,10 @@ class Menage(unittest.TestCase):
     def test_liste_ne_touche_pas_au_vital(self):
         vital = {"kernel", "kernel-core", "glibc", "glibc-langpack-fr", "ibus", "shim-x64", "grub2-efi-x64", "bootc", "rpm-ostree", "ostree", "systemd",
                  "NetworkManager", "pipewire", "cups", "firefox", "nvidia-driver", "mesa-dri-drivers", "kwin",
-                 "plasma-workspace", "sddm", "linux-firmware", "flatpak", "podman", "skopeo", "fwupd"}
+                 "plasma-workspace", "sddm", "linux-firmware", "flatpak", "podman", "skopeo", "fwupd",
+                 # verification des signatures sur le PC, et ce qui remplace un paquet retiré
+                 "openssl", "gnupg2", "containers-common", "podman-sequoia", "vim-minimal", "intel-vpl-gpu-rt",
+                 "google-noto-sans-cjk-vf-fonts", "libva-intel-media-driver", "git", "git-core"}
         tous = {p for groupe, _ in self.m.MENAGE for p in groupe}
         self.assertEqual(tous & vital, set())
         for groupe, why in self.m.MENAGE:

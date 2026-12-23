@@ -1,0 +1,12 @@
+[Desktop Entry]
+# Même identifiant que l'appli Flathub : une fois installée, sa propre fiche prend la place de celle-ci
+Type=Application
+Name=Caméra
+GenericName=Photo et vidéo
+Comment=Prendre une photo ou une vidéo avec la caméra (Kamoso, installé au premier besoin)
+Exec=smoky-appli camera
+Icon=camera-web
+Categories=AudioVideo;
+Keywords=caméra;webcam;photo;selfie;vidéo;kamoso;
+Terminal=false
+StartupNotify=false

@@ -109,7 +109,7 @@ def etat_du_depot(res: dict) -> dict:
     fb = res.get("feedback") or {}
     if fb.get("gradefordisplay") and (la.get("graded") or la.get("gradingstatus") == "graded" or fb.get("grade")):
         note = _texte(fb.get("gradefordisplay"))
-    return {"etat": etat, "note": note, "prolongation": int(la.get("extensionduedate") or 0),
+    return {"etat": etat, "note": note, "prolongation": store.date_sure(la.get("extensionduedate")),
             "modifiable": bool(la.get("canedit", etat != "rendu")), "quand": int(depot.get("timemodified") or 0)}
 
 
@@ -119,7 +119,7 @@ def activite(e: dict) -> dict:
     cours = e.get("course") or {}
     return {"id": e.get("id"), "nom": e.get("activityname") or e.get("name") or "", "module": e.get("modulename") or "",
             "cours": cours.get("fullname", ""), "coursid": cours.get("id"),
-            "date": int(e.get("timesort") or e.get("timestart") or 0), "url": action.get("url") or e.get("url") or ""}
+            "date": store.date_sure(e.get("timesort") or e.get("timestart")), "url": action.get("url") or e.get("url") or ""}
 
 
 # ---------------------------------------------------------------- mise à jour
@@ -225,7 +225,8 @@ def liste(assignments: list, donnees: dict, site: str, planifies: set, now: floa
     for a in assignments:
         e = etats.get(str(a.get("id")), {}) if isinstance(etats.get(str(a.get("id"))), dict) else {}
         etat = e.get("etat") if e.get("etat") in TEXTE_ETAT else "inconnu"
-        due = max(int(a.get("due") or 0), int(e.get("prolongation") or 0))
+        prevu, prolonge = store.date_sure(a.get("due")), store.date_sure(e.get("prolongation"))
+        due = max(prevu, prolonge)
         if etat == "rendu":
             if due and due < now - GARDE_RENDU:
                 continue
@@ -243,7 +244,7 @@ def liste(assignments: list, donnees: dict, site: str, planifies: set, now: floa
         cmid = a.get("cmid")
         texte = "En retard" if (etat == "a_rendre" and groupe == "En retard") else TEXTE_ETAT[etat]
         out.append({"id": a.get("id"), "genre": "devoir", "name": a.get("name", ""), "course": a.get("course", ""),
-                    "due": libelle_date(due, now) + (" (prolongé)" if e.get("prolongation", 0) > (a.get("due") or 0) else ""),
+                    "due": libelle_date(due, now) + (" (prolongé)" if prolonge > prevu else ""),
                     "ts": due, "groupe": groupe, "etat": etat, "etatTexte": texte, "note": e.get("note", ""),
                     "late": groupe == "En retard", "soon": groupe in ("Aujourd'hui", "Demain"),
                     "planned": a.get("name", "") in planifies,
@@ -252,7 +253,7 @@ def liste(assignments: list, donnees: dict, site: str, planifies: set, now: floa
     for ev in autres:
         if not isinstance(ev, dict):
             continue
-        date = int(ev.get("date") or 0)
+        date = store.date_sure(ev.get("date"))
         if date and date < now - GARDE_RETARD:
             continue
         groupe = groupe_date(date, now)

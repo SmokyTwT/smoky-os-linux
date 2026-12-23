@@ -5,6 +5,7 @@
 """
 from __future__ import annotations
 
+import importlib
 import os
 import sys
 import time
@@ -26,7 +27,8 @@ def build_backend():
         changed = Signal()
         actifChanged = Signal()
         processusVusChanged = Signal()
-        TOURS_PROCESSUS = 3        # liste des programmes cachée : relue une période sur 3 (v1.16)
+        TOURS_VUE = 2              # liste des programmes montrée : relue toutes les 2 s (v1.21 ; 85 % d'un relevé à elle seule)
+        TOURS_PROCESSUS = 3        # … cachée : une période sur 3 (v1.16)
 
         def __init__(self, periode_ms=1000, coeur=None):
             super().__init__()
@@ -42,8 +44,12 @@ def build_backend():
             self._timer.start(periode_ms)
 
         def actualiser(self):
-            self._tour = (self._tour + 1) % self.TOURS_PROCESSUS
-            self._d = self._m.releve() if self._vus or self._tour == 0 else self._m.releve(processus=False)
+            self._tour += 1
+            if self._tour >= (self.TOURS_VUE if self._vus else self.TOURS_PROCESSUS):
+                self._tour = 0
+                self._d = self._m.releve()
+            else:
+                self._d = self._m.releve(processus=False)
             self.changed.emit()
 
         def _get_vus(self):
@@ -96,16 +102,15 @@ def build_backend():
     return Moniteur
 
 
-def _smoky_ui():
-    """Module partagé smoky_ui.capture (mode capture des tests) : dossier smoky-ui voisin, comme le module QML."""
+def _smoky_ui(module="capture"):
+    """Module partagé smoky_ui.<module> (capture : tests ; assistant : Claude) : dossier smoky-ui voisin, comme le module QML."""
     ici = Path(__file__).resolve().parents[2]
     for d in (os.environ.get("SMOKY_UI_DIR"), ici / "smoky-ui", ici / "lib/smoky-ui", "/usr/lib/smoky-ui"):
         if d and Path(d, "smoky_ui/capture.py").is_file():
             if str(d) not in sys.path:
                 sys.path.insert(0, str(d))
             break
-    from smoky_ui import capture
-    return capture
+    return importlib.import_module("smoky_ui." + module)
 
 
 def gui() -> int:
@@ -135,6 +140,7 @@ def gui() -> int:
     logo = os.environ.get("SMOKY_LOGO", "/usr/share/plymouth/themes/smoky/logo.png")
     engine.rootContext().setContextProperty("logoUrl", QUrl.fromLocalFile(logo).toString() if Path(logo).exists() else "")
     engine.rootContext().setContextProperty("moniteur", mon)
+    _smoky_ui("assistant").brancher(engine, "Moniteur")
     engine.load(QUrl.fromLocalFile(str(HERE / "main.qml")))
     if not engine.rootObjects():
         return 1

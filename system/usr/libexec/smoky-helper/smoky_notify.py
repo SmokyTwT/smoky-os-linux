@@ -33,6 +33,7 @@ import subprocess
 import sys
 import threading
 import time
+from datetime import date, datetime
 from pathlib import Path
 
 if str(Path(__file__).parent) not in sys.path:
@@ -43,6 +44,7 @@ RUN_DIR = Path(os.environ.get("SMOKY_RUN_DIR", "/run/smoky"))
 POLL = float(os.environ.get("SMOKY_NOTIFY_POLL", "3"))
 REPOS = float(os.environ.get("SMOKY_NOTIFY_REPOS", "30"))   # s sans la cause avant qu'un avis puisse revenir
 ENCORE = float(os.environ.get("SMOKY_NOTIFY_ENCORE", "20"))  # s avant de renvoyer un avis que Plasma n'a pas pris
+ECRAN = float(os.environ.get("SMOKY_NOTIFY_ECRAN", "10"))   # s avant de retenter un écran qui n'a pas pu être réglé, 5 fois au plus
 SECOURS = 90.0      # s : relecture de sûreté si aucune écriture n'est vue ; smokyd écrit au moins toutes les 60 s
 APP = ["-a", "SMOKY OS", "-i", "smoky-helper"]
 
@@ -66,9 +68,10 @@ class Guetteur:
     DOSSIER = 0x80 | 0x8 | 0x200       # fichier posé, écrit, supprimé
     EVENEMENTS = 0x80000000 | 0x4 | 0x8 | 0x400   # une seule fois : lien retiré (remplacé), écrit, supprimé
 
-    def __init__(self, chemin, dossiers=()):
+    def __init__(self, chemin, dossiers=(), fichiers=()):
         self.chemin = os.fsencode(chemin)
         self.dossiers = [os.fsencode(d) for d in dossiers]      # réglages qui changent rarement, suivis en permanence
+        self.fichiers = [os.fsencode(f) for f in fichiers]      # réécrits sur place : pas tout leur dossier (~/.config)
         self.arme = False
         try:
             self.libc = ctypes.CDLL(None, use_errno=True)
@@ -82,6 +85,8 @@ class Guetteur:
             self.libc.inotify_add_watch(self.fd, self.chemin, ctypes.c_uint32(self.EVENEMENTS)) >= 0
         for d in self.dossiers if self.fd >= 0 else ():         # déjà suivi : sans effet ; absent : repris au passage suivant
             self.libc.inotify_add_watch(self.fd, d, ctypes.c_uint32(self.DOSSIER))
+        for f in self.fichiers if self.fd >= 0 else ():
+            self.libc.inotify_add_watch(self.fd, f, ctypes.c_uint32(self.EVENEMENTS))
 
     def attendre(self, echeance=None):
         """echeance : secondes jusqu'à la prochaine chose à faire (début ou fin d'un cours), None si rien n'est prévu."""
@@ -192,6 +197,16 @@ def notify(title, body, actions=None, urgency="normal", wait=600, essais=1):
 
 def read_update():
     return lire_json("update.json")
+
+
+def tranche(depuis, jours, maintenant=None):
+    """Nombre de périodes de « jours » écoulées depuis cette date : un avis redevient nouveau à chaque période. Le PC se met
+    en veille plus qu'il ne redémarre : une session dure des semaines, et une mise à jour prête y serait oubliée."""
+    try:
+        age = (maintenant or datetime.now().astimezone()) - datetime.fromisoformat(depuis)
+        return max(0, age.days // jours)
+    except (TypeError, ValueError):
+        return 0
 
 
 def propose_reboot_update():
@@ -438,14 +453,21 @@ def _session_env():
     return env
 
 
+def sorties():
+    """Écrans vus par KWin (kscreen-doctor -j), ou None."""
+    try:
+        out = subprocess.run([KSCREEN, "-j"], capture_output=True, text=True, timeout=10, env=_session_env())
+        return [o for o in json.loads(out.stdout).get("outputs", []) if isinstance(o, dict)]
+    except (OSError, ValueError, AttributeError, TypeError, subprocess.SubprocessError) as e:
+        print(f"SMOKY notify : écran illisible ({e})", flush=True)
+        return None
+
+
 def set_refresh(hz):
     """Met l'écran interne au mode de même taille le plus proche de hz. Renvoie le Hz obtenu ou None."""
     env = _session_env()
-    try:
-        out = subprocess.run([KSCREEN, "-j"], capture_output=True, text=True, timeout=10, env=env)
-        outs = json.loads(out.stdout).get("outputs", [])
-    except (OSError, ValueError, subprocess.SubprocessError) as e:
-        print(f"SMOKY notify : écran illisible ({e})", flush=True)
+    outs = sorties()
+    if outs is None:
         return None
     internes = [o for o in outs if o.get("connected") and o.get("enabled")
                 and str(o.get("name", "")).startswith(("eDP", "LVDS", "DSI"))]
@@ -474,7 +496,7 @@ def set_refresh(hz):
 def sync_refresh(mode, on_ac):
     """Écran à 60 Hz sur batterie (SILENT), 120 Hz sur secteur ou en BEAST : moins de travail pour
     l'écran et le GPU intégré. Désactivé si tu choisis 60 ou 120 Hz toi-même dans Helper ; un choix fait depuis la
-    tuile du centre de contrôle est gardé tant que le chargeur ne change pas."""
+    tuile du centre de contrôle est gardé tant que le chargeur ne change pas (None). False : l'écran n'a pas répondu."""
     garde, rendre = hz_provisoire(on_ac)
     if garde:
         return None
@@ -483,7 +505,7 @@ def sync_refresh(mode, on_ac):
     hz = 60 if (mode == "SILENT" and not on_ac) else 120
     got = set_refresh(hz)
     print(f"SMOKY notify : écran {got or '?'} Hz (mode {mode}, {'secteur' if on_ac else 'batterie'})", flush=True)
-    return got
+    return got or False
 
 
 QDBUS_NOMS = ("qdbus6", "qdbus-qt6", "qdbus")   # Fedora 44 n'a que « qdbus-qt6 » (mesuré sur le Z13, v0.90)
@@ -668,20 +690,23 @@ def main():
     last_power = None   # (mode, secteur ?) : la fréquence suit le branchement, pas seulement le mode
     avis = Avis()
     last_jeu = False
-    hz = None           # dernier taux posé par l'automatique (None : échec, ou choix de Smoky)
-    auto = smoky_auto.Auto(inhibe)
+    hz = None           # dernier taux posé par l'automatique (None : choix de Smoky ; False : échec)
+    encore = (0, 0.0)   # essais restants pour l'écran, et pas avant (horloge monotone)
+    auto = smoky_auto.Auto(inhibe, sorties)
+    interne = True      # écran du PC allumé
     chaleur = Chaleur(avis)
-    guetteur = Guetteur(RUN_DIR / "state.json", auto.dossiers())
+    guetteur = Guetteur(RUN_DIR / "state.json", auto.dossiers(), auto.fichiers())
     asking = threading.Event()
     while True:
         guetteur.armer()
         up = read_update()
         staged = (up.get("staged") or {}).get("digest")
-        if up.get("state") == "ready" and staged and avis.nouveau("maj", staged):
+        if up.get("state") == "ready" and staged and avis.nouveau("maj", f"{staged} {tranche(up.get('since'), 3)}"):
             threading.Thread(target=propose_reboot_update, daemon=True).start()
 
         sa = read_sante()
-        if sa.get("state") == "retour" and avis.nouveau("retour", sa.get("rate") or "?"):
+        if sa.get("state") == "retour" and avis.nouveau("retour", f"{sa.get('rate') or '?'} {date.today()}"):
+            # chaque jour tant que Smoky n'a pas choisi : d'ici là, aucune mise à jour n'est préparée
             threading.Thread(target=tell_rollback, daemon=True).start()
 
         st = read_state()
@@ -722,10 +747,18 @@ def main():
             debut_jeu, fin_jeu = auto.jeu and not last_jeu, last_jeu and not auto.jeu
             avant = last_power[1] if last_power else None
             # en jeu : 120 Hz est déjà le taux sur secteur ; seulement un nouvel essai s'il n'avait pas pu être posé
-            if power != last_power or (debut_jeu and power[1] and hz is None):
-                hz = sync_refresh(*power)
-            if power != last_power:
-                sync_effets(*power)
+            # projecteur débranché : l'écran du PC, éteint jusque-là, n'avait pas pu suivre le chargeur
+            rallume, interne = auto.ecrans.interne and not interne, auto.ecrans.interne
+            if power != last_power or (debut_jeu and power[1] and not hz) or (rallume and hz is False):
+                hz, encore = sync_refresh(*power), (5, time.monotonic() + ECRAN)
+                if power != last_power:
+                    sync_effets(*power)
+            elif hz is False and encore[0] and time.monotonic() >= encore[1]:
+                # chargeur retiré pendant la veille : au réveil, KWin n'est pas toujours prêt. Sans nouvel essai, l'écran
+                # resterait à 120 Hz sur batterie. Seulement quand smokyd écrit : aucun réveil en plus.
+                hz, encore = sync_refresh(*power), (encore[0] - 1, time.monotonic() + ECRAN)
+                if hz:
+                    sync_effets(*power)
             if auto.jeu and power[1]:
                 if debut_jeu or power[1] != avant:
                     indexation_en_jeu(avis, avant is False)

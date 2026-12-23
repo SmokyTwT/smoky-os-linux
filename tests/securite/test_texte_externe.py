@@ -355,10 +355,13 @@ app.QDesktopServices = Faux
         self.addCleanup(s.shutdown)
         noms = ["../../.bashrc", "/etc/passwd", "..", "a/../../b.pdf", "cours\u202efdp.desktop", "x\0.pdf", ""]
         r = self.python(self.CAMPUS + """
+from smoky_campus import horsligne
 from smoky_campus.moodle import Moodle
 out = []
 for n in json.loads(sys.argv[2]):
-    f = Moodle(sys.argv[1], "jeton").download(sys.argv[1] + "/f", store.local_path("../" + n, n))
+    url = sys.argv[1] + "/f"
+    dest = horsligne.Emplacements().fichiers("../" + n, [{"type": "file", "filename": n, "fileurl": url}])[0]["dest"]
+    f = Moodle(sys.argv[1], "jeton").download(url, dest)
     out.append([str(f.resolve().relative_to(store.files_dir().resolve())), f.stat().st_mode & 0o111])
 print(json.dumps(out))""", s.adresse, json.dumps(noms), libs=["smoky-campus"])
         self.assertEqual([len(Path(chemin).parts) for chemin, _ in r], [2] * len(noms))       # dossier du cours / fichier

@@ -7,6 +7,9 @@
 Sans droits administrateur et sans rien changer : lit /proc et /sys uniquement (jamais nvidia-smi, qui
 réveillerait la carte). « Réveils » = changements de contexte des fils de chaque processus (chaque fois
 qu'un programme se rendort puis se réveille), l'équivalent de la colonne « Events/s » de powertop.
+Les programmes Python portent tous le nom « python3 » : ils sont séparés par script (jamais leurs arguments).
+« Coût des capteurs » : un fichier de /sys peut faire attendre le contrôleur ASUS des dizaines de fois par lecture ;
+ces attentes comptent comme des réveils de l'appli qui le lit (smokyd, Moniteur).
 """
 import os
 import signal
@@ -78,6 +81,23 @@ def powerdevil() -> str:
     return ", ".join(f"{noms[g]} → {v}" for g, v in vus.items())
 
 
+def nom_python(cmdline: str) -> str:
+    """« python3 smoky_helper.py », « python3 -m smoky_moniteur.app » : le script, jamais ses arguments. Un script hors
+    de /usr est personnel : son nom n'est pas donné."""
+    args = cmdline.split("\0")[1:]
+    while args and args[0].startswith("-"):
+        a = args.pop(0)
+        if a == "-m" and args and args[0].startswith("smoky"):
+            return f"python3 -m {args[0]}"
+        if a in ("-", "-c", "-m"):
+            return "python3 (commande)"
+        if a in ("-W", "-X") and args:
+            args.pop(0)
+    if not args or not args[0]:
+        return "python3"
+    return f"python3 {args[0].rsplit('/', 1)[-1]}" if args[0].startswith("/usr/") else "python3 (script personnel)"
+
+
 def taches() -> dict:
     """{pid: (nom, changements de contexte cumulés de tous ses fils)}"""
     out = {}
@@ -99,8 +119,82 @@ def taches() -> dict:
             except (OSError, ValueError):
                 continue
         if nom is not None:
+            if nom.startswith("python3"):
+                nom = nom_python(lire(d / "cmdline", ""))
             out[d.name] = (nom, total)
     return out
+
+
+# Ce que smokyd (toutes les 3 s) et Moniteur (chaque seconde, fenêtre ouverte) lisent, par groupe. La puissance du
+# processeur (RAPL) n'est lisible que par root ; le hwmon d'une carte NVIDIA n'est jamais lu (il la réveillerait).
+CAPTEURS = (
+    ("réglages ASUS", "class/firmware-attributes/asus-armoury/attributes/{egpu_connected,egpu_enable,dgpu_disable,gpu_mux_mode}/current_value"),
+    ("réglages ASUS (ancien pilote)", "devices/platform/asus-nb-wmi/{egpu_connected,egpu_enable,dgpu_disable,gpu_mux_mode}"),
+    ("batterie", "class/power_supply/BAT*/{status,capacity,power_now,energy_now,voltage_now}"),
+    ("chargeur", "class/power_supply/A*/online"),
+    ("température du processeur", "class/thermal/thermal_zone*/temp"),
+    ("fréquence des cœurs", "devices/system/cpu/cpu[0-9]*/cpufreq/scaling_cur_freq"),
+    ("lumière du clavier", "class/leds/asus::kbd_backlight*/brightness"),
+    ("capteurs", "class/hwmon/hwmon*/{temp*_input,fan*_input}"),
+)
+
+
+def fichiers(motif: str) -> list[Path]:
+    avant, _, reste = motif.partition("{")
+    noms, _, apres = reste.partition("}")
+    return [f for n in noms.split(",") for f in sorted(SYS.glob(avant + n + apres))]
+
+
+def attentes() -> int:
+    """Changements de contexte de CE fil depuis son départ (le vrai /proc, même en essai)."""
+    return sum(int(l.split(":")[1]) for l in lire(Path("/proc/thread-self/status"), "").splitlines() if "ctxt_switches" in l)
+
+
+def cout_capteurs() -> list[str]:
+    """Une seule lecture de chaque fichier : durée, processeur utilisé et attentes, par groupe et par puce."""
+    par = {}
+    for groupe, motif in CAPTEURS:
+        for f in fichiers(motif):
+            nom = groupe
+            if groupe == "capteurs":
+                if lire(f.parent / "device/vendor", "") == "0x10de":
+                    continue
+                nom = f"capteurs {lire(f.parent / 'name')} ({'ventilateurs' if f.name.startswith('fan') else 'températures'})"
+            elif groupe == "température du processeur" and lire(f.parent / "type") != "x86_pkg_temp":
+                continue                    # smokyd ne lit que celle-là
+            a0, c0, t0 = attentes(), time.thread_time(), time.monotonic()
+            lire(f)
+            t1, c1, a1 = time.monotonic(), time.thread_time(), attentes()
+            v = par.setdefault(nom, [0, 0.0, 0.0, 0])
+            v[0] += 1
+            v[1] += (t1 - t0) * 1000
+            v[2] += (c1 - c0) * 1000
+            v[3] += a1 - a0
+    if not par:
+        return []
+    tri = sorted(par.items(), key=lambda kv: -kv[1][1])
+    l = ["-- coût des capteurs, une lecture de chacun (durée, processeur, attentes = réveils) --"]
+    l += [f"{ms:8.1f} ms {cpu:7.1f} ms {n:5d}  {nom} ({k} fichier{'s' if k > 1 else ''})" for nom, (k, ms, cpu, n) in tri[:12]]
+    s = [sum(v[i] for v in par.values()) for i in (1, 2, 3)]
+    l.append(f"{s[0]:8.1f} ms {s[1]:7.1f} ms {s[2]:5d}  en tout")
+    return l
+
+
+def cout_smokyd() -> list[str]:
+    """Processeur pris par smokyd depuis son départ : son propre code, et le noyau qui lit les capteurs pour lui."""
+    hz = os.sysconf("SC_CLK_TCK")
+    for d in PROC.glob("[0-9]*"):
+        if lire(d / "comm", "") != "smokyd":
+            continue
+        try:
+            c = lire(d / "stat").rsplit(")", 1)[1].split()
+            u, s, age = int(c[11]) / hz, int(c[12]) / hz, float(lire(PROC / "uptime").split()[0]) - int(c[19]) / hz
+        except (IndexError, ValueError):
+            continue
+        if age >= 3:
+            return [f"smokyd : {u:.1f} s dans son code + {s:.1f} s dans le noyau en {age:.0f} s"
+                    f" = {(u + s) * 3000 / age:.1f} ms par relevé de 3 s"]
+    return []
 
 
 def interruptions() -> dict:
@@ -153,7 +247,7 @@ def mesure(duree: float) -> list[str]:
     delta = {k: v - i0[k] for k, v in i1.items() if k in i0 and v > i0[k]}
     for nom, n in sorted(delta.items(), key=lambda kv: -kv[1])[:8]:
         l.append(f"{n / dt:8.1f}  {nom}")
-    return l
+    return l + cout_smokyd() + cout_capteurs()
 
 
 def main() -> int:

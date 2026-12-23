@@ -38,11 +38,11 @@ class Pincement(Fenetre):
         self.poser(800, 500)
         for i in range(1, 11):
             self.bouger(800 - 15 * i, 500)
-        self._ev().move(1, QPoint(650, 500), self.w).press(2, QPoint(760, 500), self.w).commit(); QTest.qWait(12)
+        self._ev().move(1, QPoint(650, 500), self.w).press(2, QPoint(760, 500), self.w).commit(False); QTest.qWait(12)
         for i in range(1, 16):
-            self._ev().move(1, QPoint(650 - 8 * i, 500), self.w).move(2, QPoint(760 + 8 * i, 500), self.w).commit()
+            self._ev().move(1, QPoint(650 - 8 * i, 500), self.w).move(2, QPoint(760 + 8 * i, 500), self.w).commit(False); QTest.qWait(0)
             QTest.qWait(8)
-        self._ev().release(1, QPoint(530, 500), self.w).release(2, QPoint(880, 500), self.w).commit(); QTest.qWait(200)
+        self._ev().release(1, QPoint(530, 500), self.w).release(2, QPoint(880, 500), self.w).commit(False); QTest.qWait(200)
         self.assertEqual(self.v.name, "a.jpg")
         self.assertGreater(self.zoom, 1.5)
         self.assertEqual(self.vue.property("glisse"), 0)
@@ -54,11 +54,11 @@ class Pincement(Fenetre):
         self.poser(800, 500)
         for i in range(1, 7):
             self.bouger(800 - 10 * i, 500)
-        self._ev().move(1, QPoint(740, 500), self.w).press(2, QPoint(860, 500), self.w).commit(); QTest.qWait(12)
+        self._ev().move(1, QPoint(740, 500), self.w).press(2, QPoint(860, 500), self.w).commit(False); QTest.qWait(12)
         for i in range(1, 16):
-            self._ev().move(1, QPoint(740 - 5 * i, 500), self.w).move(2, QPoint(860 + 5 * i, 500), self.w).commit()
+            self._ev().move(1, QPoint(740 - 5 * i, 500), self.w).move(2, QPoint(860 + 5 * i, 500), self.w).commit(False); QTest.qWait(0)
             QTest.qWait(8)
-        self._ev().release(1, QPoint(665, 500), self.w).release(2, QPoint(935, 500), self.w).commit()
+        self._ev().release(1, QPoint(665, 500), self.w).release(2, QPoint(935, 500), self.w).commit(False); QTest.qWait(0)
         self.assertGreater(self.zoom, avant * 1.3)
 
 

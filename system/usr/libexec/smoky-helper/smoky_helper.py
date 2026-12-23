@@ -16,8 +16,8 @@ import subprocess
 import sys
 from pathlib import Path
 
-from PySide6.QtCore import Property, QObject, QTimer, QUrl, Signal, Slot
-from PySide6.QtGui import QGuiApplication, QIcon
+from PySide6.QtCore import Property, QEvent, QObject, QTimer, QUrl, Signal, Slot
+from PySide6.QtGui import QGuiApplication, QIcon, QWindow
 from PySide6.QtQml import QQmlApplicationEngine
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -95,8 +95,30 @@ class Helper(QObject):
         self._timer = QTimer(self)
         self._timer.timeout.connect(self.refresh)
         self._timer.start(2000)
+        self._fenetre = None
         self.refresh()
         self.refreshDisplay()
+
+    def suivre(self, fenetre):
+        """v1.21 : l'état n'est relu que quand la fenêtre est vue. Avant, cachée ou réduite (derrière un jeu), Helper
+        relisait trois fichiers et recalculait la page toutes les 2 s."""
+        self._fenetre = fenetre
+        fenetre.visibilityChanged.connect(self._revoir)
+        fenetre.installEventFilter(self)
+
+    def eventFilter(self, objet, evenement):
+        if evenement.type() == QEvent.Type.Expose:    # filtre posé sur la fenêtre suivie seule
+            self._revoir()
+        return False
+
+    def _revoir(self, *_):
+        f = self._fenetre
+        vue = f.isExposed() and f.visibility() not in (QWindow.Visibility.Hidden, QWindow.Visibility.Minimized)
+        if vue and not self._timer.isActive():
+            self._timer.start()
+            self.refresh()                            # rien de périmé à l'écran au retour
+        elif not vue:
+            self._timer.stop()
 
     def montrerElement(self, element):
         """--ouvrir <carte> : la page défile jusqu'à elle, aucun réglage n'est appliqué."""
@@ -288,6 +310,29 @@ class Helper(QObject):
                 "auto": auto,
             }
         self.displayChanged.emit()
+
+    # Préréglage de jeu (v1.22) : /usr/bin/smoky-jeu enregistre et applique, Helper ne fait que montrer et transmettre
+    prereglageChange = Signal()
+
+    def _get_prereglage(self):
+        f = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "smoky/jeu.conf"
+        try:
+            lus = [l.strip()[11:] for l in f.read_text().splitlines() if l.strip().startswith("prereglage=")]
+        except (OSError, UnicodeDecodeError):
+            lus = []
+        return lus[0] if lus and lus[0] in ("qualite", "equilibre", "perf") else "jeu"
+
+    prereglage = Property(str, _get_prereglage, notify=prereglageChange)
+
+    @Slot(str)
+    def reglerPrereglage(self, nom):
+        try:
+            r = subprocess.run([os.environ.get("SMOKY_JEU", "smoky-jeu"), "regler", nom], capture_output=True, text=True, timeout=5)
+            ok = r.returncode == 0
+        except (OSError, subprocess.SubprocessError):
+            ok = False
+        self._set_message("préréglage enregistré : ferme puis rouvre Steam ou Epic" if ok else "préréglage non enregistré")
+        self.prereglageChange.emit()
 
     @Slot(int)
     def setRefresh(self, hz):
@@ -509,9 +554,11 @@ def main():
             break
     engine.rootContext().setContextProperty("helper", helper)
     engine.rootContext().setContextProperty("logoUrl", QUrl.fromLocalFile(str(LOGO)) if LOGO.exists() else "")
+    _smoky_ui("assistant").brancher(engine, "Helper")
     engine.load(QUrl.fromLocalFile(str(HERE / "main.qml")))
     if not engine.rootObjects():
         return 1
+    helper.suivre(engine.rootObjects()[0])
     wake_on(_server, lambda: engine.rootObjects()[0], helper.montrerElement)
     if element:
         QTimer.singleShot(0, lambda: helper.montrerElement(element))

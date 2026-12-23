@@ -17,6 +17,8 @@ PlasmoidItem {
 
     function pad(n) { return (n < 10 ? "0" : "") + n }
     function iso(d) { return d.getFullYear() + "-" + pad(d.getMonth() + 1) + "-" + pad(d.getDate()) }
+    // Le lendemain par le calendrier : + 24 h reste le même jour la nuit du passage à l'heure d'hiver
+    function lendemain(d) { return new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1) }
     function parse(s) {   // « 2026-12-08T10:15 » → Date locale
         var p = s.split(/[-T:]/)
         return new Date(+p[0], +p[1] - 1, +p[2], +(p[3] || 0), +(p[4] || 0))
@@ -42,7 +44,7 @@ PlasmoidItem {
     }
     function upcoming() {
         var today = new Date(root.now.getFullYear(), root.now.getMonth(), root.now.getDate())
-        var tomorrow = new Date(today.getTime() + 86400000)
+        var tomorrow = lendemain(today)
         var t = sessionsOn(today).filter(function (x) { return x.end > root.now })
         var m = sessionsOn(tomorrow)
         var rows = []
@@ -56,7 +58,7 @@ PlasmoidItem {
         var today = iso(root.now)
         return hw.slice(0, 3).map(function (h) {
             var d = h.due.slice(0, 10)
-            return { id: h.id, title: h.title, course: h.course, late: d < today, label: d < today ? "retard" : d === today ? (h.due.length > 10 ? h.due.slice(11, 16) : "auj.") : d === iso(new Date(root.now.getTime() + 86400000)) ? "dem." : d.slice(8, 10) + "/" + d.slice(5, 7) }
+            return { id: h.id, title: h.title, course: h.course, late: d < today, label: d < today ? "retard" : d === today ? (h.due.length > 10 ? h.due.slice(11, 16) : "auj.") : d === iso(lendemain(root.now)) ? "dem." : d.slice(8, 10) + "/" + d.slice(5, 7) }
         })
     }
 

@@ -33,19 +33,21 @@ const PROCESSUS_MAX: usize = 512;
 const EXAMENS: u8 = 2;
 
 /// Le nom du groupe suffit à reconnaître un lanceur.
-const LANCEURS: [&str; 5] = ["steam", "epic", "horizon", "prismlauncher", "minecraft"];
+const LANCEURS: [&str; 7] = ["steam", "epic", "horizon", "prismlauncher", "minecraft", "heroic", "lutris"];
 /// Programme de démarrage d'un lanceur, dans un groupe qui porte un autre nom.
 const PROGRAMMES: [&str; 5] = ["steam", "epicgameslauncher", "smoky-epic", "horizon-launcher", "smoky-horizon"];
 /// Programmes Windows de Wine, Proton et des lanceurs : le jeu, s'il y en a un, est un autre programme.
-const WINE: [&str; 24] = [
+const WINE: [&str; 30] = [
     "services", "winedevice", "plugplay", "explorer", "rpcss", "svchost", "wineboot", "tabtip", "conhost", "start", "cmd",
+    "winecfg", "wineconsole", "dllhost", "mscorsvw", "xalia", "beservice",
     "rundll32", "msiexec", "winemenubuilder", "winedbg", "regedit", "regsvr32", "reg", "steam", "iscriptevaluator",
     "start_protected_game", "upc", "eadesktop", "dxsetup",
 ];
-/// Même chose, morceau du nom.
-const AIDES: [&str; 13] = [
+/// Même chose, morceau du nom ; les services des lanceurs peuvent rester ouverts après le jeu.
+const AIDES: [&str; 19] = [
     "launcher", "setup", "install", "redist", "crashreport", "crashhandler", "crashpad", "updater", "webhelper",
     "subprocess", "easyanticheat", "epiconlineservices", "ubisoftconnect",
+    "eosoverlay", "qtwebengine", "eabackground", "uplayweb", "rockstarservice", "socialclub",
 ];
 const MINECRAFT: [&str; 7] = ["-Dminecraft.", "net.minecraft.", "net.fabricmc.", "net.neoforged.", "cpw.mods.", "org.quiltmc.",
                               "org.prismlauncher.EntryPoint"];
@@ -135,6 +137,10 @@ pub fn jeu(ligne: &[u8]) -> Option<String> {
     if let Windows::Jeu(p) = exe {
         return nom_steam(&args).or_else(|| nom_programme(p)).or_else(|| Some("Jeu".into()));
     }
+    let bas = prog.to_ascii_lowercase();
+    if AIDES.iter().any(|m| bas.contains(m)) {
+        return None; // le lanceur d'Epic est aussi un programme Unreal
+    }
     if prog.ends_with("-Shipping") {
         return nom_programme(prog);
     }
@@ -144,7 +150,7 @@ pub fn jeu(ligne: &[u8]) -> Option<String> {
     if prog == "java" || prog == "javaw" {
         return args.iter().any(|a| MINECRAFT.iter().any(|m| a.starts_with(m))).then(|| "Minecraft".into());
     }
-    let horizon = prog.starts_with("horizon") && !["launcher", "ctl", "updat"].iter().any(|m| prog.contains(m));
+    let horizon = prog.starts_with("horizon") && !["ctl", "updat"].iter().any(|m| prog.contains(m));
     horizon.then(|| "Horizon".into())
 }
 
@@ -247,22 +253,31 @@ impl Detecteur {
 #[derive(Default)]
 pub struct Partie {
     nom: Option<String>,
-    /// depuis quand le relevé contredit l'état
-    ecart: Option<Instant>,
+    /// ce que le relevé dit d'autre que `nom`, et depuis quand
+    ecart: Option<(Option<String>, Instant)>,
+    commence: bool,
 }
 
 impl Partie {
     pub fn suivre(&mut self, vu: Option<String>, maintenant: Instant) -> Option<&str> {
-        if vu.is_some() == self.nom.is_some() {
-            self.ecart = None; // le nom du début est gardé : pas de changement publié pendant la partie
+        if vu == self.nom {
+            self.ecart = None;
+        } else if !self.commence {
+            self.nom = vu; // smokyd vient d'être relancé en pleine partie : ne pas annoncer « jeu terminé » entre-temps
         } else {
-            let depuis = *self.ecart.get_or_insert(maintenant);
+            let depuis = match &self.ecart {
+                Some((v, t)) if *v == vu => *t,
+                _ => maintenant,
+            };
             let delai = if vu.is_some() { ENTREE } else { SORTIE };
             if maintenant.saturating_duration_since(depuis) >= delai {
                 self.nom = vu;
                 self.ecart = None;
+            } else {
+                self.ecart = Some((vu, depuis));
             }
         }
+        self.commence = true;
         self.nom.as_deref()
     }
 
@@ -338,6 +353,21 @@ mod tests {
             &["Z:\\x\\EasyAntiCheat_EOS_Setup.exe", "install"],
             &["Z:\\x\\EpicWebHelper.exe", "--type=gpu"],
             &["Z:\\x\\CrashReportClient.exe"],
+            // le lanceur d'Epic est lui-même un programme Unreal : « …-Mac-Shipping » sur Mac
+            &["/tmp/.mount_EpicGabc/Engine/Binaries/Linux/EpicGamesLauncher-Linux-Shipping", "-epicapp=Fortnite"],
+            &["/home/smoky/Games/Jeu/Engine/Binaries/Linux/CrashReportClient-Linux-Shipping"],
+            // restent parfois ouverts après le jeu : surcouches et services de Proton, d'Epic, d'EA, d'Ubisoft, de Rockstar
+            &["Z:\\x\\Overlay\\EOSOverlayRenderer-Win64-Shipping.exe"],
+            &["C:\\windows\\system32\\xalia.exe"],
+            &["C:\\windows\\system32\\winecfg.exe"],
+            &["C:\\windows\\system32\\wineconsole.exe"],
+            &["C:\\windows\\system32\\dllhost.exe", "/Processid:{0}"],
+            &["C:\\windows\\Microsoft.NET\\Framework64\\v4.0.30319\\mscorsvw.exe"],
+            &["C:\\Program Files\\EA\\QtWebEngineProcess.exe", "--type=gpu-process"],
+            &["C:\\Program Files\\EA\\EABackgroundService.exe"],
+            &["C:\\Program Files\\Ubisoft\\UplayWebCore.exe"],
+            &["C:\\Program Files\\Rockstar Games\\RockstarService.exe"],
+            &["C:\\Program Files\\Rockstar Games\\SocialClubHelper.exe"],
             &["/home/smoky/.local/share/smoky/horizon/horizon-launcher"],
             &["java", "-jar", "serveur.jar"],
             &["/usr/bin/curl", "https://exemple/jeu-Shipping"],
@@ -367,6 +397,7 @@ mod tests {
         let s = |n: u64| t + Duration::from_secs(n);
         let vu = || Some("Hades II".to_string());
         let mut p = Partie::default();
+        assert_eq!(p.suivre(None, s(0)), None);
         assert_eq!(p.suivre(vu(), s(0)), None);
         assert!(p.en_attente());
         assert_eq!(p.suivre(None, s(3)), None); // outil d'un instant : jamais compté
@@ -381,6 +412,32 @@ mod tests {
         assert_eq!(p.suivre(None, s(55)), Some("Hades II"));
         assert_eq!(p.suivre(None, s(56)), None);
         assert!(!p.en_attente());
+    }
+
+    #[test]
+    fn deuxieme_jeu_annonce_sous_son_nom_sans_rien_couper() {
+        // quitter un jeu pour un autre en moins de 20 s : toute la seconde partie portait le nom du premier
+        let t = Instant::now();
+        let s = |n: u64| t + Duration::from_secs(n);
+        let (a, b) = (|| Some("Hades II".to_string()), || Some("Fortnite".to_string()));
+        let mut p = Partie::default();
+        assert_eq!(p.suivre(None, s(0)), None);
+        p.suivre(a(), s(3));
+        assert_eq!(p.suivre(a(), s(6)), Some("Hades II"));
+        assert_eq!(p.suivre(None, s(9)), Some("Hades II"));
+        assert_eq!(p.suivre(b(), s(12)), Some("Hades II")); // un outil d'un instant ne change pas le nom
+        assert_eq!(p.suivre(a(), s(15)), Some("Hades II"));
+        assert_eq!(p.suivre(b(), s(18)), Some("Hades II"));
+        assert_eq!(p.suivre(b(), s(21)), Some("Fortnite"));
+        assert!(!p.en_attente());
+    }
+
+    #[test]
+    fn premier_releve_cru_tout_de_suite() {
+        // smokyd relancé en pleine partie : pas de « jeu terminé » de 3 s (sauvegarde lancée, profil et courbes changés)
+        let t = Instant::now();
+        assert_eq!(Partie::default().suivre(Some("Hades II".into()), t), Some("Hades II"));
+        assert_eq!(Partie::default().suivre(None, t), None);
     }
 
     struct Faux(PathBuf);
@@ -431,6 +488,22 @@ mod tests {
         // Steam peut aussi donner au jeu son propre groupe
         f.appli("app-steam-app7-30.scope", &[(30, &JEU)]);
         assert_eq!(d.voir().as_deref(), Some("Hades"));
+    }
+
+    #[test]
+    fn groupes_des_lanceurs_ouverts_par_kde_ou_flatpak() {
+        let f = Faux::nouveau("noms");
+        for u in ["app-smoky\\x2depic@0c.service", "app-horizon\\x2dlauncher@1.service", "app-steam@autostart.service",
+                  "app-flatpak-com.valvesoftware.Steam-12.scope", "app-flatpak-org.prismlauncher.PrismLauncher-13.scope",
+                  "app-flatpak-com.heroicgameslauncher.hgl-14.scope", "app-net.lutris.Lutris-15.scope"] {
+            f.appli(u, &[(70, &["lanceur"]), (71, &JEU)]);
+            assert_eq!(Detecteur::nouveau(&f.0).voir().as_deref(), Some("Hades"), "{}", u);
+            f.retirer(u);
+        }
+        // page d'un magasin de jeux ouverte dans un navigateur, jeu en ligne compris
+        f.appli("app-firefox@2.service", &[(80, &["firefox", "https://store.steampowered.com/steam"]), (81, &["Isolated Web"])]);
+        let mut d = Detecteur::nouveau(&f.0);
+        assert_eq!((d.voir(), d.voir(), d.voir()), (None, None, None));
     }
 
     #[test]

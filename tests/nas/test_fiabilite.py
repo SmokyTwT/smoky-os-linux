@@ -19,6 +19,12 @@ class Synchro(tn.Base):
         self.core.save_config(c)
         return c
 
+    def test_reglages_lisibles_par_soi_seul(self):
+        ancien = os.umask(0o022)
+        self.addCleanup(os.umask, ancien)
+        self.paires("Un")
+        self.assertEqual(oct(self.core.config_path().stat().st_mode & 0o777), "0o600")
+
     def test_trousseau_muet(self):
         """secret-tool attend le mot de passe de KWallet : erreur non prévue, l'appli restait « occupée » pour toujours."""
         lent = subprocess.TimeoutExpired("secret-tool", 20)

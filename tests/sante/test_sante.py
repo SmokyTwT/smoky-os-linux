@@ -18,7 +18,12 @@ elif cmd == "set": k, v = sys.argv[3].split("=", 1); env[k] = v
 elif cmd == "unset": env.pop(sys.argv[3], None)
 if cmd != "list": open(f, "w").write("".join(f"{k}={v}\n" for k, v in env.items()))
 ''',
-    "bootc": '#!/bin/sh\ncat "$FAKE/bootc.json"\n',
+    # pannes : nombre d'échecs avant de répondre
+    "bootc": '''#!/bin/sh
+n=$(cat "$FAKE/pannes" 2>/dev/null || echo 0)
+if [ "$n" -gt 0 ]; then echo $((n-1)) > "$FAKE/pannes"; echo "error: occupé" >&2; exit 1; fi
+cat "$FAKE/bootc.json"
+''',
     "systemctl": '#!/bin/sh\ncase "$1" in is-active) cat "$FAKE/dm" ;; --failed) cat "$FAKE/failed" 2>/dev/null ;; esac\n',
     "ostree": '#!/bin/sh\nif [ "$2" = status ]; then cat "$FAKE/ostree-status"; else echo "$@" >> "$FAKE/ostree-appels"; fi\n',
 }
@@ -36,7 +41,7 @@ class Sante(unittest.TestCase):
             p = self.d / "bin" / n; p.write_text(body); p.chmod(0o755)
         self.env = {**os.environ, "PATH": f"{self.d}/bin:{os.environ['PATH']}", "FAKE": str(self.d),
                     "SMOKY_GRUBENV": str(self.d / "grubenv"), "SMOKY_SANTE_STATE": str(self.d / "var/sante.json"),
-                    "SMOKY_RUN_DIR": str(self.d / "run"), "SMOKY_SANTE_WAIT": "0"}
+                    "SMOKY_RUN_DIR": str(self.d / "run"), "SMOKY_SANTE_WAIT": "0", "SMOKY_SANTE_PAS": "0"}
         self.dm("active")
         self.booted(OLD)
 
@@ -159,6 +164,48 @@ class Sante(unittest.TestCase):
         rc, pub = self.run_s("reessayer")
         self.assertEqual(pub["state"], "ok")
         self.assertIsNone(self.counter())
+
+    def test_arret_brutal_avant_l_installation(self):
+        """ostree installe à l'extinction : après un arrêt brutal, la version d'avant redémarre et rien n'attend."""
+        self.run_s("arme", NEW, OLD); self.grub_boot()
+        self.booted(OLD)
+        rc, pub = self.run_s("verifie")
+        self.assertEqual((rc, pub["state"]), (0, "ok"))
+        self.assertIn("pas installée", pub["message"])
+        self.assertIsNone(self.counter())
+
+    def test_remplacee_garde_son_message(self):
+        self.run_s("arme", NEW, OLD)
+        self.booted(OLD, staged="sha256:plus-recente")
+        self.assertIn("remplacée", self.run_s("verifie")[1]["message"])
+
+    def test_bootc_occupe_au_demarrage(self):
+        """Un échec passager laissait le compteur : deux démarrages plus tard, GRUB revenait en arrière sans raison."""
+        self.run_s("arme", NEW); self.grub_boot()
+        self.booted(NEW, rollback=OLD)
+        (self.d / "pannes").write_text("2")
+        rc, pub = self.run_s("verifie")
+        self.assertEqual((rc, pub.get("state")), (0, "ok"))
+        self.assertIsNone(self.counter())
+
+    def test_bootc_en_panne(self):
+        self.run_s("arme", NEW); self.grub_boot()
+        (self.d / "pannes").write_text("9")
+        rc, pub = self.run_s("verifie")
+        self.assertEqual((rc, pub["state"]), (1, "erreur"))
+        self.assertEqual(self.counter(), "1")                  # dans le doute, la surveillance continue
+
+    def test_etat_illisible_ne_bloque_rien(self):
+        """Un sante.json abîmé (JSON valide, mais pas un objet) plantait « arme » et « verifie » : compteur jamais effacé."""
+        (self.d / "var").mkdir(exist_ok=True)
+        for abime in ("[]", "null", '"x"', "{", ""):
+            (self.d / "var/sante.json").write_text(abime)
+            subprocess.run(["grub2-editenv", str(self.d / "grubenv"), "set", "smoky_essais=1"], env=self.env)
+            rc, pub = self.run_s("verifie")
+            self.assertEqual((rc, pub.get("state"), self.counter()), (0, "ok", None), abime)
+            (self.d / "var/sante.json").write_text(abime)
+            self.assertEqual(self.run_s("arme", NEW)[0], 0, abime)
+            self.booted(OLD, staged=NEW)
 
     def test_compteur_orphelin_nettoye(self):
         subprocess.run(["grub2-editenv", str(self.d / "grubenv"), "set", "smoky_essais=1"], env=self.env)

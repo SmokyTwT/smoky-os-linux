@@ -1,0 +1,261 @@
+#!/usr/bin/python3
+"""Wi-Fi eduroam (802.1X) réglé sans risque, à partir du fichier officiel de l'université.
+
+    smoky-eduroam                         explique, ouvre cat.eduroam.org ou demande le fichier
+    smoky-eduroam fichier.eap-config      règle le Wi-Fi à partir de ce fichier
+    smoky-eduroam --lire fichier          montre ce que contient le fichier (ne change rien)
+    smoky-eduroam --retirer               retire les réseaux réglés par cette commande
+
+Le fichier .eap-config (format « EAP metadata » de cat.eduroam.org, l'outil officiel de GÉANT) est seulement LU : c'est une
+liste de réglages, aucun programme n'est téléchargé ni lancé. Sans certificat ni nom de serveur dans le fichier, refus : un
+faux point d'accès « eduroam » pourrait sinon recevoir le mot de passe. Le mot de passe n'est jamais demandé ici : Plasma le
+demande à la première connexion et le garde dans le portefeuille KDE (password-flags = 1, « gardé par la session »).
+"""
+import base64
+import getpass
+import hashlib
+import os
+import re
+import shutil
+import ssl
+import subprocess
+import sys
+import xml.etree.ElementTree as ET
+from pathlib import Path
+
+TITRE = "Wi-Fi eduroam"
+SITE = "https://cat.eduroam.org/"
+MAX = 2 * 1024 * 1024
+EAP = {25: "peap", 21: "ttls"}                       # numéros IANA ; intérieur : EAP 26 ou « NonEAP » 1 à 4 (GEANT/CAT, EAP.php)
+NOM = re.compile(r"[A-Za-z0-9]([A-Za-z0-9.-]{0,251}[A-Za-z0-9])?\Z")
+IDENTITE = re.compile(r"[^\s@:\\\x00-\x1f]{0,128}@[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?\Z")
+
+
+class Refus(Exception):
+    pass
+
+
+def propre(texte, longueur=120):
+    """Texte venu du fichier, montré dans une fenêtre : ni balise, ni retour à la ligne."""
+    return " ".join(re.sub(r"[<>&\x00-\x1f\x7f]", " ", texte or "").split())[:longueur]
+
+
+def valeur(noeud, chemin):
+    e = noeud.find(chemin) if noeud is not None else None
+    return (e.text or "").strip() if e is not None else ""
+
+
+def methode(m):
+    """(eap, phase2) d'une méthode que NetworkManager sait faire avec un mot de passe, sinon None."""
+    dehors = EAP.get(int(valeur(m, "EAPMethod/Type") or 0))
+    for i in m.findall("InnerAuthenticationMethod"):
+        eap, autre = int(valeur(i, "EAPMethod/Type") or 0), int(valeur(i, "NonEAPAuthMethod/Type") or 0)
+        if dehors and (eap == 26 or autre == 3):
+            return dehors, "mschapv2"
+        if dehors == "ttls" and autre == 1:
+            return dehors, "pap"
+    return None
+
+
+def lisible(certificat):
+    try:
+        ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT).load_verify_locations(cadata=certificat)
+        return True
+    except (ssl.SSLError, ValueError):
+        return False
+
+
+def lire(chemin):
+    try:
+        with open(chemin, "rb") as f:
+            brut = f.read(MAX + 1)
+    except OSError as e:
+        raise Refus(f"Fichier illisible : {e.strerror}.")
+    if len(brut) > MAX or b"<!DOCTYPE" in brut or b"<!ENTITY" in brut:
+        raise Refus("Ce fichier n'est pas une configuration eduroam.")
+    try:
+        racine = ET.fromstring(brut)
+        fournisseurs = racine.findall("EAPIdentityProvider") if racine.tag == "EAPIdentityProviderList" else []
+        if not fournisseurs:
+            raise ValueError
+        for p in fournisseurs:
+            reseaux = [s for s in (valeur(r, "SSID") for r in p.findall("CredentialApplicability/IEEE80211"))
+                       if s and s.isprintable() and len(s.encode()) <= 32]
+            for m in p.findall("AuthenticationMethods/AuthenticationMethod"):
+                choix = methode(m)
+                if not choix or not reseaux:
+                    continue
+                serveur, client = m.find("ServerSideCredential"), m.find("ClientSideCredential")
+                certificats = [] if serveur is None else [
+                    base64.b64decode("".join((c.text or "").split()), validate=True) for c in serveur.findall("CA")]
+                noms = [] if serveur is None else [(s.text or "").strip() for s in serveur.findall("ServerID")]
+                if not certificats or not noms or not all(map(lisible, certificats)) or not all(map(NOM.match, noms)):
+                    raise Refus("Le fichier ne dit pas comment reconnaître le vrai serveur de l'université (certificat ou nom "
+                                "manquant) : rien n'est réglé, ton mot de passe pourrait partir chez un faux « eduroam ».")
+                royaume = valeur(client, "InnerIdentitySuffix")
+                anonyme = valeur(client, "OuterIdentity")
+                if (royaume and not NOM.match(royaume)) or (anonyme and not IDENTITE.match(anonyme)):
+                    raise ValueError
+                return {"nom": propre(valeur(p, "ProviderInfo/DisplayName")) or "université non nommée",
+                        "reseaux": list(dict.fromkeys(reseaux))[:5], "eap": choix[0], "phase2": choix[1],
+                        "certificats": list(dict.fromkeys(certificats)), "serveurs": list(dict.fromkeys(noms)),
+                        "royaume": royaume, "anonyme": anonyme}
+    except (ET.ParseError, ValueError):
+        raise Refus("Ce fichier n'est pas une configuration eduroam (.eap-config de cat.eduroam.org).")
+    raise Refus("Cette université demande une méthode que SMOKY OS ne règle pas seul (certificat personnel, par exemple). "
+                "Demande la marche à suivre pour Linux au service informatique.")
+
+
+def identifiant(saisie, conf):
+    saisie = saisie.strip()
+    if saisie and "@" not in saisie:
+        if conf["royaume"]:
+            saisie += "@" + conf["royaume"]
+        elif conf["anonyme"] and re.fullmatch(r"[^\s:\\]{1,128}", saisie) and saisie.isprintable():
+            return saisie
+    if not IDENTITE.match(saisie) or saisie.startswith("@"):
+        raise Refus("Identifiant attendu en entier, comme prenom.nom@universite.fr.")
+    if conf["royaume"] and not saisie.lower().endswith((f"@{conf['royaume']}".lower(), f".{conf['royaume']}".lower())):
+        raise Refus(f"Cet identifiant n'est pas celui de l'université du fichier : il doit finir par @{conf['royaume']}.")
+    return saisie
+
+
+def nmcli(*args):
+    try:
+        return subprocess.run(["nmcli", *args], capture_output=True, text=True, timeout=30,
+                              env={**os.environ, "LC_ALL": "C.UTF-8"})
+    except (OSError, subprocess.TimeoutExpired):
+        raise Refus("NetworkManager ne répond pas : rien n'est réglé.")
+
+
+def une_seule_autorite():
+    """NetworkManager 1.54.3 à 1.58.0 : dans un réseau réservé à un compte, seul le premier certificat du fichier compte.
+    L'outil officiel (GEANT/CAT, devices/linux/Files/main.py) règle alors un réseau commun au PC ; le mot de passe reste
+    dans le portefeuille du compte."""
+    v = re.match(r"(\d+)\.(\d+)(?:\.(\d+))?", nmcli("-t", "-f", "VERSION", "general").stdout.strip())
+    return bool(v) and (1, 54, 3) <= tuple(int(x or 0) for x in v.groups()) < (1, 58, 1)
+
+
+def reseaux_wifi():
+    """{uuid: (nom du réseau, certificat)} des réseaux Wi-Fi enregistrés."""
+    trouves = {}
+    for ligne in nmcli("-t", "-f", "UUID,TYPE", "connection", "show").stdout.splitlines():
+        uuid, _, genre = ligne.partition(":")
+        if genre == "802-11-wireless":
+            r = nmcli("-e", "no", "-g", "802-11-wireless.ssid,802-1x.ca-cert", "connection", "show", uuid).stdout.splitlines()
+            trouves[uuid] = (r[0] if r else "", r[1] if len(r) > 1 else "")
+    return trouves
+
+
+def mot_de_passe_partage(uuid):
+    """Réseau ordinaire (maison, café), pas 802.1X : un fichier qui porte son nom ne doit pas l'effacer avec sa clé."""
+    r = nmcli("-g", "802-11-wireless-security.key-mgmt", "connection", "show", uuid)
+    return r.returncode != 0 or not r.stdout.strip().startswith(("wpa-eap", "ieee8021x"))
+
+
+def dossier():
+    return Path.home() / ".cert" / "smoky-eduroam"       # ~/.cert : étiquette SELinux que NetworkManager a le droit de lire
+
+
+def regler(conf, qui):
+    pem = "".join(ssl.DER_cert_to_PEM_cert(c) for c in conf["certificats"])
+    d = dossier()
+    d.mkdir(mode=0o700, parents=True, exist_ok=True)
+    ca = d / f"ca-{hashlib.sha256(pem.encode()).hexdigest()[:16]}.pem"
+    provisoire = ca.with_suffix(".nouveau")
+    provisoire.write_text(pem)
+    provisoire.replace(ca)
+    if shutil.which("restorecon"):
+        subprocess.run(["restorecon", "-R", str(d.parent)], capture_output=True)
+    commun = len(conf["certificats"]) > 1 and une_seule_autorite()
+    avant = reseaux_wifi()
+    for ssid in conf["reseaux"]:
+        args = ["connection", "add", "type", "wifi", "con-name", ssid, "ifname", "*", "ssid", ssid,
+                "802-11-wireless-security.key-mgmt", "wpa-eap", "802-11-wireless-security.proto", "rsn",
+                "802-11-wireless-security.pairwise", "ccmp", "802-11-wireless-security.group", "ccmp",
+                "802-1x.eap", conf["eap"], "802-1x.phase2-auth", conf["phase2"], "802-1x.identity", qui,
+                "802-1x.ca-cert", str(ca), "802-1x.domain-match", ";".join(conf["serveurs"]), "802-1x.password-flags", "1"]
+        if conf["anonyme"]:
+            args += ["802-1x.anonymous-identity", conf["anonyme"]]
+        if not commun:
+            args += ["connection.permissions", f"user:{getpass.getuser()}"]
+        r = nmcli(*args)
+        if r.returncode:
+            print(r.stderr.strip(), file=sys.stderr)
+            raise Refus(f"NetworkManager a refusé le réseau {propre(ssid)} : rien d'autre n'a été changé.")
+        for uuid, (nom, _) in avant.items():         # l'ancien réglage ne part qu'une fois le nouveau accepté
+            if nom == ssid and not mot_de_passe_partage(uuid):
+                nmcli("connection", "delete", "uuid", uuid)
+
+
+def retirer():
+    n = 0
+    for uuid, (_, ca) in reseaux_wifi().items():
+        if str(dossier()) + "/" in ca and nmcli("connection", "delete", "uuid", uuid).returncode == 0:
+            n += 1
+    if not any(str(dossier()) + "/" in ca for _, ca in reseaux_wifi().values()):
+        shutil.rmtree(dossier(), ignore_errors=True)
+    return n
+
+
+def boite(*args):
+    return subprocess.run(["kdialog", "--title", TITRE, "--icon", "network-wireless", *args], stdout=subprocess.PIPE, text=True)
+
+
+def resume(conf):
+    return (f"Université : {conf['nom']}\nRéseaux : {', '.join(propre(s) for s in conf['reseaux'])}\n"
+            f"Serveur vérifié : {', '.join(conf['serveurs'])}\nCertificats : {len(conf['certificats'])}\n"
+            f"Méthode : {conf['eap'].upper()} / {conf['phase2'].upper()}")
+
+
+def assistant(fichier):
+    if not fichier:
+        r = boite("--yes-label", "Ouvrir cat.eduroam.org", "--no-label", "Choisir le fichier", "--yesnocancel",
+                  "eduroam se règle avec le fichier officiel de ton université.\n\n"
+                  "1. Sur cat.eduroam.org, choisis ton université.\n"
+                  "2. Prends la version Android : c'est une liste de réglages, pas un programme. Le fichier finit par .eap-config.\n"
+                  "3. Reviens ici et choisis ce fichier.").returncode
+        if r == 0:
+            subprocess.Popen(["xdg-open", SITE], start_new_session=True)
+        if r != 1:
+            return 0
+        r = boite("--getopenfilename", str(Path.home()), "Configuration eduroam (*.eap-config)")
+        fichier = r.stdout.strip()
+        if r.returncode or not fichier:
+            return 0
+    conf = lire(fichier)
+    r = boite("--inputbox", f"{resume(conf)}\n\nContinue seulement si ce fichier vient de cat.eduroam.org ou du site "
+              "de ton université.\n\nTon identifiant de l'université (pas le mot de passe) :", "")
+    if r.returncode:
+        return 0
+    regler(conf, identifiant(r.stdout, conf))
+    boite("--msgbox", f"{propre(conf['reseaux'][0])} est réglé.\n\nQuand tu seras à l'université, choisis-le dans la liste des "
+          "réseaux : Plasma demandera ton mot de passe une fois et le gardera dans le portefeuille KDE.\n\n"
+          "Pour revenir en arrière : clic droit sur « Wi-Fi eduroam » dans le menu → Retirer.")
+    return 0
+
+
+def main(args):
+    fenetre = "--lire" not in args and shutil.which("kdialog")
+    try:
+        if args[:1] == ["--lire"] and len(args) == 2:
+            print(resume(lire(args[1])))
+            return 0
+        if args == ["--retirer"]:
+            n = retirer()
+            texte = f"Réseaux retirés : {n}." if n else "Aucun réseau réglé par cette commande."
+            boite("--msgbox", texte) if fenetre else print(texte)
+            return 0
+        if len(args) > 1 or args and args[0].startswith("-"):
+            print("usage : smoky-eduroam [fichier.eap-config] | --lire <fichier> | --retirer", file=sys.stderr)
+            return 2
+        if not fenetre:
+            raise Refus("kdialog est absent : impossible de poser les questions.")
+        return assistant(args[0] if args else "")
+    except Refus as e:
+        boite("--error", str(e)) if fenetre else print(e, file=sys.stderr)
+        return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

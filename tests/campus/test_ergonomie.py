@@ -22,6 +22,16 @@ MINI = int(re.search(r"minimumWidth:\s*(\d+)", (Path(LIB) / "smoky_campus/main.q
 LONG = "Mathématiques pour l'ingénieur : analyse, algèbre linéaire et probabilités (L2 S3)"
 
 
+def nouvelle_version(d):
+    """Le polycopié au nom long est sur le PC, l'enseignant l'a remplacé depuis (v1.21)."""
+    docs = Path(d) / "docs" / LONG.replace(":", "")[:120].replace("  ", " ")
+    docs.mkdir(parents=True)
+    nom = "Polycopie_Analyse_Chapitre1_Suites_et_series_version_definitive.pdf"
+    (docs / nom).write_text("ancien")
+    (Path(d) / "campus/telechargements.json").write_text(json.dumps({"version": 1, "dossiers": {docs.name: {
+        f"moodle.exemple.fr/f/1/{nom}": {"nom": nom, "taille": 6, "modifie": 1}}}}))
+
+
 def copie_hors_ligne(d, avec_echeances=True):
     now = int(time.time())
 
@@ -74,7 +84,7 @@ def copie_hors_ligne(d, avec_echeances=True):
 
 
 class Ergonomie(unittest.TestCase):
-    def ouvrir(self, largeur, police, connecte=True, volet=False, echeances=True):
+    def ouvrir(self, largeur, police, connecte=True, volet=False, echeances=True, neuf=False):
         d = tempfile.mkdtemp()
         shot = Path(d) / "c.png"
         env = dict(os.environ, QT_QPA_PLATFORM="offscreen", SMOKY_MULTI_INSTANCE="1", PYTHONPATH=LIB, HOME=d, XDG_CONFIG_HOME=str(Path(d) / "cfg"),
@@ -82,6 +92,10 @@ class Ergonomie(unittest.TestCase):
                    SMOKY_CAMPUS_NO_SYNC="1", SMOKY_SECRET_TOOL="/nonexistent", SMOKY_CAMPUS_FILES=str(Path(d) / "docs"),
                    SMOKY_CAMPUS_DIR=str(copie_hors_ligne(d, echeances) if connecte else Path(d) / "vide"),
                    SMOKY_PLANNER_DIR=str(Path(d) / "pl"), **FONTS)
+        if neuf:
+            nouvelle_version(d)
+            shot = Path(os.environ.get("SMOKY_CAMPUS_CAPTURE_NOUVELLE") or shot)
+            env["SMOKY_CAMPUS_SCREENSHOT"] = str(shot)
         if volet:
             env["SMOKY_CAMPUS_PANEL"] = "1"
         if os.environ.get("SMOKY_CAMPUS_CAPTURE_ECHEANCES") and connecte and echeances and largeur == 1180 \
@@ -98,6 +112,13 @@ class Ergonomie(unittest.TestCase):
                 for volet in (False, True):
                     with self.subTest(largeur=largeur, police=police, volet=volet):
                         self.assertEqual(self.ouvrir(largeur, police, volet=volet), [])
+
+    def test_nouvelle_version_sans_defaut(self):
+        """« nouvelle version », « Ouvrir » et « Télécharger » tiennent sur la ligne d'un fichier au nom long."""
+        for largeur in (1180, MINI):
+            for police in ("maquette", "classique"):
+                with self.subTest(largeur=largeur, police=police):
+                    self.assertEqual(self.ouvrir(largeur, police, neuf=True), [])
 
     def test_echeances_sans_etat_connu_sans_defaut(self):
         # copie écrite par une version d'avant les échéances (pas d'echeances.json) : « État inconnu », rien ne casse

@@ -112,6 +112,7 @@ class Ergonomie(unittest.TestCase):
                    XDG_CONFIG_HOME=str(d / "cfg"), XDG_DATA_HOME=str(d / "data"), SMOKY_SCENARIO=nom,
                    PATH=f"{d / 'bin'}:{os.environ.get('PATH', '/usr/bin')}", SMOKY_MULTI_INSTANCE="1",
                    SMOKY_FICHIERS_SCREENSHOT=str(shot), SMOKY_FICHIERS_DELAY="900",
+                   XDG_DATA_DIRS=f"{Path(LIB).resolve().parents[1] / 'share'}:/usr/local/share:/usr/share",
                    SMOKY_FICHIERS_WIDTH=str(largeur), SMOKY_POLICE=police, **FONTS)
         r = subprocess.run([sys.executable, str(Path(__file__).with_name("scenarios_fenetre.py")), str(dossier)],
                            env=env, capture_output=True, text=True, timeout=90)
@@ -147,6 +148,20 @@ class Ergonomie(unittest.TestCase):
                 etat, defauts = self.scenario("recherche", largeur, police, prepare)
                 self.assertIn("recherche=True résultats=5", etat)
                 self.assertIn("pilule=Recherche…", etat)
+                self.assertEqual(defauts, [])
+
+    def test_annoter_un_pdf(self):
+        """Un PDF sélectionné : « Annoter » dans la barre (dans « ⋯ » en fenêtre étroite), qui le donne à Notes."""
+        def prepare(home):
+            (home / "Documents").mkdir(parents=True)
+            (home / "Documents" / NOMS[1]).write_bytes(b"%PDF-1.7\n")
+            (home / "Documents/notes.txt").write_text("x")
+            return home / "Documents"
+        for largeur, police in ((770, "maquette"), (960, "maquette"), (960, "classique"), (1180, "maquette")):
+            with self.subTest(largeur=largeur, police=police):
+                etat, defauts = self.scenario("annoter", largeur, police, prepare)
+                self.assertIn(f"puce={largeur >= 940} menu={largeur < 940}", etat)
+                self.assertIn(f"demandes [({NOMS[1]!r}, 'smoky-notes.desktop')] sélection=0", etat)
                 self.assertEqual(defauts, [])
 
     def test_noms_longs_sans_defaut(self):

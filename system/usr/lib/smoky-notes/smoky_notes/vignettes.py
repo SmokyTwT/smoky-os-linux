@@ -19,7 +19,7 @@ from . import model as m
 from .canvas import draw_formula, draw_paper, formula_box, is_light_page, resolve_color
 
 try:
-    from PySide6.QtPdf import QPdfPageRenderer
+    from PySide6.QtPdf import QPdfDocumentRenderOptions, QPdfPageRenderer
 except ImportError:
     QPdfPageRenderer = None
 
@@ -129,6 +129,14 @@ class Vignettes(QObject):
     def _pixels(self):
         return QSize(round(self.taille.width() * self.dpr), round(self.taille.height() * self.dpr))
 
+    def _taille_de(self, page):
+        """Pixels de la vignette ; une page de PDF garde ses proportions (diapositive, format Letter…)."""
+        pixels = self._pixels()
+        if not page.mesuree:
+            return pixels
+        e = min(pixels.width() / page.width, pixels.height() / page.height)
+        return QSize(max(1, round(page.width * e)), max(1, round(page.height * e)))
+
     def _demander_fond(self, page) -> bool:
         src = page.pdf_source
         if not src or QPdfPageRenderer is None or self.pdf_cache is None or self.nb is None:
@@ -145,7 +153,9 @@ class Vignettes(QObject):
             rendu.pageRendered.connect(self._fond_pret)
         # la demande est notée avant : une réponse immédiate (image déjà prête) n'est pas perdue
         self._attendu = (chemin, src[1])
-        rendu.requestPage(src[1], self._pixels())
+        options = QPdfDocumentRenderOptions()
+        options.setRenderFlags(QPdfDocumentRenderOptions.RenderFlag.Annotations)      # comme à l'écran
+        rendu.requestPage(src[1], self._taille_de(page), options)
         self._garde.start()
         return True
 
@@ -165,7 +175,7 @@ class Vignettes(QObject):
 
     def _dessiner(self, page, fond):
         """Générateur : rend la main tous les LOT traits. Page infinie : on montre le haut de la page."""
-        pixels = self._pixels()
+        pixels = self._taille_de(page)
         img = QImage(pixels, QImage.Format_ARGB32_Premultiplied)
         img.fill(Qt.transparent)
         echelle = pixels.width() / page.width

@@ -6,7 +6,9 @@
 - Partiels (séances de type « Examen ») : compte à rebours J-7 et J-3 (à partir de 9 h), J-1 (à partir de
   18 h, pour réviser la veille) et le matin même (à partir de 7 h).
 - Emplois du temps en ligne (ADE, Google Agenda…) : réimportés toutes les 12 h ; un nouveau partiel
-  apparu dans l'emploi du temps est signalé tout de suite.
+  apparu, une salle ou un horaire changé, une séance retirée sont signalés une fois (changements.py). Seulement si le
+  réseau est là et n'est pas limité (reseau.py). Même passage pour les échéances de SMOKY CAMPUS (campus.py).
+- PC éteint ou en veille toute la soirée : les devoirs du jour sont rappelés au matin (à partir de 7 h).
 Les rappels déjà envoyés sont notés dans ~/.local/state/smoky-planner/rappels.json : pas de doublon,
 même si le service redémarre.
 """
@@ -22,7 +24,9 @@ import time
 from datetime import datetime, timedelta
 from pathlib import Path
 
-from . import ics, model as m
+from . import changements, model as m
+from .campus import Campus
+from .reseau import Reseau
 
 JOURS = ["lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi", "dimanche"]
 MOIS = ["janv.", "févr.", "mars", "avr.", "mai", "juin", "juil.", "août", "sept.", "oct.", "nov.", "déc."]
@@ -56,7 +60,7 @@ def notify(title, body, urgency="normal"):
         subprocess.run(["notify-send", "-a", "SMOKY PLANNER", "-i", "smoky-planner", "-u", urgency, title,
                         html.escape(body, quote=False)],        # corps balisé : titres et salles viennent de l'ICS
                        timeout=10, check=False)
-    except (OSError, subprocess.SubprocessError):
+    except (OSError, ValueError, subprocess.SubprocessError):     # ValueError : caractère nul dans un titre enregistré
         pass
 
 
@@ -91,13 +95,15 @@ def check(planner: m.Planner, sent: dict) -> list:
             notify(titre_examen(j, s.title), details, "critical" if j <= 1 else "normal")
             sent[key] = n.isoformat()
             done.append(key)
-    if n.hour >= 18:
-        tomorrow = n.date() + timedelta(days=1)
-        due = [h for h in planner.pending_homework() if h.due_dt and h.due_dt.date() == tomorrow]
-        key = f"devoirs:{tomorrow.isoformat()}"
-        if due and key not in sent:
+    # Devoirs : la veille au soir ; le jour même si ce rappel n'est pas parti (PC en veille ou éteint), même clé
+    for jour, heure, mot in ((n.date(), 7, "aujourd'hui"), (n.date() + timedelta(days=1), 18, "demain")):
+        key = f"devoirs:{jour.isoformat()}"
+        if n.hour < heure or key in sent:
+            continue
+        due = [h for h in planner.pending_homework() if h.due_dt and h.due_dt.date() == jour and h.due_dt > n]
+        if due:
             body = "\n".join(f"• {h.title}" + (f" ({h.course})" if h.course else "") for h in due[:6])
-            notify(f"Pour demain : {len(due)} devoir{'s' if len(due) > 1 else ''}", body)
+            notify(f"Pour {mot} : {len(due)} devoir{'s' if len(due) > 1 else ''}", body)
             sent[key] = n.isoformat()
             done.append(key)
     # Oubli des rappels de plus de 10 jours (le compte à rebours des partiels couvre 7 jours)
@@ -120,26 +126,32 @@ def a_actualiser(src, n: datetime) -> bool:
         age = n - datetime.fromisoformat(src.last_import)
     except ValueError:                           # jamais importé
         return True
-    return not timedelta(0) <= age < ACTUALISATION        # négatif : importé avec une horloge fausse
+    if not timedelta(0) <= age < ACTUALISATION:            # négatif : importé avec une horloge fausse
+        return True
+    return changements.fuseau_change(src.id)               # heures enregistrées dans l'ancien fuseau
 
 
-def actualiser(planner: m.Planner, fetch=ics.fetch, essais: dict | None = None) -> list:
+def actualiser(planner: m.Planner, fetch=None, essais: dict | None = None, reseau=lambda: True) -> list:
     """Réimporte les emplois du temps en ligne vieux de plus de 12 h. Renvoie None si rien n'a été écrit,
     sinon les nouveaux partiels [(titre, début)] (déjà signalés). Un échec réseau ne change rien : nouvel essai après
-    1, 2, 4… 60 min (`essais`, en mémoire : adresse → [échecs, heure du prochain essai])."""
+    1, 2, 4… 60 min (`essais`, en mémoire : adresse → [échecs, heure du prochain essai]). `reseau` n'est demandé que si
+    une actualisation est due ; sans réseau, ce n'est pas un échec : elle part dès qu'il revient."""
     n, essais = m.now(), {} if essais is None else essais
     dues = [src for src in planner.sources if src.url and a_actualiser(src, n)
             and time.monotonic() >= essais.get(src.url, (0, 0))[1]]
-    recus = {}
+    if not dues or not reseau():
+        return None
+    from . import ics                            # réseau (http, ssl) : chargé seulement quand il y a de quoi actualiser
+    fetch, recus = fetch or ics.fetch, {}
     for src in dues:                             # hors du verrou : l'appli enregistre pendant ce temps
         echecs = essais.get(src.url, (0, 0))[0]  # effacé seulement une fois les cours enregistrés
         essais[src.url] = (echecs + 1, time.monotonic() + min(3600, 60 * 2 ** min(echecs, 6)))
         try:
             events = ics.parse(fetch(src.url))
             if not events and any(s.source == f"ics:{src.id}" for s in planner.sessions):
-                raise ValueError("calendrier vide")       # serveur en maintenance : l'emploi du temps connu reste
+                raise ics.Refus("calendrier vide")      # serveur en maintenance : l'emploi du temps connu reste
         except Exception as e:
-            print(f"emploi du temps « {src.name} » non actualisé : {e}", file=sys.stderr)
+            print(f"emploi du temps « {src.name} » non actualisé : {ics.raison(e)}", file=sys.stderr)
             continue
         recus[src.id] = events
     if not recus:
@@ -150,12 +162,15 @@ def actualiser(planner: m.Planner, fetch=ics.fetch, essais: dict | None = None) 
         sources = [s for s in planner.sources if s.id in recus]
         if not sources:                          # source retirée pendant le téléchargement
             return None
-        for src in sources:
-            planner.import_events(src, recus[src.id])
+        poses = [changements.poser(planner, src, recus[src.id]) for src in sources]
         planner.save()
         for src in sources:
             essais.pop(src.url, None)
-        nouveaux = sorted(examens(planner) - avant, key=lambda x: x[1])
+        changes = [c for p in poses for c in p or []]
+        deplaces = {(c.apres.titre, c.apres.debut.isoformat(timespec="minutes")) for c in changes if c.apres}
+        nouveaux = [] if None in poses else sorted(examens(planner) - avant - deplaces, key=lambda x: x[1])
+    for message in changements.messages(changes):
+        notify(*message)
     for title, debut in nouveaux[:3]:
         notify(f"Nouveau dans ton emploi du temps : {title}", quand(datetime.fromisoformat(debut)), "critical")
     return nouveaux
@@ -183,10 +198,16 @@ def save_sent(path: Path, sent: dict):
         print(f"rappels envoyés non enregistrés : {e}", file=sys.stderr)
 
 
+def attente(t: float) -> float:
+    """Secondes jusqu'au début de la minute suivante : cours et délais sont à la minute, un tour par minute suffit et le
+    rappel part à l'heure juste (avant : toutes les 30 s, donc jusqu'à 30 s trop tard)."""
+    return 60 - t % 60 + 0.05
+
+
 def main():
     path = state_path()
     sent = load_sent(path)
-    planner, mtime, essais = None, None, {}
+    planner, mtime, essais, reseau, campus = None, None, {}, Reseau(), Campus()
     while True:
         f = m.data_path()
         try:
@@ -196,16 +217,17 @@ def main():
         if planner is None or cur != mtime:
             planner, mtime = m.Planner(), cur
         try:
-            if actualiser(planner, essais=essais) is not None:      # réécrit par nous : pas besoin de le relire
+            if actualiser(planner, essais=essais, reseau=reseau) is not None:      # réécrit par nous : pas besoin de le relire
                 mtime = f.stat().st_mtime
         except OSError as e:                     # disque plein : les rappels continuent
             print(f"emploi du temps non enregistré : {e}", file=sys.stderr)
+        campus.passe(reseau)
         if check(planner, sent):
             save_sent(path, sent)
         if os.environ.get("SMOKY_PLANNER_ONCE"):
             save_sent(path, sent)
             return
-        time.sleep(30)
+        time.sleep(attente(time.time()))
 
 
 if __name__ == "__main__":

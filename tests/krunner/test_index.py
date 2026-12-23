@@ -79,6 +79,35 @@ class Trouver(Base):
         self.assertEqual(self.un("test optique", "activite").texte, "Test optique")
         self.assertNotIn("Devoir rendu optique", self.textes("optique"))
 
+    def test_echeance_reportee_dans_planner_une_seule_fois(self):
+        """v1.20 reporte les échéances de la Moodle dans Planner : chacune sortait deux fois."""
+        def devoirs(titre):
+            c.ecrire(self.d.planner / "planner.json", {"homework": [
+                {"id": "campus-0-devoir-1", "title": titre, "course": "Optique", "due": "2026-12-23T10:00", "done": False},
+                {"id": "h9", "title": "Test optique", "course": "Optique", "due": "2026-12-22T11:00", "done": False},
+                {"id": "h10", "title": "Compte rendu optique", "course": "Autre", "due": "", "done": False}]})
+        devoirs("Compte rendu optique")
+        idents = lambda q: sorted(x.ident for x in self.index.chercher(q) if x.ident.partition(":")[0] in ("devoir", "echeance", "activite"))
+        self.assertEqual(len(idents("compte rendu")), 3)                     # pas de lien : deux devoirs du même nom restent
+        liens = {"version": 1, "site": "https://m.example", "liens": {
+            "devoir-1": {"id": "campus-0-devoir-1", "titre": "", "due": "", "cree": True},
+            "activite-5": {"id": "h9", "titre": "", "due": "", "cree": False}, "devoir-3": "abime"}}
+        c.ecrire(self.d.campus / "liens-planner.json", liens)
+        self.assertEqual(idents("compte rendu"), ["devoir:h10", "echeance:1"])
+        self.assertEqual(idents("test optique"), ["activite:5"])
+        devoirs("Labo de lumière")                                           # titre changé à la main dans Planner
+        self.assertEqual(idents("labo"), ["devoir:campus-0-devoir-1"])
+        self.assertEqual(idents("compte rendu"), ["devoir:h10", "echeance:1"])
+        (self.d.campus / "cache.json").unlink()                              # déconnecté de Campus : Planner la montre
+        devoirs("Compte rendu optique")
+        self.assertEqual(idents("compte rendu"), ["devoir:campus-0-devoir-1", "devoir:h10"])
+
+    def test_liens_d_une_autre_moodle_ou_abimes(self):
+        for liens in ({"site": "https://autre.example", "liens": {"devoir-1": {"id": "h1"}}}, {"site": "https://m.example", "liens": 3}, "{"):
+            c.ecrire(self.d.campus / "liens-planner.json", liens)
+            self.assertEqual(self.un("exercices", "devoir").ident, "devoir:h1")
+            self.un("compte rendu", "echeance")
+
     def test_reglages(self):
         for q, cle in (("batterie 80 %", "charge"), ("ventilateurs", "ventilateurs"), ("clavier", "clavier"),
                        ("regler la limite de charge", "charge"), ("120 hz", "ecran"), ("beast", "mode"), ("carte graph", "gpu")):

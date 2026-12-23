@@ -1,0 +1,12 @@
+[Desktop Entry]
+# Même identifiant que l'appli Flathub : une fois installée, sa propre fiche prend la place de celle-ci
+Type=Application
+Name=Dictaphone
+GenericName=Enregistreur de voix
+Comment=Enregistrer un cours ou une note vocale (KRecorder, installé au premier besoin)
+Exec=smoky-appli dictaphone
+Icon=audio-input-microphone
+Categories=AudioVideo;Audio;Recorder;
+Keywords=dictaphone;micro;voix;son;enregistrer;audio;krecorder;
+Terminal=false
+StartupNotify=false

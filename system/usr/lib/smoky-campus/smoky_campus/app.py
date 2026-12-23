@@ -18,7 +18,7 @@ from PySide6.QtGui import QDesktopServices, QGuiApplication, QIcon
 from PySide6.QtNetwork import QLocalServer, QLocalSocket
 from PySide6.QtQml import QQmlApplicationEngine
 
-from . import echeances, store
+from . import echeances, horsligne, store
 from .moodle import AuthError, Moodle, MoodleError
 
 HERE = Path(__file__).resolve().parent
@@ -75,6 +75,7 @@ class Backend(QObject):
         self.cache = store.Cache()
         self.keyring = store.Keyring()
         self.ech = echeances.Echeances()        # états des devoirs : fichier à part (retour arrière sans risque)
+        self.places = horsligne.Emplacements()  # où est rangé chaque fichier, et sa version : fichier à part aussi
         self.token = None
         self._page = "login"
         self._busy = ""
@@ -82,12 +83,16 @@ class Backend(QObject):
         self._course = None
         self._login_mode = "password"
         self._dl = None                         # « Tout télécharger » en cours (un seul à la fois)
+        self._seuls = set()                     # fichiers demandés un par un, en train d'arriver
         self._finished.connect(lambda fn, res: fn(res))
         if self.cache.site:
             self.token = self.keyring.lookup(self.cache.site)
             self._page = "main"
             courses = self.cache.data.get("courses", [])
             self._course = courses[0]["id"] if courses else None
+            for c in courses:                   # avant toute mise à jour : elle peut changer l'ordre des fichiers
+                self._fichiers_du_cours(c["id"], noter=False)
+            self.places.enregistrer()
             if self.token and os.environ.get("SMOKY_CAMPUS_NO_SYNC") is None:
                 QTimer.singleShot(300, self.refresh)
 
@@ -180,7 +185,7 @@ class Backend(QObject):
     def sections(self):
         if self._course is None:
             return []
-        cname = self._course_name(self._course)
+        dest = {f["id"]: str(f["dest"]) for f in self._fichiers_du_cours(self._course)}
         out = []
         for sec in self.cache.data.get("contents", {}).get(str(self._course), []):
             items = []
@@ -193,9 +198,9 @@ class Backend(QObject):
                 item = {"id": mod.get("id"), "name": mod.get("name", ""), "type": TYPES.get(kind, kind.capitalize()),
                         "kind": kind, "url": url or mod.get("url", ""), "files": []}
                 for f in files:
-                    local = store.local_path(cname, f.get("filename", "fichier"))
+                    local = dest.get(horsligne.identite(f.get("fileurl") or ""), "")
                     item["files"].append({"name": store.sans_inversion(f.get("filename", "")), "size": human_size(int(f.get("filesize") or 0)),
-                                          "url": f.get("fileurl", ""), "path": str(local)})
+                                          "url": f.get("fileurl", ""), "path": local})
                 items.append(item)
             if items or sec.get("summary"):
                 out.append({"name": sec.get("name", ""), "items": items})
@@ -208,31 +213,24 @@ class Backend(QObject):
         return {f["path"]: True for s in self.sections for m in s["items"] for f in m["files"] if os.path.exists(f["path"])}
 
     # ------------------------------------------------------------ cours hors ligne (« Tout télécharger »)
-    def _fichiers_du_cours(self, cid):
-        """Fichiers d'un cours (une seule fois par chemin local, comme les boutons « Télécharger »)."""
-        cname = self._course_name(cid)
-        vus, out = set(), []
-        for sec in self.cache.data.get("contents", {}).get(str(cid), []):
-            for mod in sec.get("modules", []):
-                for f in mod.get("contents", []):
-                    if f.get("type") != "file" or not f.get("fileurl"):
-                        continue
-                    dest = store.local_path(cname, f.get("filename") or "fichier")
-                    if dest in vus:
-                        continue
-                    vus.add(dest)
-                    out.append({"url": f["fileurl"], "dest": dest, "name": f.get("filename") or "fichier",
-                                "size": int(f.get("filesize") or 0)})
+    def _fichiers_du_cours(self, cid, noter=True):
+        """Fichiers d'un cours, une fois chacun, avec leur place sur le PC (voir horsligne.py)."""
+        out = self.places.fichiers(self._course_name(cid), [
+            f for sec in self.cache.data.get("contents", {}).get(str(cid), [])
+            for mod in sec.get("modules", []) for f in mod.get("contents", [])])
+        if noter:
+            self.places.enregistrer()
         return out
 
-    @staticmethod
-    def _present(f):
-        """Reprise : un fichier déjà là, de la bonne taille, n'est pas retéléchargé."""
-        try:
-            taille = f["dest"].stat().st_size
-        except OSError:
-            return False
-        return f["size"] <= 0 or taille == f["size"]
+    def _present(self, f):
+        """Reprise : un fichier déjà là, dans la version de la Moodle, n'est pas retéléchargé."""
+        return self.places.etat(f) == "present"
+
+    @Property("QVariantMap", notify=changed)
+    def nouvelles(self):
+        """Fichiers déjà hors ligne, remplacés depuis par l'enseignant : {chemin: vrai}."""
+        return {str(f["dest"]): True for f in self._fichiers_du_cours(self._course)
+                if self.places.etat(f) == "nouvelle"} if self._course is not None else {}
 
     @Property(int, notify=changed)
     def offlineTotal(self):
@@ -264,17 +262,18 @@ class Backend(QObject):
             return
         cname = self._course_name(self._course)
         fichiers = self._fichiers_du_cours(self._course)
-        todo = [f for f in fichiers if not self._present(f)]
+        todo = [f for f in fichiers if not self._present(f) and f["dest"] not in self._seuls]
         if not fichiers:
             self.say("Ce cours n'a aucun fichier à télécharger")
             return
         if not todo:
-            self.say("Tout ce cours est déjà disponible hors ligne")
+            self.say("Le dernier fichier de ce cours arrive" if self._seuls else "Tout ce cours est déjà disponible hors ligne")
             return
         if not self.token:
             self.say("Hors ligne : reconnecte-toi pour télécharger ce cours")
             return
-        besoin = sum(f["size"] for f in todo)
+        horsligne.oublier_partiels(todo[0]["dest"].parent, fichiers)
+        besoin = sum(max(0, f["size"] - horsligne.deja_recu(f)) for f in todo)
         try:
             libre = store.espace_libre(store.files_dir())
         except OSError:
@@ -286,13 +285,13 @@ class Backend(QObject):
         stop = threading.Event()
         self._dl = d = {"course": self._course, "name": cname, "total": len(todo), "faits": 0, "erreurs": 0,
                         "stop": stop, "premiere": "", "dests": {f["dest"] for f in todo}}
-        m = self._moodle()
+        m = d["moodle"] = self._moodle()
 
         def un(f):
             if stop.is_set():
                 return "annule"
             try:
-                m.download(f["url"], f["dest"], stop)
+                m.download(f["url"], f["dest"], stop, lambda recu: self.places.ranger(f, recu))
                 res = True
             except (MoodleError, OSError) as e:
                 res = "annule" if stop.is_set() else f"{f['name']} : {e}"
@@ -312,8 +311,8 @@ class Backend(QObject):
                 un(f)
 
         def target():
-            # fils « daemon » : fermer la fenêtre n'attend pas la fin d'un gros fichier (le .part restant est
-            # ignoré et réécrit au prochain essai)
+            # fils « daemon » : fermer la fenêtre n'attend pas la fin d'un gros fichier (la suite est
+            # demandée au prochain essai)
             ouvriers = [threading.Thread(target=ouvrier, daemon=True) for _ in range(min(PARALLELE, len(todo)))]
             try:
                 for t in ouvriers:
@@ -341,13 +340,15 @@ class Backend(QObject):
 
     def _dl_fin(self, d):
         self._dl = None
+        garde = " ; ta version modifiée est gardée à côté" if d["moodle"].gardes else ""
         if d["stop"].is_set():
             self.say(f"Téléchargement annulé : {d['faits']} / {d['total']} fichiers")
         elif d["erreurs"]:
-            self.say(f"{d['faits']} / {d['total']} fichiers téléchargés, {d['erreurs']} en erreur ({d['premiere']})")
+            self.say(f"{d['faits']} / {d['total']} fichiers téléchargés, {d['erreurs']} en erreur ({d['premiere']})" + garde)
         else:
             self.say(f"Cours disponible hors ligne : {d['total']} fichier{'s' if d['total'] > 1 else ''} téléchargé"
-                     f"{'s' if d['total'] > 1 else ''}")
+                     f"{'s' if d['total'] > 1 else ''}"
+                     + garde)
         self.changed.emit()
 
     @Slot()
@@ -362,7 +363,7 @@ class Backend(QObject):
         planned = set(self._planner_titles())
         out = []
         for a in self.cache.data.get("assignments", []):
-            due = a.get("due") or 0
+            due = store.date_sure(a.get("due"))
             if due and due < now - 7 * 86400:
                 continue            # vieux devoirs : masqués
             out.append({"id": a["id"], "name": a["name"], "course": a.get("course", ""), "due": due_label(due),
@@ -444,8 +445,7 @@ class Backend(QObject):
         passport = secrets.token_hex(8)
         f = store.data_dir() / "sso.json"
         f.parent.mkdir(parents=True, exist_ok=True)
-        f.write_text(json.dumps({"site": m.site, "passport": passport, "time": time.time()}))
-        os.chmod(f, 0o600)
+        store._ecrire(f, {"site": m.site, "passport": passport, "time": time.time()})      # 0600 dès la création
         QDesktopServices.openUrl(QUrl(m.sso_url(passport)))
         self.say("Connecte-toi dans le navigateur : SMOKY CAMPUS reprendra la main tout seul")
 
@@ -514,7 +514,9 @@ class Backend(QObject):
 
         def work():
             store.sync(m, self.cache)               # cours, contenus, notes, devoirs (lève AuthError si refusé)
-            return echeances.synchroniser(m, self.cache, self.ech)    # ne lève rien : garde la copie précédente
+            res = echeances.synchroniser(m, self.cache, self.ech)     # ne lève rien : garde la copie précédente
+            self._vers_planner(m.site)
+            return res
 
         def done(res):
             if isinstance(res, AuthError):
@@ -541,28 +543,49 @@ class Backend(QObject):
     @Slot(str, str)
     def openFile(self, url, name):
         """Ouvre un fichier : la copie locale s'il y en a une, sinon téléchargement puis ouverture."""
-        dest = store.local_path(self.courseName, name)
-        if dest.exists():
-            QDesktopServices.openUrl(QUrl.fromLocalFile(str(dest)))
+        f = self._fichier(url)
+        if f is None:
             return
+        if f["dest"].exists():
+            QDesktopServices.openUrl(QUrl.fromLocalFile(str(f["dest"])))
+            return
+        self._telecharger(f, "Hors ligne : ce fichier n'a pas encore été téléchargé", "Téléchargé", ouvrir=True)
+
+    @Slot(str)
+    def updateFile(self, url):
+        """« nouvelle version » : celle que l'enseignant a mise depuis (une version annotée est gardée à côté)."""
+        f = self._fichier(url)
+        if f is not None:
+            self._telecharger(f, "Hors ligne : reconnecte-toi pour mettre à jour ce fichier", "Mis à jour")
+
+    def _fichier(self, url):
+        ident = horsligne.identite(url)
+        return next((f for f in self._fichiers_du_cours(self._course) if f["id"] == ident), None)
+
+    def _telecharger(self, f, hors_ligne, fait, ouvrir=False):
         if not self.token:
-            self.say("Hors ligne : ce fichier n'a pas encore été téléchargé")
+            self.say(hors_ligne)
             return
-        if self._dl is not None and dest in self._dl["dests"]:
-            # déjà dans la file de « Tout télécharger » : deux écritures du même .part le gâcheraient
+        # jamais deux écritures du même fichier : elles le gâcheraient
+        if self._dl is not None and f["dest"] in self._dl["dests"]:
             self.say("Ce fichier arrive avec le téléchargement du cours en cours")
             return
+        if f["dest"] in self._seuls:
+            return
+        self._seuls.add(f["dest"])
         m = self._moodle()
 
         def done(res):
+            self._seuls.discard(f["dest"])
             if isinstance(res, Exception):
                 self.say(str(res))
             else:
-                self.say(f"Téléchargé : {res.name}")
-                if os.environ.get("SMOKY_CAMPUS_NO_OPEN") is None:
+                self.say(f"{fait} : {res.name}" + (" ; ta version modifiée est gardée à côté" if m.gardes else ""))
+                if ouvrir and os.environ.get("SMOKY_CAMPUS_NO_OPEN") is None:
                     QDesktopServices.openUrl(QUrl.fromLocalFile(str(res)))
             self.changed.emit()
-        self._run(f"Téléchargement de {name}…", lambda: m.download(url, dest), done)
+        self._run(f"Téléchargement de {f['name']}…",
+                  lambda: m.download(f["url"], f["dest"], ranger=lambda recu: self.places.ranger(f, recu)), done)
 
     @Slot(str)
     def openLink(self, url):
@@ -578,6 +601,14 @@ class Backend(QObject):
         from smoky_planner import model as pm     # noqa: E402
         return pm
 
+    def _vers_planner(self, site):
+        """Échéances reportées dans les devoirs de Planner (fil de travail). Planner absent ou illisible : Campus continue."""
+        try:
+            from . import versplanner
+            versplanner.reporter(site, echeances.liste(self.cache.data.get("assignments", []), self.ech.pour(site), site, set()))
+        except Exception as e:
+            print(f"échéances non reportées dans Planner : {type(e).__name__}", file=sys.stderr)
+
     def _planner_titles(self):
         try:
             pm = self._planner()
@@ -591,14 +622,9 @@ class Backend(QObject):
         if a is None:
             return
         try:
-            pm = self._planner()
-            p = pm.Planner()
-            due = datetime.fromtimestamp(a["due"]).strftime("%Y-%m-%dT%H:%M") if a.get("due") else ""
-            with p.locked():                 # Planner et ses rappels écrivent sous ce verrou
-                p.load()
-                if not any(h.title == a["name"] for h in p.homework):
-                    p.add_homework(a["name"], a.get("course", ""), due)
-                    p.save()
+            from . import versplanner        # écrit sous le verrou de Planner et de ses rappels
+            versplanner.ajouter(self.cache.site, {"genre": "devoir", "id": aid, "name": a["name"],
+                                                  "course": a.get("course", ""), "ts": a.get("due") or 0})
             self.say(f"« {a['name']} » ajouté aux devoirs de SMOKY PLANNER")
         except Exception as e:
             self.say(f"SMOKY PLANNER indisponible : {e}")
@@ -662,6 +688,7 @@ def main():
             break
     engine.rootContext().setContextProperty("campus", backend)
     engine.rootContext().setContextProperty("logoUrl", QUrl.fromLocalFile(str(LOGO)) if LOGO.exists() else "")
+    _smoky_ui("assistant").brancher(engine, "Campus")
     engine.load(QUrl.fromLocalFile(str(HERE / "main.qml")))
     if not engine.rootObjects():
         return 1

@@ -13,7 +13,7 @@ export journaux
 une() {
   local d=$1 debut log="$journaux/$1"
   debut=$(date +%s)
-  if timeout 600 python3 -m unittest discover -s "tests/$d" >"$log" 2>&1; then
+  if timeout 600 python3 -X faulthandler tests/lancer.py discover -s "tests/$d" >"$log" 2>&1; then
     echo "ok    $d : $(grep -o 'Ran [0-9]* tests*' "$log") en $(( $(date +%s) - debut )) s"
   else
     # un seul affichage par suite : deux échecs en même temps restent lisibles

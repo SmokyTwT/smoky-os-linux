@@ -17,6 +17,7 @@ from PySide6.QtGui import QColor, QGuiApplication, QImage, QImageReader, QPainte
 
 app = QGuiApplication.instance() or QGuiApplication([])
 from smoky_visionneuse import app as visio  # noqa: E402
+from doigts import attente, executer, regler  # noqa: E402
 from smoky_visionneuse.app import Viewer, charger_photo, probleme_photo, taille_cible, taille_orientee  # noqa: E402
 
 ROUGE, BLEU = QColor("#FF0000"), QColor("#0000FF")
@@ -183,16 +184,13 @@ class Fenetre(Base):
         return QQmlExpression(QQmlEngine.contextForObject(image), image, "status === Image.Ready").evaluate()[0]
 
     def ouvrir(self, nom):
-        import shiboken6
         v = Viewer(str(self.d / nom))
         engine = visio.moteur(v)
         root = engine.rootObjects()[0]
 
         def fermer():                                      # la fenêtre et le moteur partent avant le Viewer
-            root.close()
-            app.processEvents()
-            shiboken6.delete(engine)
-            app.processEvents()
+            executer(root, "o.close()"); attente()
+            engine.deleteLater(); attente()                 # jamais shiboken6.delete() (voir doigts.py)
         self.addCleanup(fermer)
         self.viewer = v
         return root
@@ -217,11 +215,11 @@ class Fenetre(Base):
         self.assertEqual(detail.property("source").toString(), "")             # vue entière : un seul étage
         largeur_base = base.property("sourceSize").width()
         self.assertLess(largeur_base, 6000)
-        vue.setProperty("scaleF", 4.0)
+        regler(vue, "scaleF", 4.0)
         self.assertTrue(self.attendre(lambda: self.pret(detail)), "détail jamais chargé")
         self.assertGreater(detail.property("sourceSize").width(), largeur_base)
         self.assertTrue(detail.property("visible"))
-        vue.setProperty("scaleF", 1.0)
+        regler(vue, "scaleF", 1.0)
         self.assertTrue(self.attendre(lambda: detail.property("source").toString() == ""), "détail gardé en mémoire")
 
 

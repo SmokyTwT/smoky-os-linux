@@ -38,17 +38,39 @@ MENAGE = [
     (("plasma-workspace-wallpapers",), "fonds d'écran KDE (≈ 300 Mo) : SMOKY a les siens"),
     (("glibc-all-langpacks",), "toutes les langues de glibc (227 Mio, recopiées dans la couche SMOKY à chaque version) :"
      " français et anglais installés à part"),
-    (("kf5-kio-doc", "kf6-kio-doc", "git-core-doc"), "documentation de développeur (≈ 47 Mo)"),
+    (("kf5-kio-doc", "kf6-kio-doc"), "documentation de développeur"),
+    (("git-core-doc",), "documentation de git (20 Mo) : git reste"),
     (("qemu-user-static-aarch64",), "émulation de processeurs ARM : inutile sur ce PC"),
     (("NetworkManager-wwan", "ModemManager"), "modem 4G/5G : le Z13 n'en a pas (service lancé pour rien)"),
     (("akonadi-server-mysql", "mariadb-server", "mariadb-server-utils", "mariadb-backup", "mariadb-gssapi-server",
       "mariadb", "mariadb-errmsg", "mariadb-common", "mariadb-cracklib-password-check"),
      "serveur MariaDB (≈ 135 Mo) d'Akonadi, la base du courrier KDE : aucune appli SMOKY ne s'en sert"),
+    # v1.20 (tailles installées : inventaire du Z13). Le redécoupage (build/decouper.sh) relit l'arbre final : ce qui est
+    # retiré ici n'est plus ni téléchargé ni gardé sur le disque, même si c'était dans la base. Groupes petits exprès :
+    # l'un peut rester sans bloquer les autres.
+    (("cosign",), "signature d'images en ligne de commande (146 Mo) : la CI a le sien ; sur le PC, bootc, skopeo et podman"
+     " vérifient les signatures eux-mêmes, sans lui"),
+    (("python3-boto3", "python3-botocore", "python3-s3transfer", "python3-jmespath"),
+     "client Python des serveurs d'Amazon (125 Mo)"),
+    (("vim-default-editor", "vim-enhanced", "vim-common"), "Vim complet (41 Mo) : nano et vi (vim-minimal) restent"),
+    (("google-noto-sans-cjk-fonts",), "polices chinoises, japonaises et coréennes en double (131 Mo) : la version variable reste"),
+    (("ibus-typing-booster", "emoji-picker"), "saisie prédictive d'IBus : KWin utilise le clavier de Plasma"),
+    (("cldr-emoji-annotation", "cldr-emoji-annotation-dtd"), "noms des émojis en XML pour IBus (128 Mo) : Plasma a les siens"),
+    (("unicode-ucd",), "tables Unicode en texte (40 Mo), pour la même saisie prédictive"),
+    (("python3-rapidfuzz",), "recherche approchée (12 Mo), pour la même saisie prédictive"),
+    (("ibus-libpinyin", "libpinyin", "libpinyin-data"), "saisie du chinois (39 Mo)"),
+    (("ibus-anthy", "ibus-anthy-python", "kasumi", "kasumi-common", "kasumi-unicode", "anthy-unicode"),
+     "saisie du japonais (27 Mo)"),
+    (("intel-mediasdk",), "accélération vidéo des anciens processeurs Intel (27 Mo) : le i9-12900H utilise intel-vpl-gpu-rt"),
+    (("buildah",), "construction d'images de conteneurs (33 Mo) : faite par la CI, podman reste"),
 ]
 
 # Paquet du MENAGE → paquets qui doivent être installés avant de le retirer (rpm se contenterait d'une seule langue).
 PREALABLES = {
     "glibc-all-langpacks": ("glibc-langpack-fr", "glibc-langpack-en"),
+    "google-noto-sans-cjk-fonts": ("google-noto-sans-cjk-vf-fonts",),
+    "vim-common": ("vim-minimal",),
+    "intel-mediasdk": ("intel-vpl-gpu-rt",),
 }
 
 # .desktop → raison. Installés mais hors du menu.
@@ -170,7 +192,7 @@ def main():
     print("SMOKY : tri des applications de base")
     for pkg, why in RETIRER.items():
         remove(pkg, why)
-    print("SMOKY : ménage des paquets inutiles (v1.04)")
+    print("SMOKY : ménage des paquets inutiles")
     for groupe, why in MENAGE:
         menage(groupe, why)
     # .desktop d'un paquet gardé malgré la demande de retrait : on le cache

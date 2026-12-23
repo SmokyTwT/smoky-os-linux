@@ -544,6 +544,30 @@ ApplicationWindow {
                 // En jeu et en cours : ce que la session fait seule (v1.18)
                 CarteAPart { source: "CarteAutomatique.qml"; cle: "automatique" }
 
+                // Préréglage de jeu (v1.22) : image, plafond d'images par seconde et latence, au lancement de chaque jeu
+                Card {
+                    cle: "jeux"
+                    title: "Réglage des jeux"
+                    Segmented {
+                        titre: "Réglage des jeux"
+                        objectName: "choixPrereglage"
+                        needsDaemon: false
+                        current: helper.prereglage
+                        options: [
+                            { key: "jeu", label: "Le jeu décide", sub: "rien n'est changé" },
+                            { key: "qualite", label: "Qualité", sub: "60 images/s, belle image" },
+                            { key: "equilibre", label: "Équilibré", sub: "120 images/s" },
+                            { key: "perf", label: "Perf max", sub: "latence minimale" }
+                        ]
+                        onPicked: (k) => helper.reglerPrereglage(k)
+                    }
+                    Text {
+                        Layout.fillWidth: true; wrapMode: Text.WordWrap
+                        text: "Pour les jeux Windows de Steam et d'Epic, au prochain lancement. Les jeux Unreal (Fortnite) changent aussi de niveau de détail. 60 et 120 sont des plafonds : un jeu lourd peut rester en dessous."
+                        color: win.dim; font.pixelSize: 12
+                    }
+                }
+
                 Card {
                     cle: "ventilateurs"
                     title: "Ventilateurs"
@@ -682,8 +706,8 @@ ApplicationWindow {
                         color: win.ink; font.pixelSize: 14
                     }
                     Text {
-                        Layout.fillWidth: true; wrapMode: Text.WordWrap
-                        text: sysCard.st === "checking" ? "Recherche et téléchargement en cours…"
+                        Layout.fillWidth: true; wrapMode: Text.WordWrap; textFormat: Text.PlainText
+                        text: sysCard.st === "checking" ? (sysCard.up.size ? "Téléchargement en cours : " + sysCard.up.size + " au plus. Tu peux continuer à travailler." : "Recherche et téléchargement en cours…")
                             : sysCard.st === "ready" ? "Mise à jour téléchargée : elle s'installe au prochain redémarrage." + (sysCard.up.watched ? " Si elle ne démarre pas, retour automatique à cette version." : "")
                             : sysCard.st === "up-to-date" ? "À jour · vérifié le " + (sysCard.up.checked || "").slice(0, 16).replace("T", " à ")
                             : sysCard.st === "error" ? "Échec de la vérification : " + (sysCard.up.message || "")
@@ -691,6 +715,14 @@ ApplicationWindow {
                             : "Vérification automatique toutes les 6 h quand le PC est branché."
                         color: sysCard.st === "ready" ? Theme.glacier : (sysCard.st === "error" ? Theme.emberSoft : win.dim)
                         font.pixelSize: 12
+                    }
+                    // Contrôle du démarrage qui n'a pas pu conclure : dit, sans rien demander
+                    Text {
+                        visible: (helper.sante.state === "douteux" || helper.sante.state === "erreur") && !!helper.sante.message
+                        Layout.fillWidth: true; wrapMode: Text.WordWrap
+                        textFormat: Text.PlainText
+                        text: "Contrôle du démarrage : " + (helper.sante.message || "")
+                        color: Theme.emberSoft; font.pixelSize: 12
                     }
                     // Retour arrière automatique : la mise à jour n'a pas démarré deux fois de suite
                     ColumnLayout {

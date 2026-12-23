@@ -368,6 +368,7 @@ class Planner:
     def __init__(self):
         self.fichier = os.path.join(dossier_donnees("SMOKY_PLANNER_DIR", "smoky-planner"), "planner.json")
         self._m, self.seances, self.devoirs = (), [], []
+        self.deja = set()               # devoirs reportés de la Moodle, que Campus vient de proposer (Index.chercher)
 
     def rafraichir(self):
         m = marques(self.fichier)
@@ -411,7 +412,7 @@ class Planner:
             for v, (b, e), s in cours.values())
         devoirs = []
         for ident, titre, matiere, limite, precise, cle, tout in self.devoirs:
-            v = note(mots, cle, tout)
+            v = ident not in self.deja and note(mots, cle, tout)
             if v:
                 echeance = ("sans date" if limite is None
                             else ("en retard, " if limite < now else "pour ") + quand(limite, now, precise))
@@ -426,13 +427,14 @@ class Campus:
     def __init__(self):
         rep = dossier_donnees("SMOKY_CAMPUS_DIR", "smoky-campus")
         self.cache, self.etats = os.path.join(rep, "cache.json"), os.path.join(rep, "echeances.json")
-        self._m, self.cours, self.echeances = (), [], []
+        self.reports = os.path.join(rep, "liens-planner.json")
+        self._m, self.cours, self.echeances, self.liens = (), [], [], {}
 
     def rafraichir(self):
-        m = marques(self.cache), marques(self.etats)
+        m = marques(self.cache), marques(self.etats), marques(self.reports)
         if m == self._m:
             return
-        self._m, self.cours, self.echeances = m, [], []
+        self._m, self.cours, self.echeances, self.liens = m, [], [], {}
         d = lire_json(self.cache)
         if d is None:
             return
@@ -454,6 +456,13 @@ class Campus:
                               0 if sorte == "sans_depot" else garde)
         for a in dicts(e, "autres"):
             self._ajouter("activite", a.get("id"), a.get("nom"), a.get("cours"), entier(a.get("date")), "à faire", GARDE_RETARD)
+
+        # échéance reportée dans Planner (smoky_campus/versplanner.py) : « devoir-501 » → identifiant du devoir
+        p = lire_json(self.reports)
+        for cle, lien in dico(p, "liens").items() if p and p.get("site") == d.get("site", "") else ():
+            genre, _, ident = cle.partition("-")
+            if isinstance(lien, dict) and genre in ("devoir", "activite"):
+                self.liens[f"{'echeance' if genre == 'devoir' else genre}:{etiquette(ident)}"] = str(lien.get("id"))
 
     def _ajouter(self, genre, ident, nom, cours, limite, etat, garde):
         nom, cours = sans_html(nom), sans_html(cours)
@@ -502,19 +511,24 @@ class Helper:
 
 class Index:
     def __init__(self):
-        self.notes = Notes()
-        self.sources = (self.notes, Planner(), Campus(), Helper())
+        self.notes, self.planner, self.campus = Notes(), Planner(), Campus()
+        self.sources = (self.notes, self.planner, self.campus, Helper())
 
     def chercher(self, requete: str):
         """Résultats de toutes les applis. Une source en panne n'empêche pas les autres de répondre."""
         q = normaliser(requete[:REQUETE_MAXI])
         if len(q) < LETTRES_MINI:
             return []
-        mots, now, out = mots_de(q).split(), maintenant(), []
-        for s in self.sources:
+        mots, now, out = mots_de(q).split(), maintenant(), {}
+        self.planner.deja = set()
+        # Campus avant Planner : une échéance reportée dans Planner n'est proposée qu'une fois, celle de Campus (état du
+        # dépôt, bouton pour rendre). Si Campus ne la propose pas (titre changé à la main, copie absente), Planner la garde.
+        for s in sorted(self.sources, key=lambda s: s is not self.campus):
             try:
                 s.rafraichir()
-                out += s.chercher(q, mots, now)
+                out[s] = s.chercher(q, mots, now)
+                if s is self.campus:
+                    self.planner.deja = {s.liens[r.ident] for r in out[s] if r.ident in s.liens}
             except Exception as e:      # jamais le texte cherché dans le journal : seulement la source et le type d'erreur
                 print(f"recherche : {type(s).__name__} ignoré ({type(e).__name__})", file=sys.stderr)
-        return out
+        return [r for s in self.sources for r in out.get(s, ())]

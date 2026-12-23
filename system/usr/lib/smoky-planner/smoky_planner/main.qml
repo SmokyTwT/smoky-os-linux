@@ -1064,7 +1064,7 @@ ApplicationWindow {
             Text { text: "Importer un emploi du temps"; color: win.ink; font.pixelSize: 20; font.weight: Font.DemiBold }
             Text {
                 Layout.fillWidth: true; wrapMode: Text.WordWrap; color: win.dim; font.pixelSize: 13
-                text: "Colle l'adresse .ics de ton emploi du temps (ADE : « Exporter l'agenda », Google Agenda : « Adresse secrète au format iCal »). Elle sera remise à jour à chaque ouverture."
+                text: "Colle l'adresse .ics de ton emploi du temps (ADE : « Exporter l'agenda », Google Agenda : « Adresse secrète au format iCal »). Elle est relue à l'ouverture et toutes les 12 h ; un changement de salle ou d'horaire est signalé."
             }
             Field { id: urlF; Layout.fillWidth: true; placeholderText: "https://…/calendar.ics" }
             Field { id: nameF; Layout.fillWidth: true; placeholderText: "Nom (ex. Emploi du temps L1)" }
@@ -1081,8 +1081,14 @@ ApplicationWindow {
                     required property var modelData
                     Layout.fillWidth: true
                     Text { textFormat: Text.PlainText; text: modelData.name; color: win.ink; font.pixelSize: 14; Layout.fillWidth: true; elide: Text.ElideRight }
-                    Text { text: modelData.last ? "mis à jour le " + modelData.last : ""; color: win.dim; font.pixelSize: 12 }
+                    Text { textFormat: Text.PlainText; text: modelData.url === "" ? "sans adresse, n'est plus mis à jour" : modelData.last ? "mis à jour le " + modelData.last : ""; color: win.dim; font.pixelSize: 12 }
                 }
+            }
+            RowLayout {
+                visible: planner.campusLast !== ""
+                Layout.fillWidth: true
+                Text { text: "Devoirs de SMOKY CAMPUS"; color: win.ink; font.pixelSize: 14; Layout.fillWidth: true; elide: Text.ElideRight }
+                Text { textFormat: Text.PlainText; text: "mis à jour le " + planner.campusLast; color: win.dim; font.pixelSize: 12 }
             }
             Chip {
                 visible: planner.sources.length > 0

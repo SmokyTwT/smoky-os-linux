@@ -29,6 +29,12 @@ class Base(unittest.TestCase):
 
 
 class Fichier(Base):
+    def test_lisible_par_soi_seul(self):
+        ancien = os.umask(0o022)
+        self.addCleanup(os.umask, ancien)
+        self.rempli()
+        self.assertEqual({oct(x.stat().st_mode & 0o777) for x in self.d.glob("*.json")}, {"0o600"})
+
     def test_donnees_sur_le_disque_avant_le_renommage(self):
         ordre, vrai_fsync, vrai_replace = [], os.fsync, os.replace
         with mock.patch("os.fsync", lambda fd: (ordre.append("fsync"), vrai_fsync(fd))[1]), \

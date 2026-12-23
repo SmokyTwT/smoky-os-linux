@@ -1,0 +1,10 @@
+# SMOKY OS : heures du cycle jour/nuit de Plasma 6.8 (service plasma-knighttimed), dont se sert l'éclairage nocturne.
+# Heures fixes : sans ce fichier, Plasma demande la position du PC par Internet (Source=Location, Automatic=true).
+# Valeur par défaut seulement : Configuration du système → Cycle Jour-Nuit écrit le choix du compte dans ~/.config/knighttimerc.
+[General]
+Source=Times
+
+[Times]
+SunsetStart=20:00:00
+SunriseStart=07:00:00
+TransitionDuration=1800

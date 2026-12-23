@@ -124,20 +124,37 @@ fn regler_rtx(slot: &str, mode: Mode, actif: bool, relevee: bool) -> Reglage {
     Reglage::Refuse(format!("limite {:.0} W refusée par le pilote (relue : {}) : {}", w, relue, msg))
 }
 
-/// Profil d'énergie par power-profiles-daemon ou tuned-ppd (même interface D-Bus).
-fn apply_profile(mode: Mode) {
+/// Les deux noms D-Bus des profils d'énergie (power-profiles-daemon ou tuned-ppd : même interface).
+const PROFILS: [(&str, &str); 2] = [("org.freedesktop.UPower.PowerProfiles", "/org/freedesktop/UPower/PowerProfiles"),
+                                    ("net.hadess.PowerProfiles", "/net/hadess/PowerProfiles")];
+
+/// Profil d'énergie actif s'il n'est plus celui que SMOKY a mis : choisi à la main (icône batterie de Plasma, Fn+F5).
+/// Lu seulement au début et à la fin d'un jeu. None aussi quand on ne sait pas.
+fn profil_a_la_main(mis: Option<&str>) -> Option<String> {
+    let mis = mis?;
+    let lu = |cmd: &str, args: &[&str]| {
+        let o = sortie(cmd, args).ok().filter(|o| o.status.success())?;
+        let t = String::from_utf8_lossy(&o.stdout).into_owned();
+        ["power-saver", "balanced", "performance"].into_iter().find(|p| t.contains(p))
+    };
+    let actif = lu("powerprofilesctl", &["get"]).or_else(|| {
+        PROFILS.iter().find_map(|(service, chemin)| lu("busctl", &["get-property", service, chemin, service, "ActiveProfile"]))
+    })?;
+    (actif != mis).then(|| actif.to_string())
+}
+
+/// Profil d'énergie du mode ; rend celui qui a été mis, None si aucun service ne répond.
+fn apply_profile(mode: Mode) -> Option<&'static str> {
     let p = mode.power_profile();
     let dbus = |service: &str, path: &str| {
         run("busctl", &["set-property", service, path, service, "ActiveProfile", "s", p])
     };
-    if run("powerprofilesctl", &["set", p])
-        || dbus("org.freedesktop.UPower.PowerProfiles", "/org/freedesktop/UPower/PowerProfiles")
-        || dbus("net.hadess.PowerProfiles", "/net/hadess/PowerProfiles")
-    {
+    if run("powerprofilesctl", &["set", p]) || PROFILS.iter().any(|(service, chemin)| dbus(service, chemin)) {
         log(&format!("profil d'énergie : {}", p));
-    } else {
-        log("aucun service de profils d'énergie joignable");
+        return Some(p);
     }
+    log("aucun service de profils d'énergie joignable");
+    None
 }
 
 /// Règle les ventilateurs ; renvoie faux s'il faut réessayer au prochain relevé. `muet` : déjà dit au relevé d'avant.
@@ -169,6 +186,7 @@ fn now() -> u64 {
 /// Matériel lu pour la partie « SMOKY Helper » de l'état : une seule lecture par relevé.
 /// Avant v0.95, l'état JSON et l'état .env relisaient chacun le mode graphique (jusqu'à 3 appels ACPI/WMI
 /// chacun) et la limite de charge, en plus de la vérification de la limite : tout est lu une fois ici.
+/// v1.21 : egpu_enable et dgpu_disable viennent du relevé (lecture tenue, voir Suivi), sans second appel au micrologiciel.
 struct HelperHw {
     gpu_current: Option<GpuMode>,
     gpu_supported: Vec<GpuMode>,
@@ -179,10 +197,21 @@ struct HelperHw {
     clavier: Option<Clavier>,
 }
 
+/// Mode graphique, même règle qu'asus::current_gpu ; seul gpu_mux_mode, absent du relevé, est lu ici.
+fn gpu_du_releve(root: &Path, s: &Snapshot) -> Option<GpuMode> {
+    if s.egpu_enabled == Some(true) {
+        return Some(GpuMode::Xg);
+    }
+    if asus::read_attr(root, "gpu_mux_mode").as_deref() == Some("0") {
+        return Some(GpuMode::Ultimate);
+    }
+    s.dgpu_disabled.map(|coupee| if coupee { GpuMode::Eco } else { GpuMode::Standard })
+}
+
 impl HelperHw {
-    fn read(root: &Path, charge_limit: Option<u8>, clavier: Option<Clavier>) -> HelperHw {
+    fn read(root: &Path, snap: &Snapshot, charge_limit: Option<u8>, clavier: Option<Clavier>) -> HelperHw {
         HelperHw {
-            gpu_current: asus::current_gpu(root),
+            gpu_current: gpu_du_releve(root, snap),
             gpu_supported: asus::supported_gpu(root),
             charge_limit,
             fan_curves: asus::fan_hwmon(root).is_some(),
@@ -373,10 +402,10 @@ fn handle(cmd: &str, root: &Path, shared: &Mutex<Shared>, wake: &Reveil) -> Stri
     };
 
     if let Err(e) = g.settings.save(&path) {
-        log(&format!("commande : {} ; enregistrement de {} impossible : {}", cmd.trim(), path.display(), e));
+        log(&format!("commande : {} {} ; enregistrement de {} impossible : {}", verb, arg, path.display(), e));
         return format!("err choix non enregistré, il sera perdu au redémarrage : {}", e);
     }
-    log(&format!("commande : {} → {}", cmd.trim(), reply));
+    log(&format!("commande : {} {} → {}", verb, arg, reply)); // jamais le texte reçu entier (caractères de contrôle)
     wake.sonner(); // tout réglage est publié tout de suite, même quand smokyd espace ses relevés (SILENT au repos)
     reply
 }
@@ -477,6 +506,54 @@ fn boot(root: &Path) {
     let _ = fs::write(dir.join("boot.log"), lines.join("\n") + "\n");
 }
 
+/// Régulateur thermique et son journal : une ligne au début et une à la fin, au plus toutes les 5 min.
+struct Chaleur {
+    th: smokyd::regul::Thermique,
+    /// limite en cours au relevé d'avant
+    suivait: bool,
+    depuis: Option<f64>,
+    min_w: u32,
+    dit: Option<f64>,
+    erreur_dite: bool,
+}
+
+impl Chaleur {
+    fn nouvelle(root: &Path, run: &Path) -> Chaleur {
+        Chaleur { th: smokyd::regul::Thermique::nouveau(root, run), suivait: false, depuis: None, min_w: 0, dit: None,
+                  erreur_dite: false }
+    }
+
+    fn pas(&mut self, temp_max: Option<f32>, t: f64) {
+        match self.th.pas(temp_max, t) {
+            Ok(Some(w)) => {
+                self.erreur_dite = false;
+                if self.depuis.is_none() {
+                    self.depuis = Some(t);
+                    self.min_w = w;
+                    if self.dit.map_or(true, |d| t - d > 300.0) {
+                        self.dit = Some(t);
+                        log(&format!("processeur à {:.0} °C : puissance limitée à {} W pour tenir {:.0} °C",
+                                     self.th.temperature().unwrap_or(0.0), w, temp_max.unwrap_or(0.0)));
+                    }
+                }
+                self.min_w = self.min_w.min(w);
+            }
+            Ok(None) => {
+                self.erreur_dite = false;
+                if let Some(d) = self.depuis.take().filter(|d| self.dit == Some(*d)) {
+                    log(&format!("processeur : limite d'usine rendue après {:.0} s (au plus bas : {} W)", t - d, self.min_w));
+                }
+            }
+            Err(e) => {
+                if !self.erreur_dite {
+                    log(&format!("régulateur thermique : {} ; nouvel essai au prochain relevé", e));
+                    self.erreur_dite = true;
+                }
+            }
+        }
+    }
+}
+
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let sys = Sys::from_env();
@@ -535,6 +612,7 @@ fn main() {
     let mut pl1_avant: Option<u32> = fs::read_to_string(&avant_path).ok().and_then(|t| t.trim().parse().ok()).filter(|w| *w > 0);
     let mut pl1_echec_signale = false;
     let mut rapl_prec: Option<(u64, f64)> = None;
+    let mut chaleur = Chaleur::nouvelle(&root, &dir);
     // RTX 3050 Ti : limite relevée par SMOKY (gardée dans /run comme la PL1 : rendue après un redémarrage de smokyd)
     let rtx_path = dir.join("rtx_relevee");
     let mut rtx_relevee = rtx_path.exists();
@@ -555,6 +633,9 @@ fn main() {
     let mut partie = smokyd::jeu::Partie::default();
     let mut nom_prec: Option<String> = None;
     let mut mat_prec: Option<Mode> = None;
+    let mut profil_mis: Option<&str> = None;
+    // Réglage « jeu » permis au relevé d'avant ; laissé de côté pour cette partie (profil d'énergie choisi à la main)
+    let (mut permis_prec, mut jeu_refuse) = (false, false);
 
     loop {
         let mut snap = sys.snapshot();
@@ -601,7 +682,17 @@ fn main() {
         let vu = if conf.jeu_auto { detecteur.voir() } else { None };
         let jeu_vu = vu.is_some();
         let nom_jeu = if once { vu } else { partie.suivre(vu, Instant::now()).map(str::to_string) };
-        let en_jeu = smokyd::reglage_jeu(nom_jeu.is_some(), settings.profile, mode, &conf);
+        let permis = smokyd::reglage_jeu(nom_jeu.is_some(), settings.profile, mode, &conf);
+        if permis && !permis_prec {
+            // un changement de mode au même moment est plus récent que ce choix-là
+            let choisi = if last_mode == Some(mode) && !once { profil_a_la_main(profil_mis) } else { None };
+            if let Some(p) = &choisi {
+                log(&format!("profil d'énergie {} choisi à la main : gardé, pas de réglage « jeu » pour cette partie", p));
+            }
+            jeu_refuse = choisi.is_some();
+        }
+        permis_prec = permis;
+        let en_jeu = permis && !jeu_refuse;
         let materiel = if en_jeu { Mode::Beast } else { mode };
         if nom_jeu != nom_prec {
             match &nom_jeu {
@@ -628,7 +719,11 @@ fn main() {
         }
         if materiel_change {
             if conf.apply_profiles && !once {
-                apply_profile(materiel);
+                // fin du réglage « jeu », même mode : un profil choisi à la main pendant la partie reste
+                match if mode_changed { None } else { profil_a_la_main(profil_mis) } {
+                    Some(p) => log(&format!("profil d'énergie {} choisi à la main : gardé", p)),
+                    None => profil_mis = apply_profile(materiel),
+                }
             }
             shared.lock().unwrap().mode = materiel;
             mat_prec = Some(materiel);
@@ -689,7 +784,14 @@ fn main() {
         }
 
         // Limite longue du processeur selon le mode (réaffirmée : le micrologiciel la remet parfois)
-        let pl1_voulue = if en_jeu { conf.pl1_jeu } else { conf.pl1(mode) };
+        let pl1_mode = if en_jeu { conf.pl1_jeu } else { conf.pl1(mode) };
+        // Régulateur thermique (v1.22) : la PL1 descend avec la PL2, jamais au-dessus de celle du mode
+        let temp_max = smokyd::regul::temp_max(mode, conf.temp_max).filter(|_| conf.apply_profiles);
+        if !once {
+            chaleur.pas(temp_max, t_depart.elapsed().as_secs_f64());
+        }
+        let limite_chaleur = chaleur.th.limite();
+        let pl1_voulue = smokyd::regul::pl1_effective(pl1_mode, limite_chaleur, pl1_avant.or(snap.cpu_pl1_w));
         if conf.apply_profiles && !once && snap.cpu_pl1_w.is_some() {
             let (cible, rendre) = match (pl1_voulue, pl1_avant) {
                 (Some(w), _) => (Some(w), false),
@@ -702,6 +804,11 @@ fn main() {
                     let _ = write_atomic(&avant_path, &format!("{}\n", snap.cpu_pl1_w.unwrap_or(0)));
                 }
                 match smokyd::set_rapl_pl1(&root, cible) {
+                    // suivi de la température : dit une fois par le régulateur, pas à chaque watt
+                    Ok(()) if chaleur.suivait || limite_chaleur.is_some() => {
+                        snap.cpu_pl1_w = Some(cible);
+                        pl1_echec_signale = false;
+                    }
                     Ok(()) => {
                         log(&format!(
                             "limite processeur (PL1) : {} W en {}{} (trouvée à {} W)",
@@ -726,6 +833,7 @@ fn main() {
                 let _ = fs::remove_file(&avant_path);
             }
         }
+        chaleur.suivait = limite_chaleur.is_some();
 
         // RTX 3050 Ti interne : limite maximale en BEAST, celle d'usine ailleurs (v1.04). sysfs seulement à chaque
         // relevé ; nvidia-smi seulement si elle est déjà éveillée, à un changement de mode, quand elle apparaît ou
@@ -783,6 +891,7 @@ fn main() {
         let en_attente = fans_echec
             || fans_perdue_prec
             || pl1_avant.is_some()
+            || chaleur.th.en_attente()
             || rtx_relevee
             || (conf.apply_profiles && pl1_voulue.is_some())
             || partie.en_attente()
@@ -791,17 +900,19 @@ fn main() {
         let repos = !once && smokyd::repos::au_repos(&snap, mode, en_attente);
 
         let mut json = state_json(&snap, mode, forced, h, now());
-        let hw = HelperHw::read(&root, charge_lue, clavier_lu);
+        let hw = HelperHw::read(&root, &snap, charge_lue, clavier_lu);
         let helper = helper_json(&hw, &settings);
         let jeu_json = smokyd::jeu::json(nom_jeu.as_deref());
         let exact = state_json(&smokyd::repos::Publie::sans_mesures(&snap), mode, forced, h, 0) + &helper + &jeu_json;
         if json.ends_with("}\n") {
             json.truncate(json.len() - 2);
-            json.push_str(&format!(",\"game\":{},\"helper\":{}}}\n", jeu_json, helper));
+            json.push_str(&format!(",\"thermal_limit_w\":{},\"game\":{},\"helper\":{}}}\n",
+                                   limite_chaleur.map_or("null".to_string(), |w| w.to_string()), jeu_json, helper));
         }
         let env = state_env(&snap, mode, forced, h)
             + &helper_env(&hw, &settings)
-            + &format!("GAME={}\nGAME_BOOST={}\n", nom_jeu.is_some() as u8, en_jeu as u8);
+            + &format!("GAME={}\nGAME_BOOST={}\nTHERMAL_LIMIT_W={}\n", nom_jeu.is_some() as u8, en_jeu as u8,
+                       limite_chaleur.map(|w| w.to_string()).unwrap_or_default());
         shared.lock().unwrap().state_json = json.clone();
         if publie.a_ecrire(&snap, exact, repos) {
             if let Err(e) = write_atomic(&dir.join("state.json"), &json).and_then(|_| write_atomic(&dir.join("state.env"), &env)) {
@@ -820,7 +931,15 @@ fn main() {
         if repos {
             smokyd::repos::attendre(&sys, &wake, settings.fans, pas, || conf.jeu_auto && detecteur.voir().is_some() != jeu_vu);
         } else {
-            wake.attendre(pas);
+            // Processeur chaud ou limite en cours : un pas de régulation par seconde (une température et un compteur lus) ;
+            // au frais, rien de plus qu'avant. Jamais en SILENT.
+            let fin = Instant::now() + pas;
+            while !wake.attendre(if temp_max.is_some() && chaleur.th.de_pres() { pas.min(Duration::from_secs(1)) } else { pas }
+                                     .min(fin.saturating_duration_since(Instant::now())))
+                && fin > Instant::now() + Duration::from_millis(100)
+            {
+                chaleur.pas(temp_max, t_depart.elapsed().as_secs_f64());
+            }
         }
     }
 }

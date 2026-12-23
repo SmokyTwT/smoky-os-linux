@@ -16,7 +16,7 @@ travail=$(mktemp -d); trap 'rm -rf "$travail"' EXIT
 mkdir "$travail/tests"
 tar -C "$racine/tests" --exclude=__pycache__ -cf - . | tar -C "$travail/tests" -xf -
 mkdir -p "$travail/construit/bin"                  # smokyd s'il est compilé (cd smokyd && cargo build --release)
-for b in smokyd smokyctl; do cp "$racine/smokyd/target/release/$b" "$travail/construit/bin/" 2>/dev/null || true; done
+for b in smokyd smokyctl smoky-jeu; do cp "$racine/smokyd/target/release/$b" "$travail/construit/bin/" 2>/dev/null || true; done
 mount -t overlay image-usr -o "lowerdir=$travail/construit:$racine/system/usr:/usr" /usr
 mount -t overlay image-etc -o "lowerdir=$racine/system/etc:/etc" /etc
 script="$travail/verifier.sh"
@@ -33,6 +33,6 @@ for s in "${suites[@]}"; do
   { echo "$entete"; echo 'tmp=$(mktemp -d)'
     awk -v d="$travail/tests/$s " 'index($0, "if [[ -d " d) == 1 {p=1} p {print} p && /^fi$/ {p=0}' "$script"
     echo 'rm -rf "$tmp"; exit $echec'; } > "suite-$s.sh"
-  grep -q unittest "suite-$s.sh" || { echo "  ÉCHEC $s : pas lancée par verifier-image.sh"; exit 1; }
+  grep -qE 'unittest|lancer\.py' "suite-$s.sh" || { echo "  ÉCHEC $s : pas lancée par verifier-image.sh"; exit 1; }
 done
 printf '%s\n' "${suites[@]}" | xargs -P 4 -I{} bash suite-{}.sh

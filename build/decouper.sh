@@ -101,6 +101,8 @@ decouper() {
 
 publier() {
   local image=$1 destination=$2 fichier=$3
+  # Rien n'est encore signé : « latest », « test » et la date ne sont posées que par build/publier.sh, après la signature
+  [[ "$destination" =~ :candidate-[a-z]+$ ]] || erreur "étiquette provisoire attendue (candidate-…) : $destination"
   if [[ ! -e "$TRAVAIL/pret" ]]; then
     podman push --digestfile "$fichier" "$image" "docker://$destination"; return
   fi

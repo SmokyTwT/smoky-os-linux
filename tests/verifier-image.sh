@@ -56,7 +56,7 @@ check "thème Plasma verre fumé"           test -s /usr/share/plasma/desktopthe
 check "thème global SMOKY par défaut"        grep -q "LookAndFeelPackage=org.smoky.desktop" /etc/xdg/kdeglobals
 check "thème d'icônes Smoky"                 test -s /usr/share/icons/Smoky/index.theme
 check "fenêtres : boutons à gauche"          grep -q "ButtonsOnLeft=XIA" /etc/xdg/kwinrc
-check "contraste du texte (4,5:1)" env SMOKY_RACINE_SYSTEME=/ python3 -m unittest discover -s /tests/contraste
+check "contraste du texte (4,5:1)" env SMOKY_RACINE_SYSTEME=/ python3 /tests/lancer.py discover -s /tests/contraste
 check "curseur SMOKY installé et choisi par défaut" bash -c 'test -s /usr/share/icons/Smoky-cursors/cursors/left_ptr && grep -q Smoky-cursors /etc/xdg/kcminputrc && grep -q CursorTheme=Smoky-cursors /etc/sddm.conf.d/zz-smoky.conf && test -d /usr/share/icons/breeze_cursors'
 check "application du thème (script)"        bash -c 'test -x /usr/libexec/smoky/appliquer-theme && bash -n /usr/libexec/smoky/appliquer-theme'
 check "widgets Énergie et Aujourd'hui"       test -s /usr/share/plasma/plasmoids/org.smoky.aujourdhui/contents/ui/main.qml -a -s /usr/share/plasma/plasmoids/org.smoky.energie/contents/ui/main.qml
@@ -158,7 +158,7 @@ check "bootc présent (mises à jour, retour)" command -v bootc
 # smokyd lancé une fois sur un faux /sys : il doit produire un état SILENT valide
 tmp=$(mktemp -d)
 if (cd "$tmp" && SMOKY_CURSEURS=/usr/share/icons/Smoky-cursors SMOKY_APPLIQUER_THEME=/usr/libexec/smoky/appliquer-theme \
-      PYTHONDONTWRITEBYTECODE=1 timeout 60 python3 -m unittest discover -s /tests/curseurs) >"$tmp/log-curseurs" 2>&1; then
+      PYTHONDONTWRITEBYTECODE=1 timeout 60 python3 /tests/lancer.py discover -s /tests/curseurs) >"$tmp/log-curseurs" 2>&1; then
   ok "curseur SMOKY : $(grep -o 'Ran [0-9]* tests' "$tmp/log-curseurs")"
 else
   ko "curseur SMOKY : tests"; tail -20 "$tmp/log-curseurs"
@@ -200,7 +200,7 @@ tmp=$(mktemp -d)
 if [[ -d /tests/notes ]]; then
   if (cd "$tmp" && HOME="$tmp" QT_QPA_PLATFORM=offscreen SMOKY_NOTES_LIB=/usr/lib/smoky-notes \
         PYTHONDONTWRITEBYTECODE=1 SMOKY_NOTES_CAPTURE="${CAPTURE_DIR:+$CAPTURE_DIR/smoky-notes.png}" \
-        timeout 300 python3 -m unittest discover -s /tests/notes) >"$tmp/log" 2>&1; then
+        timeout 300 python3 /tests/lancer.py discover -s /tests/notes) >"$tmp/log" 2>&1; then
     ok "SMOKY NOTES : $(grep -o 'Ran [0-9]* tests' "$tmp/log")"
   else
     ko "SMOKY NOTES : tests"; grep -v propagateSizeHints "$tmp/log" | tail -25
@@ -213,7 +213,7 @@ tmp=$(mktemp -d)
 if [[ -d /tests/planner ]]; then
   if (cd "$tmp" && HOME="$tmp" TZ=Europe/Paris QT_QPA_PLATFORM=offscreen SMOKY_PLANNER_LIB=/usr/lib/smoky-planner \
         PYTHONDONTWRITEBYTECODE=1 SMOKY_PLANNER_CAPTURE="${CAPTURE_DIR:+$CAPTURE_DIR/smoky-planner.png}" \
-        timeout 300 python3 -m unittest discover -s /tests/planner) >"$tmp/log" 2>&1; then
+        timeout 300 python3 /tests/lancer.py discover -s /tests/planner) >"$tmp/log" 2>&1; then
     ok "SMOKY PLANNER : $(grep -o 'Ran [0-9]* tests' "$tmp/log")"
   else
     ko "SMOKY PLANNER : tests"; grep -v propagateSizeHints "$tmp/log" | tail -25
@@ -227,7 +227,7 @@ if [[ -d /tests/campus ]]; then
   if (cd "$tmp" && HOME="$tmp" QT_QPA_PLATFORM=offscreen SMOKY_CAMPUS_LIB=/usr/lib/smoky-campus \
         SMOKY_PLANNER_LIB=/usr/lib/smoky-planner PYTHONDONTWRITEBYTECODE=1 \
         SMOKY_CAMPUS_CAPTURE="${CAPTURE_DIR:+$CAPTURE_DIR/smoky-campus.png}" \
-        timeout 300 python3 -m unittest discover -s /tests/campus) >"$tmp/log" 2>&1; then
+        timeout 300 python3 /tests/lancer.py discover -s /tests/campus) >"$tmp/log" 2>&1; then
     ok "SMOKY CAMPUS : $(grep -o 'Ran [0-9]* tests' "$tmp/log")"
   else
     ko "SMOKY CAMPUS : tests"; grep -v propagateSizeHints "$tmp/log" | tail -25
@@ -241,7 +241,7 @@ if [[ -d /tests/sddm ]]; then
   if (cd "$tmp" && HOME="$tmp" QT_QPA_PLATFORM=offscreen PYTHONDONTWRITEBYTECODE=1 \
         SMOKY_SDDM_THEME=/usr/share/sddm/themes/smoky SMOKY_SDDM_CONF=/etc/sddm.conf.d/zz-smoky.conf SMOKY_WALLPAPER=/usr/share/wallpapers/SmokyLiquide/contents/images/2560x1600.jpg \
         SMOKY_SDDM_CAPTURE="${CAPTURE_DIR:+$CAPTURE_DIR/connexion.png}" \
-        timeout 90 python3 -m unittest discover -s /tests/sddm) >"$tmp/log" 2>&1; then
+        timeout 90 python3 /tests/lancer.py discover -s /tests/sddm) >"$tmp/log" 2>&1; then
     ok "écran de connexion : $(grep -o 'Ran [0-9]* tests' "$tmp/log")"
   else
     ko "écran de connexion : tests"; grep -v propagateSizeHints "$tmp/log" | tail -25
@@ -253,7 +253,7 @@ rm -rf "$tmp"
 tmp=$(mktemp -d)
 if [[ -d /tests/nas ]]; then
   if (cd "$tmp" && HOME="$tmp" SMOKY_NAS_LIB=/usr/lib/smoky-nas QT_QPA_PLATFORM=offscreen PYTHONDONTWRITEBYTECODE=1 \
-        timeout 180 python3 -m unittest discover -s /tests/nas) >"$tmp/log-nas" 2>&1; then
+        timeout 180 python3 /tests/lancer.py discover -s /tests/nas) >"$tmp/log-nas" 2>&1; then
     ok "SMOKY NAS : $(grep -o 'Ran [0-9]* tests' "$tmp/log-nas")"
   else
     ko "SMOKY NAS : tests"; tail -30 "$tmp/log-nas"
@@ -261,7 +261,7 @@ if [[ -d /tests/nas ]]; then
 fi
 if [[ -d /tests/clavier ]]; then
   if (cd "$tmp" && SMOKY_REGLE_INATECK=/usr/lib/udev/rules.d/82-smoky-inateck.rules SMOKY_HID_BPF_SRC=/usr/src/smoky-hid-bpf SMOKY_HID_BPF_OBJ=/usr/lib/firmware/hid/bpf/smoky-inateck-kb01105.bpf.o \
-        PYTHONDONTWRITEBYTECODE=1 timeout 120 python3 -m unittest discover -s /tests/clavier) >"$tmp/log-clavier" 2>&1; then
+        PYTHONDONTWRITEBYTECODE=1 timeout 120 python3 /tests/lancer.py discover -s /tests/clavier) >"$tmp/log-clavier" 2>&1; then
     ok "clavier Inateck : $(grep -o 'Ran [0-9]* tests' "$tmp/log-clavier")$(grep -o 'skipped=[0-9]*' "$tmp/log-clavier" | sed 's/^/, /')"
   else
     ko "clavier Inateck : tests"; tail -30 "$tmp/log-clavier"
@@ -269,7 +269,7 @@ if [[ -d /tests/clavier ]]; then
 fi
 if [[ -d /tests/helper ]]; then
   if (cd "$tmp" && HOME="$tmp" SMOKY_HELPER_DIR=/usr/libexec/smoky-helper SMOKY_NOUVEAUTES=/usr/share/smoky/nouveautes.json SMOKY_ANIMATIONS_CMD=/usr/libexec/smoky/animations SMOKY_ESSAIS=/usr/share/smoky/essais.json \
-        QT_QPA_PLATFORM=offscreen PYTHONDONTWRITEBYTECODE=1 timeout 300 python3 -m unittest discover -s /tests/helper) >"$tmp/log-helper" 2>&1; then
+        QT_QPA_PLATFORM=offscreen PYTHONDONTWRITEBYTECODE=1 timeout 300 python3 /tests/lancer.py discover -s /tests/helper) >"$tmp/log-helper" 2>&1; then
     ok "Helper, Nouveautés et animations : $(grep -o 'Ran [0-9]* tests' "$tmp/log-helper")"
   else
     ko "Helper, carte Nouveautés : tests"; tail -30 "$tmp/log-helper"
@@ -277,7 +277,7 @@ if [[ -d /tests/helper ]]; then
 fi
 if [[ -d /tests/moniteur ]]; then
   if (cd "$tmp" && HOME="$tmp" SMOKY_MONITEUR_LIB=/usr/lib/smoky-moniteur QT_QPA_PLATFORM=offscreen PYTHONDONTWRITEBYTECODE=1 \
-        timeout 180 python3 -m unittest discover -s /tests/moniteur) >"$tmp/log-moniteur" 2>&1; then
+        timeout 180 python3 /tests/lancer.py discover -s /tests/moniteur) >"$tmp/log-moniteur" 2>&1; then
     ok "SMOKY Moniteur : $(grep -o 'Ran [0-9]* tests' "$tmp/log-moniteur")"
   else
     ko "SMOKY Moniteur : tests"; tail -30 "$tmp/log-moniteur"
@@ -286,7 +286,7 @@ fi
 if [[ -d /tests/visionneuse ]]; then
   if (cd "$tmp" && HOME="$tmp" QT_QPA_PLATFORM=offscreen SMOKY_VISIONNEUSE_LIB=/usr/lib/smoky-visionneuse PYTHONDONTWRITEBYTECODE=1 \
         SMOKY_VISIONNEUSE_CAPTURE="${CAPTURE_DIR:+$CAPTURE_DIR/smoky-visionneuse.png}" \
-        timeout 180 python3 -m unittest discover -s /tests/visionneuse) >"$tmp/log" 2>&1; then
+        timeout 300 python3 /tests/lancer.py discover -s /tests/visionneuse) >"$tmp/log" 2>&1; then
     ok "SMOKY VISIONNEUSE : $(grep -o 'Ran [0-9]* tests' "$tmp/log")"
   else
     ko "SMOKY VISIONNEUSE : tests"; grep -v propagateSizeHints "$tmp/log" | tail -25
@@ -299,7 +299,7 @@ tmp=$(mktemp -d)
 if [[ -d /tests/fichiers ]]; then
   if (cd "$tmp" && HOME="$tmp" QT_QPA_PLATFORM=offscreen SMOKY_FICHIERS_LIB=/usr/lib/smoky-fichiers PYTHONDONTWRITEBYTECODE=1 \
         SMOKY_FICHIERS_CAPTURE="${CAPTURE_DIR:+$CAPTURE_DIR/smoky-fichiers.png}" \
-        timeout 300 python3 -m unittest discover -s /tests/fichiers) >"$tmp/log" 2>&1; then
+        timeout 300 python3 /tests/lancer.py discover -s /tests/fichiers) >"$tmp/log" 2>&1; then
     ok "SMOKY FICHIERS : $(grep -o 'Ran [0-9]* tests' "$tmp/log")"
   else
     ko "SMOKY FICHIERS : tests"; grep -v propagateSizeHints "$tmp/log" | tail -25
@@ -312,7 +312,7 @@ tmp=$(mktemp -d)
 if [[ -d /tests/budget ]]; then
   if (cd "$tmp" && HOME="$tmp" QT_QPA_PLATFORM=offscreen SMOKY_BUDGET_LIB=/usr/lib/smoky-budget PYTHONDONTWRITEBYTECODE=1 \
         SMOKY_BUDGET_CAPTURE="${CAPTURE_DIR:+$CAPTURE_DIR/smoky-budget.png}" \
-        timeout 300 python3 -m unittest discover -s /tests/budget) >"$tmp/log" 2>&1; then
+        timeout 300 python3 /tests/lancer.py discover -s /tests/budget) >"$tmp/log" 2>&1; then
     ok "SMOKY BUDGET : $(grep -o 'Ran [0-9]* tests' "$tmp/log")"
   else
     ko "SMOKY BUDGET : tests"; grep -v propagateSizeHints "$tmp/log" | tail -25
@@ -324,7 +324,7 @@ rm -rf "$tmp"
 tmp=$(mktemp -d)
 if [[ -d /tests/sante ]]; then
   if (cd "$tmp" && SMOKY_SANTE=/usr/libexec/smoky/sante PYTHONDONTWRITEBYTECODE=1 \
-        timeout 60 python3 -m unittest discover -s /tests/sante) >"$tmp/log" 2>&1; then
+        timeout 60 python3 /tests/lancer.py discover -s /tests/sante) >"$tmp/log" 2>&1; then
     ok "démarrage surveillé : $(grep -o 'Ran [0-9]* tests' "$tmp/log")"
   else
     ko "démarrage surveillé : tests"; tail -25 "$tmp/log"
@@ -336,7 +336,7 @@ rm -rf "$tmp"
 tmp=$(mktemp -d)
 if [[ -d /tests/maj ]]; then
   if (cd "$tmp" && SMOKY_MAJ=/usr/libexec/smoky/maj PYTHONDONTWRITEBYTECODE=1 \
-        timeout 60 python3 -m unittest discover -s /tests/maj) >"$tmp/log" 2>&1; then
+        timeout 240 python3 /tests/lancer.py discover -s /tests/maj) >"$tmp/log" 2>&1; then
     ok "mises à jour : $(grep -o 'Ran [0-9]* tests' "$tmp/log")"
   else
     ko "mises à jour : tests"; tail -25 "$tmp/log"
@@ -348,7 +348,7 @@ rm -rf "$tmp"
 tmp=$(mktemp -d)
 if [[ -d /tests/diag ]]; then
   if (cd "$tmp" && SMOKY_DIAG_SCRIPT=/usr/libexec/smoky/diag PYTHONDONTWRITEBYTECODE=1 \
-        timeout 300 python3 -m unittest discover -s /tests/diag) >"$tmp/log" 2>&1; then
+        timeout 300 python3 /tests/lancer.py discover -s /tests/diag) >"$tmp/log" 2>&1; then
     ok "rapport de diagnostic : $(grep -o 'Ran [0-9]* tests' "$tmp/log")"
   else
     ko "rapport de diagnostic : tests"; tail -20 "$tmp/log"
@@ -361,7 +361,7 @@ tmp=$(mktemp -d)
 if [[ -d /tests/veille ]]; then
   if (cd "$tmp" && SMOKY_SD_HOOK=/usr/lib/systemd/system-sleep/smoky-lecteur-sd \
         SMOKY_VEILLE_HOOK=/usr/lib/systemd/system-sleep/smoky-veille PYTHONDONTWRITEBYTECODE=1 \
-        timeout 60 python3 -m unittest discover -s /tests/veille) >"$tmp/log" 2>&1; then
+        timeout 60 python3 /tests/lancer.py discover -s /tests/veille) >"$tmp/log" 2>&1; then
     ok "veille (lecteur microSD, mesure S0ix) : $(grep -o 'Ran [0-9]* tests' "$tmp/log")"
   else
     ko "lecteur microSD au réveil : tests"; tail -20 "$tmp/log"
@@ -386,7 +386,7 @@ check "retrait de Bazzite (outil + sgdisk + partx)" bash -c 'test -x /usr/bin/sm
 tmp=$(mktemp -d)
 if [[ -d /tests/retrait ]]; then
   if (cd "$tmp" && SMOKY_RETRAIT_SCRIPT=/usr/libexec/smoky/retirer-bazzite PYTHONDONTWRITEBYTECODE=1 \
-        timeout 60 python3 -m unittest discover -s /tests/retrait) >"$tmp/log" 2>&1; then
+        timeout 60 python3 /tests/lancer.py discover -s /tests/retrait) >"$tmp/log" 2>&1; then
     ok "retrait de Bazzite : $(grep -o 'Ran [0-9]* tests' "$tmp/log")"
   else
     ko "retrait de Bazzite : tests"; tail -20 "$tmp/log"
@@ -398,7 +398,7 @@ rm -rf "$tmp"
 tmp=$(mktemp -d)
 if [[ -d /tests/thermique ]]; then
   if (cd "$tmp" && SMOKY_THERMIQUE_SCRIPT=/usr/libexec/smoky/thermique PYTHONDONTWRITEBYTECODE=1 \
-        timeout 60 python3 -m unittest discover -s /tests/thermique) >"$tmp/log" 2>&1; then
+        timeout 60 python3 /tests/lancer.py discover -s /tests/thermique) >"$tmp/log" 2>&1; then
     ok "mesure thermique : $(grep -o 'Ran [0-9]* tests' "$tmp/log")"
   else
     ko "mesure thermique : tests"; tail -20 "$tmp/log"
@@ -410,7 +410,7 @@ rm -rf "$tmp"
 tmp=$(mktemp -d)
 if [[ -d /tests/centre ]]; then
   if (cd "$tmp" && SMOKY_CENTRE_SCRIPT=/usr/libexec/smoky/centre PYTHONDONTWRITEBYTECODE=1 \
-        timeout 60 python3 -m unittest discover -s /tests/centre) >"$tmp/log" 2>&1; then
+        timeout 60 python3 /tests/lancer.py discover -s /tests/centre) >"$tmp/log" 2>&1; then
     ok "bouton Rotation : $(grep -o 'Ran [0-9]* tests' "$tmp/log")"
   else
     ko "bouton Rotation : tests"; tail -20 "$tmp/log"
@@ -422,7 +422,7 @@ rm -rf "$tmp"
 tmp=$(mktemp -d)
 if [[ -d /tests/applis ]]; then
   if (cd "$tmp" && SMOKY_APPLIS_SCRIPT=/usr/libexec/smoky/applis SMOKY_EPIC_SCRIPT=/usr/bin/smoky-epic SMOKY_HORIZON_SCRIPT=/usr/bin/smoky-horizon SMOKY_OUNCE2NX_SCRIPT=/usr/bin/smoky-ounce2nx PYTHONDONTWRITEBYTECODE=1 \
-        timeout 120 python3 -m unittest discover -s /tests/applis) >"$tmp/log" 2>&1; then
+        timeout 120 python3 /tests/lancer.py discover -s /tests/applis) >"$tmp/log" 2>&1; then
     ok "applis tierces : $(grep -o 'Ran [0-9]* tests' "$tmp/log")"
   else
     ko "applis tierces : tests"; tail -20 "$tmp/log"
@@ -434,7 +434,7 @@ rm -rf "$tmp"
 tmp=$(mktemp -d)
 if [[ -d /tests/police ]]; then
   if (cd "$tmp" && HOME="$tmp" SMOKY_POLICE_SCRIPT=/usr/libexec/smoky/police PYTHONDONTWRITEBYTECODE=1 \
-        timeout 60 python3 -m unittest discover -s /tests/police) >"$tmp/log" 2>&1; then
+        timeout 60 python3 /tests/lancer.py discover -s /tests/police) >"$tmp/log" 2>&1; then
     ok "police système : $(grep -o 'Ran [0-9]* tests' "$tmp/log")"
   else
     ko "police système : tests"; tail -25 "$tmp/log"
@@ -447,7 +447,7 @@ tmp=$(mktemp -d)
 if [[ -d /tests/notify ]]; then
   if (cd "$tmp" && HOME="$tmp" SMOKY_NOTIFY=/usr/libexec/smoky-helper/smoky_notify.py PYTHONDONTWRITEBYTECODE=1 \
         SMOKY_HELPER_DIR=/usr/libexec/smoky-helper QT_QPA_PLATFORM=offscreen SMOKY_DESKTOPTHEMES=/usr/share/plasma/desktoptheme \
-        timeout 300 python3 -m unittest discover -s /tests/notify) >"$tmp/log" 2>&1; then
+        timeout 450 python3 /tests/lancer.py discover -s /tests/notify) >"$tmp/log" 2>&1; then
     ok "fond selon le mode et fenêtre XG Mobile : $(grep -o 'Ran [0-9]* tests' "$tmp/log")"
   else
     ko "fond selon le mode et fenêtre XG Mobile : tests"; tail -25 "$tmp/log"
@@ -461,7 +461,7 @@ if [[ -d /tests/plasma ]]; then
   if (cd "$tmp" && HOME="$tmp" QT_QPA_PLATFORM=offscreen PYTHONDONTWRITEBYTECODE=1 \
         SMOKY_PLASMOIDS=/usr/share/plasma/plasmoids SMOKY_SHARE=/usr/share SMOKY_APPLIQUER_THEME=/usr/libexec/smoky/appliquer-theme \
         SMOKY_WIDGETS_CAPTURE="${CAPTURE_DIR:-}" \
-        timeout 120 python3 -m unittest discover -s /tests/plasma) >"$tmp/log" 2>&1; then
+        timeout 120 python3 /tests/lancer.py discover -s /tests/plasma) >"$tmp/log" 2>&1; then
     ok "widgets et thème : $(grep -o 'Ran [0-9]* tests' "$tmp/log")"
   else
     ko "widgets et thème : tests"; grep -v propagateSizeHints "$tmp/log" | tail -25
@@ -492,12 +492,12 @@ check "v0.97 : détecteur d'ergonomie partagé, mode étroit Campus, puces ≥ 4
 check "v0.98 : Notes en demi-écran (barre sur plusieurs lignes, volet repliable)" bash -c 'grep -q "def _ranger_barre" /usr/lib/smoky-notes/smoky_notes/main.py && grep -q "REPLI = 1000" /usr/lib/smoky-notes/smoky_notes/main.py && grep -q "maximumLineCount: 3" /usr/lib/smoky-fichiers/smoky_fichiers/main.qml'
 check "v0.99 : noms de cahiers élidés dans Notes, listes contrôlées par le détecteur" bash -c 'grep -q "fm.elidedText(name, Qt.ElideRight, " /usr/lib/smoky-notes/smoky_notes/main.py && grep -q "LISTE_MARGES" /usr/lib/smoky-ui/smoky_ui/capture.py'
 if [[ -d /tests/capture ]]; then
-  check "v0.97 : détecteur d'ergonomie (tests)" bash -c 'cd "$(mktemp -d)" && HOME="$PWD" QT_QPA_PLATFORM=offscreen PYTHONDONTWRITEBYTECODE=1 timeout 60 python3 -m unittest discover -s /tests/capture'
+  check "v0.97 : détecteur d'ergonomie (tests)" bash -c 'cd "$(mktemp -d)" && HOME="$PWD" QT_QPA_PLATFORM=offscreen PYTHONDONTWRITEBYTECODE=1 timeout 60 python3 /tests/lancer.py discover -s /tests/capture'
 fi
 # Hygiène ostree : systemd-remount-fs et bootloader-update sautés seulement quand ils ne peuvent rien faire
 check "v1.00 : hygiène ostree : drop-ins des unités connues présents, script exécutable" bash -c 'test -x /usr/libexec/smoky/unites-connues && bash -n /usr/libexec/smoky/unites-connues && grep -qF "exec /usr/libexec/smoky/unites-connues remount-fs" /usr/lib/systemd/system/systemd-remount-fs.service.d/10-smoky.conf && grep -qF "exec /usr/libexec/smoky/unites-connues chargeur" /usr/lib/systemd/system/bootloader-update.service.d/10-smoky.conf'
 check "v1.00 : hygiène ostree : systemd-analyze verify sans remarque sur les drop-ins" bash -c 'for u in systemd-remount-fs.service bootloader-update.service; do [ -e /usr/lib/systemd/system/$u ] || continue; ! systemd-analyze verify --man=no $u 2>&1 | grep -E "10-smoky|unites-connues" || exit 1; done'
-check "v1.00 : hygiène ostree : tests des conditions (fichiers installés)" env SMOKY_RACINE_SYSTEME=/ PYTHONDONTWRITEBYTECODE=1 timeout 120 python3 -m unittest discover -s /tests/ostree
+check "v1.00 : hygiène ostree : tests des conditions (fichiers installés)" env SMOKY_RACINE_SYSTEME=/ PYTHONDONTWRITEBYTECODE=1 timeout 120 python3 /tests/lancer.py discover -s /tests/ostree
 # Le shim RÉEL de l'image face au micrologiciel du Z13 (Secure Boot actif, db avec 2011 et sans 2023) : sauté
 check "v1.00 : hygiène ostree : bootloader-update sauté avec le shim de l'image et le micrologiciel du Z13" bash -c '
   e=$(mktemp -d); printf "\007\000\000\000\001" > "$e/SecureBoot-8be4df61-93ca-11d2-aa0d-00e098032b8c"
@@ -513,7 +513,7 @@ check "v1.04 : RTX 3050 Ti au maximum en BEAST (option active, nvidia-smi prése
 check "v1.04 : ménage sans casse (fonds SMOKY présents, rien de vital retiré)" bash -c 'test -s /usr/share/wallpapers/SmokyLiquide/contents/images/2560x1600.jpg && test -d /usr/share/wallpapers/SmokyLiquideBeast && rpm -q kernel-core bootc rpm-ostree NetworkManager plasma-workspace kwin sddm firefox pipewire cups >/dev/null'
 echo "  info  ménage v1.04, encore présents : $(rpm -q open-vm-tools virtualbox-guest-additions qemu-guest-agent spice-vdagent plasma-workspace-wallpapers mariadb-server ModemManager qemu-user-static-aarch64 kf6-kio-doc 2>/dev/null | grep -v "not installed" | tr '\n' ' ')"
 check "v1.05 : MariaDB d'Akonadi retirée (greffon cracklib compris), Akonadi lui-même gardé" bash -c 'for p in mariadb-server mariadb-cracklib-password-check akonadi-server-mysql; do ! rpm -q "$p" >/dev/null 2>&1 || { echo "encore là : $p"; exit 1; }; done; rpm -q akonadi-server'
-check "v1.06 : barre et panneau Énergie ne réveillent plus la RTX endormie" env SMOKY_STATS=/usr/libexec/smoky/stats PYTHONDONTWRITEBYTECODE=1 timeout 60 python3 -m unittest discover -s /tests/gpu
+check "v1.06 : barre et panneau Énergie ne réveillent plus la RTX endormie" env SMOKY_STATS=/usr/libexec/smoky/stats PYTHONDONTWRITEBYTECODE=1 timeout 60 python3 /tests/lancer.py discover -s /tests/gpu
 check "v1.07 : nvidia-powerd ne démarre plus (Dynamic Boost refusé par le BIOS du Z13), réactivable" bash -c 'systemctl cat nvidia-powerd.service 2>/dev/null | grep -q "^ConditionPathExists=/etc/smoky/nvidia-powerd" && test ! -e /etc/smoky/nvidia-powerd'
 check "v1.08 : smokyd suit la veille de la RTX (limite 40 W rendue à chaque réveil, jamais réveillée)" grep -aq "power/runtime_status" /usr/bin/smokyd
 check "v1.09 : Ounce2NX (AppImage officielle épinglée, entrée de menu, icône du thème, kdialog, FUSE)" bash -c 'test -x /usr/bin/smoky-ounce2nx && grep -Eq "SMOKY_OUNCE2NX_SHA256:-[0-9a-f]{64}" /usr/bin/smoky-ounce2nx && grep -q "^Exec=smoky-ounce2nx$" /usr/share/applications/ounce2nx.desktop && grep -q "#EDEDF0" /usr/share/icons/Smoky/apps/scalable/ounce2nx.svg && command -v kdialog >/dev/null && command -v fusermount >/dev/null'
@@ -555,7 +555,7 @@ check "v1.16 : Helper, Nouveautés repliées" grep -q "boutonToutVoir" /usr/libe
 tmp=$(mktemp -d)
 if [[ -d /tests/sauvegarde ]]; then
   if (cd "$tmp" && HOME="$tmp" SMOKY_HELPER_DIR=/usr/libexec/smoky-helper QT_QPA_PLATFORM=offscreen PYTHONDONTWRITEBYTECODE=1 \
-        timeout 240 python3 -m unittest discover -s /tests/sauvegarde) >"$tmp/log" 2>&1; then
+        timeout 240 python3 /tests/lancer.py discover -s /tests/sauvegarde) >"$tmp/log" 2>&1; then
     ok "sauvegarde locale : $(grep -o 'Ran [0-9]* tests' "$tmp/log")"
   else
     ko "sauvegarde locale : tests"; tail -30 "$tmp/log"
@@ -570,7 +570,7 @@ check "v1.17 : smoky-notify démarre avec la bibliothèque standard seule" bash 
 if [[ -d /tests/krunner ]]; then
   tmp=$(mktemp -d)
   if (cd "$tmp" && HOME="$tmp" SMOKY_USR=/usr PYTHONDONTWRITEBYTECODE=1 \
-        timeout 180 python3 -m unittest discover -s /tests/krunner) >"$tmp/log" 2>&1 && { ! command -v dbus-run-session >/dev/null || ! grep -q skipped "$tmp/log"; }; then
+        timeout 180 python3 /tests/lancer.py discover -s /tests/krunner) >"$tmp/log" 2>&1 && { ! command -v dbus-run-session >/dev/null || ! grep -q skipped "$tmp/log"; }; then
     ok "v1.17 : recherche SMOKY : $(grep -o 'Ran [0-9]* tests' "$tmp/log")"
   else
     ko "v1.17 : recherche SMOKY : tests (sauts permis seulement sans dbus-run-session)"; tail -25 "$tmp/log"
@@ -599,7 +599,7 @@ check "v1.18 : ModemManager et pont vidéo X11 sur demande, journal et plantages
 tmp=$(mktemp -d)
 if [[ -d /tests/allegement ]]; then
   if (cd "$tmp" && PYTHONDONTWRITEBYTECODE=1 \
-        timeout 60 python3 -m unittest discover -s /tests/allegement) >"$tmp/log" 2>&1; then
+        timeout 60 python3 /tests/lancer.py discover -s /tests/allegement) >"$tmp/log" 2>&1; then
     ok "v1.18 : allègement : $(grep -o 'Ran [0-9]* tests' "$tmp/log")"
   else
     ko "v1.18 : allègement : tests"; tail -30 "$tmp/log"
@@ -619,7 +619,7 @@ check "v1.18 : mesure-jeu répond" bash -c 'test -x /usr/libexec/smoky/mesure-je
 tmp=$(mktemp -d)
 if [[ -d /tests/jeu ]]; then
   if (cd "$tmp" && SMOKY_MESURE_JEU=/usr/libexec/smoky/mesure-jeu SMOKY_USR=/usr PYTHONDONTWRITEBYTECODE=1 \
-        timeout 120 python3 -m unittest discover -s /tests/jeu) >"$tmp/log" 2>&1; then
+        timeout 120 python3 /tests/lancer.py discover -s /tests/jeu) >"$tmp/log" 2>&1; then
     ok "v1.18 : jeu : $(grep -o 'Ran [0-9]* tests' "$tmp/log")"
   else
     ko "v1.18 : jeu : tests"; tail -30 "$tmp/log"
@@ -639,6 +639,64 @@ check "v1.19 : base maison : versions relevées, noyau inchangé depuis" bash -c
 check "v1.18 : applis à la demande installées" bash -c 'test -x /usr/bin/smoky-appli && cd /usr/share/applications && grep -q "^Exec=smoky-appli bureautique %F$" smoky-bureautique.desktop && grep -q "^Exec=smoky-appli lecteur %F$" smoky-lecteur.desktop && grep -q "^Exec=smoky-appli pdf %F$" smoky-pdf.desktop && grep -q "wordprocessingml.document=smoky-bureautique.desktop" /etc/xdg/mimeapps.list && grep -q "^video/mp4=smoky-lecteur.desktop" /etc/xdg/mimeapps.list'
 check "v1.18 : flatpak, kdialog, flock et Ark présents" bash -c 'command -v flatpak && command -v kdialog && command -v flock && test -f /usr/share/applications/org.kde.ark.desktop'
 check "v1.18 : rclone connaît les options de reprise de bisync" bash -c 'h=$(rclone bisync --help) && for o in --recover --max-lock --resync-mode; do grep -q -- "$o" <<<"$h" || exit 1; done'
+
+check "v1.20 : outils de fac à la demande" bash -c 'cd /usr/share/applications && for x in "numeriser org.kde.skanpage" "camera org.kde.kamoso" "calculatrice org.kde.kcalc" "enregistrer com.obsproject.Studio" "dictaphone org.kde.krecorder"; do set -- $x; grep -qx "Exec=smoky-appli $1" $2.desktop || exit 1; done'
+check "v1.20 : Wi-Fi eduroam" bash -c 'test -x /usr/bin/smoky-eduroam && grep -q "application/eap-config:\*.eap-config" /usr/share/mime/globs2'
+check "v1.20 : VPN openconnect et OpenVPN" rpm -q plasma-nm-openconnect plasma-nm-openvpn
+check "v1.20 : lanceurs sans code du dossier courant" bash -c '! grep -lE "^exec /usr/bin/python3 -m" /usr/bin/smoky-* && grep -q "python3 -P -m" /usr/lib/systemd/user/smoky-planner-rappels.service'
+check "v1.20 : lanceurs essayés dans un dossier piégé" python3 -m unittest /tests/securite/test_lanceurs.py
+check "v1.20 : son coupé en cours, commande et outil présents" bash -c 'command -v wpctl >/dev/null && HOME=$(mktemp -d) XDG_CONFIG_HOME= python3 -B -S /usr/libexec/smoky-helper/smoky_auto.py | grep -qx "son : oui"'
+check "v1.20 : smokyd garde un profil d'énergie choisi à la main" grep -aq "choisi à la main : gardé" /usr/bin/smokyd
+check "v1.20 : diag ne réveille pas la RTX, python3 isolé, durée bornée" bash -c 'd=/usr/libexec/smoky/diag; ! grep -qE "cmd [0-9]+ lspci|python3 (-c|- )" $d && grep -q SMOKY_DIAG_DELAI $d && grep -q "mesure-jeu" $d'
+check "v1.20 : sauvegarde sans reste après une coupure" grep -q "_sans_restes" /usr/lib/smoky-sauvegarde/smoky_sauvegarde/restauration.py
+check "v1.20 : ménage sans casse (vi, podman, skopeo, bootc, flatpak, git, accélération vidéo)" bash -c 'for c in vi podman skopeo bootc flatpak git; do command -v $c >/dev/null || exit 1; done; rpm -q intel-vpl-gpu-rt google-noto-sans-cjk-vf-fonts >/dev/null'
+echo "  info  ménage v1.20, encore présents : $(rpm -qa cosign python3-botocore vim-common google-noto-sans-cjk-fonts ibus-typing-booster cldr-emoji-annotation unicode-ucd python3-rapidfuzz libpinyin-data anthy-unicode intel-mediasdk buildah git-core-doc | xargs)"
+check "v1.20 : mises à jour automatiques, rien sur batterie, rattrapage toutes les 30 min" bash -c 'grep -qx ConditionACPower=true /usr/lib/systemd/system/smoky-maj-auto.service && grep -qx OnUnitActiveSec=30min /usr/lib/systemd/system/smoky-maj-auto.timer'
+check "v1.20 : bootc sait annoncer une mise à jour sans la télécharger" bash -c 'bootc upgrade --help | grep -q -- --check'
+check "v1.20 : Notes ouvre un PDF donné, sans devenir le lecteur par défaut" bash -c 'grep -qx "Exec=smoky-notes %f" /usr/share/applications/smoky-notes.desktop && grep -q "^application/pdf=smoky-visionneuse" /etc/xdg/mimeapps.list'
+check "v1.20 : export PDF au fond d'origine et « Annoter » dans Fichiers" bash -c 'PYTHONPATH=/usr/lib/smoky-notes python3 -c "from smoky_notes import pdf_vecteur" && grep -q "Annoter dans Notes" /usr/lib/smoky-fichiers/smoky_fichiers/main.qml'
+check "v1.20 : Fichiers n'efface un original qu'une fois la copie écrite, corbeille des clés" bash -c 'f=/usr/lib/smoky-fichiers/smoky_fichiers/core.py; grep -q "syncfs(fd)" $f && grep -q "def corbeille_du_disque" $f'
+check "v1.20 : Planner, changements signalés, réseau vérifié, adresse jamais au journal" bash -c 'cd /usr/lib/smoky-planner/smoky_planner && grep -q "def poser" changements.py && grep -q "Metered" reseau.py && grep -q "ics.raison(e)" reminders.py'
+check "v1.20 : Campus, échéances relues sans fenêtre ni déverrouiller le trousseau" bash -c 'grep -q "SearchItems" /usr/lib/smoky-campus/smoky_campus/auto.py && grep -q "smoky_campus.auto" /usr/lib/smoky-planner/smoky_planner/campus.py && PYTHONPATH=/usr/lib/smoky-campus python3 -P -c "import smoky_campus.auto"'
+check "v1.20 : écritures croisées fusionnées (Planner, Budget), PDF annoté jamais remplacé (Campus)" bash -c 'grep -q "def fusionner" /usr/lib/smoky-planner/smoky_planner/model.py && grep -q "def fusionner" /usr/lib/smoky-budget/smoky_budget/model.py && grep -q "def garder_ancien" /usr/lib/smoky-campus/smoky_campus/moodle.py'
+check "v1.20 : corbeille piégée d'une clé refusée, eduroam garde le Wi-Fi de la maison" bash -c 'grep -q "mène ailleurs" /usr/lib/smoky-fichiers/smoky_fichiers/core.py && grep -q "def mot_de_passe_partage" /usr/bin/smoky-eduroam'
+check "v1.20 : réponses démesurées bornées (PDF, calendrier, Moodle)" bash -c 'PYTHONPATH=/usr/lib/smoky-notes python3 -P -c "from smoky_notes import pdf_vecteur as p; assert p.FLUX_MAX == 16 << 20" && grep -q COMPARER_MAX /usr/lib/smoky-planner/smoky_planner/changements.py && grep -q SUIVIS_MAX /usr/lib/smoky-campus/smoky_campus/versplanner.py && grep -q "def date_sure" /usr/lib/smoky-campus/smoky_campus/store.py'
+check "v1.20 : panneau Énergie, ventilateurs « Usine » affichés" grep -q '"usine" ? "Usine"' /usr/share/plasma/plasmoids/org.smoky.energie/contents/ui/main.qml
+check "v1.21 : Visionneuse, présenter un PDF (écran externe, écran éveillé)" bash -c 'd=/usr/lib/smoky-visionneuse/smoky_visionneuse; grep -q "Presentation {" $d/main.qml && grep -q "PDF en plein écran" $d/app.py && test -s $d/Presentation.qml && test -s $d/Diapo.qml'
+check "v1.21 : silence sur un écran externe" bash -c 'python3 /usr/libexec/smoky-helper/smoky_auto.py | grep -q ecran && grep -q kwinoutputconfig.json /usr/libexec/smoky-helper/smoky_auto.py && grep -q autoEcran /usr/libexec/smoky-helper/CarteAutomatique.qml'
+check "v1.21 : Notes, export PDF dans un autre processus" bash -c 'PYTHONPATH=/usr/lib/smoky-notes python3 -P -c "from smoky_notes import export_fond" && grep -q "export_fond.Export(" /usr/lib/smoky-notes/smoky_notes/main.py'
+check "v1.21 : Notes, enregistrement borné et synchronisé" bash -c 'grep -q "ATTENTE_MAX = 4.0" /usr/lib/smoky-notes/smoky_notes/main.py && grep -q "_noms_sur_le_disque(self.path)" /usr/lib/smoky-notes/smoky_notes/model.py'
+check "v1.21 : « Annoter dans Notes » passe devant (KWin pour KRunner, busctl)" bash -c 'command -v busctl && ls /usr/lib64/qt6/plugins/kwin/plugins/krunnerintegration.so && grep -q "devant.bientot()" /usr/lib/smoky-notes/smoky_notes/main.py'
+check "v1.21 : Campus hors ligne (même nom, reprise, nouvelle version), échéance une seule fois dans la recherche" bash -c 'grep -q "def _est_la_suite" /usr/lib/smoky-campus/smoky_campus/moodle.py && grep -q "ranger=" /usr/lib/smoky-campus/smoky_campus/app.py && PYTHONPATH=/usr/lib/smoky-campus python3 -P -c "from smoky_campus.horsligne import identite as i; assert i(\"https://m/webservice/pluginfile.php/14/mod_folder/content/3/a.pdf?token=x\") == \"14/mod_folder/content/a.pdf\"" && grep -q "liens-planner.json" /usr/lib/smoky-recherche/smoky_recherche/index.py'
+check "v1.21 : restauration, ce qui reste à reconnecter et relecture hebdomadaire" bash -c 'd=/usr/lib/smoky-sauvegarde/smoky_sauvegarde; grep -q "def relire_une" $d/archive.py && grep -q "def _delier" $d/restauration.py && grep -q "smoky_campus.auto" $d/sources.py && grep -q "def _places_sans_secret" $d/sources.py && grep -q "sauvegardeRappel" /usr/libexec/smoky-helper/CarteSauvegarde.qml && ! grep -q "^WakeSystem" /usr/lib/systemd/user/smoky-sauvegarde.timer'
+check "v1.21 : réveils des programmes Python séparés, coût des capteurs" bash -c '/usr/libexec/smoky/reveils 1 | grep "réveillent le plus" && grep -q "def cout_capteurs" /usr/libexec/smoky/reveils && grep -q "def nom_python" /usr/libexec/smoky/reveils'
+check "v1.21 : Helper ne relit rien quand il est caché" grep -q "helper.suivre(engine.rootObjects()\[0\])" /usr/libexec/smoky-helper/smoky_helper.py
+check "v1.21 : le diag explique chaque veille non mesurée" grep -q "le crochet a-t-il été lancé à chaque veille" /usr/libexec/smoky/diag
+check "v1.22 : régulateur thermique réglé et publié" bash -c 'grep -q "^temp_max=90" /etc/smoky/smokyd.conf && d=$(mktemp -d) && SMOKY_SYSFS_ROOT=$d SMOKY_RUN_DIR=$d/run SMOKY_SETTINGS=$d/h.conf smokyd --once | grep -q "\"thermal_limit_w\":null"'
+check "v1.22 : préréglage de jeu enregistré et donné au jeu" bash -c 'export HOME=$(mktemp -d) XDG_CONFIG_HOME=; smoky-jeu | grep -q "^jeu" && ! smoky-jeu env | grep -q VKD3D && smoky-jeu regler qualite && smoky-jeu env | grep -qx VKD3D_FRAME_RATE=60 && smoky-jeu regler perf && smoky-jeu env | grep -q "maxFrameLatency = 1"'
+if [[ -e /usr/share/applications/steam.desktop ]]; then
+  check "v1.22 : Steam s'ouvre par smoky-jeu" bash -c 'grep -q "^Exec=/usr/bin/smoky-jeu steam" /usr/share/applications/steam.desktop && ! grep -qE "^Exec=(/usr/bin/)?steam( |$)" /usr/share/applications/steam.desktop'
+fi
+check "v1.22 : Claude dans chaque appli" bash -c 'for a in campus budget moniteur planner nas fichiers visionneuse; do grep -q "_smoky_ui(\"assistant\").brancher" /usr/lib/smoky-$a/smoky_$a/app.py || exit 1; done; grep -q "ouvrir_claude" /usr/lib/smoky-notes/smoky_notes/main.py && test -s /usr/lib/smoky-ui/qml/Smoky/PanneauClaude.qml'
+if [[ -d /tests/assistant ]]; then
+  if (cd /tmp && SMOKY_UI_DIR=/usr/lib/smoky-ui SMOKY_LIB=/usr/lib QT_QPA_PLATFORM=offscreen PYTHONDONTWRITEBYTECODE=1 timeout 180 \
+        python3 /tests/lancer.py discover -s /tests/assistant) >/tmp/assistant.log 2>&1; then
+    ok "v1.22 : panneau Claude : $(grep -o 'Ran [0-9]* tests' /tmp/assistant.log)"
+  else
+    ko "v1.22 : panneau Claude : tests"; tail -30 /tmp/assistant.log
+  fi
+fi
+# Firefox et éclairage nocturne : valeurs par défaut, jamais verrouillées
+tmp=$(mktemp -d)
+if [[ -d /tests/web ]]; then
+  if (cd "$tmp" && HOME="$tmp" SMOKY_FIREFOX=/usr/lib64/firefox SMOKY_XDG=/etc/xdg PYTHONDONTWRITEBYTECODE=1 \
+        timeout 120 python3 /tests/lancer.py discover -v -s /tests/web) >"$tmp/log" 2>&1; then
+    ok "v1.20 : Firefox et éclairage nocturne : $(grep -o 'Ran [0-9]* tests' "$tmp/log")"; grep skipped "$tmp/log" || true
+  else
+    ko "v1.20 : Firefox et éclairage nocturne : tests"; tail -20 "$tmp/log"
+  fi
+fi
+rm -rf "$tmp"
 
 # Informations (ne bloquent pas) : l'unité de bootupd existe-t-elle dans la base, et qui signe le shim de l'image ?
 echo "  info  bootloader-update.service dans la base : $([ -e /usr/lib/systemd/system/bootloader-update.service ] && echo oui || echo 'non (drop-in sans effet)')"

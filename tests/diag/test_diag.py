@@ -1,7 +1,7 @@
 """Rapport de diagnostic (/usr/libexec/smoky/diag) : toutes les rubriques, rien de privé, jamais bloqué.
     python3 -m unittest discover -s tests/diag
 """
-import json, os, stat, subprocess, tempfile, unittest
+import re, json, os, stat, subprocess, tempfile, time, unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -12,11 +12,11 @@ class Diag(unittest.TestCase):
     def setUp(self):
         self.home = Path(tempfile.mkdtemp(prefix="diagtest"))
         b = self.home / "bin"; b.mkdir()
-        # faux outils : l'un affiche des données privées, l'autre ne répond jamais
+        # faux outils : l'un affiche des données privées ; ceux qui ne répondent jamais sont dans DiagBloque
         f = b / "free"
         f.write_text(f"#!/bin/sh\necho 'Mem: 15Gi  ip 192.168.1.42 mac aa:bb:cc:dd:ee:ff dossier {self.home}/secret steam-1.0.0.87-4'\n")
         f.chmod(f.stat().st_mode | stat.S_IEXEC)
-        g = b / "flatpak"; g.write_text("#!/bin/sh\nsleep 60\n"); g.chmod(0o755)
+        g = b / "flatpak"; g.write_text("#!/bin/sh\nexit 0\n"); g.chmod(0o755)
         # extension systemd-sysext d'Easy Anti-Cheat, comme sur le Z13 (installateur officiel d'Epic)
         (self.home / "sysext/easyanticheat_eos").mkdir(parents=True)
         self.env = dict(os.environ, HOME=str(self.home), PATH=f"{b}:/usr/bin:/bin", XDG_DOCUMENTS_DIR=str(self.home / "Documents"),
@@ -70,7 +70,7 @@ class Diag(unittest.TestCase):
         b = self.home / "bin"
         (b / "systemctl").write_text("""#!/bin/sh
 case "$*" in
-  "--system show "*) printf 'MemoryCurrent=5000000\\nCPUUsageNSec=1500000000\\nId=petit.service\\n\\nId=gros.service\\nMemoryCurrent=90000000\\nCPUUsageNSec=[not set]\\n' ;;
+  "--system show "*) printf 'MemoryCurrent=5000000\\nCPUUsageNSec=1500000000\\nId=petit.service\\n\\nId=gros.service\\nMemoryCurrent=90000000\\nCPUUsageNSec=[not set]\\nControlGroup=/system.slice/gros.service\\n' ;;
   "--user show "*) printf 'Id=app-x@autostart.service\\nMemoryCurrent=[not set]\\nCPUUsageNSec=2000000000\\n' ;;
 esac
 """)
@@ -78,15 +78,24 @@ esac
         for n in ("systemctl", "rpm"):
             (b / n).chmod(0o755)
         proc = self.home / "proc"; (proc / "pressure").mkdir(parents=True); (proc / "sys/vm").mkdir(parents=True)
-        (proc / "vmstat").write_text("nr_free_pages 9\npswpin 3\npswpout 42\noom_kill 0\n")
+        (proc / "vmstat").write_text("nr_free_pages 9\npswpin 3\npswpout 42\noom_kill 0\n"
+                                     "workingset_refault_anon 1000\nworkingset_refault_file 500000\n")
+        cg = self.home / "cg/system.slice/gros.service"; cg.mkdir(parents=True)
+        (cg / "memory.stat").write_text("anon 12500000\nfile 77000000\nanon_thp 0\n")
+        tu = self.home / "tuned"; (tu / "profiles/rapide").mkdir(parents=True); (tu / "profiles/base-rapide").mkdir()
+        (tu / "active_profile").write_text("rapide\n")
+        (tu / "profiles/rapide/tuned.conf").write_text("[main]\ninclude=base-rapide\n")
+        (tu / "profiles/base-rapide/tuned.conf").write_text("[sysctl]\nvm.swappiness=10\n")
         (proc / "pressure/memory").write_text("some avg10=0.10 avg60=0.00 avg300=0.00 total=7\nfull avg10=0\n")
         (proc / "sys/vm/swappiness").write_text("60\n"); (proc / "sys/vm/page-cluster").write_text("3\n")
-        out = subprocess.run(["bash", SCRIPT, "-"], env=dict(self.env, SMOKY_PROC=str(proc)), capture_output=True, text=True,
+        out = subprocess.run(["bash", SCRIPT, "-"], env=dict(self.env, SMOKY_PROC=str(proc), SMOKY_CGROUP=str(self.home / 'cg'), SMOKY_TUNED=str(tu)), capture_output=True, text=True,
                              timeout=120).stdout
         p = out.split("== Poids du système", 1)[1].split("\n== ", 1)[0]
         self.assertIn("pswpin=3 pswpout=42 oom_kill=0", p)
-        self.assertIn("swappiness=60 page-cluster=3", p)
-        self.assertRegex(p, r"(?s)90\.0 Mo +0\.0 s  gros\.service\n +5\.0 Mo +1\.5 s  petit\.service")
+        self.assertIn("relu trop tôt : fichiers 2048 Mo, applis (zram) 4 Mo", p)
+        self.assertIn("total=7 full avg10=0 (µs", p)
+        self.assertIn("swappiness=60 page-cluster=3 · profil tuned : rapide, qui pose swappiness=10\n", p)
+        self.assertRegex(p, r"(?s)90\.0 Mo +12\.5 Mo +0\.0 s  gros\.service\n +5\.0 Mo +\? Mo +1\.5 s  petit\.service")
         self.assertRegex(p, r"\? Mo +2\.0 s  app-x@autostart\.service")
         self.assertRegex(p, r"2 paquets, 493 Mo\n +491 Mo  cuda\.x86_64\n +2 Mo  petit\.noarch")
 
@@ -121,12 +130,18 @@ esac""")
         self._outil(b, "journalctl", f"""case "$*" in
   *MESSAGE_ID=fc2e22bc6ee647b6b90729ab34a250b1*) echo '{entree}' ;;
   *"-b autre"*) echo '{fin}' ;;
+  *"--user -b -u app-truc@1.service -t systemd"*) echo '[ 9.1] z13 systemd[1]: app-truc@1.service: Failed with result signal.' ;;
+  *"--user -b -u app-truc"*) echo '[ 9.0] z13 truc[2]: page PRIVEE exited' ;;
   *--since=@*) echo 'Dec 19 10:00:00.1 z13 kwin_wayland[900]: Xwayland a quitté' ; echo 'Dec 19 10:00:00.2 z13 sans[1]: rien' ;;
   *--user*--since=-2d*) echo 'Dec 19 10:00:01.0 z13 plasmashell[800]: epic: refresh_token=SECRETJOURNAL ok' ;;
 esac
 exit 0""")
         self._outil(b, "flatpak", "exit 0")
-        self._outil(b, "systemctl", """case "$1" in
+        self._outil(b, "systemctl", """case "$*" in
+  --user*--failed*) echo 'drkonqi-coredump-pickup.service loaded failed failed Consume pending crashes using DrKonqi'
+            echo 'app-truc@1.service loaded failed failed Truc' ; exit ;;
+esac
+case "$1" in
   --failed) echo 'bootloader-update.service loaded failed failed Update bootloader on boot'
             echo 'inconnu.service loaded failed failed Autre chose' ;;
 esac
@@ -169,6 +184,10 @@ exit 0""")
         self.assertIn("bootloader-update.service loaded failed failed Update bootloader on boot   ← connu, sans effet", o)
         self.assertIn("inconnu.service loaded failed failed Autre chose\n", o)        # inconnue : pas d'étiquette
         self.assertIn("-- bootloader-update.service -- (connu, sans effet", o)
+        self.assertIn("Consume pending crashes using DrKonqi   ← connu, sans effet : KDE relit", o)       # session (v1.21)
+        self.assertIn("app-truc@1.service loaded failed failed Truc\n", o)
+        self.assertIn("app-truc@1.service: Failed with result signal.", o)
+        self.assertNotIn("PRIVEE", o)                                # ce que l'appli écrit n'est jamais repris
         self.assertIn("-- inconnu.service --\n", o)
 
     def test_epic_erreurs_bornees_et_masquees(self):
@@ -184,6 +203,190 @@ exit 0""")
         self.assertIn("<masqué>", o)
         section = o.split("== Epic Games et Fortnite", 1)[1].split("\n== ", 1)[0]
         self.assertLess(len(section.splitlines()), 120)             # borné, même avec un journal de 20 000 lignes
+
+
+class DiagPrive(unittest.TestCase):
+    """Un rapport s'envoie tel quel : rien de privé, d'où que ça vienne. Et il ne réveille pas la RTX."""
+    PRIVE = {   # ligne du journal : ce qui ne doit pas en sortir
+        "NetworkManager[9]: <warn> Activation: failed for connection 'Livebox-7F3A' (ssid=\"Chez Machin\") puis SSID=Mobile_12, adresse 2a01:cb00:8f2:4a00:1c2d:3e4f:5a6b:7c8d":
+            ("Livebox-7F3A", "Chez Machin", "Mobile_12", "2a01:cb00"),
+        "avahi: fe80::a4b1:c2ff:fed3:e4f5%wlo1 et 10.0.0.12 10.0.0.13, passerelle 10.0.0.14.": ("fe80::a4b1", "10.0.0."),
+        "bluetoothd: /org/bluez/hci0/dev_A1_B2_C3_D4_E5_F6 perdu, interface enxa1b2c3d4e5f7, A1-B2-C3-D4-E5-F8":
+            ("A1_B2_C3", "a1b2c3d4e5f7", "A1-B2-C3"),
+        "kioworker: file:///HOME/Documents/Lettre au médecin (2).pdf: Permission denied": ("Lettre", "médecin"),
+        "baloo: '/HOME/Mes cours/partiel raté.odt' illisible, /HOME/CV.pdf aussi": ("Mes cours", "partiel", "raté", "CV.pdf"),
+        "udisks: /run/media/COMPTE/CLE DE PAUL/notes.txt: I/O error": ("PAUL", "notes.txt"),
+        "claude: Authorization: Bearer sk-ant-SECRET123456 ; access_token=SECRETJETON ; écrire à prenom.nom@univ-ville.fr":
+            ("SECRET123456", "SECRETJETON", "prenom.nom", "univ-ville"),
+        "kernel: usb 1-2: SerialNumber: S4NX0R123456 ; vu par PC-DE-TEST.local": ("S4NX0R123456",),
+        "Le Wi-Fi du voisin.": ("du voisin",),
+        "supplicant: du voisin du voisin perdu": ("du voisin",),
+        'epic: {"access_token": "JSONSECRET1", "Password":"JSON SECRET 2", \'refresh_token\': \'JSON SECRET 3\'}':
+            ("JSONSECRET1", "JSON SECRET 2", "JSON SECRET 3", "SECRET 2", "SECRET 3"),
+        "mount: smb://paul:MOTSMB1@10.0.0.12/part https://MOTHTTP2@10.0.0.13:5000/x sftp://paul:MOTFTP3@nas/y":
+            ("MOTSMB1", "MOTHTTP2", "MOTFTP3"),
+        "sudo: COMMAND=/usr/bin/outil --password MOTARG1 --api-key=MOTARG2 --token 'MOT ARG3' -v": ("MOTARG1", "MOTARG2", "MOT ARG3"),
+        "claude: clé sk-ant-api03-CLESECRETE1 ghp_CLESECRETE2abcdefghijklmnop github_pat_CLESECRETE3_abcdefghij":
+            ("CLESECRETE1", "CLESECRETE2", "CLESECRETE3"),
+        "campus: https://moodle.fr/tokenpluginfile.php/JETONCHEMIN123/9/cours": ("JETONCHEMIN123",),
+    }
+    GARDE = ("Permission denied", "app-org.kde.xembedsniproxy@autostart.service: Failed", "illisible", "steam-1.0.0.87-4",
+             "0000:01:00.0: AER", "asus::kbd_backlight: -5", "[   12.500000] kernel: ", "smb://<masqué>@<ip>/part", "secret-tool absent",
+             "password-flags: 1", "keyring: no password set")
+
+    @classmethod
+    def setUpClass(cls):
+        cls.home = h = Path(tempfile.mkdtemp(prefix="diagtest"))
+        (h / "bin").mkdir()
+        lignes = list(cls.PRIVE) + ["systemd: app-org.kde.xembedsniproxy@autostart.service: Failed", "x steam-1.0.0.87-4",
+                                    "pcieport 0000:01:00.0: AER", "leds asus::kbd_backlight: -5", "secret-tool absent", "password-flags: 1",
+                                    "keyring: no password set"]
+        moi = subprocess.run(["id", "-un"], capture_output=True, text=True).stdout.strip()
+        pc = os.uname().nodename.split(".")[0]
+        (h / "journal").write_text("".join(f"[   12.500000] {pc} kernel: {l}\n" for l in lignes)
+                                   .replace("/HOME", str(h)).replace("COMPTE", moi))
+        cls.ligne_pc = f"] {pc} kernel"
+        outil = DiagPlantagesEpic._outil
+        outil(h / "bin", "journalctl", f"""case "$*" in *"-p err"*) cat '{h}/journal' ;; esac""")
+        outil(h / "bin", "nmcli", """case "$*" in *NAME,TYPE*) printf '%s\\n' 'du voisin:802-11-wireless' 'eduroam:802-11-wireless' 'lo:loopback' ;; esac""")
+        for nom in ("lspci", "nvidia-smi"):                          # chacun sortirait la carte de D3cold
+            outil(h / "bin", nom, f"echo {nom} >> '{h}/reveillee'")
+        outil(h / "bin", "udevadm", "printf 'ID_VENDOR_FROM_DATABASE=NVIDIA Corporation\\nID_MODEL_FROM_DATABASE=GA107M\\n'")
+        outil(h / "bin", "flatpak", "exit 0")
+        outil(h / "bin", "coredumpctl", "echo '[]'")
+        outil(h / "bin", "rpm-ostree", """echo '{"deployments": [1, 2]}'""")
+        # dossier courant piégé : lancé avec sudo depuis là, le rapport exécuterait ces modules en administrateur
+        (h / "piege").mkdir()
+        for m in ("json", "collections", "re", "subprocess", "glob"):
+            (h / f"piege/{m}.py").write_text(f"open({str(h / 'piege/execute')!r}, 'a').write('{m} ')\nraise SystemExit\n")
+        carte = h / "pci/0000:01:00.0"
+        (carte / "power").mkdir(parents=True)
+        for f, v in {"class": "0x030000", "vendor": "0x10de", "device": "0x25a0", "power_state": "D3cold",
+                     "power/runtime_status": "suspended", "power/control": "auto"}.items():
+            (carte / f).write_text(v + "\n")
+        (carte / "driver").symlink_to("/sys/bus/pci/drivers/nvidia")
+        cls.out = subprocess.run(["bash", SCRIPT, "-"], capture_output=True, text=True, timeout=150, cwd=h / "piege", env=dict(
+            os.environ, HOME=str(h), PATH=f"{h}/bin:/usr/bin:/bin", SMOKY_PCI=str(h / "pci"))).stdout
+        cls.erreurs = cls.out.split("== Erreurs depuis", 1)[1]
+
+    def test_rien_de_prive(self):
+        for ligne, prives in self.PRIVE.items():
+            for p in prives:
+                self.assertNotIn(p, self.out, ligne)
+        self.assertNotIn(self.ligne_pc, self.out)
+        self.assertNotIn(str(self.home), self.out)
+
+    def test_le_reste_reste_lisible(self):
+        for utile in self.GARDE:
+            self.assertIn(utile, self.erreurs)
+
+    def test_rtx_jamais_reveillee(self):
+        carte = self.out.split("== Cartes graphiques", 1)[1].split("\n== ", 1)[0]
+        self.assertIn("0000:01:00.0  NVIDIA Corporation GA107M [0x10de:0x25a0]  pilote=nvidia\n", carte)
+        self.assertIn("runtime=suspended  état=D3cold", carte)
+        self.assertFalse((self.home / "reveillee").exists())
+
+    def test_dossier_courant_jamais_execute(self):
+        self.assertFalse((self.home / "piege/execute").exists())
+        self.assertIn("versions gardées sur le disque : 2", self.out)          # les petits programmes ont bien tourné
+        self.assertIn("-- kaccess : aucun plantage", self.out)
+
+    def test_jeux(self):
+        jeux = self.out.split("== Jeux", 1)[1].split("\n== ", 1)[0]
+        self.assertIn("vm.max_map_count", jeux)
+        self.assertIn("aucune mesure gardée", jeux)
+
+
+class DiagBloque(unittest.TestCase):
+    def test_tout_bloque_le_rapport_finit(self):
+        """Aucun outil ne répond ni ne s'arrête quand on le demande : le rapport finit dans son délai et le dit."""
+        with tempfile.TemporaryDirectory() as t:
+            t = Path(t)
+            for nom in ("bluetoothctl", "systemctl", "journalctl", "kreadconfig6", "firewall-cmd", "mokutil", "lsblk", "upower",
+                        "rfkill", "rpm", "nmcli", "flatpak", "busctl", "udevadm", "coredumpctl", "kscreen-doctor", "claude"):
+                DiagPlantagesEpic._outil(t, nom, "trap '' TERM\nwhile :; do sleep 1; done")
+            debut = time.monotonic()
+            r = subprocess.run(["bash", SCRIPT, "-"], capture_output=True, text=True, timeout=170, env=dict(
+                os.environ, HOME=str(t), PATH=f"{t}:/usr/bin:/bin", SMOKY_DIAG_DELAI="8"))
+            self.assertLess(time.monotonic() - debut, 40)
+        self.assertEqual(r.stdout.count("\n== Erreurs depuis"), 1)
+        self.assertIn("des rubriques ont été écourtées", r.stdout.splitlines()[-1])
+
+    def test_disque_plein(self):
+        """Pas de chemin annoncé pour un rapport vide ou coupé."""
+        with tempfile.TemporaryDirectory() as t:
+            env = dict(os.environ, HOME=t, XDG_DOCUMENTS_DIR=f"{t}/Documents", SMOKY_DIAG_DELAI="1")
+            r = subprocess.run(["bash", "-c", 'ulimit -f 1; exec bash "$0"', SCRIPT], env=env, capture_output=True, text=True, timeout=120)
+            self.assertEqual((r.returncode != 0, r.stdout), (True, ""))
+            self.assertIn("rapport impossible à écrire", r.stderr)
+            self.assertEqual(list(Path(t, "Documents").iterdir()), [])
+
+
+def une_rubrique(home, titre, **env):
+    """Exécute une seule rubrique du rapport (entier : ≈ 20 s) : outils communs du script, puis son texte exact.
+    Les faux outils sont dans home/bin."""
+    texte = Path(SCRIPT).read_text(); debut = texte.index(f'  rubrique "{titre}')
+    mini = home / "mini.sh"
+    mini.write_text(texte[:texte.index("\nrapport() {")].replace('$(readlink -f "${BASH_SOURCE[0]}")', str(Path(SCRIPT).resolve()))
+                    + "\n" + texte[debut:texte.index("\n  rubrique ", debut)] + "\n")
+    r = subprocess.run(["bash", str(mini), "-"], capture_output=True, text=True, timeout=60,
+                       env=dict(os.environ, HOME=str(home), PATH=f"{home / 'bin'}:/usr/bin:/bin", **env))
+    return r.stdout, r.stderr
+
+
+class DiagVeille(unittest.TestCase):
+    """23 déc. 2026 : trois veilles, aucune ligne du crochet, et rien dans le rapport pour dire pourquoi."""
+
+    def rubrique(self, crochet=True, refus=False):
+        h = Path(tempfile.mkdtemp(prefix="diagveille")); (h / "bin").mkdir()
+        t0 = int(time.time()) - 86400
+        def l(t, qui, m, boot):
+            return json.dumps({"__REALTIME_TIMESTAMP": str((t0 + t) * 10**6), "SYSLOG_IDENTIFIER": qui, "MESSAGE": m, "_BOOT_ID": boot})
+        def veille(t, boot, ligne=None, qui="smoky-veille"):          # comme sur le Z13 : un essai refusé, repris aussitôt
+            v = [l(t, "systemd-sleep", "Performing sleep operation 'suspend'...", boot)]
+            v += [l(t, "kernel", "PM: suspend " + s, boot) for s in ("entry (s2idle)", "exit", "entry (s2idle)")]
+            v += [l(t + 1800, "kernel", "PM: suspend exit", boot)]
+            return v + ([l(t + 1801, qui, ligne, boot)] if ligne else [])
+        (h / "veilles").write_text("\n".join(
+            veille(0, "efface") + veille(4000, "ancien") + veille(8000, "actuel", "veille de 30 min (1800 s), mode SILENT")
+            + veille(12000, "actuel")
+            + veille(16000, "actuel", "/usr/lib/systemd/system-sleep/smoky-veille failed with exit status 126.", "systemd-sleep")) + "\n")
+        for boot, n in (("efface", "a"), ("ancien", "b"), ("actuel", "c")):
+            (h / f"boot-{boot}").write_text(l(-9, "kernel", f"Command line: x ostree=/ostree/boot.1/default/{n * 64}/0 rhgb", boot) + "\n")
+        for n in "bc":
+            d = h / f"sysroot/ostree/deploy/default/deploy/{n}.0"; (d / "usr/lib/systemd/system-sleep").mkdir(parents=True)
+            if n == "c":
+                (d / "usr/lib/systemd/system-sleep/smoky-veille").touch()
+            b = h / f"sysroot/ostree/boot.1.1/default/{n * 64}"; b.mkdir(parents=True)
+            (b / "0").symlink_to(d)
+        (h / "avc").write_text(l(5, "audit", 'avc:  denied  { write } for comm="systemd-sleep"', "actuel") + "\n" if refus else "")
+        j = h / "bin/journalctl"
+        j.write_text(f"""#!/bin/bash
+case "$*" in *"-b "*"Command line"*) cat "{h}/boot-$(sed 's/.*-b \\([a-z]*\\) .*/\\1/' <<<"$*")" ;; *avc*) cat "{h}/avc" ;; *'PM: suspend'*) cat "{h}/veilles" ;; esac
+"""); j.chmod(0o755)
+        c = h / "crochet"
+        if crochet is not None:
+            c.write_text("#!/bin/sh\n"); c.chmod(0o755 if crochet else 0o644)
+        out, err = une_rubrique(h, "Veille (s2idle)", SMOKY_VEILLE_HOOK=str(c), SMOKY_SYSROOT=str(h / "sysroot"))
+        self.assertEqual(err, "")
+        return out
+
+    def test_chaque_veille_expliquee(self):
+        o = self.rubrique()
+        self.assertIn("crochet dans la version en marche : présent, exécutable", o)
+        v = [x for x in o.splitlines() if re.match(r"\d\d/\d\d \d\d:\d\d : ", x)]
+        self.assertEqual(len(v), 5, o)                               # l'essai refusé puis repris ne compte pas double
+        self.assertIn("n'est plus sur le disque", v[0])
+        self.assertIn("ne l'avait pas encore", v[1])
+        self.assertTrue(v[2].endswith(": mesurée"), v[2])
+        self.assertIn("il était pourtant dans la version en marche   ← ATTENTION", v[3])
+        self.assertIn("systemd dit : /usr/lib/systemd/system-sleep/smoky-veille failed with exit status 126", v[4])
+        self.assertIn("refus SELinux pendant une veille : 0", o)
+
+    def test_crochet_absent_pas_executable_ou_refuse(self):
+        self.assertIn("PAS exécutable   ← ATTENTION", self.rubrique(crochet=False))
+        self.assertIn("ABSENT   ← ATTENTION", self.rubrique(crochet=None, refus=True))
+        self.assertIn("refus SELinux pendant une veille : 1 ; le dernier : avc:", self.rubrique(refus=True))
 
 
 class DiagVerrouillage(unittest.TestCase):
