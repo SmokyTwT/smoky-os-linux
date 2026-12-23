@@ -1,0 +1,17 @@
+[Desktop Entry]
+Type=Application
+Name=Wi-Fi eduroam
+GenericName=Wi-Fi de l'université
+Comment=Régler le Wi-Fi eduroam avec le fichier officiel de l'université
+Exec=smoky-eduroam %f
+Icon=network-wireless
+Categories=Settings;Network;
+Keywords=eduroam;wifi;wi-fi;université;fac;campus;802.1x;réseau;
+MimeType=application/eap-config;
+Actions=retirer;
+Terminal=false
+StartupNotify=false
+
+[Desktop Action retirer]
+Name=Retirer
+Exec=smoky-eduroam --retirer

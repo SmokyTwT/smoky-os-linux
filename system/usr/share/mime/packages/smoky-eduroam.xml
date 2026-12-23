@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mime-info xmlns="http://www.freedesktop.org/standards/shared-mime-info">
+  <mime-type type="application/eap-config">
+    <comment>Configuration Wi-Fi eduroam</comment>
+    <sub-class-of type="application/xml"/>
+    <glob pattern="*.eap-config"/>
+  </mime-type>
+</mime-info>

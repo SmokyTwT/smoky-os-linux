@@ -25,6 +25,12 @@ dnf5 -y install --skip-unavailable powertop grub2-tools-extra efibootmgr usbutil
 # for fr_FR » mesuré sur le Z13 le 20 déc.) → suggestions de mots en français en mode tablette
 dnf5 -y install --skip-unavailable hunspell-fr
 dnf5 -y install --skip-unavailable kdialog   # boîtes « choisir un fichier » d'Ounce2NX (sinon chemins à taper)
+# v1.20 : VPN d'université (Cisco AnyConnect, GlobalProtect, Fortinet : openconnect ; et OpenVPN) dans les réglages réseau de
+# Plasma : un greffon NetworkManager ne peut pas venir de Flathub. Environ 10 Mo installés (paquets équivalents d'Ubuntu 24.04),
+# rien si la base les a déjà (la ligne « rpm -q » le dit dans le journal). WireGuard est déjà dans NetworkManager.
+rpm -q plasma-nm-openconnect plasma-nm-openvpn || true
+dnf5 -y install --skip-unavailable --setopt=install_weak_deps=False plasma-nm-openconnect plasma-nm-openvpn \
+  || echo "AVERTISSEMENT : greffons VPN absents de l'image"
 # v1.14 : police à empattements des formules de SMOKY Notes (Noto Serif d'abord, repli DejaVu/Liberation)
 dnf5 -y install --skip-unavailable google-noto-serif-vf-fonts
 python3 -c "import PySide6.QtQuick" # la fenêtre ne s'ouvrirait pas sans ça
@@ -104,7 +110,7 @@ fi
 chmod 0755 /usr/libexec/smoky/grub-sync /usr/libexec/smoky/animations /usr/libexec/smoky/appliquer-theme /usr/libexec/smoky/police /usr/libexec/smoky/maj /usr/libexec/smoky/sante /usr/libexec/smoky/purger-qmlcache /usr/libexec/smoky/stats /usr/libexec/smoky/centre /usr/libexec/smoky/thermique /usr/libexec/smoky/retirer-bazzite /usr/libexec/smoky/applis /usr/libexec/smoky/diag /usr/libexec/smoky/reveils /usr/libexec/smoky/unites-connues /usr/libexec/smoky/autonomie
 
 # 2. Droits : la fenêtre et le lanceur sont exécutables
-chmod 0755 /usr/bin/smoky-appli /usr/bin/smoky-sauvegarde /usr/libexec/smoky/recherche
+chmod 0755 /usr/bin/smoky-appli /usr/bin/smoky-eduroam /usr/bin/smoky-sauvegarde /usr/libexec/smoky/recherche
 chmod 0755 /usr/bin/smoky-visionneuse /usr/bin/smoky-fichiers /usr/bin/smoky-budget /usr/bin/smoky-campus /usr/bin/smoky-planner /usr/bin/smoky-notes /usr/bin/smoky-nas /usr/bin/smoky-moniteur /usr/bin/smoky-claude /usr/bin/smoky-horizon /usr/bin/smoky-ounce2nx /usr/bin/smoky-helper /usr/libexec/smoky-helper/smoky_helper.py /usr/libexec/smoky-helper/smoky_notify.py
 gtk-update-icon-cache -f /usr/share/icons/hicolor 2>/dev/null || true
 gtk-update-icon-cache -f /usr/share/icons/Smoky 2>/dev/null || true
@@ -113,6 +119,7 @@ fc-cache -f /usr/share/fonts/smoky   # typo SMOKY : Inter + Unbounded (maquette)
 qmldir=$(qtpaths6 --query QT_INSTALL_QML 2>/dev/null || echo /usr/lib64/qt6/qml)
 ln -sfn /usr/lib/smoky-ui/qml/Smoky "$qmldir/Smoky"
 update-desktop-database /usr/share/applications 2>/dev/null || true
+update-mime-database /usr/share/mime 2>/dev/null || true      # v1.20 : fichiers .eap-config (Wi-Fi eduroam)
 
 # 3. Services : smoky-boot (mode graphique au démarrage) et smokyd (moteur de SMOKY Helper)
 systemctl enable smoky-boot.service smokyd.service smoky-grub.service
