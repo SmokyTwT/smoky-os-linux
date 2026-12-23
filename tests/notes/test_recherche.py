@@ -118,6 +118,10 @@ class Fenetre(unittest.TestCase):
         from PySide6.QtWidgets import QApplication
         from smoky_notes import main
         cls.app = QApplication.instance() or QApplication([])
+        from PySide6.QtGui import QFontDatabase
+        polices = ROOT / "system/usr/share/fonts/smoky"      # celles du dépôt, sinon celles de l'image
+        for f in sorted((polices if polices.is_dir() else Path("/usr/share/fonts/smoky")).glob("*.ttf")):
+            QFontDatabase.addApplicationFont(str(f))
         cls.app.setStyleSheet(main.build_style(main.theme_tokens()))
         cls.tmp = tempfile.TemporaryDirectory()
         cls.avant = os.environ.get("SMOKY_NOTES_DIR")
@@ -148,7 +152,9 @@ class Fenetre(unittest.TestCase):
         from smoky_ui.capture import defauts_widgets
         win = self.win
         items = self.chercher("integrale")
-        self.assertEqual(items[0].text(), "Intégrales <b>à revoir</b>\n1 page")
+        # balises montrées telles quelles ; le nom tient à 4 px près avec Inter, il peut être coupé avec une autre police
+        self.assertEqual(items[0].data(Qt.AccessibleTextRole), "Intégrales <b>à revoir</b>, 1 page")
+        self.assertRegex(items[0].text(), r"^Intégrales <b>à rev.*\n1 page$")
         self.assertNotIn("<b>", items[0].toolTip())             # infobulle échappée : montrée telle quelle
         f = next(it for it in items if it.data(win.ROLE_PAGE) is not None)
         self.assertEqual(f.text(), "∫_0^1 x^2 dx = 1/3\nPage 3")
