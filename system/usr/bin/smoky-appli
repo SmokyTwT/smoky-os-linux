@@ -1,0 +1,72 @@
+#!/bin/bash
+# Applis à la demande : un document Word, une vidéo ou un PDF à remplir s'ouvre avec l'appli officielle de Flathub,
+# installée au premier besoin, après une question. Rien n'est ajouté à l'image, rien ne tourne en fond ; les mises à
+# jour sont celles des autres Flatpak. Une autre appli déjà installée pour le même usage est prise telle quelle.
+#   smoky-appli bureautique|lecteur|pdf [fichiers…]
+# Désinstaller : Logithèque, ou « flatpak uninstall <identifiant> ». Choisir une autre appli : Paramètres →
+# Associations de fichiers (le choix du compte passe avant celui de SMOKY OS).
+set -u
+# Première de la liste : celle qu'on propose. Tailles : pages Flathub, déc. 2026 (téléchargement).
+case "${1:-}" in
+  bureautique)
+    nom="LibreOffice" taille="environ 320 Mo" usage="Les documents Word, Excel et PowerPoint s'ouvrent avec LibreOffice (gratuit, hors ligne)"
+    applis=(org.libreoffice.LibreOffice org.onlyoffice.desktopeditors) ;;
+  lecteur)
+    nom="Haruna" taille="environ 25 Mo" usage="Les vidéos et la musique s'ouvrent avec Haruna, le lecteur de KDE"
+    applis=(org.kde.haruna org.videolan.VLC io.mpv.Mpv info.smplayer.SMPlayer) ;;
+  pdf)
+    nom="Okular" taille="environ 40 Mo" usage="Remplir un formulaire ou signer un PDF se fait avec Okular, le lecteur de documents de KDE"
+    applis=(org.kde.okular) ;;
+  *) echo "usage : smoky-appli bureautique|lecteur|pdf [fichiers…]" >&2; exit 2 ;;
+esac
+cle=$1; shift
+dire() { notify-send -a "SMOKY OS" -i plasmadiscover "$@" >/dev/null 2>&1 || true; }
+
+installee() {
+  local a d
+  for a in "${applis[@]}"; do
+    for d in ${SMOKY_FLATPAK_DIRS:-/var/lib/flatpak "${XDG_DATA_HOME:-$HOME/.local/share}/flatpak"}; do
+      [ -e "$d/app/$a/current" ] && { echo "$a"; return 0; }
+    done
+  done
+  return 1
+}
+
+ouvrir() {      # @@ … @@ : seuls ces fichiers sont montrés à l'appli si son bac à sable ne les voit pas
+  local a=$1 f fichiers=(); shift
+  [ $# -eq 0 ] && exec flatpak run "$a"
+  for f in "$@"; do
+    case "$f" in file:///*|/*) ;; *) f="$PWD/$f" ;; esac      # jamais pris pour une option de flatpak
+    fichiers+=("$f")
+  done
+  exec flatpak run --file-forwarding "$a" @@ "${fichiers[@]}" @@
+}
+
+a=$(installee) && ouvrir "$a" "$@"
+
+exec 9>"${XDG_RUNTIME_DIR:-/tmp}/smoky-appli-$cle.lock"
+if ! flock -n 9; then
+  dire "$nom" "Installation déjà en cours : le document s'ouvrira avec $nom une fois prêt."
+  exit 0
+fi
+if ! command -v kdialog >/dev/null 2>&1; then
+  dire "$nom" "$usage. Installe $nom depuis la Logithèque, puis rouvre le document."
+  exit 1
+fi
+kdialog --title "$nom" --icon plasmadiscover --yes-label "Installer" --no-label "Plus tard" \
+  --yesno "$usage.
+
+$nom n'est pas encore installé. Le télécharger maintenant depuis Flathub ? ($taille ; la première fois, une base commune s'y ajoute.)" 9>&- || exit 0
+
+dire "$nom" "Téléchargement en cours, l'ouverture suivra toute seule…"
+if ! flatpak remotes --system --columns=name 2>/dev/null | grep -qx flathub; then
+  flatpak remote-add --system --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo 9>&-
+fi
+if ! erreur=$(flatpak install --system -y --noninteractive flathub "${applis[0]}" 2>&1 9>&-); then
+  echo "$erreur" >&2                       # détail dans le journal de la session
+  dire -u critical "$nom" "Installation impossible : vérifie la connexion Internet et la place libre, puis réessaie."
+  exit 1
+fi
+exec 9>&-
+a=$(installee) || { dire -u critical "$nom" "Installé, mais introuvable : ouvre-le depuis le menu."; exit 1; }
+ouvrir "$a" "$@"

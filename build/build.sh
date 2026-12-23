@@ -104,7 +104,7 @@ fi
 chmod 0755 /usr/libexec/smoky/grub-sync /usr/libexec/smoky/animations /usr/libexec/smoky/appliquer-theme /usr/libexec/smoky/police /usr/libexec/smoky/maj /usr/libexec/smoky/sante /usr/libexec/smoky/purger-qmlcache /usr/libexec/smoky/stats /usr/libexec/smoky/centre /usr/libexec/smoky/thermique /usr/libexec/smoky/retirer-bazzite /usr/libexec/smoky/applis /usr/libexec/smoky/diag /usr/libexec/smoky/reveils /usr/libexec/smoky/unites-connues /usr/libexec/smoky/autonomie
 
 # 2. Droits : la fenêtre et le lanceur sont exécutables
-chmod 0755 /usr/bin/smoky-sauvegarde /usr/libexec/smoky/recherche
+chmod 0755 /usr/bin/smoky-appli /usr/bin/smoky-sauvegarde /usr/libexec/smoky/recherche
 chmod 0755 /usr/bin/smoky-visionneuse /usr/bin/smoky-fichiers /usr/bin/smoky-budget /usr/bin/smoky-campus /usr/bin/smoky-planner /usr/bin/smoky-notes /usr/bin/smoky-nas /usr/bin/smoky-moniteur /usr/bin/smoky-claude /usr/bin/smoky-horizon /usr/bin/smoky-ounce2nx /usr/bin/smoky-helper /usr/libexec/smoky-helper/smoky_helper.py /usr/libexec/smoky-helper/smoky_notify.py
 gtk-update-icon-cache -f /usr/share/icons/hicolor 2>/dev/null || true
 gtk-update-icon-cache -f /usr/share/icons/Smoky 2>/dev/null || true

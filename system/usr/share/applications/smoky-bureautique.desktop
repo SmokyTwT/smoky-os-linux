@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=Bureautique
+GenericName=Textes, tableaux, diaporamas
+Comment=Ouvrir et écrire des documents Word, Excel et PowerPoint (LibreOffice, installé au premier besoin)
+Exec=smoky-appli bureautique %F
+Icon=x-office-document
+Categories=Office;
+Keywords=word;excel;powerpoint;docx;xlsx;pptx;odt;libreoffice;traitement de texte;tableur;
+MimeType=application/msword;application/vnd.openxmlformats-officedocument.wordprocessingml.document;application/vnd.openxmlformats-officedocument.wordprocessingml.template;application/vnd.ms-word.document.macroEnabled.12;application/vnd.oasis.opendocument.text;application/vnd.oasis.opendocument.text-template;application/rtf;text/rtf;application/vnd.ms-excel;application/vnd.openxmlformats-officedocument.spreadsheetml.sheet;application/vnd.ms-excel.sheet.macroEnabled.12;application/vnd.oasis.opendocument.spreadsheet;application/vnd.ms-powerpoint;application/vnd.openxmlformats-officedocument.presentationml.presentation;application/vnd.openxmlformats-officedocument.presentationml.slideshow;application/vnd.ms-powerpoint.presentation.macroEnabled.12;application/vnd.oasis.opendocument.presentation;
+Terminal=false
+StartupNotify=false

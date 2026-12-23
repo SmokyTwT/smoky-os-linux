@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=Remplir un PDF
+GenericName=Formulaires et signature
+Comment=Remplir un formulaire PDF ou le signer (Okular, installé au premier besoin)
+Exec=smoky-appli pdf %F
+Icon=okular
+Categories=Office;
+Keywords=pdf;formulaire;signer;signature;remplir;okular;
+MimeType=application/pdf;
+Terminal=false
+StartupNotify=false

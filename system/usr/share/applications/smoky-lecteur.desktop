@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Application
+Name=Vidéos et musique
+GenericName=Lecteur vidéo et audio
+Comment=Lire une vidéo ou un son (Haruna, installé au premier besoin)
+Exec=smoky-appli lecteur %F
+Icon=multimedia-player
+NoDisplay=true
+Categories=AudioVideo;Player;
+Keywords=vidéo;film;musique;mp4;mkv;mp3;
+MimeType=video/mp4;video/x-matroska;video/webm;video/quicktime;video/x-msvideo;video/vnd.avi;video/mpeg;video/mp2t;video/ogg;video/3gpp;video/x-flv;video/x-ms-wmv;audio/mpeg;audio/mp4;audio/x-m4a;audio/aac;audio/flac;audio/ogg;audio/x-vorbis+ogg;audio/x-opus+ogg;audio/wav;audio/x-wav;audio/vnd.wave;audio/x-ms-wma;audio/x-matroska;audio/webm;
+Terminal=false
+StartupNotify=false
