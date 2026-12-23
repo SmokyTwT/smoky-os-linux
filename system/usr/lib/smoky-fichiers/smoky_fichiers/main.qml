@@ -701,6 +701,8 @@ ApplicationWindow {
     Rectangle {
         id: selBar
         readonly property bool dossierSeul: win.selCount === 1 && !files.inTrash && win.firstSelected() !== null && win.firstSelected().dir
+        readonly property bool pdfSeul: win.selCount === 1 && !files.inTrash && !dossierSeul && files.annotable(win.selectedPaths[0])
+        function annoter() { files.ouvrirAvec(win.selectedPaths[0], "smoky-notes.desktop"); win.clearSel() }
         anchors.horizontalCenter: parent.horizontalCenter
         anchors.bottom: parent.bottom
         anchors.bottomMargin: win.selecting ? 24 : 4
@@ -733,6 +735,13 @@ ApplicationWindow {
                 onClicked: { files.pin(win.firstSelected().path); win.clearSel() }
             }
             Chip {
+                objectName: "annoter"
+                text: "Annoter"
+                visible: selBar.pdfSeul && !win.narrow             // fenêtre étroite : dans le menu « ⋯ »
+                Accessible.name: "Annoter dans Notes"
+                onClicked: selBar.annoter()
+            }
+            Chip {
                 text: "Corbeille"
                 visible: !files.inTrash
                 accent: Theme.ember
@@ -752,6 +761,12 @@ ApplicationWindow {
                     y: -height - 6
                     x: autresBtn.width - width
                     background: Rectangle { implicitWidth: 240; radius: Theme.radiusMd; color: Theme.raised; border.color: Theme.strokeStrong }
+                    LigneMenu {
+                        objectName: "annoterMenu"
+                        text: "Annoter dans Notes"
+                        montree: selBar.pdfSeul && win.narrow
+                        onTriggered: selBar.annoter()
+                    }
                     LigneMenu {
                         text: "Ouvrir avec…"
                         montree: win.selCount === 1 && !files.inTrash && !selBar.dossierSeul

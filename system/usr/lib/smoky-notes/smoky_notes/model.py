@@ -13,7 +13,11 @@ Un cahier est un dossier dans ~/Documents/SMOKY Notes/ :
                          Fichier à part, lui aussi : une version plus ancienne ouvre la page en A4 avec tous ses
                          traits (ceux d'au-delà de l'A4 sont gardés tels quels, simplement hors de sa feuille) et,
                          ne connaissant pas ce fichier, ne l'efface jamais : la page redevient infinie au retour.
-    source-<n>.pdf       PDF importés (les pages PDF servent de fond à annoter)
+    source-<n>.pdf       PDF importés (les pages PDF servent de fond à annoter) : une copie, l'original n'est jamais
+                         modifié. Rouvrir le même PDF (mêmes octets) retrouve ce cahier (`cahier_du_pdf`)
+    pdf.json             proportions des pages de PDF et origine de chaque source (v1.20) :
+                         {"pages": {id: {"l", "h"}}, "sources": {"source-1.pdf": {"nom", "chemin"}}}. Fichier à part :
+                         une version plus ancienne l'ignore et étire la page à l'A4 (traits gardés, fond déformé)
 
 Coordonnées : unités « page » d'une feuille A4 de 794 × 1123 (96 points par pouce),
 indépendantes du zoom à l'écran. Une page infinie part de l'A4 et s'agrandit par paliers vers le bas (une demi-A4
@@ -23,6 +27,8 @@ jamais toute seule.
 
 from __future__ import annotations
 
+import errno
+import filecmp
 import json
 import math
 import os
@@ -42,6 +48,8 @@ MARGE_BAS = 300.0          # on écrit à moins de 300 unités du bas : la page 
 MARGE_DROITE = 16.0        # à droite, seulement quand on écrit jusqu'au bord (sinon chaque fin de ligne élargirait)
 LIMITE_H, LIMITE_W = 200 * PAGE_H, 4 * PAGE_W
 INFINIES = "infinies.json"
+PDFS = "pdf.json"
+PDF_H = (20.0, 40 * PAGE_H)          # hauteurs admises d'une page de PDF ramenée à PAGE_W de large (jamais d'image géante)
 
 
 def notes_root() -> Path:
@@ -195,7 +203,8 @@ class Page:
     formulas: list = field(default_factory=list)
     infinite: bool = False         # page infinie (jamais une page de PDF)
     width: float = PAGE_W          # taille en unités page : l'A4, ou plus pour une page infinie agrandie
-    height: float = PAGE_H
+    height: float = PAGE_H         # page de PDF : la hauteur qui garde ses proportions (diapositive, format Letter…)
+    mesuree: bool = False          # page de PDF dont les proportions sont connues (pdf.json)
 
     @property
     def empty(self):
@@ -212,6 +221,12 @@ class Page:
         if x1 + MARGE_DROITE > w:
             w = PAGE_W + math.ceil((x1 + MARGE_DROITE - PAGE_W) / PALIER_W) * PALIER_W
         return min(max(w, self.width), LIMITE_W), min(max(h, self.height), LIMITE_H)
+
+    def proportions(self, largeur, hauteur):
+        """Page de PDF : lui donne les proportions du PDF, toujours PAGE_W unités de large."""
+        if largeur > 0 and hauteur > 0 and math.isfinite(largeur) and math.isfinite(hauteur):
+            self.width, self.mesuree = PAGE_W, True
+            self.height = min(max(round(PAGE_W * hauteur / largeur, 1), PDF_H[0]), PDF_H[1])
 
     def grow_to(self, x1, y1) -> bool:
         """Agrandit la page infinie pour un contenu qui va jusqu'à (x1, y1) ; vrai si la taille a changé."""
@@ -237,6 +252,8 @@ class Notebook:
         self.modified = time.time()
         self._retirees: list[Page] = []       # pages supprimées pendant la séance : fichiers gardés (voir purger)
         self._abimes: list[Path] = []         # fichiers illisibles à l'ouverture : mis de côté par save, jamais écrasés
+        self.sources: dict[str, dict] = {}    # fichier source-<n>.pdf -> {"nom", "chemin"} du PDF d'origine
+        self._pdfs_ecrits = None              # contenu de pdf.json sur le disque
         self.perdues = 0                      # pages dont le fichier et sa copie sont illisibles : à dire à l'ouverture
 
     # -- création / ouverture
@@ -278,6 +295,7 @@ class Notebook:
             page.formulas = Notebook._read_formulas(path / f"formules-{page.id}.json", abimes)
             nb.pages.append(page)
         Notebook._read_infinite(path, nb.pages)
+        nb._read_pdfs(abimes)
         if not nb.pages:
             nb.add_page()
         nb.modified = date_cahier(path)
@@ -327,6 +345,20 @@ class Notebook:
                 page.height = min(max(PAGE_H, h), LIMITE_H)
                 page.grow_to(x1, y1)
                 page.dirty = False
+
+    def _read_pdfs(self, abimes):
+        """Proportions des pages de PDF et origine des sources ; fichier perdu : pages étirées à l'A4, comme avant."""
+        def lire(d):
+            tailles = {str(k): (float(v["l"]), float(v["h"])) for k, v in dict(d.get("pages", {})).items()}
+            sources = {str(k): {"nom": str(v.get("nom", "")), "chemin": str(v.get("chemin", ""))}
+                       for k, v in dict(d.get("sources", {})).items()}
+            return d, tailles, sources
+        lu = _lire(self.path / PDFS, lire, abimes)
+        if lu is not None:
+            self._pdfs_ecrits, tailles, self.sources = lu
+            for page in self.pages:
+                if page.pdf_source and page.id in tailles:
+                    page.proportions(*tailles[page.id])
 
     # -- pages
     def add_page(self, background=None, index=None, infinite=False) -> Page:
@@ -402,10 +434,12 @@ class Notebook:
                 f.replace(f.with_name(f"{f.name}.abime-{time.strftime('%Y%m%d-%H%M%S')}"))
         self._abimes = []
         for page in self.pages:
-            if page.dirty or not only_dirty or not (self.path / f"page-{page.id}.json").exists():
-                self._write(self.path / f"page-{page.id}.json",
-                            {"format": FORMAT, "strokes": [s.to_json() for s in page.strokes]})
-                ff = self.path / f"formules-{page.id}.json"
+            f, ff = self.path / f"page-{page.id}.json", self.path / f"formules-{page.id}.json"
+            if page.pdf_source and page.empty and not f.exists() and not ff.exists():
+                page.dirty = False                # PDF jamais annoté ici : 200 pages = 200 fichiers vides de moins
+                continue
+            if page.dirty or not only_dirty or not f.exists():
+                self._write(f, {"format": FORMAT, "strokes": [s.to_json() for s in page.strokes]})
                 if page.formulas or ff.exists():
                     self._write(ff, {"format": FORMAT, "formules": [f.to_json() for f in page.formulas]})
                 page.dirty = False
@@ -414,26 +448,63 @@ class Notebook:
         if infinies or fi.exists():
             # écrit avant notebook.json : une page infinie n'est jamais listée sans sa taille
             self._write(fi, {"format": FORMAT, "pages": infinies})
+        pdfs = {"format": FORMAT, "sources": self.sources,
+                "pages": {p.id: {"l": p.width, "h": p.height} for p in self.pages if p.mesuree}}
+        if pdfs != (self._pdfs_ecrits or {"format": FORMAT, "sources": {}, "pages": {}}):
+            self._write(self.path / PDFS, pdfs)
+            self._pdfs_ecrits = json.loads(json.dumps(pdfs))
         self._write(self.path / "notebook.json", {
             "format": FORMAT, "name": self.name, "paper": self.paper,
             "pages": [{"id": p.id, "bg": p.background} for p in self.pages],
         })
         self.modified = time.time()
 
-    def import_pdf_file(self, pdf: Path, page_count: int, replace_blank=True) -> list[Page]:
-        """Copie le PDF dans le cahier et ajoute une page par page du PDF."""
+    def import_pdf_file(self, pdf: Path, page_count: int, replace_blank=True, tailles=None) -> list[Page]:
+        """Copie le PDF dans le cahier et ajoute une page par page du PDF ; `tailles` : [(largeur, hauteur)] du PDF."""
         n = 1
         while (self.path / f"source-{n}.pdf").exists():
             n += 1
         dest = self.path / f"source-{n}.pdf"
-        with open(dest, "wb") as f:
-            f.write(Path(pdf).read_bytes())
-            f.flush()
-            os.fsync(f.fileno())
+        copier(Path(pdf), dest)
         if replace_blank and len(self.pages) == 1 and self.pages[0].empty and not self.pages[0].pdf_source:
-            self.pages.clear()
+            self._retirees.append(self.pages.pop())       # son fichier part à la purge, une fois le cahier enregistré
+        self.sources[dest.name] = {"nom": Path(pdf).name, "chemin": os.path.abspath(pdf)}
         new = [self.add_page(f"pdf:{dest.name}#{i}") for i in range(page_count)]
+        for page, taille in zip(new, tailles or []):
+            page.proportions(*taille)
         return new
+
+
+def copier(source: Path, dest: Path):
+    """Copie sans charger le fichier en mémoire ; sur btrfs les deux partagent leurs blocs (immédiat, aucune place prise)."""
+    with open(source, "rb") as e, open(dest, "wb") as s:
+        try:
+            while os.copy_file_range(e.fileno(), s.fileno(), 1 << 30):
+                pass
+        except OSError:                           # autre système de fichiers, partage réseau : copie ordinaire
+            e.seek(0)
+            s.seek(0)
+            s.truncate()
+            shutil.copyfileobj(e, s, 1 << 20)
+        s.flush()
+        os.fsync(s.fileno())
+    if dest.stat().st_size != Path(source).stat().st_size:      # NAS coupé, fichier encore en téléchargement
+        raise OSError(errno.EIO, "le fichier a changé pendant la copie")
+
+
+def cahier_du_pdf(pdf: Path, root: Path | None = None):
+    """Cahier qui annote déjà ce PDF (mêmes octets, quels que soient son nom et son dossier), le plus récent ; ou None.
+    Une source dont toutes les pages ont été supprimées ne compte pas."""
+    taille = Path(pdf).stat().st_size
+    for path, *_ in list_notebooks(root):
+        for f in sorted(path.glob("source-*.pdf")):
+            try:
+                if f.stat().st_size == taille and filecmp.cmp(pdf, f, shallow=False) and any(
+                        str(p.get("bg", "")).startswith(f"pdf:{f.name}#") for p in lire_cahier(path)["pages"]):
+                    return path
+            except (OSError, ValueError):
+                continue
+    return None
 
 
 def est_cahier(path: Path) -> bool:

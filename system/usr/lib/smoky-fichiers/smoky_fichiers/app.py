@@ -596,6 +596,13 @@ class Files(QObject):
                  "icon": "image://icone/" + quote(a["icon"] or "application-x-executable", safe="")}
                 for a in applis.applis_pour(path, toutes)]
 
+    @Slot(str, result=bool)
+    def annotable(self, path):
+        """PDF que SMOKY NOTES, s'il est installé, peut ouvrir comme cahier (« Annoter dans Notes »)."""
+        from . import applis
+        return "application/pdf" in applis.types_de(path) and any(
+            (d / "applications/smoky-notes.desktop").is_file() for d in applis.dossiers_donnees())
+
     @Slot(str, str)
     def ouvrirAvec(self, path, ident):
         from . import applis

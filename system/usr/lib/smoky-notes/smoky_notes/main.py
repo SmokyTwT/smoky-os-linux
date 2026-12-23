@@ -4,15 +4,19 @@ from __future__ import annotations
 
 import bisect
 import errno
+import filecmp
 import importlib
 import os
 import re
 import shutil
 import sys
 import time
+import zlib
+from collections import OrderedDict
 from pathlib import Path
+from urllib.parse import quote, unquote_to_bytes
 
-from PySide6.QtCore import QByteArray, QEvent, QMarginsF, QPointF, QRectF, QSize, Qt, QTimer
+from PySide6.QtCore import QByteArray, QEvent, QMarginsF, QPointF, QRectF, QSize, QSizeF, Qt, QTimer, QUrl
 from PySide6.QtGui import (QAction, QColor, QIcon, QImage, QKeySequence, QPageSize, QPainter,
                            QPdfWriter, QPixmap, QShortcut)
 from PySide6.QtGui import Qt as QtTexte
@@ -23,6 +27,7 @@ from PySide6.QtWidgets import (QApplication, QButtonGroup, QFileDialog, QFrame, 
 
 from . import formule as fm
 from . import model as m
+from . import pdf_vecteur
 from . import recherche
 from .canvas import PageWidget, ToolState, draw_formula, draw_paper, draw_stroke, formula_box
 from .dialogue_dossiers import DialogueDossiers
@@ -31,7 +36,7 @@ from .vignettes import Vignettes
 from .vue_pages import VuePages
 
 try:
-    from PySide6.QtPdf import QPdfDocument
+    from PySide6.QtPdf import QPdfDocument, QPdfDocumentRenderOptions
 except ImportError:          # QtPdf absent : l'import de PDF est simplement désactivé
     QPdfDocument = None
 
@@ -264,11 +269,62 @@ HL_COLORS = [("#ffe14d", "Jaune"), ("#7fd4ff", "Bleu clair"), ("#ff8fc8", "Rose"
 WIDTHS = [(1.6, "Fin"), (2.6, "Moyen"), (4.2, "Épais")]
 
 
+class PdfIllisible(Exception):
+    """PDF refusé à l'import ; la raison est affichable telle quelle."""
+
+
+def charger_pdf(path: Path):
+    """QPdfDocument prêt, ou PdfIllisible avec la raison en français."""
+    path = Path(path)
+    if QPdfDocument is None:
+        raise PdfIllisible("La lecture des PDF n'est pas installée (module QtPdf).")
+    try:
+        with open(path, "rb") as f:
+            f.read(1)
+    except FileNotFoundError:
+        raise PdfIllisible("Ce fichier n'existe plus.")
+    except OSError as e:
+        raise PdfIllisible(f"Ce fichier ne peut pas être lu : {e.strerror or e}.")
+    d = QPdfDocument(None)
+    erreur = d.load(str(path))
+    if erreur in (QPdfDocument.Error.IncorrectPassword, QPdfDocument.Error.UnsupportedSecurityScheme):
+        raise PdfIllisible("Ce PDF est protégé par un mot de passe : Notes ne le garde pas, donc ne peut pas l'annoter.\n"
+                           "Ouvre-le dans Firefox avec son mot de passe, imprime-le vers un PDF, puis annote cette copie.")
+    if erreur != QPdfDocument.Error.None_ or d.pageCount() < 1:
+        raise PdfIllisible("Ce fichier est abîmé, incomplet, ou n'est pas un PDF.")
+    if d.pageCount() > PAGES_MAX:
+        raise PdfIllisible(f"Ce PDF a {d.pageCount()} pages ; Notes en accepte {PAGES_MAX} au plus dans un cahier.")
+    return d
+
+
+PAGES_MAX = 2000
+
+
+def tailles_pdf(d):
+    """[(largeur, hauteur)] de chaque page, telle qu'on la voit (rotation comprise)."""
+    tailles = [d.pagePointSize(i) for i in range(d.pageCount())]
+    return [(t.width(), t.height()) for t in tailles]
+
+
+def rendre_pdf(d, n: int, largeur: float, hauteur: float):
+    """Image d'une page, bornée à PIXELS_MAX (très longue page à fort zoom : un peu moins nette, jamais une image géante).
+    Les annotations déjà dans le PDF (remarques du prof, champs remplis) sont dessinées aussi."""
+    k = min(1.0, (PIXELS_MAX / max(1.0, largeur * hauteur)) ** 0.5)
+    o = QPdfDocumentRenderOptions()
+    o.setRenderFlags(QPdfDocumentRenderOptions.RenderFlag.Annotations)
+    return d.render(n, QSize(max(1, int(largeur * k)), max(1, int(hauteur * k))), o)
+
+
+PIXELS_MAX = 16_000_000          # 64 Mo : une page A4 à 300 % tient presque dedans
+
+
 class PdfCache:
-    """Pages de PDF rendues en images, gardées en mémoire par taille d'affichage."""
+    """Pages de PDF rendues en images, seulement quand elles s'affichent. Mémoire bornée en octets : les moins récemment
+    vues sont oubliées d'abord (avant la v1.20 : 40 images quelle que soit leur taille, plus de 400 Mo sur le Z13)."""
+    OCTETS = 160 << 20
 
     def __init__(self):
-        self.docs, self.images = {}, {}
+        self.docs, self.images, self.octets = {}, OrderedDict(), 0
 
     def doc(self, path: Path):
         if QPdfDocument is None:
@@ -280,20 +336,26 @@ class PdfCache:
             self.docs[key] = d if d.pageCount() > 0 else None
         return self.docs[key]
 
-    def page_count(self, path: Path):
-        d = self.doc(path)
-        return d.pageCount() if d else 0
+    def oublier_sauf(self, dossier: Path):
+        """Cahier changé : les images des autres cahiers sont rendues (leurs documents, petits, restent ouverts : un fil de
+        rendu des vignettes peut encore en lire un)."""
+        for key in [k for k in self.images if Path(k[0]).parent != dossier]:
+            self.octets -= self.images.pop(key).sizeInBytes()
 
     def image(self, path: Path, n: int, size: QSize):
         key = (str(path), n, size.width(), size.height())
-        if key not in self.images:
-            d = self.doc(path)
-            if d is None or n >= d.pageCount():
-                return None
-            if len(self.images) > 40:
-                self.images.clear()
-            self.images[key] = d.render(n, QSize(int(size.width()), int(size.height())))
-        return self.images[key]
+        img = self.images.get(key)
+        if img is not None:
+            self.images.move_to_end(key)
+            return img
+        d = self.doc(path)
+        if d is None or n >= d.pageCount():
+            return None
+        img = self.images[key] = rendre_pdf(d, n, size.width(), size.height())
+        self.octets += img.sizeInBytes()
+        while self.octets > self.OCTETS and len(self.images) > 1:
+            self.octets -= self.images.popitem(last=False)[1].sizeInBytes()
+        return img
 
 
 def bandes(boxes, hauteur):
@@ -339,47 +401,154 @@ def _dessiner_contenu(p, page, scale, zone=None):
             draw_stroke(p, s, scale, light=True)
 
 
-def export_pdf(nb: m.Notebook, out: Path, pdf_cache: PdfCache, dark_theme=True):
+def export_pdf(nb: m.Notebook, out: Path, pdf_cache: PdfCache, dark_theme=True) -> bool:
     """Export vectoriel : papier clair, encre foncée (lisible et imprimable).
+    Page de PDF : la page d'origine telle quelle (texte net et sélectionnable, format, liens), l'écriture par-dessus.
+    PDF que `pdf_vecteur` ne sait pas recopier (chiffré, abîmé) : son fond devient une image à 240 points par pouce.
     Page infinie : découpée en pages A4 successives (imprimable, même format que les autres pages du cahier, lu
     de haut en bas comme à l'écran), coupée entre deux lignes d'écriture ; plus large que l'A4, elle est réduite à
     la largeur de l'A4 (aucune ligne coupée en largeur).
-    Écrit à côté puis renommé : lève OSError si le disque refuse, et l'ancien PDF du même nom reste intact."""
+    Écrit à côté puis renommé : lève OSError si le disque refuse, et l'ancien PDF du même nom reste intact.
+    Renvoie faux si un fond a dû être mis en image."""
     part = out.with_name(f".{out.name[:60]}.export-{os.getpid()}")
+    calque = part.with_name(part.name + ".calque")
+    sources, net = {}, True
     try:
-        _ecrire_pdf(nb, part, pdf_cache)
-        with open(part, "rb+") as f:                 # Qt ne signale pas un disque plein : un PDF entier finit par %%EOF
-            f.seek(max(0, os.fstat(f.fileno()).st_size - 32))
-            if b"%%EOF" not in f.read():
-                raise OSError(errno.ENOSPC, "PDF incomplet (plus de place sur le disque ?)")
-            os.fsync(f.fileno())
+        for nom in dict.fromkeys(p.pdf_source[0] for p in nb.pages if p.pdf_source):
+            try:
+                sources[nom] = _source_vecteur(nb.path / nom, pdf_cache)
+            except (pdf_vecteur.NonPris, OSError):
+                net = False
+        if sources:
+            try:
+                plan = _ecrire_pdf(nb, calque, pdf_cache, sources)
+                _verifier_ecriture(calque)
+                pdf_vecteur.assembler(calque, plan, part, nb.name, APP_NAME)
+                _controler(nb, part, plan, pdf_cache)
+            except pdf_vecteur.NonPris:
+                net = False
+                _ecrire_pdf(nb, part, pdf_cache, {})
+        else:
+            _ecrire_pdf(nb, part, pdf_cache, {})
+        _verifier_ecriture(part)
         os.replace(part, out)
+        return net
     finally:
+        for s in sources.values():
+            s.fermer()
         part.unlink(missing_ok=True)
+        calque.unlink(missing_ok=True)
 
 
-def _ecrire_pdf(nb: m.Notebook, out: Path, pdf_cache: PdfCache):
+def _verifier_ecriture(f: Path):
+    """Qt ne signale pas un disque plein : un PDF entier finit par %%EOF."""
+    with open(f, "rb+") as s:
+        s.seek(max(0, os.fstat(s.fileno()).st_size - 32))
+        if b"%%EOF" not in s.read():
+            raise OSError(errno.ENOSPC, "PDF incomplet (plus de place sur le disque ?)")
+        os.fsync(s.fileno())
+
+
+def _source_vecteur(f: Path, pdf_cache):
+    """Lecteur du PDF, s'il voit les mêmes pages, aux mêmes proportions, que celles montrées à l'écran."""
+    lecteur = pdf_vecteur.Lecteur(f)
+    try:
+        d = pdf_cache.doc(f)
+        if d is None or len(lecteur.pages) != d.pageCount():
+            raise pdf_vecteur.NonPris("pages différentes de celles affichées")
+        for page, (l, h) in zip(lecteur.pages, tailles_pdf(d)):
+            x0, y0, x1, y1, r = lecteur.cadre(page)
+            a, b = (x1 - x0, y1 - y0) if r in (0, 180) else (y1 - y0, x1 - x0)
+            if abs(a * h - b * l) > 0.01 * a * h:
+                raise pdf_vecteur.NonPris("pages différentes de celles affichées")
+        return lecteur
+    except (ValueError, KeyError, IndexError, TypeError, AttributeError, OverflowError) as e:
+        lecteur.fermer()
+        raise pdf_vecteur.NonPris("page inattendue") from e
+    except pdf_vecteur.NonPris:
+        lecteur.fermer()
+        raise
+
+
+CONTROLES = 16            # pages relues après un export, réparties : les annotées d'abord, et au moins 4 des autres
+
+
+ECART_MAX = 30            # mesuré sur des exports justes : 0 à 5 ; un mot absent : plus de 60
+
+
+def _controler(nb, f: Path, plan, pdf_cache):
+    """Relit le PDF écrit et compare des pages, en petit, à ce que l'écran montre : un document que Notes aurait mal
+    recopié (contenu inattendu) est refait avec un fond en image plutôt que donné faux."""
+    d = QPdfDocument(None)
+    d.load(str(f))
+    if d.pageCount() != len(plan):
+        raise pdf_vecteur.NonPris("relecture : pages manquantes")
+    pages = {id(p): p for p in nb.pages if p.pdf_source}
+    rangs = [(k, pages[p[3]]) for k, p in enumerate(plan) if p]
+    repartis = lambda l, n: [l[i * len(l) // min(n, len(l))] for i in range(min(n, len(l)))]
+    annotees = repartis([x for x in rangs if not x[1].empty], CONTROLES)
+    rangs = annotees + repartis([x for x in rangs if x[1].empty], max(4, CONTROLES - len(annotees)))
+    for k, page in rangs:
+        l, src = 500, page.pdf_source                 # à cette taille un trait fin a déjà sa vraie épaisseur
+        h = max(8, min(4 * l, round(l * page.height / page.width)))
+        voulue, lue = (QImage(l, h, QImage.Format_RGB32) for _ in range(2))
+        for img, fond in ((voulue, rendre_pdf(pdf_cache.doc(nb.path / src[0]), src[1], l, h)), (lue, rendre_pdf(d, k, l, h))):
+            img.fill(Qt.white)
+            p = QPainter(img)
+            p.setRenderHint(QPainter.Antialiasing)
+            p.drawImage(QRectF(0, 0, l, h), fond)
+            if img is voulue:
+                p.scale(1.0, h / (page.height * l / page.width))
+                _dessiner_contenu(p, page, l / page.width)
+            p.end()
+        if _ecart(voulue, lue) > ECART_MAX:
+            raise pdf_vecteur.NonPris("relecture : page différente")
+
+
+def _ecart(a: QImage, b: QImage) -> float:
+    """Plus grand écart (0 à 255) entre deux images, sur leur version floue (cases de ≈ 11 px : l'anticrénelage n'y
+    compte pas, un mot ou un trait absent si)."""
+    t = QSize(max(1, a.width() // 11), max(1, a.height() // 11))
+    petites = [i.scaled(t, Qt.IgnoreAspectRatio, Qt.SmoothTransformation).convertToFormat(QImage.Format_RGB32) for i in (a, b)]
+    x, y = (bytes(i.constBits()) for i in petites)
+    return max((abs(u - v) for k, (u, v) in enumerate(zip(x, y)) if k % 4 != 3), default=0)
+
+
+def _ecrire_pdf(nb: m.Notebook, out: Path, pdf_cache: PdfCache, sources):
     w = QPdfWriter(str(out))
     w.setPageSize(QPageSize(QPageSize.A4))
     w.setPageMargins(QMarginsF(0, 0, 0, 0))
     w.setResolution(96)          # 1 unité page = 1 point à 96 ppp : A4 = 794 × 1123
     w.setTitle(nb.name)
     w.setCreator(APP_NAME)
+    if nb.pages and nb.pages[0].mesuree:
+        _format(w, nb.pages[0])
     p = QPainter()
     if not p.begin(w):
         raise OSError(errno.EACCES, "ce dossier refuse l'écriture")
     try:
-        _dessiner_pdf(nb, w, p, pdf_cache)
+        return _dessiner_pdf(nb, w, p, pdf_cache, sources)
     finally:
         p.end()
 
 
-def _dessiner_pdf(nb: m.Notebook, w: QPdfWriter, p: QPainter, pdf_cache: PdfCache):
+def _format(w: QPdfWriter, page):
+    """Feuille de l'export : l'A4, ou la largeur de l'A4 aux proportions du PDF importé."""
+    a4 = not page.mesuree or abs(page.height - m.PAGE_H) < 1.5
+    w.setPageSize(QPageSize(QPageSize.A4) if a4 else
+                  QPageSize(QSizeF(page.width * .75, page.height * .75), QPageSize.Point, "", QPageSize.ExactMatch))
+    w.setPageMargins(QMarginsF(0, 0, 0, 0))
+
+
+def _dessiner_pdf(nb: m.Notebook, w: QPdfWriter, p: QPainter, pdf_cache: PdfCache, sources):
+    """Dessine toutes les pages ; `sources` : PDF dont le fond sera recopié ensuite (rien n'en est dessiné ici).
+    Renvoie le plan pour `pdf_vecteur.assembler` : une entrée par page écrite."""
     p.setRenderHint(QPainter.Antialiasing)
-    vp = p.viewport()
-    scale = min(vp.width() / m.PAGE_W, vp.height() / m.PAGE_H)
-    premiere = True
+    scale = min(w.width() / m.PAGE_W, w.height() / m.PAGE_H) if not nb.pages[0].mesuree else w.width() / m.PAGE_W
+    premiere, plan = True, []
     for page in nb.pages:
+        if not premiere:
+            _format(w, page)
         if page.infinite:
             k = min(1.0, m.PAGE_W / page.width)          # page élargie : réduite à la largeur de l'A4
             s = scale * k
@@ -389,6 +558,7 @@ def _dessiner_pdf(nb: m.Notebook, w: QPdfWriter, p: QPainter, pdf_cache: PdfCach
                 if not premiere:
                     w.newPage()
                 premiere = False
+                plan.append(None)
                 feuille = QRectF(0, y0 * s, page.width * s, hauteur * s)
                 p.save()
                 p.translate(0, -y0 * s)
@@ -402,13 +572,28 @@ def _dessiner_pdf(nb: m.Notebook, w: QPdfWriter, p: QPainter, pdf_cache: PdfCach
         if not premiere:
             w.newPage()
         premiere = False
-        rect = QRectF(0, 0, m.PAGE_W * scale, m.PAGE_H * scale)
-        img = None
         src = page.pdf_source
-        if src:
-            img = pdf_cache.image(nb.path / src[0], src[1], QSize(int(m.PAGE_W * 2.5), int(m.PAGE_H * 2.5)))
+        if src and src[0] in sources and src[1] < len(sources[src[0]].pages):
+            plan.append((sources[src[0]], src[1], not page.empty, id(page)))
+            _dessiner_contenu(p, page, scale)
+            continue
+        plan.append(None)
+        rect = QRectF(0, 0, page.width * scale, page.height * scale)
+        img = None
+        d = pdf_cache.doc(nb.path / src[0]) if src else None
+        if d is not None and src[1] < d.pageCount():
+            fond = rendre_pdf(d, src[1], page.width * 2.5, page.height * 2.5)
+            img = QImage(fond.size(), QImage.Format_RGB32)
+            img.fill(Qt.white)
+            q = QPainter(img)
+            q.drawImage(0, 0, fond)
+            q.end()
+            # du texte se range mieux sans perte (et reste net), une page scannée en JPEG : estimé sur une ligne sur 16
+            lignes = b"".join(bytes(img.constScanLine(y)) for y in range(0, img.height(), 16))
+            p.setRenderHint(QPainter.LosslessImageRendering, 16 * len(zlib.compress(lignes, 1)) < 1_500_000)
         draw_paper(p, page, rect, scale, dark_theme=False, pdf_image=img)
         _dessiner_contenu(p, page, scale)
+    return plan
 
 
 class NotesWindow(QMainWindow):
@@ -428,6 +613,7 @@ class NotesWindow(QMainWindow):
         self._touche_ignoree = False         # suite de contacts commencée par la paume : rien n'en est transmis
         self.nb = None
         self.pages = []
+        self._pdf_attendu = None             # PDF demandé pendant une saisie
         self.zoom = 1.0
         self.fit_width = True
 
@@ -1095,6 +1281,8 @@ class NotesWindow(QMainWindow):
             self.statusBar().showMessage(f"{self.nb.perdues} page{'s' if self.nb.perdues > 1 else ''} illisible"
                                          f"{'s' if self.nb.perdues > 1 else ''} : fichiers gardés dans le dossier du cahier", 15000)
         self.history = m.History()
+        self.pdf_cache.oublier_sauf(self.nb.path)
+        self._mesurer_pages()
         self.vignettes.ouvrir(self.nb)
         self._set_title()
         self._reprise = self._lire_position() if reprendre else None
@@ -1107,6 +1295,17 @@ class NotesWindow(QMainWindow):
         self.refresh_list()
         if not self.vue.isHidden():
             self._remplir_vue()                     # la vue des pages reste ouverte, sur le nouveau cahier
+
+    def _mesurer_pages(self):
+        """Cahier d'avant la v1.20 : ses pages de PDF pas encore annotées prennent leurs vraies proportions. Une page
+        annotée reste étirée à l'A4, comme elle l'était quand on a écrit dessus (rien ne se décale) ; l'export, lui, remet
+        l'écriture aux proportions du PDF."""
+        for page in self.nb.pages:
+            if page.pdf_source and page.empty and not page.mesuree:
+                d = self.pdf_cache.doc(self.nb.path / page.pdf_source[0])
+                if d is not None and page.pdf_source[1] < d.pageCount():
+                    t = d.pagePointSize(page.pdf_source[1])
+                    page.proportions(t.width(), t.height())
 
     # -- reprise : { page (identifiant), rang, y et x (unités page), zoom s'il n'est pas « à la largeur » }
     def _lire_position(self):
@@ -1171,8 +1370,7 @@ class NotesWindow(QMainWindow):
         genre, ident, page = ouvrir.lire(element) or ("", "", 0)
         if genre != "cahier":
             return
-        if (QApplication.activeModalWidget() or QApplication.activePopupWidget()
-                or any(w._live_tool is not None for w in self.pages)):
+        if self.occupee():
             self.statusBar().showMessage("Saisie en cours : le cahier demandé n'a pas été ouvert", 5000)
             return
         path = next((Path(b[0]) for b in m.list_notebooks() if ouvrir.etiquette(Path(b[0]).name) == ident), None)
@@ -1353,40 +1551,105 @@ class NotesWindow(QMainWindow):
         if QPdfDocument is None:
             return
         f, _ = QFileDialog.getOpenFileName(self, "Importer un PDF", str(Path.home()), "PDF (*.pdf)")
-        if not f:
-            return
-        n = self.pdf_cache.page_count(Path(f))
-        if n == 0:
-            QMessageBox.warning(self, APP_NAME, "Ce PDF n'a pas pu être ouvert.")
-            return
-        name = Path(f).stem
-        nb = None
+        if f:
+            self.annoter_pdf(Path(f))
+
+    def annoter_pdf(self, f: Path) -> bool:
+        """Ouvre `f` comme cahier à annoter : celui qui l'annote déjà, sinon un nouveau. Notes travaille sur une copie :
+        le PDF d'origine n'est jamais modifié."""
+        f, nb = Path(f), None
         try:
-            nb = m.Notebook.create(name)
-            nb.import_pdf_file(Path(f), n)
-            nb.save(only_dirty=False)
+            doc = charger_pdf(f)
+            deja = m.cahier_du_pdf(f)
+            if deja is None:
+                pris = {b[1] for b in m.list_notebooks()}
+                nom, n = f.stem or "PDF", 2
+                while nom in pris:                       # nouvelle version du même cours : un autre cahier, reconnaissable
+                    nom, n = f"{f.stem} ({n})", n + 1
+                nb = m.Notebook.create(nom)
+                nb.import_pdf_file(f, doc.pageCount(), tailles=tailles_pdf(doc))
+                nb.save()
+                nb.purger()
+        except PdfIllisible as e:
+            self._avertir(f"« {f.name} »\n\n{e}")
+            return False
         except OSError as e:
             if nb is not None:
                 shutil.rmtree(nb.path, ignore_errors=True)       # créé à l'instant : rien d'autre que cet import
             self._avis_disque("Ce PDF n'a pas pu être importé", e)
+            return False
+        if deja is not None:
+            if self.nb is None or deja != self.nb.path:
+                self.open_notebook(deja)
+            if self.nb.path != deja:
+                return False                             # disque plein : le cahier d'avant garde ses traits
+            self.statusBar().showMessage("Ce PDF a déjà son cahier : le voici, avec tes annotations", 6000)
+        else:
+            self.open_notebook(nb.path, reprendre=False)
+            if self.nb.path != nb.path:
+                return False
+            self.statusBar().showMessage("Prêt à annoter. Tout s'enregistre ici ; le PDF d'origine ne change pas", 6000)
+        return True
+
+    def _avertir(self, texte):
+        q = QMessageBox(QMessageBox.Warning, APP_NAME, "", QMessageBox.Ok, self)
+        q.setTextFormat(Qt.PlainText)                    # un nom de fichier peut contenir des balises
+        q.setText(texte)
+        q.exec()
+
+    def occupee(self) -> bool:
+        """Trait, fenêtre de saisie ou menu en cours : ne pas changer de cahier sous la main."""
+        return bool(QApplication.activeModalWidget() or QApplication.activePopupWidget()
+                    or any(w._live_tool is not None for w in self.pages))
+
+    def recevoir_pdf(self, chemin: str):
+        """PDF demandé par un autre lancement (« Annoter dans Notes ») ; saisie en cours : ouvert dès qu'elle est finie."""
+        if self.occupee():
+            self._pdf_attendu = chemin
+            self.statusBar().showMessage("Le PDF s'ouvrira dès que la saisie en cours sera finie", 4000)
+            QTimer.singleShot(700, lambda: self._pdf_attendu == chemin and self.recevoir_pdf(chemin))
             return
-        self.open_notebook(nb.path, reprendre=False)
+        self._pdf_attendu = None
+        self.annoter_pdf(Path(chemin))
+
+    def _export_propose(self) -> Path:
+        """À côté du PDF d'origine s'il y est encore, sinon dans Documents."""
+        origine = next((Path(s["chemin"]) for s in self.nb.sources.values() if s["chemin"]), None)
+        if origine is not None and origine.parent.is_dir() and os.access(origine.parent, os.W_OK):
+            return origine.with_name(f"{origine.stem} (annoté).pdf")
+        return Path.home() / "Documents" / f"{self.nb.name.replace('/', '-')}.pdf"
+
+    def _est_un_original(self, f: Path) -> bool:
+        """`f` est-il un PDF importé dans ce cahier (l'original, ou sa copie de travail) ? L'export ne l'écrase jamais."""
+        if f.resolve().parent == self.nb.path.resolve():
+            return True
+        try:
+            return f.is_file() and any(f.resolve() == Path(self.nb.sources.get(s.name, {}).get("chemin", "")).resolve()
+                                       or f.stat().st_size == s.stat().st_size and filecmp.cmp(f, s, shallow=False)
+                                       for s in self.nb.path.glob("source-*.pdf"))
+        except OSError:
+            return False
 
     def export(self):
         if not self.nb:
             return
         self.save()
-        default = str(Path.home() / "Documents" / f"{self.nb.name}.pdf")
-        f, _ = QFileDialog.getSaveFileName(self, "Exporter en PDF", default, "PDF (*.pdf)")
+        f, _ = QFileDialog.getSaveFileName(self, "Exporter en PDF", str(self._export_propose()), "PDF (*.pdf)")
         if f:
             if not f.lower().endswith(".pdf"):
                 f += ".pdf"
+            if self._est_un_original(Path(f)):
+                self._avertir("Ce fichier est le PDF d'origine : Notes ne l'écrase jamais.\nChoisis un autre nom.")
+                return
+            QApplication.setOverrideCursor(Qt.WaitCursor)
             try:
-                export_pdf(self.nb, Path(f), self.pdf_cache)
+                net = export_pdf(self.nb, Path(f), self.pdf_cache)
             except OSError as e:
+                QApplication.restoreOverrideCursor()
                 self._avis_disque("Ce cahier n'a pas pu être exporté", e)
                 return
-            self.statusBar().showMessage(f"Exporté : {f}", 5000)
+            QApplication.restoreOverrideCursor()
+            self.statusBar().showMessage(f"Exporté : {f}" + ("" if net else " (fond du PDF en image)"), 6000)
 
     # ------------------------------------------------------------ formules
     def ask_formula(self, source, size, editing):
@@ -1595,9 +1858,42 @@ def single_instance(key, message=b"show"):
     return server
 
 
-def wake_on(server, window, montrer):
+def pdf_demande(argv) -> str:
+    """Chemin absolu du fichier donné en argument (« smoky-notes cours.pdf », ou une adresse file://), sinon « »."""
+    args, i = list(argv[1:]), 0
+    while i < len(args):
+        a = args[i]
+        if a == "--ouvrir":
+            i += 2
+            continue
+        if a == "--":
+            a = args[i + 1] if i + 1 < len(args) else ""
+        elif a.startswith("-"):
+            i += 1
+            continue
+        if a.lower().startswith("file:"):
+            a = QUrl(a).toLocalFile()
+        return os.path.abspath(a) if a else ""
+    return ""
+
+
+def avec_pdf(message: bytes, chemin: str) -> bytes:
+    """Message de l'instance unique, plus une 4e ligne : le PDF à annoter. Une version plus ancienne ne fait que se montrer."""
+    return message + b"\n" + quote(os.fsencode(chemin)).encode() if chemin else message
+
+
+def separer_pdf(texte):
+    """Message reçu -> (message de smoky_ui.ouvrir, chemin absolu du PDF ou « »)."""
+    lignes = (texte or "").split("\n")
+    if len(lignes) != 4:
+        return texte, ""
+    chemin = os.fsdecode(unquote_to_bytes(lignes[3]))
+    return "\n".join(lignes[:3]), chemin if chemin.startswith("/") and "\0" not in chemin else ""
+
+
+def wake_on(server, window, montrer, annoter=None):
     """Ramène la fenêtre au premier plan quand une autre instance frappe à la porte ; `montrer` reçoit l'élément
-    qu'elle demande (--ouvrir), s'il y en a un."""
+    qu'elle demande (--ouvrir), `annoter` le PDF qu'elle apporte."""
     if not server:
         return
     def incoming():
@@ -1605,10 +1901,14 @@ def wake_on(server, window, montrer):
         texte = ouvrir.recevoir(server.nextPendingConnection())
         if texte is None:
             return
+        texte, pdf = separer_pdf(texte)
         element, jeton = ouvrir.comprendre(texte)
         ouvrir.devant(window() if callable(window) else window, jeton)   # fenêtre cherchée au dernier moment
         if element:
             montrer(element)
+        if pdf and annoter:
+            # hors du signal : une fenêtre d'avertissement ne doit pas retenir la prise locale
+            QTimer.singleShot(0, lambda: annoter(pdf))
     server.newConnection.connect(incoming)
 
 def _smoky_ui(module="capture"):
@@ -1626,7 +1926,12 @@ def main():
     app = QApplication(sys.argv)
     ouvrir = _smoky_ui("ouvrir")
     element = ouvrir.demande(sys.argv)
-    _server = single_instance("smoky-notes", ouvrir.message(element))
+    pdf = pdf_demande(sys.argv)
+    message = avec_pdf(ouvrir.message(element), pdf)
+    if len(message) > ouvrir.MAXI:
+        QMessageBox.warning(None, APP_NAME, "Le chemin de ce fichier est trop long : range-le dans un dossier plus proche.")
+        return 1
+    _server = single_instance("smoky-notes", message)
     if _server is None:
         return 0
     # Typo SMOKY : Inter (texte) et Unbounded (titres), comme la maquette ; Nunito en « classique »
@@ -1643,10 +1948,12 @@ def main():
     app.setDesktopFileName("smoky-notes")
     app.setStyleSheet(build_style(theme_tokens()))
     win = NotesWindow()
-    wake_on(_server, win, win.montrer_element)
+    wake_on(_server, win, win.montrer_element, win.recevoir_pdf)
     win.show()
     if element:
         QTimer.singleShot(0, lambda: win.montrer_element(element))
+    if pdf:
+        QTimer.singleShot(0, lambda: win.recevoir_pdf(pdf))
     shot = os.environ.get("SMOKY_NOTES_SCREENSHOT")
     if shot:
         capture_ui = _smoky_ui()

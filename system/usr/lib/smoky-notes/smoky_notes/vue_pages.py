@@ -95,7 +95,8 @@ class DessinVignette(QStyledItemDelegate):
             p.setOpacity(0.35)                   # la page qu'on déplace : sa place d'origine, estompée
         img = self.vignettes.image(page)
         if img is not None:
-            p.drawImage(c.topLeft(), img)
+            t = img.deviceIndependentSize()             # page de PDF en paysage : centrée dans sa case
+            p.drawImage(QPointF(c.left() + (c.width() - t.width()) / 2, c.top() + (c.height() - t.height()) / 2), img)
         else:
             p.fillRect(c, LIGHT_PAPER if is_light_page(page, self.vignettes.dark) else DARK_PAPER)
         bord = QRectF(c).adjusted(-1.5, -1.5, 1.5, 1.5)
@@ -331,6 +332,9 @@ class GrillePages(QListView):
                          t.width() * 0.7, t.height() * 0.7)
         p.setOpacity(0.9)
         if img is not None:
+            t = img.deviceIndependentSize()
+            fantome = QRectF(fantome.center().x() - t.width() * 0.35, fantome.center().y() - t.height() * 0.35,
+                             t.width() * 0.7, t.height() * 0.7)
             p.drawImage(fantome, img)
         else:
             p.fillRect(fantome, DARK_PAPER)
