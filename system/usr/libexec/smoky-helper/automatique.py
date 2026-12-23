@@ -64,13 +64,14 @@ class Automatique(QObject):
     jeu = Property(bool, lambda self: self._reglages["jeu"], notify=change)
     cours = Property(bool, lambda self: self._reglages["cours"], notify=change)
     son = Property(bool, lambda self: self._reglages["son"], notify=change)
+    ecran = Property(bool, lambda self: self._reglages["ecran"], notify=change)
     titre = Property(str, lambda self: self._situation[0], notify=change)
     detail = Property(str, lambda self: self._situation[1], notify=change)
     erreur = Property(str, lambda self: self._erreur, notify=change)
 
     @staticmethod
     def _lus_au_disque():
-        return {**smoky_auto.reglages(), "son": smoky_auto.son_voulu()}
+        return {**smoky_auto.reglages(), "son": smoky_auto.son_voulu(), "ecran": smoky_auto.ecran_voulu()}
 
     def suivre(self, etat=None):
         """Appelé par Helper à chaque relecture de l'état de smokyd ; ne redessine que si une phrase change."""

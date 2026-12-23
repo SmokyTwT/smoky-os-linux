@@ -28,7 +28,8 @@ class Scene:
         self.env = dict(os.environ, PATH=f"{self.d}/bin:/usr/bin:/bin", SMOKY_RUN_DIR=str(self.d / "run"),
                         XDG_CONFIG_HOME=str(self.d / "cfg"), XDG_RUNTIME_DIR=str(self.d / "session"),
                         HOME=str(self.d), XDG_STATE_HOME=str(self.d / "etat"), SMOKY_PLANNER_DIR=str(self.d / "planner"),
-                        SMOKY_XG_FENETRE=str(fen), SMOKY_NOTIFY_POLL="0.05", PYTHONDONTWRITEBYTECODE="1")
+                        SMOKY_XG_FENETRE=str(fen), SMOKY_NOTIFY_POLL="0.05", SMOKY_SYSFS_ROOT=str(self.d),
+                        PYTHONDONTWRITEBYTECODE="1")
         for k in ("SMOKY_QDBUS_CMD", "SMOKY_KSCREEN_CMD", "SMOKY_BALOOCTL", "SMOKY_APPLY_THEME", "SMOKY_KWRITECONFIG",
                   "SMOKY_NOTIFY_ONCE", "PYTHONPATH", "DBUS_SESSION_BUS_ADDRESS"):
             self.env.pop(k, None)

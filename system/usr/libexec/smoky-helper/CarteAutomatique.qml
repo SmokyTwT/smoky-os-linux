@@ -97,6 +97,20 @@ Glass {
             visible: carte.auto.cours
             text: "Coupé une fois, au début du cours. Si tu le remets, il reste ; à la fin, il revient comme avant."
         }
+        Chip {
+            objectName: "autoEcran"
+            Layout.fillWidth: true
+            text: "Sur un vidéoprojecteur : " + (active ? "oui" : "non")
+            active: carte.auto.ecran
+            Accessible.name: "Silence sur un vidéoprojecteur ou un écran externe"
+            Accessible.description: phraseEcran.text
+            onClicked: carte.auto.regler("ecran", !active)
+        }
+        Texte {
+            id: phraseEcran
+            text: "Notifications en silence si elles s'affichaient sur l'écran externe (seul ou principal), hors mode BEAST. "
+                  + "Remises pendant ce temps, elles le restent pour cet écran."
+        }
         Texte {
             text: "Puissance : sur secteur et en mode Auto, un jeu passe le processeur en profil performances, quel que soit "
                   + "« En jeu ». Un mode ou un profil d'énergie choisi par toi est gardé. Sur batterie, rien n'est augmenté."

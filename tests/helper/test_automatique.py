@@ -134,6 +134,16 @@ clic("autoCours"); clic("autoSon"); s["remis"] = [fichier(), acc("autoSon")[1]]
         self.assertEqual(s["sans_cours"], [0, {"jeu": True, "cours": False, "son": False}])
         self.assertEqual(s["remis"], [{"jeu": True, "cours": True, "son": True}, True])
 
+    def test_ecran_externe(self):
+        s = self.piloter(r"""
+montrer(); s["depart"] = [acc("autoEcran")[1], texte("autoEcran"), tous("autoEcran")[0].height() >= 44]
+clic("autoEcran"); s["coupe"] = [fichier(), acc("autoEcran")[1], smoky_auto.ecran_voulu()]
+smoky_auto.Ecrans(None).laisser("abc"); clic("autoEcran"); s["remis"] = [smoky_auto.ecran_voulu(), smoky_auto.Ecrans(None).laisses()]
+""", XDG_STATE_HOME=str(self.d / "etat"))
+        self.assertEqual(s["depart"], [True, "Sur un vidéoprojecteur : oui", True])
+        self.assertEqual(s["coupe"], [{"jeu": True, "cours": True, "ecran": False}, False, False])
+        self.assertEqual(s["remis"], [True, []])            # coupé puis remis : les écrans retenus sont oubliés
+
     def test_ce_qui_se_passe_et_le_materiel(self):
         s = self.piloter(r"""
 montrer()

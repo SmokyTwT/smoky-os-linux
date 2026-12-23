@@ -68,9 +68,10 @@ class Guetteur:
     DOSSIER = 0x80 | 0x8 | 0x200       # fichier posé, écrit, supprimé
     EVENEMENTS = 0x80000000 | 0x4 | 0x8 | 0x400   # une seule fois : lien retiré (remplacé), écrit, supprimé
 
-    def __init__(self, chemin, dossiers=()):
+    def __init__(self, chemin, dossiers=(), fichiers=()):
         self.chemin = os.fsencode(chemin)
         self.dossiers = [os.fsencode(d) for d in dossiers]      # réglages qui changent rarement, suivis en permanence
+        self.fichiers = [os.fsencode(f) for f in fichiers]      # réécrits sur place : pas tout leur dossier (~/.config)
         self.arme = False
         try:
             self.libc = ctypes.CDLL(None, use_errno=True)
@@ -84,6 +85,8 @@ class Guetteur:
             self.libc.inotify_add_watch(self.fd, self.chemin, ctypes.c_uint32(self.EVENEMENTS)) >= 0
         for d in self.dossiers if self.fd >= 0 else ():         # déjà suivi : sans effet ; absent : repris au passage suivant
             self.libc.inotify_add_watch(self.fd, d, ctypes.c_uint32(self.DOSSIER))
+        for f in self.fichiers if self.fd >= 0 else ():
+            self.libc.inotify_add_watch(self.fd, f, ctypes.c_uint32(self.EVENEMENTS))
 
     def attendre(self, echeance=None):
         """echeance : secondes jusqu'à la prochaine chose à faire (début ou fin d'un cours), None si rien n'est prévu."""
@@ -450,14 +453,21 @@ def _session_env():
     return env
 
 
+def sorties():
+    """Écrans vus par KWin (kscreen-doctor -j), ou None."""
+    try:
+        out = subprocess.run([KSCREEN, "-j"], capture_output=True, text=True, timeout=10, env=_session_env())
+        return [o for o in json.loads(out.stdout).get("outputs", []) if isinstance(o, dict)]
+    except (OSError, ValueError, AttributeError, TypeError, subprocess.SubprocessError) as e:
+        print(f"SMOKY notify : écran illisible ({e})", flush=True)
+        return None
+
+
 def set_refresh(hz):
     """Met l'écran interne au mode de même taille le plus proche de hz. Renvoie le Hz obtenu ou None."""
     env = _session_env()
-    try:
-        out = subprocess.run([KSCREEN, "-j"], capture_output=True, text=True, timeout=10, env=env)
-        outs = json.loads(out.stdout).get("outputs", [])
-    except (OSError, ValueError, subprocess.SubprocessError) as e:
-        print(f"SMOKY notify : écran illisible ({e})", flush=True)
+    outs = sorties()
+    if outs is None:
         return None
     internes = [o for o in outs if o.get("connected") and o.get("enabled")
                 and str(o.get("name", "")).startswith(("eDP", "LVDS", "DSI"))]
@@ -682,9 +692,10 @@ def main():
     last_jeu = False
     hz = None           # dernier taux posé par l'automatique (None : choix de Smoky ; False : échec)
     encore = (0, 0.0)   # essais restants pour l'écran, et pas avant (horloge monotone)
-    auto = smoky_auto.Auto(inhibe)
+    auto = smoky_auto.Auto(inhibe, sorties)
+    interne = True      # écran du PC allumé
     chaleur = Chaleur(avis)
-    guetteur = Guetteur(RUN_DIR / "state.json", auto.dossiers())
+    guetteur = Guetteur(RUN_DIR / "state.json", auto.dossiers(), auto.fichiers())
     asking = threading.Event()
     while True:
         guetteur.armer()
@@ -736,7 +747,9 @@ def main():
             debut_jeu, fin_jeu = auto.jeu and not last_jeu, last_jeu and not auto.jeu
             avant = last_power[1] if last_power else None
             # en jeu : 120 Hz est déjà le taux sur secteur ; seulement un nouvel essai s'il n'avait pas pu être posé
-            if power != last_power or (debut_jeu and power[1] and not hz):
+            # projecteur débranché : l'écran du PC, éteint jusque-là, n'avait pas pu suivre le chargeur
+            rallume, interne = auto.ecrans.interne and not interne, auto.ecrans.interne
+            if power != last_power or (debut_jeu and power[1] and not hz) or (rallume and hz is False):
                 hz, encore = sync_refresh(*power), (5, time.monotonic() + ECRAN)
                 if power != last_power:
                     sync_effets(*power)
