@@ -88,7 +88,8 @@ class Chaine(unittest.TestCase):
                               "sysroot/ostree/repo/config": "depot"}.items():
             (arbre / chemin).parent.mkdir(parents=True, exist_ok=True)
             (arbre / chemin).write_text(texte)
-        (arbre / "etc/shadow").chmod(0o000)
+        # la CI lance les tests sans droits d'administrateur (la vraie étape en a) : fermé à tous seulement pour root
+        (arbre / "etc/shadow").chmod(0o000 if os.geteuid() == 0 else 0o400)
         (arbre / "lib").symlink_to("usr/lib")
         bac.mkdir()
         for nom in ("podman", "skopeo"):
