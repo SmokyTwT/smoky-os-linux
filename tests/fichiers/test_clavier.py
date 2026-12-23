@@ -17,9 +17,9 @@ UI = next((d for d in (ROOT / "system/usr/lib/smoky-ui", Path("/usr/lib/smoky-ui
            if (d / "smoky_ui/capture.py").is_file()), ROOT / "system/usr/lib/smoky-ui")
 sys.path[:0] = [str(LIB), str(UI)]
 
-from PySide6.QtCore import QCoreApplication, QObject, QPoint, Qt, QtMsgType, QUrl, qInstallMessageHandler  # noqa: E402
-from PySide6.QtGui import QAccessible, QGuiApplication, QKeyEvent  # noqa: E402
-from PySide6.QtQml import QQmlApplicationEngine  # noqa: E402
+from PySide6.QtCore import QCoreApplication, QMetaObject, QObject, QPoint, Qt, QtMsgType, QUrl, qInstallMessageHandler  # noqa: E402
+from PySide6.QtGui import QAccessible, QFont, QFontDatabase, QGuiApplication, QKeyEvent  # noqa: E402
+from PySide6.QtQml import QQmlApplicationEngine, QQmlEngine, QQmlExpression  # noqa: E402
 from PySide6.QtQuick import QQuickItem  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
 
@@ -603,6 +603,11 @@ class Boites(Fenetre):
         q = mock.patch.object(A, "QDesktopServices", SimpleNamespace(openUrl=lambda u: self.ouverts.append(u.toLocalFile()) or True))
         q.start()
         self.addCleanup(q.stop)
+        if "basse" in self._testMethodName:                        # police choisie avant la fenêtre, comme au lancement
+            for f in sorted((ROOT / "system/usr/share/fonts/smoky").glob("*.ttf")):      # dans l'image : déjà installées
+                QFontDatabase.addApplicationFont(str(f))
+            self.addCleanup(qapp.setFont, qapp.font())
+            qapp.setFont(QFont("Nunito" if "classique" in self._testMethodName else "Inter"))
         super().setUp()
 
     def boite(self, nom):
@@ -628,6 +633,57 @@ class Boites(Fenetre):
         self.assertEqual(capture.defauts_qml(self.w, io.StringIO()), [])
         if os.environ.get("SMOKY_FICHIERS_CAPTURES_BOITES"):
             self.w.grabWindow().save(f"{os.environ['SMOKY_FICHIERS_CAPTURES_BOITES']}/{nom}.png")
+
+    def test_fenetre_basse(self):
+        self.fenetre_basse()
+
+    def test_fenetre_basse_police_classique(self):
+        self.fenetre_basse()
+
+    def fenetre_basse(self):
+        """Hauteur minimale (480 px), avec des noms de 100 à 240 lettres et quinze applis : rien de coupé,
+        boutons dans la fenêtre. Avant, le nom d'un programme perdait sa fin, donc son extension, sans même un « … »."""
+        for i in range(14):
+            (self.d2 / f"applications/a{i}.desktop").write_text(
+                f"[Desktop Entry]\nType=Application\nName=Application au nom vraiment très long numéro {i} pour lire les documents\n"
+                f"Exec={self.outil} {i} %f\nMimeType=text/plain;\n")
+        cours = self.fichier("Compte rendu du TP d'électronique numérique, groupe L1-INFO-A2, version définitive.txt")
+        lien = self.docs / "lien.txt"
+        lien.symlink_to(cours)
+        w240 = self.fichier("W" * 233 + "FIN.sh", "#!/bin/sh\n", True)
+        raccourci = self.fichier("W" * 233 + ".desktop", f"[Desktop Entry]\nType=Application\nName=Jeu\nExec={self.outil} {'x' * 900}\n")
+        self.fichier("Lanceur au nom très long du simulateur de circuits électroniques numériques, version étudiante.exe", "MZ")
+        self.w.setProperty("width", 720)
+        self.w.setProperty("height", 480)
+
+        def voir(nom, ouvrir):
+            b = self.boite(nom)
+            ouvrir(b)
+            self.assertTrue(self.attendre(lambda: b.property("opened")), nom)
+            self.sans_defaut(f"basse-{qapp.font().family()}-{nom}-{ouvrir.__name__}")
+            fond = b.property("contentItem").parentItem()
+            self.assertGreaterEqual(self.centre(fond).y() - fond.height() / 2, 0)
+            self.assertLessEqual(self.centre(fond).y() + fond.height() / 2, 480)
+            titres = [(x.property("text"), x.property("truncated")) for x in tous(fond) if x.isVisible() and str(x.property("text")).startswith("Lancer «")]
+            QMetaObject.invokeMethod(b, "close")
+            self.assertTrue(self.attendre(lambda: not b.property("visible")))
+            return titres
+
+        def en_qml(nom, geste, chemin):
+            def ouvrir(b):
+                e = QQmlExpression(QQmlEngine.contextForObject(b), b, f"{geste}({json.dumps(chemin)})")
+                e.evaluate()
+                self.assertFalse(e.hasError(), e.error().toString())
+            ouvrir.__name__ = nom
+            return ouvrir
+
+        voir("proprietes", en_qml("fichier", "montrer", [str(cours)]))
+        voir("proprietes", en_qml("lien", "montrer", [str(lien)]))
+        voir("ouvrirAvec", en_qml("fichier", "montrer", str(cours)))
+        for f in (w240, raccourci, self.docs / next(n for n in os.listdir(self.docs) if n.endswith(".exe"))):
+            (titre, coupe), = voir("confirmerLancement", en_qml(f.suffix[1:], "files.open", str(f)))
+            self.assertFalse(coupe, titre)
+            self.assertTrue(titre.endswith(f.name[-20:] + " » ?"), titre)       # la fin du nom, et l'extension
 
     def test_proprietes_au_clavier(self):
         self.aller("f01.txt")

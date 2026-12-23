@@ -1009,13 +1009,17 @@ ApplicationWindow {
             Keys.onUpPressed: commande.contentY = Math.max(0, commande.contentY - 40)
             Keys.onDownPressed: commande.contentY = Math.max(0, Math.min(commande.contentHeight - commande.height, commande.contentY + 40))
             Text {
-                objectName: "libelleLibre"
+                id: titreLancer
                 Layout.fillWidth: true
-                text: "Lancer « " + lancerDlg.demande.nom + " » ?"; textFormat: Text.PlainText
+                // Nom très long : raccourci au milieu, la fin et l'extension toujours lisibles. (Sur plusieurs lignes, Qt
+                // coupait la fin sans même un « … » : l'extension d'un programme disparaissait.)
+                readonly property var lettres: Array.from(lancerDlg.demande.nom)
+                text: "Lancer « " + (lettres.length > 120 ? lettres.slice(0, 80).join("") + " … " + lettres.slice(-36).join("")
+                                                          : lancerDlg.demande.nom) + " » ?"; textFormat: Text.PlainText
                 color: Theme.ink; font.family: Theme.display; font.pixelSize: 18
-                wrapMode: Text.WrapAtWordBoundaryOrAnywhere; maximumLineCount: 3; elide: Text.ElideMiddle
+                wrapMode: Text.WrapAtWordBoundaryOrAnywhere
                 Accessible.role: Accessible.Heading
-                Accessible.name: text
+                Accessible.name: "Lancer « " + lancerDlg.demande.nom + " » ?"
             }
             Text {
                 id: texteLancer
@@ -1029,7 +1033,7 @@ ApplicationWindow {
                 readonly property bool longue: texteCommande.implicitHeight > height
                 visible: lancerDlg.demande.detail !== ""
                 Layout.fillWidth: true
-                Layout.preferredHeight: Math.min(texteCommande.implicitHeight, 140)
+                Layout.preferredHeight: Math.min(texteCommande.implicitHeight, 140, win.height - 230 - titreLancer.implicitHeight)
                 contentHeight: texteCommande.implicitHeight
                 clip: true
                 boundsBehavior: Flickable.StopAtBounds
