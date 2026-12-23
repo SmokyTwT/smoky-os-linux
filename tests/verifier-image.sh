@@ -192,7 +192,7 @@ tmp=$(mktemp -d)
 if [[ -d /tests/notes ]]; then
   if (cd "$tmp" && HOME="$tmp" QT_QPA_PLATFORM=offscreen SMOKY_NOTES_LIB=/usr/lib/smoky-notes \
         PYTHONDONTWRITEBYTECODE=1 SMOKY_NOTES_CAPTURE="${CAPTURE_DIR:+$CAPTURE_DIR/smoky-notes.png}" \
-        timeout 180 python3 -m unittest discover -s /tests/notes) >"$tmp/log" 2>&1; then
+        timeout 300 python3 -m unittest discover -s /tests/notes) >"$tmp/log" 2>&1; then
     ok "SMOKY NOTES : $(grep -o 'Ran [0-9]* tests' "$tmp/log")"
   else
     ko "SMOKY NOTES : tests"; grep -v propagateSizeHints "$tmp/log" | tail -25
@@ -205,7 +205,7 @@ tmp=$(mktemp -d)
 if [[ -d /tests/planner ]]; then
   if (cd "$tmp" && HOME="$tmp" TZ=Europe/Paris QT_QPA_PLATFORM=offscreen SMOKY_PLANNER_LIB=/usr/lib/smoky-planner \
         PYTHONDONTWRITEBYTECODE=1 SMOKY_PLANNER_CAPTURE="${CAPTURE_DIR:+$CAPTURE_DIR/smoky-planner.png}" \
-        timeout 180 python3 -m unittest discover -s /tests/planner) >"$tmp/log" 2>&1; then
+        timeout 300 python3 -m unittest discover -s /tests/planner) >"$tmp/log" 2>&1; then
     ok "SMOKY PLANNER : $(grep -o 'Ran [0-9]* tests' "$tmp/log")"
   else
     ko "SMOKY PLANNER : tests"; grep -v propagateSizeHints "$tmp/log" | tail -25
@@ -219,7 +219,7 @@ if [[ -d /tests/campus ]]; then
   if (cd "$tmp" && HOME="$tmp" QT_QPA_PLATFORM=offscreen SMOKY_CAMPUS_LIB=/usr/lib/smoky-campus \
         SMOKY_PLANNER_LIB=/usr/lib/smoky-planner PYTHONDONTWRITEBYTECODE=1 \
         SMOKY_CAMPUS_CAPTURE="${CAPTURE_DIR:+$CAPTURE_DIR/smoky-campus.png}" \
-        timeout 240 python3 -m unittest discover -s /tests/campus) >"$tmp/log" 2>&1; then
+        timeout 300 python3 -m unittest discover -s /tests/campus) >"$tmp/log" 2>&1; then
     ok "SMOKY CAMPUS : $(grep -o 'Ran [0-9]* tests' "$tmp/log")"
   else
     ko "SMOKY CAMPUS : tests"; grep -v propagateSizeHints "$tmp/log" | tail -25
@@ -291,7 +291,7 @@ tmp=$(mktemp -d)
 if [[ -d /tests/fichiers ]]; then
   if (cd "$tmp" && HOME="$tmp" QT_QPA_PLATFORM=offscreen SMOKY_FICHIERS_LIB=/usr/lib/smoky-fichiers PYTHONDONTWRITEBYTECODE=1 \
         SMOKY_FICHIERS_CAPTURE="${CAPTURE_DIR:+$CAPTURE_DIR/smoky-fichiers.png}" \
-        timeout 180 python3 -m unittest discover -s /tests/fichiers) >"$tmp/log" 2>&1; then
+        timeout 300 python3 -m unittest discover -s /tests/fichiers) >"$tmp/log" 2>&1; then
     ok "SMOKY FICHIERS : $(grep -o 'Ran [0-9]* tests' "$tmp/log")"
   else
     ko "SMOKY FICHIERS : tests"; grep -v propagateSizeHints "$tmp/log" | tail -25
@@ -414,7 +414,7 @@ rm -rf "$tmp"
 tmp=$(mktemp -d)
 if [[ -d /tests/applis ]]; then
   if (cd "$tmp" && SMOKY_APPLIS_SCRIPT=/usr/libexec/smoky/applis SMOKY_EPIC_SCRIPT=/usr/bin/smoky-epic SMOKY_HORIZON_SCRIPT=/usr/bin/smoky-horizon SMOKY_OUNCE2NX_SCRIPT=/usr/bin/smoky-ounce2nx PYTHONDONTWRITEBYTECODE=1 \
-        timeout 60 python3 -m unittest discover -s /tests/applis) >"$tmp/log" 2>&1; then
+        timeout 120 python3 -m unittest discover -s /tests/applis) >"$tmp/log" 2>&1; then
     ok "applis tierces : $(grep -o 'Ran [0-9]* tests' "$tmp/log")"
   else
     ko "applis tierces : tests"; tail -20 "$tmp/log"

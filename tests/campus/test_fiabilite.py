@@ -2,13 +2,13 @@
 Planner pendant qu'une autre appli écrit. Faux Moodle local.
     QT_QPA_PLATFORM=offscreen python3 -m unittest discover -s tests/campus
 """
-import http.client, os, sys, threading, time, unittest
+import http.client, os, sys, threading, time, unittest, urllib.request
 from pathlib import Path
 from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import test_telechargement as tt  # noqa: E402
-from smoky_campus import moodle as md, store  # noqa: E402
+from smoky_campus import store  # noqa: E402
 
 
 class Reseau(tt.ToutTelecharger):
@@ -32,17 +32,18 @@ class Reseau(tt.ToutTelecharger):
     def test_reponse_http_abimee_n_arrete_pas_les_autres(self):
         """http.client.HTTPException n'est pas une OSError : les deux fils mouraient et Campus annonçait « Cours
         disponible hors ligne »."""
-        vrai = md.Moodle.download
+        # deux fichiers se téléchargent en même temps : la panne est choisie par adresse, jamais par un remplacement
+        # limité à un fil (il toucherait aussi l'autre)
+        vrai = urllib.request.urlopen
 
-        def download(moi, url, dest, stop=None):
-            if dest.name == "chapitre1.pdf":
-                with mock.patch("urllib.request.urlopen", side_effect=http.client.IncompleteRead(b"")):
-                    return vrai(moi, url, dest, stop)
-            return vrai(moi, url, dest, stop)
-        with mock.patch.object(md.Moodle, "download", download), mock.patch.object(threading, "excepthook"):
+        def urlopen(req, *a, **k):
+            if "/chapitre1.pdf" in getattr(req, "full_url", str(req)):
+                raise http.client.IncompleteRead(b"")
+            return vrai(req, *a, **k)
+        with mock.patch("urllib.request.urlopen", urlopen), mock.patch.object(threading, "excepthook"):
             self.lancer()
         self.assertNotIn("Cours disponible hors ligne", self.b.message)
-        self.assertIn("2 / 4", self.b.message)
+        self.assertIn("2 / 4 fichiers téléchargés, 2 en erreur", self.b.message)      # avant : 1, la panne était perdue
 
 
 # les essais hérités sont déjà lancés par test_telechargement.py
