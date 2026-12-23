@@ -195,6 +195,18 @@ class Sante(unittest.TestCase):
         self.assertEqual((rc, pub["state"]), (1, "erreur"))
         self.assertEqual(self.counter(), "1")                  # dans le doute, la surveillance continue
 
+    def test_etat_illisible_ne_bloque_rien(self):
+        """Un sante.json abîmé (JSON valide, mais pas un objet) plantait « arme » et « verifie » : compteur jamais effacé."""
+        (self.d / "var").mkdir(exist_ok=True)
+        for abime in ("[]", "null", '"x"', "{", ""):
+            (self.d / "var/sante.json").write_text(abime)
+            subprocess.run(["grub2-editenv", str(self.d / "grubenv"), "set", "smoky_essais=1"], env=self.env)
+            rc, pub = self.run_s("verifie")
+            self.assertEqual((rc, pub.get("state"), self.counter()), (0, "ok", None), abime)
+            (self.d / "var/sante.json").write_text(abime)
+            self.assertEqual(self.run_s("arme", NEW)[0], 0, abime)
+            self.booted(OLD, staged=NEW)
+
     def test_compteur_orphelin_nettoye(self):
         subprocess.run(["grub2-editenv", str(self.d / "grubenv"), "set", "smoky_essais=1"], env=self.env)
         rc, pub = self.run_s("verifie")

@@ -48,7 +48,8 @@ def write_json(path: Path, data: dict, mode=0o644):
 
 def read_json(path: Path) -> dict:
     try:
-        return json.loads(path.read_text())
+        d = json.loads(path.read_text())
+        return d if isinstance(d, dict) else {}
     except (OSError, ValueError):
         return {}
 
