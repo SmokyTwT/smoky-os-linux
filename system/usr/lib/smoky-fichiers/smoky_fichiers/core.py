@@ -10,6 +10,7 @@ Règles :
 """
 from __future__ import annotations
 
+import errno
 import os
 import re
 import shutil
@@ -158,9 +159,94 @@ def _inside(child: Path, parent: Path) -> bool:
         return False
 
 
+class _DisquePlein(Exception):
+    """Sort de shutil.copytree, qui continue après chaque OSError : sur un disque plein, il tronquerait tout le reste."""
+
+
+PLEIN = (errno.ENOSPC, errno.EDQUOT)
+
+
+def _effacer(p: Path):
+    """Retire une copie provisoire (jamais appelé sur un original ni sur une copie entière)."""
+    if p.is_dir() and not p.is_symlink():
+        shutil.rmtree(p, ignore_errors=True)
+    else:
+        try:
+            p.unlink(missing_ok=True)
+        except OSError:
+            pass
+
+
+def _copier_fichier(s, d):
+    try:
+        shutil.copyfile(s, d, follow_symlinks=False)
+    except OSError as e:
+        _effacer(Path(d))                    # jamais un fichier tronqué
+        if e.errno in PLEIN:
+            raise _DisquePlein from e
+        raise
+    try:
+        shutil.copystat(s, d, follow_symlinks=False)
+    except OSError:
+        pass                                 # dates ou droits refusés (clé, partage réseau) : le contenu est là
+    return d
+
+
+def _copier(src: Path, dest: str) -> tuple[str, list[str]]:
+    """Copie `src` dans `dest` sous un nom provisoire caché, renommé une fois entier : fenêtre fermée, clé retirée ou
+    disque plein ne laissent jamais un fichier à moitié copié sous son vrai nom. Renvoie (chemin, noms non copiés)."""
+    tmp, rates = Path(dest, f".smoky-copie-{os.urandom(4).hex()}"), []
+    try:
+        if src.is_dir() and not src.is_symlink():
+            try:
+                shutil.copytree(src, tmp, symlinks=True, copy_function=_copier_fichier)
+            except shutil.Error as e:
+                if any(os.strerror(n) in str(x[2]) for x in e.args[0] for n in PLEIN):
+                    raise _DisquePlein from e
+                rates = [os.path.basename(str(x[0])) for x in e.args[0]]
+        else:
+            _copier_fichier(src, tmp)
+        target = free_name(dest, src.name)
+        os.rename(tmp, target)
+    except BaseException as e:
+        _effacer(tmp)
+        if isinstance(e, _DisquePlein):
+            raise FileError(f"Plus assez de place : « {src.name} » n'a pas été copié") from e
+        raise
+    return target, rates
+
+
+def _dire_rates(src: Path, rates: list[str], suite="") -> FileError:
+    n = len(rates)
+    return FileError(f"« {src.name} » copié sauf {n} élément{'s' if n > 1 else ''} ({rates[0][:40]}{'…' if n > 1 else ''}){suite}")
+
+
+def _deplacer(src: Path, target: str) -> str:
+    """Renomme, ou, d'un disque à l'autre, copie puis efface l'original, seulement si la copie est entière."""
+    try:
+        os.rename(src, target)
+        return target
+    except OSError as e:
+        if e.errno != errno.EXDEV:
+            raise
+    copie, rates = _copier(src, os.path.dirname(target))
+    if rates:
+        raise _dire_rates(src, rates, " : l'original est gardé")
+    if copie != target:                      # corbeille : le nom y est imposé
+        os.rename(copie, target)
+    try:
+        if src.is_dir() and not src.is_symlink():
+            shutil.rmtree(src)
+        else:
+            src.unlink()
+    except OSError as e:
+        raise FileError(f"« {src.name} » est copié, mais l'original n'a pas pu être supprimé") from e
+    return target
+
+
 def transfer(paths: list[str], dest: str, move: bool, progress=None) -> list[str]:
     """Copie ou déplace des fichiers/dossiers dans « dest ». Renvoie les nouveaux chemins."""
-    done = []
+    done, avis = [], None
     destp = Path(dest)
     for i, p in enumerate(paths):
         src = Path(p)
@@ -171,16 +257,17 @@ def transfer(paths: list[str], dest: str, move: bool, progress=None) -> list[str
         if move and src.parent.resolve() == destp.resolve():
             done.append(str(src))               # déplacer au même endroit : rien à faire
             continue
-        target = free_name(dest, src.name)
         if move:
-            shutil.move(str(src), target)
-        elif src.is_dir() and not src.is_symlink():
-            shutil.copytree(src, target, symlinks=True)
+            target = _deplacer(src, free_name(dest, src.name))
         else:
-            shutil.copy2(src, target, follow_symlinks=False)
+            target, rates = _copier(src, dest)
+            if rates:
+                avis = avis or _dire_rates(src, rates)
         done.append(target)
         if progress:
             progress(i + 1, len(paths))
+    if avis:                                 # les autres éléments sont copiés : dit à la fin
+        raise avis
     return done
 
 
@@ -306,17 +393,15 @@ def move_to_trash(path: str) -> str:
     orig = str(src.resolve().parent / src.name)
     if base != trash_dir().parent:
         orig = os.path.relpath(orig, base.parent)
-    with os.fdopen(fd, "w") as f:
-        f.write("[Trash Info]\nPath=%s\nDeletionDate=%s\n" % (quote(orig), datetime.now().strftime("%Y-%m-%dT%H:%M:%S")))
     target = base / "files" / cand
     try:
-        os.rename(src, target)                    # même disque : instantané
-    except OSError:
-        try:
-            shutil.move(str(src), target)
-        except OSError:
+        with os.fdopen(fd, "w") as f:
+            f.write("[Trash Info]\nPath=%s\nDeletionDate=%s\n" % (quote(orig), datetime.now().strftime("%Y-%m-%dT%H:%M:%S")))
+        _deplacer(src, str(target))               # même disque : instantané
+    except (OSError, FileError):
+        if not os.path.lexists(target):           # copie entière déjà là : elle doit rester restaurable
             os.unlink(info)
-            raise
+        raise
     return str(target)
 
 
@@ -333,7 +418,7 @@ def restore(trashed: str) -> str:
         orig = str(t.parent.parent.parent / orig)
     Path(orig).parent.mkdir(parents=True, exist_ok=True)
     target = free_name(str(Path(orig).parent), Path(orig).name)
-    shutil.move(str(t), target)
+    _deplacer(t, target)
     info.unlink(missing_ok=True)
     return target
 
