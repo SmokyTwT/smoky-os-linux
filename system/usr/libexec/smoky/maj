@@ -2,7 +2,8 @@
 """Mises à jour SMOKY OS : télécharge la nouvelle image et la prépare, SANS redémarrer.
 
     maj           vérification demandée (SMOKY Helper, smokyctl maj)
-    maj --auto    vérification du minuteur : ne fait rien sur batterie (mode SILENT)
+    maj --auto    vérification du minuteur : ne fait rien sur batterie (mode SILENT) ; pendant un jeu, attend la fin de
+                  la partie (v1.18 : plusieurs Go à télécharger et à décompresser feraient des à-coups et du retard réseau)
 
 La nouvelle version s'installe au prochain redémarrage ; l'ancienne reste dans le menu de démarrage
 (retour arrière : la choisir au démarrage, ou « sudo bootc rollback »).
@@ -14,11 +15,14 @@ import os
 import subprocess
 import sys
 import tempfile
+import time
 from datetime import datetime
 from pathlib import Path
 
 RUN_DIR = Path(os.environ.get("SMOKY_RUN_DIR", "/run/smoky"))
 SYS = os.environ.get("SMOKY_SYSFS_ROOT", "")
+PAS_JEU = float(os.environ.get("SMOKY_MAJ_PAS_JEU", "600"))      # s entre deux regards pendant une partie
+JEU_MAX = 6 * 3600                                                # s : une sécurité n'attend pas plus longtemps
 
 
 def write(state):
@@ -39,6 +43,15 @@ def on_ac():
     return any(Path(p, "online").read_text().strip() == "1" for p in mains if Path(p, "online").exists())
 
 
+def en_jeu():
+    """Partie en cours, publiée par smokyd (clé absente ou état illisible : non)."""
+    try:
+        jeu = json.loads((RUN_DIR / "state.json").read_text()).get("game")
+        return isinstance(jeu, dict) and jeu.get("active") is True
+    except (OSError, ValueError, AttributeError):
+        return False
+
+
 def image(entry):
     img = ((entry or {}).get("image") or {})
     return {"digest": img.get("imageDigest", ""), "version": img.get("version") or "",
@@ -56,6 +69,14 @@ def main():
     if auto and not on_ac():
         print("sur batterie : vérification reportée")
         return 0
+    if auto and en_jeu():
+        print("partie en cours : vérification reportée à la fin", flush=True)
+        fin = time.monotonic() + JEU_MAX
+        while en_jeu() and time.monotonic() < fin:
+            time.sleep(PAS_JEU)
+        if not on_ac():
+            print("sur batterie après la partie : vérification reportée")
+            return 0
     try:
         previous = json.loads((RUN_DIR / "update.json").read_text())
     except (OSError, ValueError):

@@ -465,7 +465,8 @@ class Unites(unittest.TestCase):
     def test_taches_de_fond_sautees_pendant_la_pause(self):
         m = charger()
         for u in m.UNITES:
-            self.assertIn("ConditionPathExists=!%t/smoky-notify/pause", (UNITES / u).read_text().splitlines(), u)
+            f = next(f for f in (UNITES / u, UNITES / f"{u}.d/10-smoky.conf") if f.exists() and "pause" in f.read_text())
+            self.assertIn("ConditionPathExists=!%t/smoky-notify/pause", f.read_text().splitlines(), u)
         # le vidage du cache QML n'a lieu qu'à l'ouverture de session, avant Plasma : le sauter garderait l'ancien code
         self.assertNotIn("pause", (UNITES / "smoky-qmlcache.service").read_text())
 

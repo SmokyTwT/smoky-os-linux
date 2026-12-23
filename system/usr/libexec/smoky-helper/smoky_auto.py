@@ -3,7 +3,8 @@
 
 EN JEU (clé « game » de /run/smoky/state.json, publiée par smokyd) :
   - notifications en silence : elles vont dans l'historique ; les avis critiques (batterie basse) s'affichent ;
-  - smoky-sauvegarde et smoky-nas-sync ne démarrent pas, l'indexation des fichiers est en pause (smoky_notify).
+  - smoky-sauvegarde, smoky-nas-sync et la mise à jour des Flatpak du compte ne démarrent pas, l'indexation des fichiers
+    est en pause (smoky_notify).
 EN COURS (CM, TD, TP ou examen de SMOKY Planner, en ce moment) :
   - notifications en silence, levé 45 s au moment du rappel du cours suivant ;
   - sur batterie, ni sauvegarde ni synchronisation.
@@ -39,7 +40,8 @@ RAPPEL_OUVERT = timedelta(seconds=45)       # le service des rappels passe toute
 LIRE_AVIS = 8.0                             # s laissées à l'avis de la première fois avant le silence
 ENCORE, ESSAIS = 5.0, 10                    # Plasma pas encore prêt (ouverture de session en plein cours)
 REPOS = 30.0                                # s sans state.json (smokyd relancé) avant de conclure « plus de jeu »
-UNITES = ("smoky-sauvegarde.service", "smoky-nas-sync.service")     # ConditionPathExists=!%t/smoky-notify/pause
+# ConditionPathExists=!%t/smoky-notify/pause
+UNITES = ("smoky-sauvegarde.service", "smoky-nas-sync.service", "flatpak-user-update.service")
 PLANNER = os.environ.get("SMOKY_PLANNER_LIB", "/usr/lib/smoky-planner")
 
 
