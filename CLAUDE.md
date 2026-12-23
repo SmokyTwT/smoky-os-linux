@@ -267,6 +267,19 @@ Source de vérité : `system/usr/lib/smoky-ui/qml/Smoky/Theme.qml` (Notes la rel
   désactivé par défaut), Notes vue des pages, Fichiers « Ouvrir avec » (liste d'arguments, jamais de shell). La tuile Écran
   du centre ne touche plus `~/.config/smoky/hz-auto` (choix provisoire dans `$XDG_RUNTIME_DIR/smoky-notify/hz`) ; si ce
   fichier dit « non » sur le Z13, l'ancienne tuile a pu le couper : remettre « Auto » dans Helper → Écran.
+- **Décision de Smoky (23 déc.) : « le système d'abord, l'esthétique ensuite »** : complet, léger, sûr, automatique (cours / jeu)
+  sans redémarrer. La refonte visuelle « Coulée » est en pause (branches locales `refonte-esthetique` et travaux « EN COURS »).
+- v1.18 (pas encore vue sur le Z13) : jeu reconnu par smokyd (`jeu.rs` : groupes du noyau des lanceurs, jamais tout /proc ; `mode`
+  reste SECTEUR, clé `game` de state.json, `GAME`/`GAME_BOOST`), session en jeu / en cours (`smoky_auto.py`), pare-feu `Smoky` /
+  `Smoky-public`. **À vérifier** : `smokyctl` pendant un jeu ; noms réels des processus Epic et Horizon (hypothèses).
+- **Carte graphique à chaud** (`docs/gpu-sans-redemarrer.md`) : Éco → Standard seulement, sur commande explicite. Standard → Éco et
+  XG Mobile à chaud **refusés** (gels et redémarrages constatés ailleurs, méthode `setpci` interdite par Secure Boot). Rester en
+  Standard : la carte dort en D3cold.
+- **Bases figées** : `ublue-os/kinoite-nvidia` (7 nov. 2026) et `kinoite-main:44` (4 déc.) ne sont plus mises à jour. **BlueBuild signe
+  avec une autre clé : le Z13 ne démarrerait pas.** `build/signatures.py` refuse l'image si la clé « ublue kernel » manque. La v1.19
+  doit apporter les correctifs Fedora (base « maison », `dnf5 upgrade` sans noyau ni pilote) et le redécoupage de l'image
+  (aujourd'hui une seule couche SMOKY : retirer un paquet de la base ne libère ni disque ni téléchargement).
+- Tests lancés dans l'image : les vraies commandes sont dans /usr/bin ; ne jamais supposer qu'une commande est absente.
 - **`sudo tools/simuler-image.sh [suites]`** (et `--controles v1.N`, ou `v` pour tous) : lance ici les suites de `verifier-image.sh` comme dans
   l'image. À passer avant de pousser. La CI n'a que DejaVu : un test qui mesure du texte charge les polices du dépôt.
 - **Règle des données (retour arrière ostree)** : une ancienne appli réécrit son fichier sans les clés qu'elle ne connaît
