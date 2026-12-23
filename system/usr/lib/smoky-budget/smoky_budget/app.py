@@ -357,8 +357,10 @@ class Backend(QObject):
     @Slot(str)
     def removeOperation(self, op_id):
         virement = any(t.id == op_id for t in self.b.transfers)
+        op = self.b.find_operation(op_id)
         if self.b.remove(op_id):
-            self._commit("Virement supprimé" if virement else "Opération supprimée")
+            self._commit("Virement supprimé" if virement else "Opération supprimée"
+                         + (f" : elle ne reviendra pas en {m.month_label(op.date[:7])}" if op and op.recurring else ""))
 
     # ------------------------------------------------------------ fiche d'une opération ou d'un virement
     @Slot(str, result="QVariantMap")
@@ -506,7 +508,12 @@ class Backend(QObject):
         path = m.export_path(key)
         try:
             path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_text(self.b.csv(key, transfers), encoding="utf-8-sig")  # BOM : accents corrects dans Excel
+            tmp = path.with_name(f".{path.name}.tmp")       # disque plein : l'export précédent reste entier
+            try:
+                tmp.write_text(self.b.csv(key, transfers), encoding="utf-8-sig")  # BOM : accents corrects dans Excel
+                os.replace(tmp, path)
+            finally:
+                tmp.unlink(missing_ok=True)
         except OSError as e:
             self.say(f"Export impossible : {e}")
             return ""

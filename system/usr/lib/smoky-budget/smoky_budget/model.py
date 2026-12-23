@@ -1,8 +1,8 @@
 """SMOKY BUDGET — données : opérations, dépenses fixes (récurrentes), budgets par catégorie, objectifs d'épargne,
 comptes (courant, livret, espèces…) et virements entre comptes. Sans interface.
 
-Fichiers : ~/.local/share/smoky-budget/budget.json et, à côté, epargne.json (objectifs d'épargne) et comptes.json
-(comptes, compte de chaque opération, virements), chacun écrit en entier puis remplacé, avec sa copie de secours
+Fichiers : ~/.local/share/smoky-budget/budget.json et, à côté, epargne.json (objectifs d'épargne), comptes.json
+(comptes, compte de chaque opération, virements) et fixes.json (mois supprimés d'une dépense fixe), chacun écrit en entier puis remplacé, avec sa copie de secours
 .json.bak. budget.json garde exactement sa forme d'avant les comptes : une ancienne version de Budget (retour arrière
 ostree) le relit et le réécrit sans rien perdre ni planter.
 Montants en centimes (entiers) : jamais d'erreur d'arrondi. Toujours positifs ; le sens est dans « kind ».
@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import calendar
 import csv
+import fcntl
 import io
 import json
 import os
@@ -235,6 +236,44 @@ def _principal() -> list:
     return [Account(PRINCIPAL, PRINCIPAL_NOM)]
 
 
+_ABSENT = object()
+
+
+def fusionner(avant, moi, autre):
+    """Deux écritures croisées (deux fenêtres) : ce que j'ai changé depuis `avant`, reporté sur
+    ce que l'autre a enregistré. Les listes d'éléments à « id » se fusionnent élément par élément. Le même élément changé
+    des deux côtés : le mien ; supprimé d'un côté et changé de l'autre : gardé, jamais perdu."""
+    if all(isinstance(x, list) for x in (avant, moi, autre)):
+        if not all(isinstance(e, dict) and "id" in e for x in (avant, moi, autre) for e in x):
+            return moi
+        return list(fusionner(*({e["id"]: e for e in x} for x in (avant, moi, autre))).values())
+    if not all(isinstance(x, dict) for x in (avant, moi, autre)):
+        return moi
+    if "id" in moi:                      # un élément est pris entier (montant et comptes vont ensemble), sauf ses listes
+        return {k: fusionner(avant.get(k, []), v, autre.get(k, [])) if isinstance(v, list) else v for k, v in moi.items()}
+    out = {}
+    for k in {**autre, **moi}:
+        a, m, o = (x.get(k, _ABSENT) for x in (avant, moi, autre))
+        if m == a or m is _ABSENT and o != a:
+            v = o
+        elif o == a or o is _ABSENT:
+            v = m
+        else:
+            v = fusionner(type(m)() if a is _ABSENT else a, m, o)
+        if v is not _ABSENT:
+            out[k] = v
+    return out
+
+
+def _signature(path: Path):
+    """De quoi savoir si quelqu'un d'autre a réécrit le fichier ; None s'il n'existe pas."""
+    try:
+        st = path.stat()
+    except OSError:
+        return None
+    return st.st_ino, st.st_size, st.st_mtime_ns
+
+
 @dataclass
 class Budget:
     operations: list = field(default_factory=list)
@@ -246,9 +285,14 @@ class Budget:
     rec_accounts: dict = field(default_factory=dict)  # id de dépense fixe → id de compte (absente = compte principal)
     transfers: list = field(default_factory=list)     # virements entre comptes
     last_account: str = PRINCIPAL                     # compte proposé à la prochaine saisie
+    skipped: set = field(default_factory=set)         # « id de dépense fixe:2026-12 » supprimés : jamais recréés
     path: Path = field(default_factory=data_path, repr=False)
     abimes: list = field(default_factory=list, repr=False)      # fichiers illisibles à l'ouverture (voir save)
     perdu: bool = field(default=False, repr=False)              # un fichier et sa copie illisibles : à dire à l'ouverture
+
+    _vus: dict = field(default_factory=dict, repr=False)        # fichiers tels qu'on les a lus ou écrits (voir save)
+    _base: dict = field(default_factory=dict, repr=False)
+    _retirees: set = field(default_factory=set, repr=False)     # opérations supprimées depuis l'ouverture
 
     # ---------------------------------------------------------------- fichier
     @property
@@ -262,6 +306,11 @@ class Budget:
         """Comptes, compte de chaque opération et virements : fichier à part, à côté de budget.json, pour la même
         raison que epargne.json. Une ancienne version ne sait rien des comptes : ce qu'elle ajoute va au principal."""
         return self.path.with_name("comptes.json")
+
+    @property
+    def fixed_path(self) -> Path:
+        """Mois supprimés d'une dépense fixe : fichier à part, écrit seulement s'il sert (ancienne version : ignoré)."""
+        return self.path.with_name("fixes.json")
 
     def _read(self, path: Path, lire=dict) -> dict | None:
         """Le fichier, ou sa copie de secours .json.bak s'il est absent ou abîmé, passé par « lire » ; None si aucun
@@ -302,25 +351,43 @@ class Budget:
     def load(cls, path: Path | None = None) -> "Budget":
         path = path or data_path()
         b = cls(path=path)
+        b._vus = b._signatures()
 
+        def lire(raw):
+            return raw, cls._operations(raw)
+        raw, _ = b._read(path, lire) or ({}, None)
+        # epargne.json (ou sa copie) ; sinon migration depuis l'ancienne clé « goals » de budget.json
+        epargne = b._read(b.goals_path)
+        b._remplir({"budget": raw, "epargne": epargne if epargne is not None else raw,
+                    "comptes": b._read(b.accounts_path) or {}, "fixes": b._read(b.fixed_path) or {}})
+        b._base = json.loads(json.dumps(b._donnees()))
+        return b
+
+    @staticmethod
+    def _operations(raw: dict):
         def connu(c, d):         # une clé ajoutée par une version plus récente est ignorée (retour arrière ostree)
             noms = {f.name for f in fields(c)}
             return c(**{k: v for k, v in d.items() if k in noms})
+        return ([connu(Operation, o) for o in raw.get("operations", [])], [connu(Recurring, r) for r in raw.get("recurring", [])],
+                {k: int(v) for k, v in raw.get("budgets", {}).items()})
 
-        def lire(raw):
-            return raw, ([connu(Operation, o) for o in raw.get("operations", [])],
-                         [connu(Recurring, r) for r in raw.get("recurring", [])],
-                         {k: int(v) for k, v in raw.get("budgets", {}).items()})
-        raw, (b.operations, b.recurring, b.budgets) = b._read(path, lire) or ({}, ([], [], {}))
-        # epargne.json (ou sa copie) ; sinon migration depuis l'ancienne clé « goals » de budget.json
-        epargne = b._read(b.goals_path)
-        for g in (epargne if epargne is not None else raw).get("goals", []):
+    def _remplir(self, lus: dict):
+        self.operations, self.recurring, self.budgets = self._operations(lus["budget"])
+        self.goals = []
+        for g in lus["epargne"].get("goals", []):
             try:
-                b.goals.append(_goal_from(g))
+                self.goals.append(_goal_from(g))
             except (KeyError, TypeError, ValueError, AttributeError):
                 continue                                  # objectif abîmé : on garde le reste du fichier
-        b._load_accounts(b._read(b.accounts_path) or {})
-        return b
+        self._load_accounts(lus["comptes"])
+        sautees = lus["fixes"].get("sautees")
+        self.skipped = {str(x["id"]) for x in sautees if isinstance(x, dict) and x.get("id")} if isinstance(sautees, list) else set()
+
+    def _chemins(self) -> dict:
+        return {"epargne": self.goals_path, "comptes": self.accounts_path, "fixes": self.fixed_path, "budget": self.path}
+
+    def _signatures(self) -> dict:
+        return {nom: _signature(p) for nom, p in self._chemins().items()}
 
     def _load_accounts(self, raw: dict):
         """comptes.json relu avec indulgence : un compte, un lien ou un virement abîmé est laissé de côté, le reste
@@ -358,28 +425,71 @@ class Budget:
         last = str(raw.get("last") or PRINCIPAL)
         self.last_account = last if last in ids else PRINCIPAL
 
+    def _donnees(self) -> dict:
+        """Le contenu des fichiers, dans l'ordre d'écriture."""
+        # le lien d'une opération qu'on vient de supprimer n'est oublié qu'à la session suivante : une coupure entre
+        # comptes.json et budget.json laissait sinon l'opération, mais plus son compte
+        gardes = {o.id for o in self.operations} | self._retirees
+        return {
+            # epargne.json d'abord : une migration depuis budget.json n'efface « goals » qu'une fois les objectifs à l'abri
+            "epargne": {"format": FORMAT, "goals": [asdict(g) for g in self.goals]},
+            # comptes.json avant budget.json : une opération enregistrée a déjà son compte
+            "comptes": {
+                "format": FORMAT, "accounts": [asdict(a) for a in self.accounts],
+                "operations": {k: v for k, v in self.op_accounts.items()
+                               if (v != PRINCIPAL or self._lien_principal_utile(k)) and (k in gardes or self.perdu)},
+                "recurring": {k: v for k, v in self.rec_accounts.items() if v != PRINCIPAL},
+                "transfers": [asdict(t) for t in self.transfers], "last": self.last_account},
+            "fixes": {"format": FORMAT, "sautees": [{"id": x} for x in sorted(self.skipped)]},
+            "budget": {"format": FORMAT, "operations": [asdict(o) for o in self.operations],
+                       "recurring": [asdict(r) for r in self.recurring], "budgets": self.budgets}}
+
+    def _reprendre(self):
+        """Une autre fenêtre a enregistré depuis notre lecture : on reporte nos changements sur sa version, au lieu
+        d'effacer les siens. Un fichier devenu illisible est mis de côté par save, et notre version reste."""
+        for nom, p in self._chemins().items():
+            if _signature(p) in (None, self._vus.get(nom)):
+                continue
+            try:
+                raw = json.loads(p.read_text())
+                if not isinstance(raw, dict):
+                    raise ValueError("pas un budget")
+                if nom == "budget":
+                    self._operations(raw)
+            except (OSError, ValueError, TypeError, AttributeError):
+                self.abimes.append(p)
+        if self.abimes or any(_signature(p) is None and self._vus.get(nom) for nom, p in self._chemins().items()):
+            return
+        autre = Budget.load(self.path)
+        moi, lui = self._donnees(), autre._donnees()
+        tout = {nom: fusionner(self._base.get(nom, {}), moi[nom], lui[nom]) for nom in moi}
+        # une opération que l'autre a supprimée et que j'ai corrigée revient avec son compte
+        chez_lui = {o.id for o in autre.operations}
+        tout["comptes"]["operations"].update({k: v for k, v in moi["comptes"]["operations"].items() if k not in chez_lui})
+        self._remplir(tout)
+
     def save(self):
-        for f in self.abimes:        # illisibles à l'ouverture : gardés à côté, jamais écrasés ni pris pour la bonne copie
-            if f.exists():
-                os.replace(f, f.with_name(f"{f.name}.abime-{datetime.now():%Y%m%d-%H%M%S}"))
-        self.abimes = []
-        # epargne.json d'abord : une migration depuis budget.json n'efface « goals » qu'une fois les objectifs à l'abri
-        self._write(self.goals_path, {"format": FORMAT, "goals": [asdict(g) for g in self.goals]})
-        # comptes.json avant budget.json : une opération enregistrée a déjà son compte
-        self._write(self.accounts_path, {
-            "format": FORMAT, "accounts": [asdict(a) for a in self.accounts],
-            "operations": {k: v for k, v in self.op_accounts.items() if v != PRINCIPAL or self._lien_principal_utile(k)},
-            "recurring": {k: v for k, v in self.rec_accounts.items() if v != PRINCIPAL},
-            "transfers": [asdict(t) for t in self.transfers], "last": self.last_account})
-        self._write(self.path, {"format": FORMAT, "operations": [asdict(o) for o in self.operations],
-                                "recurring": [asdict(r) for r in self.recurring], "budgets": self.budgets})
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        with open(self.path.with_suffix(".lock"), "w", opener=lambda p, o: os.open(p, o, 0o600)) as verrou:
+            fcntl.flock(verrou, fcntl.LOCK_EX)           # une seule fenêtre écrit à la fois
+            if self._signatures() != self._vus:
+                self._reprendre()
+            for f in self.abimes:    # illisibles : gardés à côté, jamais écrasés ni pris pour la bonne copie
+                if f.exists():
+                    os.replace(f, f.with_name(f"{f.name}.abime-{datetime.now():%Y%m%d-%H%M%S}"))
+            self.abimes = []
+            donnees = self._donnees()
+            for nom, p in self._chemins().items():
+                if nom != "fixes" or self.skipped or p.exists():
+                    self._write(p, donnees[nom])
+            self._vus, self._base = self._signatures(), json.loads(json.dumps(donnees))
 
     # ---------------------------------------------------------------- opérations
     def add(self, kind: str, amount: int, category: str, label: str = "", day: str = "", recurring: str = "",
-            account: str = PRINCIPAL) -> Operation:
+            account: str = PRINCIPAL, op_id: str = "") -> Operation:
         if kind not in (EXPENSE, INCOME) or amount <= 0 or self.find_account(account) is None:
             raise ValueError("opération invalide")
-        op = Operation(uuid.uuid4().hex[:12], day or today().isoformat(), amount, kind, category, label.strip(), recurring)
+        op = Operation(op_id or uuid.uuid4().hex[:12], day or today().isoformat(), amount, kind, category, label.strip(), recurring)
         self.operations.append(op)
         if account != PRINCIPAL:
             self.op_accounts[op.id] = account
@@ -428,11 +538,14 @@ class Budget:
         return t
 
     def remove(self, op_id: str) -> bool:
-        """Supprime une opération ou un virement."""
+        """Supprime une opération ou un virement. Celle d'une dépense fixe n'est plus recréée pour ce mois-là."""
+        op = self.find_operation(op_id)
+        self._retirees.add(op_id)
+        if op and op.recurring:
+            self.skipped.add(f"{op.recurring}:{op.date[:7]}")
         n = len(self.operations) + len(self.transfers)
         self.operations = [o for o in self.operations if o.id != op_id]
         self.transfers = [t for t in self.transfers if t.id != op_id]
-        self.op_accounts.pop(op_id, None)
         return len(self.operations) + len(self.transfers) != n
 
     def account_of(self, op: Operation) -> str:
@@ -558,13 +671,19 @@ class Budget:
         until = until or today()
         done = {(o.recurring, o.date[:7]) for o in self.operations if o.recurring}
         created = 0
+        # horloge fausse (« 2099 ») : plus de deux ans d'un coup, on attend une date croyable au lieu de tout remplir
+        connus = [r.start for r in self.recurring] + [o.date[:7] for o in self.operations]
+        if connus and month_key(until) > shift_month(max(connus), 24):
+            return 0
         for r in self.recurring:
             key = r.start
             while key <= month_key(until) and (not r.end or key <= r.end):
                 y, mth = map(int, key.split("-"))
                 d = date(y, mth, r.day)
-                if d <= until and (r.id, key) not in done:
-                    self.add(r.kind, r.amount, r.category, r.label, d.isoformat(), r.id, self.account_of_recurring(r))
+                if d <= until and (r.id, key) not in done and f"{r.id}:{key}" not in self.skipped:
+                    # identifiant tiré du mois : créée par deux fenêtres à la fois, c'est la même opération
+                    self.add(r.kind, r.amount, r.category, r.label, d.isoformat(), r.id, self.account_of_recurring(r),
+                             uuid.uuid5(uuid.NAMESPACE_OID, f"{r.id}:{key}").hex[:12])
                     created += 1
                 key = shift_month(key, 1)
         return created
@@ -588,7 +707,7 @@ class Budget:
         if key == month_key(today()):
             done = {o.recurring for o in ops if o.recurring}
             upcoming = sum(r.amount for r in self.active_recurring()
-                           if r.kind == EXPENSE and r.id not in done and r.start <= key)
+                           if r.kind == EXPENSE and r.id not in done and r.start <= key and f"{r.id}:{key}" not in self.skipped)
         total_budget = sum(self.budgets.values())
         y, mth = map(int, key.split("-"))
         ndays = calendar.monthrange(y, mth)[1]
