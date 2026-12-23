@@ -4,6 +4,9 @@
     "points": [
       "Fichiers : choisis un PDF puis « Annoter » : il s'ouvre dans Notes, prêt pour le stylet. Le même PDF retrouve toujours son cahier.",
       "Notes : un PDF annoté s'exporte avec ses pages d'origine, nettes et légères ; le PDF de départ n'est jamais modifié. Les diapositives gardent leurs proportions.",
+      "Fichiers : déplacer vers une clé n'efface l'original qu'une fois la copie vraiment écrite, et jamais s'il a changé entre-temps.",
+      "Fichiers : la corbeille d'une clé USB apparaît dans la colonne : tu peux restaurer ou la vider.",
+      "Fichiers : fermer la fenêtre ne coupe plus une copie, et l'éjection attend que tout soit écrit.",
       "Scanner, caméra, calculatrice, dictaphone, écran et voix : dans le menu, installés au premier besoin, avec leur taille et un bouton Annuler.",
       "Rien n'est téléchargé hors ligne ou sur le partage du téléphone : SMOKY OS le dit et attend un vrai Wi-Fi.",
       "Wi-Fi eduroam : réglé avec le fichier officiel de ton université, serveur vérifié, mot de passe gardé dans le portefeuille KDE.",
