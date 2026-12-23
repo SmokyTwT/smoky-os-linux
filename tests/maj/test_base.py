@@ -62,8 +62,8 @@ class Signatures(unittest.TestCase):
     def setUpClass(cls):
         cls.dossier = tempfile.TemporaryDirectory()
         cls.cles = Path(cls.dossier.name)
-        for nom in ("z13", "autre"):       # même nom affiché pour les deux : seul le calcul doit les distinguer
-            openssl("req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "2", "-subj", "/O=Essai/CN=ublue kernel",
+        for nom in ("z13", "autre", "tierce"):       # même nom affiché pour les deux : seul le calcul doit les distinguer
+            openssl("req", "-x509", "-newkey", "rsa:2048", "-nodes", "-set_serial", f"0x7{len(nom)}{nom.encode().hex():0<36.36}", "-days", "2", "-subj", "/O=Essai/CN=ublue kernel",
                     "-keyout", cls.cles / f"{nom}.key", "-out", cls.cles / f"{nom}.pem")
 
     @classmethod
@@ -125,6 +125,43 @@ class Signatures(unittest.TestCase):
     def test_module_signe_par_une_autre_cle_du_meme_nom(self):
         self.module("nvidia-uvm", cles=("autre",))
         self.refusee(r"nvidia-uvm\.ko\.xz : signature refusée")
+
+    def test_double_signature_comme_universal_blue(self):
+        """Comme le noyau : une signature valable de la clé du Z13 suffit, l'autre clé n'a pas à être connue."""
+        for cles in (("z13", "autre"), ("autre", "z13")):
+            for nom in PILOTES:
+                self.module(nom, cles=cles)
+            r = self.controle()
+            self.assertEqual(r.returncode, 0, r.stderr)
+
+    def test_double_signature_sans_la_cle_du_z13(self):
+        self.module("nvidia", cles=("autre", "tierce"))
+        self.refusee(r"nvidia\.ko\.xz : signature refusée .*clé absente.*signé par : 'ublue kernel' n° .* \| 'ublue kernel' n° ")
+
+    def test_double_signature_module_modifie(self):
+        self.module("nvidia", cles=("z13", "autre"), alterer=True)
+        self.refusee(r"nvidia\.ko\.xz : signature refusée .*ne correspond pas au contenu")
+
+    def test_identite_copiee_sans_la_cle(self):
+        """Émetteur et numéro du certificat du Z13 recopiés dans la signature d'une autre clé : le calcul tranche."""
+        self.module("nvidia", cles=("autre",))
+        f = self.noyau / "extra/nvidia/nvidia.ko.xz"
+        lu = lambda c: bytes.fromhex(openssl("x509", "-in", self.cles / f"{c}.pem", "-noout", "-serial").strip().split("=")[1])
+        brut, vrai, faux = lzma.decompress(f.read_bytes()), lu("z13"), lu("autre")
+        self.assertEqual((len(vrai), brut.count(faux)), (len(faux), 1))
+        f.write_bytes(lzma.compress(brut.replace(faux, vrai)))
+        self.refusee("ne correspond pas au contenu")
+
+    def test_signature_abimee(self):
+        f = self.noyau / "extra/nvidia/nvidia.ko.xz"
+        brut = bytearray(lzma.decompress(f.read_bytes()))
+        debut = brut.index(b"SMP preempt \0") + 13
+        for i in range(debut, debut + 60):                    # chaque octet de l'en-tête : refusé, jamais une trace Python
+            essai = bytearray(brut); essai[i] ^= 0xFF
+            f.write_bytes(lzma.compress(bytes(essai), preset=0))
+            r = self.controle()
+            self.assertNotIn("Traceback", r.stderr)
+            self.assertIn(r.returncode, (0, 1))
 
     def test_module_modifie_apres_signature(self):
         self.module("nvidia", alterer=True)

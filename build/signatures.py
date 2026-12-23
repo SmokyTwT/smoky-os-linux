@@ -6,8 +6,10 @@ d'Universal Blue, « ublue kernel » (build/cles/ublue-noyau.pem). Une image sig
 ailleurs, ne démarrerait pas, ou démarrerait sans carte NVIDIA. Contrôles, tous bloquants :
   1. un seul noyau dans l'image ;
   2. vmlinuz porte une signature valable de cette clé (sbverify) ;
-  3. nvidia, nvidia-drm, nvidia-modeset et nvidia-uvm sont là, faits pour CE noyau, et leur signature, recalculée
-     sur leur contenu (openssl), est celle de cette clé : le nom écrit dans le module ne suffit pas.
+  3. nvidia, nvidia-drm, nvidia-modeset et nvidia-uvm sont là, faits pour CE noyau, et l'une de leurs signatures,
+     recalculée sur leur contenu (openssl), est celle de cette clé : le nom écrit dans le module ne suffit pas.
+Un module peut porter plusieurs signatures (Universal Blue en met deux) : comme le noyau Linux, une seule valable d'une
+clé enregistrée suffit. « openssl cms -verify » exigerait de connaître toutes les clés : on vérifie donc la nôtre, seule.
 Si Universal Blue change ou ajoute une clé, la construction échoue ici : enregistrer d'abord la nouvelle clé sur le Z13
 (mokutil), démarrer une fois avec, et seulement ensuite changer le certificat attendu.
 """
@@ -25,6 +27,8 @@ from pathlib import Path
 REPERE = b"~Module signature appended~\n"
 PILOTES = ("nvidia", "nvidia-drm", "nvidia-modeset", "nvidia-uvm")      # sans eux : pas d'écran externe, pas de jeu
 FACULTATIFS = ("nvidia-peermem",)
+CONDENSES = {bytes.fromhex("608648016503040201"): "sha256", bytes.fromhex("608648016503040202"): "sha384",
+             bytes.fromhex("608648016503040203"): "sha512"}       # jamais SHA-1
 
 
 class Refus(Exception):
@@ -87,6 +91,70 @@ def separer(donnees: bytes, nom: str):
     return donnees[:fin - longueur], donnees[fin - longueur:fin]
 
 
+def der(donnees: bytes, i: int):
+    """Un élément DER à la position i : (étiquette, début du contenu, fin)."""
+    etiquette, n = donnees[i], donnees[i + 1]
+    i += 2
+    if n & 0x80:
+        k = n & 0x7F
+        if not 0 < k <= 4:
+            raise ValueError("longueur DER")
+        n = int.from_bytes(donnees[i:i + k], "big")
+        i += k
+    if i + n > len(donnees):
+        raise ValueError("DER tronqué")
+    return etiquette, i, i + n
+
+
+def elements(donnees: bytes, debut: int, fin: int) -> list:
+    """Les éléments DER rangés entre debut et fin : [(étiquette, contenu, élément entier)]."""
+    liste = []
+    while debut < fin:
+        t, a, b = der(donnees, debut)
+        if b > fin:
+            raise ValueError("DER incohérent")
+        liste.append((t, donnees[a:b], donnees[debut:b]))
+        debut = b
+    return liste
+
+
+def identite(cle: Path):
+    """(émetteur, numéro de série) du certificat : ce qui désigne un signataire dans une signature PKCS#7."""
+    with tempfile.TemporaryDirectory() as d:
+        r = lancer("openssl", "x509", "-in", cle, "-outform", "DER", "-out", Path(d, "c"))
+        if r.returncode:
+            raise Refus(f"certificat illisible : {cle}")
+        c = Path(d, "c").read_bytes()
+    _, a, b = der(c, 0)
+    tbs = elements(c, a, b)[0][1]
+    champs = [e for e in elements(tbs, 0, len(tbs)) if e[0] != 0xA0]          # sans la version, facultative
+    return champs[2][2], champs[0][1]
+
+
+def signataires(signature: bytes) -> list:
+    """[(émetteur, série, condensé, attributs signés ?, signature)] de chaque signataire d'une signature PKCS#7."""
+    _, a, b = der(signature, 0)
+    donnees = elements(signature, a, b)[1][1]                                # [0] { SignedData }
+    _, a, b = der(donnees, 0)
+    infos = elements(donnees, a, b)[-1]
+    if infos[0] != 0x31:
+        raise ValueError("signataires absents")
+    liste = []
+    for _, info, _ in elements(infos[1], 0, len(infos[1])):
+        e = elements(info, 0, len(info))
+        qui = elements(e[1][1], 0, len(e[1][1])) if e[1][0] == 0x30 else []      # sinon : désigné par identifiant de clé
+        condense = CONDENSES.get(elements(e[2][1], 0, len(e[2][1]))[0][1])
+        valeur = next(x[1] for x in e[3:] if x[0] == 0x04)
+        liste.append((qui[0][2] if qui else b"", qui[1][1] if qui else e[1][1], condense, e[3][0] == 0xA0, valeur))
+    return liste
+
+
+def nom_du_signataire(emetteur: bytes, serie: bytes) -> str:
+    cn = re.search(rb"\x06\x03\x55\x04\x03[\x0c\x13\x16](.)", emetteur, re.S)
+    nom = emetteur[cn.end():cn.end() + cn.group(1)[0]].decode(errors="replace") if cn else "?"
+    return f"{nom!r} n° {serie.hex()}"
+
+
 def verifier_module(module: Path, noyau: str, cle: Path) -> str:
     """Vérifie un module ; renvoie sa version (vide si absente)."""
     donnees = decompresser(module)
@@ -95,15 +163,30 @@ def verifier_module(module: Path, noyau: str, cle: Path) -> str:
     if not pour or pour.group(1).decode(errors="replace") != noyau:
         raise Refus(f"{module.name} : fait pour le noyau {pour.group(1).decode(errors='replace') if pour else '?'}, "
                     f"l'image a {noyau}")
+    try:
+        tous = signataires(signature)
+    except (ValueError, IndexError, StopIteration):
+        raise Refus(f"{module.name} : signature illisible") from None
+    attendu, raisons = identite(cle), []
     with tempfile.TemporaryDirectory() as d:
         d = Path(d)
+        r = lancer("openssl", "x509", "-in", cle, "-noout", "-pubkey")
+        (d / "cle").write_text(r.stdout)
         (d / "contenu").write_bytes(contenu)
-        (d / "signature").write_bytes(signature)
-        # -nointern : seul NOTRE certificat compte, jamais un certificat glissé dans la signature
-        r = lancer("openssl", "cms", "-verify", "-binary", "-inform", "DER", "-in", d / "signature",
-                   "-content", d / "contenu", "-certfile", cle, "-nointern", "-noverify", "-out", "/dev/null")
-    if r.returncode:
-        raise Refus(f"{module.name} : signature refusée pour la clé attendue ({(r.stderr.strip().splitlines() or ['?'])[-1]})")
+        for emetteur, serie, condense, attributs, valeur in tous:
+            if (emetteur, serie) != attendu:
+                continue
+            if attributs or not condense:                                     # Universal Blue : -noattr, SHA-256
+                raisons.append("forme de signature inattendue")
+                continue
+            (d / "signature").write_bytes(valeur)
+            r = lancer("openssl", "dgst", f"-{condense}", "-verify", d / "cle", "-signature", d / "signature", d / "contenu")
+            if r.returncode == 0 and "Verified OK" in r.stdout:
+                break
+            raisons.append("elle ne correspond pas au contenu")
+        else:
+            raise Refus(f"{module.name} : signature refusée pour la clé attendue ({', '.join(raisons) or 'clé absente'}) ; "
+                        f"signé par : {' | '.join(nom_du_signataire(e, n) for e, n, *_ in tous) or 'personne'}")
     version = re.search(rb"[^a-z]version=(\d[\d.]+)\0", contenu)
     return version.group(1).decode() if version else ""
 

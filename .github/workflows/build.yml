@@ -131,6 +131,17 @@ jobs:
           done
           echo "::warning::Signature de la base non vérifiée : $BASE"; exit 1
 
+      # Le même contrôle que la dernière étape de build.sh, avant d'y passer 15 min : une base dont le noyau ou le pilote
+      # NVIDIA n'a pas la clé du Z13 s'arrête ici.
+      - name: Clé du noyau et du pilote NVIDIA de la base
+        run: |
+          set -o pipefail          # un refus n'est pas caché par « tee »
+          sudo apt-get update -q >/dev/null 2>&1 || true
+          sudo apt-get install -y -q --no-install-recommends sbsigntool >/dev/null
+          racine=$(sudo podman image mount "$BASE")
+          sudo python3 -I build/signatures.py --racine "$racine" --cle build/cles/ublue-noyau.pem | tee -a "$GITHUB_STEP_SUMMARY"
+          sudo podman image unmount "$BASE" >/dev/null
+
       - name: Construire l'image
         run: |
           # --layers=false : pas de couche enregistrée après chaque étape. Sur cette machine, chaque couche
