@@ -33,6 +33,8 @@ PDF_EXT = {".pdf"}
 COTE_MAX = 8192                # côté maximal d'une image décodée (limite de texture courante des GPU)
 PIXELS_MAX = 36_000_000        # au zoom le plus fort : 36 Mpx au plus (≈ 144 Mo) au lieu de la photo entière
 BUDGET_DECODAGE_MO = 1024      # PNG, TIFF, GIF… se décodent en entier avant réduction : au-delà, on refuse
+HAUTEUR_MAX = 16_384           # page de PDF entière : au-delà, la carte graphique la réduirait de toute façon
+RAPPORT_MAX = 200              # hauteur / largeur d'une page de PDF (72 × 14 400 points, le plus que le format prévoit)
 VECTORIELS = {"svg", "svgz"}   # se dessinent nets à toute taille
 
 try:                                   # QtPdf (Qt WebEngine) : rendu natif et rapide
@@ -141,7 +143,7 @@ class PdfFile:
             self.doc = QPdfDocument()
             self.doc.load(path)
             if self.doc.status() == QPdfDocument.Status.Ready:
-                self.sizes = [(self.doc.pagePointSize(i).width(), self.doc.pagePointSize(i).height())
+                self.sizes = [self._bornee(self.doc.pagePointSize(i).width(), self.doc.pagePointSize(i).height())
                               for i in range(self.doc.pageCount())]
                 return
             self.doc = None
@@ -151,8 +153,14 @@ class PdfFile:
             for line in out.splitlines():
                 if line.startswith("Page") and "size:" in line:
                     parts = line.split("size:")[1].split()
-                    self.sizes.append((float(parts[0]), float(parts[2])))
+                    self.sizes.append(self._bornee(float(parts[0]), float(parts[2])))
             self._tmp = tempfile.mkdtemp(prefix="smoky-pdf-")
+
+    @staticmethod
+    def _bornee(w: float, h: float) -> tuple[float, float]:
+        """Taille d'une page, sans largeur nulle ni page démesurément haute (PDF piégé ou abîmé)."""
+        w = max(w, 0.01)
+        return w, min(h, RAPPORT_MAX * w)
 
     @property
     def ok(self) -> bool:
@@ -163,6 +171,10 @@ class PdfFile:
         if not (0 <= page < len(self.sizes)):
             return QImage()
         w, h = self.sizes[page]
+        if zone is None:
+            # page entière : mémoire bornée. Une page de 10 × 14 400 points demandait 15 Go et figeait le PC.
+            haut = width * h / w
+            width = max(1, round(width * min(1.0, HAUTEUR_MAX / max(haut, 1), math.sqrt(PIXELS_MAX / max(width * haut, 1)))))
         size = QSize(width, max(1, round(width * h / w)))
         if zone is not None:
             zone = zone.intersected(QRect(0, 0, size.width(), size.height()))
