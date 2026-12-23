@@ -1,4 +1,5 @@
 #!/usr/bin/sh
 # SMOKY PLANNER : emploi du temps étudiant
+# -P : jamais de code pris dans le dossier courant (un « json.py » d'un zip téléchargé ou d'un TP serait exécuté)
 export PYTHONPATH=/usr/lib/smoky-planner${PYTHONPATH:+:$PYTHONPATH}
-exec /usr/bin/python3 -m smoky_planner.app "$@"
+exec /usr/bin/python3 -P -m smoky_planner.app "$@"
