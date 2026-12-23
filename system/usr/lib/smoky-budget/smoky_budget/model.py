@@ -290,7 +290,7 @@ class Budget:
         vide sous le bon nom), ancienne version gardée en .json.bak, puis remplacement."""
         path.parent.mkdir(parents=True, exist_ok=True)
         tmp = path.with_suffix(".json.tmp")
-        with open(tmp, "w") as f:
+        with open(tmp, "w", opener=lambda p, o: os.open(p, o, 0o600)) as f:      # comptes : lisibles par soi seul
             f.write(json.dumps(data, ensure_ascii=False, indent=1))
             f.flush()
             os.fsync(f.fileno())

@@ -76,7 +76,7 @@ def _read(p: Path, default):
 def _write(p: Path, data):
     p.parent.mkdir(parents=True, exist_ok=True)
     tmp = p.with_suffix(".tmp")
-    with open(tmp, "w") as f:
+    with open(tmp, "w", opener=lambda p, o: os.open(p, o, 0o600)) as f:
         f.write(json.dumps(data, indent=2, ensure_ascii=False))
         f.flush()
         os.fsync(f.fileno())
