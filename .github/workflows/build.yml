@@ -100,6 +100,8 @@ jobs:
           if [[ "$GITHUB_REF" == refs/heads/main ]]; then TAG=latest; else TAG=test; fi
           { echo "IMAGE=$IMAGE"; echo "TAG=$TAG"; } >> "$GITHUB_ENV"
           echo "Publication prévue : $IMAGE:$TAG"
+          # Ancienne exécution relancée : inutile de construire une heure, « latest » serait refusée à la fin (publier.sh)
+          if [[ "$TAG" == latest ]]; then build/publier.sh a_jour; fi
 
       # Une seule base, figée par son empreinte (kinoite-nvidia:latest du 7 nov. 2026 ; la même que dans Containerfile.base).
       # Jamais de base de secours : BlueBuild signe noyau et modules avec une clé que le Secure Boot du Z13 ne connaît

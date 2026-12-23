@@ -57,6 +57,23 @@ class Publication(unittest.TestCase):
         self.env = dict(os.environ, REG=str(self.reg), MOI=MOI, SKOPEO="skopeo", SMOKY_ATTENTE="0",
                         PATH=f"{bac}:{os.environ['PATH']}", GITHUB_WORKFLOW_REF=MOI.removeprefix("https://github.com/"))
         self.env.pop("IDENTITE", None)
+        # le dépôt sur GitHub, et la copie d'un seul commit que fait actions/checkout
+        self.github, self.copie = Path(t.name, "github"), Path(t.name, "copie")
+        self.git("init", "-q", "-b", "main", str(self.github), ou=Path(t.name))
+        self.pousser("system/appli", "1")
+        self.git("clone", "-q", "--depth=1", f"file://{self.github}", str(self.copie), ou=Path(t.name))
+        self.env["SMOKY_DEPOT"] = str(self.copie)
+
+    def git(self, *args, ou=None):
+        subprocess.run(["git", "-c", "user.name=x", "-c", "user.email=x@x", "-c", "commit.gpgsign=false", *args], cwd=ou or self.github,
+                       check=True, capture_output=True, text=True)
+
+    def pousser(self, nom, texte):
+        f = self.github / nom
+        f.parent.mkdir(parents=True, exist_ok=True)
+        f.write_text(texte)
+        self.git("add", "-A")
+        self.git("commit", "-qm", nom)
 
     def lancer(self, *args, **env):
         return subprocess.run(["bash", str(SCRIPT), *args], env=dict(self.env, **env), text=True, capture_output=True, timeout=60)
@@ -110,6 +127,38 @@ class Publication(unittest.TestCase):
         self.assertIsNone(self.lire("20261223"))
         self.refusee(self.etiqueter(FAUSSE=":20261223"))             # vu sur la première étiquette : « latest » pas touchée
 
+    def test_ancienne_execution_relancee(self):
+        """« gh run rerun » d'une exécution d'hier reconstruit et signe l'image d'hier : « latest » ne recule pas."""
+        self.lancer("signer", f"{IMAGE}@{self.neuve}")
+        self.pousser("system/appli", "2")
+        self.refusee(self.lancer("a_jour"))
+        r = self.etiqueter()
+        self.refusee(r)
+        self.assertIn("n'est plus la pointe de main", r.stderr)
+        self.assertIsNone(self.lire("20261223"))
+        self.assertEqual(self.etiqueter("test").returncode, 0)       # branche d'essai : rien à comparer à main
+
+    def test_derniere_execution_relancee(self):
+        """Des commits qui ne lancent aucune construction (documentation) ne rendent pas la dernière exécution périmée."""
+        self.lancer("signer", f"{IMAGE}@{self.neuve}")
+        for nom in ("README.md", "docs/plan.txt", "system/usr/LISEZ-MOI.md", "iso.toml", ".github/workflows/iso.yml", "build/installer/a/b"):
+            self.pousser(nom, "x")
+        r = self.etiqueter()
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(self.lire("latest"), "neuve")
+
+    def test_retour_en_arriere_voulu(self):
+        """« git revert » puis pousser : main redonne l'ancien contenu, il peut être publié."""
+        self.pousser("system/appli", "2")
+        self.pousser("system/appli", "1")
+        self.lancer("signer", f"{IMAGE}@{self.neuve}")
+        self.assertEqual(self.etiqueter().returncode, 0)
+
+    def test_main_illisible(self):
+        self.lancer("signer", f"{IMAGE}@{self.neuve}")
+        self.github.rename(self.github.with_name("ailleurs"))
+        self.refusee(self.etiqueter())
+
     def test_arguments_refuses(self):
         for args in (("signer", f"{IMAGE}:latest"), ("etiqueter", IMAGE, "sha256:court", "latest"),
                      ("etiqueter", IMAGE, "", "latest"), ("etiqueter", IMAGE, self.neuve, "Latest"), ("etiqueter", IMAGE, self.neuve)):
@@ -143,6 +192,12 @@ class Workflows(unittest.TestCase):
             self.assertNotRegex(texte, r"podman push|skopeo copy|podman manifest push")
         self.assertEqual(self.build.count("decouper.sh publier"), 1)
         self.assertEqual(self.build.count("publier.sh etiqueter"), 1)
+
+    def test_memes_fichiers_sans_construction(self):
+        """Un fichier que build.yml ignore mais que publier.sh compare bloquerait la relance de la dernière exécution."""
+        ignores = re.findall(r"'([^']+)'", re.search(r"paths-ignore: \[(.*)\]", self.build)[1])
+        lus = re.search(r"(?m)^SANS_CONSTRUCTION=\((.*)\)$", SCRIPT.read_text())[1].replace("'", "").split()
+        self.assertEqual(lus, ignores)
 
     def test_iso_outils_privilegies_sans_droit_d_ecriture(self):
         entete, jobs = self.iso.split("\njobs:\n", 1)

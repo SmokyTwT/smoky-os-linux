@@ -6,6 +6,10 @@
 #   publier.sh signer    IMAGE@EMPREINTE               signe (Sigstore, sans clé) puis relit la signature
 #   publier.sh etiqueter IMAGE EMPREINTE ÉTIQUETTE…    revérifie la signature, puis pose les étiquettes, dans l'ordre donné
 #   publier.sh verifiee  IMAGE:ÉTIQUETTE               affiche IMAGE@EMPREINTE si elle est signée (iso.yml)
+#   publier.sh a_jour                                  échoue si le commit construit n'est plus la pointe de main
+#
+# « latest » ne recule jamais : relancer une ancienne exécution (gh run rerun) reconstruirait et signerait une vieille version.
+# Pour revenir en arrière exprès : git revert, puis pousser.
 #
 # IDENTITE : le workflow et la branche qui doivent avoir signé ; par défaut, l'exécution en cours. Une image signée depuis
 # une branche d'essai ne peut donc pas devenir « latest ».
@@ -13,6 +17,9 @@ set -euo pipefail
 SKOPEO=${SKOPEO:-sudo skopeo}             # « podman login » est fait en root dans les workflows
 ATTENTE=${SMOKY_ATTENTE:-15}              # secondes avant le 2e essai, doublées ensuite : 15, 30, 60, 120
 IDENTITE=${IDENTITE:-https://github.com/${GITHUB_WORKFLOW_REF:-}}
+DEPOT=${SMOKY_DEPOT:-$(dirname "$0")/..}
+# « paths-ignore » de build.yml : pousser seulement ceux-là ne construit rien, la dernière exécution reste donc la bonne
+SANS_CONSTRUCTION=('**.md' 'docs/**' 'iso.toml' '.github/workflows/iso.yml' 'build/installer/**')
 erreur() { echo "::error::$*" >&2; exit 1; }
 
 verifier() {
@@ -47,6 +54,14 @@ signer() {
   echo "Signée et vérifiée : $1"
 }
 
+a_jour() {
+  local code=0
+  essayer git -C "$DEPOT" fetch -q --depth=1 origin refs/heads/main || erreur "pointe de main illisible : « latest » non posée"
+  # Le contenu, pas le numéro du commit : la copie n'a qu'un commit, et un « revert » a le droit d'être publié
+  git -C "$DEPOT" diff --quiet HEAD FETCH_HEAD -- . "${SANS_CONSTRUCTION[@]/#/:(exclude)}" || code=$?
+  [[ $code -eq 0 ]] || erreur "ce commit n'est plus la pointe de main : « latest » non posée. Relancer la dernière exécution, pas celle-ci"
+}
+
 etiqueter() {
   local image=$1 attendue=$2 etiquette lue
   shift 2
@@ -54,6 +69,7 @@ etiqueter() {
   for etiquette in "$@"; do
     [[ "$etiquette" =~ ^(latest|test|[0-9]{8})$ ]] || erreur "étiquette inattendue : $etiquette"
   done
+  if [[ " $* " == *" latest "* ]]; then a_jour; fi
   essayer verifier "$image@$attendue" || erreur "signature non vérifiée, aucune étiquette posée : $image@$attendue"
   lue=$(empreinte "$image@$attendue") || erreur "image illisible sur le registre, aucune étiquette posée"
   [[ "$lue" == "$attendue" ]] || erreur "le registre donne une autre image ($lue), aucune étiquette posée"
@@ -76,6 +92,6 @@ verifiee() {
 }
 
 case "${1:-}:$#" in
-  signer:2 | verifiee:2 | etiqueter:[4-9]) "$@" ;;
+  signer:2 | verifiee:2 | a_jour:1 | etiqueter:[4-9]) "$@" ;;
   *) sed -n '2,/^set /p' "$0" | sed '$d'; exit 2 ;;
 esac
