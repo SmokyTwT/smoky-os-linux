@@ -252,6 +252,7 @@ jobs:
           # rien n'est installé ni publié ici : c'est un rappel pour renouveler la base (RENOUVELEE, Containerfile.base)
           sudo podman run --rm localhost/smoky-os:build bash -c \
             'cat /usr/share/smoky/base.json; dnf5 -q advisory list --updates --security' > /tmp/attente.txt
+          head -c 20000 /tmp/attente.txt
           n=$(grep -c FEDORA- /tmp/attente.txt || true)
           [[ "$n" -eq 0 ]] || echo "::warning::$n correctif(s) de sécurité de Fedora en attente : renouveler la base maison"
           { echo '### Correctifs de sécurité en attente'; echo '```'; head -c 20000 /tmp/attente.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"

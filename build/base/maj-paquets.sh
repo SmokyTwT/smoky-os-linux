@@ -23,21 +23,48 @@ ESSENTIELS=(firefox openssl-libs glibc systemd qt6-qtbase kwin plasma-workspace 
 # Fichiers de paquets que la base a modifiés ou retirés (hors configuration, que rpm préserve lui-même)
 adaptes() { rpm -Va --nodeps --noscripts 2>/dev/null | awk '$2 != "c" && (/^missing/ || $1 ~ /^..5/) { print $NF }' | sort -u || true; }
 
+# Fichiers de réglage adaptés par ostree ou Universal Blue, remis tels quels après la mise à jour :
+#   subs_dist : ostree y écrit « /home /var/home » ; le paquet dit l'inverse, et le dossier personnel (/var/home) perdrait
+#               ses étiquettes SELinux au premier restorecon (rpm-ostree, rust/src/composepost.rs, postprocess_subs_dist) ;
+#   os-release, preset : identité et services choisis par la base.
+SUBS=/etc/selinux/targeted/contexts/files/file_contexts.subs_dist
+GARDES=("$SUBS" /usr/lib/os-release /usr/lib/systemd/system-preset/81-atomic-desktop.preset)
+# Étiquettes de quelques chemins vitaux, telles que le PC les calculerait : les mêmes avant et après la mise à jour
+etiquettes() { matchpathcon /var/home /var/home/x /home/x /var/home/x/.ssh/id /var/home/x/y /etc/shadow /usr/bin/bash /var/lib/flatpak 2>&1 || true; }
+# Sans effet dans une image : /var et /run (remplis au démarrage), .pyc (recalculés)
+SANS_EFFET='^/(var|run)/|/__pycache__/'
+
 installer() {
-  local noyau pilote f avant sauve rc
+  local noyau pilote f avant sauve rc perdus
   noyau=$(rpm -q kernel-core); pilote=$(version nvidia-driver || true)
   sauve=$(mktemp -d); avant=$(adaptes)
+  etiquettes > "$sauve/etiquettes"; cat "$sauve/etiquettes"
   # Adaptations d'Universal Blue qu'une mise à jour effacerait : le service qui ajoute Flathub (celui de Fedora ajouterait
   # le dépôt Flatpak de Fedora), et chsh/lchsh retirés exprès
   local flatpak=$RACINE/usr/lib/systemd/system/flatpak-add-fedora-repos.service
   if [[ -f $flatpak ]]; then cp -p "$flatpak" "$sauve/flatpak"; fi
+  for f in "${GARDES[@]}"; do
+    if grep -qxF "$f" <<<"$avant" && [[ -f $RACINE$f ]]; then mkdir -p "$sauve$(dirname "$f")"; cp -p "$RACINE$f" "$sauve$f"; fi
+  done
   local retires=(); for f in chsh lchsh; do [[ -e $RACINE/usr/bin/$f ]] || retires+=("$RACINE/usr/bin/$f"); done
 
   "${DNF[@]}" --refresh upgrade || arret "mise à jour impossible (dépôt injoignable ou paquets incompatibles) : rien n'est construit"
 
   if [[ -f $sauve/flatpak ]]; then cp -p "$sauve/flatpak" "$flatpak"; fi
   if [[ ${#retires[@]} -gt 0 ]]; then rm -f "${retires[@]}"; fi
-  comm -23 <(printf '%s\n' "$avant") <(adaptes) | sed '/^$/d; s/^/ATTENTION : adapté par la base, revenu à la version du paquet : /'
+  for f in "${GARDES[@]}"; do
+    [[ -f $sauve$f ]] || continue
+    diff -u "$RACINE$f" "$sauve$f" | sed "s|^|  $(basename "$f") : |" || true
+    cp -p "$sauve$f" "$RACINE$f"; echo "SMOKY : adaptation de la base gardée : $f"
+  done
+  if [[ -f $RACINE$SUBS ]] && { grep -qE '^/var/home[[:space:]]' "$RACINE$SUBS" || ! grep -qE '^/home[[:space:]]+/var/home$' "$RACINE$SUBS"; }; then
+    arret "étiquettes SELinux de /var/home : règle d'ostree absente de $SUBS"
+  fi
+  diff "$sauve/etiquettes" <(etiquettes) || arret "étiquettes SELinux changées par la mise à jour (voir ci-dessus)"
+  # ostree range le magasin SELinux dans /etc/selinux ; la copie que le paquet remet dans /var n'est lue par personne
+  if grep -qE '^store-root *= */etc/selinux' "$RACINE/etc/selinux/semanage.conf" 2>/dev/null; then rm -rf "$RACINE/var/lib/selinux"; fi
+  perdus=$(comm -23 <(printf '%s\n' "$avant") <(adaptes) | grep -vE "$SANS_EFFET" | sed '/^$/d' || true)
+  [[ -z $perdus ]] || arret "adapté par la base et revenu à la version du paquet (à ajouter à GARDES ou à justifier) : $(xargs <<<"$perdus")"
 
   "${DNF[@]}" install python3-pyside6 || arret "PySide6 introuvable pour cette version de Qt"      # déjà là d'habitude
   local presents=(); for f in "${ESSENTIELS[@]}"; do if rpm -q "$f" >/dev/null; then presents+=("$f"); fi; done

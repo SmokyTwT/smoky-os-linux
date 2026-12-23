@@ -17,14 +17,23 @@ SAIN = {"kernel-core": "7.2.15", "nvidia-driver": "620.70.06", "nvidia-driver-li
         "kwin": "6.8.4", "plasma-workspace": "6.8.4", "plasma-desktop": "6.8.4", "libplasma": "6.8.4",
         "kscreenlocker": "6.8.4", "firefox": "146.0", "openssl-libs": "3.5.9", "glibc": "2.43", "systemd": "259.10"}
 
+SUBS = "etc/selinux/targeted/contexts/files/file_contexts.subs_dist"
+# {fichier: (texte dans la base, texte du paquet mis à jour)}
+ADAPTES = {SUBS: ("# /var/home            /home\n/home /var/home\n", "/var/home            /home\n"),
+           "usr/lib/os-release": ("NAME=Kinoite\nVERSION=44.20261107.0\n", "NAME=Fedora\n"),
+           "usr/lib/python3.14/__pycache__/x.cpython-314.pyc": ("ancien", "neuf")}
+
 RPM = r"""#!/usr/bin/python3
 import json, sys
 from pathlib import Path
 ici = Path(__file__).resolve().parents[1]
+PAQUET = json.loads((ici / "paquet.json").read_text())
 base = json.loads((ici / "paquets.json").read_text())
 a = sys.argv[1:]
 if a[0] == "-Va":
     if (ici / "usr/bin/chsh").exists() is False: print("missing     /usr/bin/chsh")
+    for f in json.loads((ici / "adaptes.json").read_text()):                # adapté = différent du texte du paquet
+        if (ici / f).read_text() != PAQUET.get(f, "paquet"): print(f"S.5....T.    /{f}")
     sys.exit(1)
 if a[0] == "-qa":
     print("\n".join(f"{n}-{v}-1.fc44.x86_64" for n, v in base.items())); sys.exit(0)
@@ -45,9 +54,15 @@ if "upgrade" in sys.argv:
     if os.environ.get("PANNE"): sys.exit(1)
     p = json.loads((ici / "paquets.json").read_text()); p.update(json.loads(os.environ.get("APRES", "{}")))
     (ici / "paquets.json").write_text(json.dumps(p))
+    for f, texte in json.loads((ici / "paquet.json").read_text()).items(): (ici / f).write_text(texte)
     (ici / "usr/bin/chsh").touch()                                      # le paquet mis à jour remet ses fichiers
     (ici / "usr/lib/systemd/system/flatpak-add-fedora-repos.service").write_text("fedora")
 if "check-upgrade" in sys.argv: sys.exit(int(os.environ.get("RESTE", "0")))
+"""
+MATCHPATHCON = """#!/bin/bash
+grep -q '^/var/home' "$(dirname "$0")/../etc/selinux/targeted/contexts/files/file_contexts.subs_dist" 2>/dev/null && echo default_t || echo user_home_dir_t
+[[ -z $CONTEXTES_CHANGES ]] || grep -c upgrade "$(dirname "$0")/../dnf.log" 2>/dev/null
+exit 0
 """
 PYTHON = """#!/bin/bash
 if [[ $1 == -c ]]; then [[ -z $PYSIDE_CASSE ]] || exit 1; echo "${PYSIDE:-6.11.2 6.11.3}"; else exec /usr/bin/env -S PATH=/usr/local/bin:/usr/bin:/bin python3 "$@"; fi
@@ -56,15 +71,24 @@ if [[ $1 == -c ]]; then [[ -z $PYSIDE_CASSE ]] || exit 1; echo "${PYSIDE:-6.11.2
 
 @unittest.skipUnless(MAJ.exists(), "dépôt absent (tests lancés dans l'image)")
 class MiseAJour(unittest.TestCase):
-    def lancer(self, action="installer", paquets=None, **env):
+    def lancer(self, action="installer", paquets=None, adaptes=ADAPTES, **env):
         d = tempfile.TemporaryDirectory()
         self.addCleanup(d.cleanup)
         d = Path(d.name)
         for x in ("bin", "usr/bin", "usr/lib/systemd/system"):
             (d / x).mkdir(parents=True)
-        for nom, texte in (("rpm", RPM), ("dnf5", DNF), ("python3", PYTHON)):
+        for nom, texte in (("rpm", RPM), ("dnf5", DNF), ("python3", PYTHON),
+                           ("matchpathcon", MATCHPATHCON)):
             (d / "bin" / nom).write_text(texte.replace("#!/usr/bin/python3", "#!" + shutil.which("python3")))
             (d / "bin" / nom).chmod(0o755)
+        for f, (base, _) in adaptes.items():
+            (d / f).parent.mkdir(parents=True, exist_ok=True)
+            (d / f).write_text(base)
+        (d / "adaptes.json").write_text(json.dumps(list(adaptes)))
+        (d / "paquet.json").write_text(json.dumps({f: p for f, (_, p) in adaptes.items()}))
+        (d / "etc/selinux").mkdir(parents=True, exist_ok=True)
+        (d / "etc/selinux/semanage.conf").write_text("module-store = direct\n\nstore-root=/etc/selinux\n")
+        (d / "var/lib/selinux/targeted").mkdir(parents=True)
         (d / "paquets.json").write_text(json.dumps({k: v for k, v in (SAIN | (paquets or {})).items() if v}))
         (d / "usr/lib/systemd/system/flatpak-add-fedora-repos.service").write_text("flathub")
         r = subprocess.run(["bash", str(MAJ), action], capture_output=True, text=True,
@@ -87,6 +111,23 @@ class MiseAJour(unittest.TestCase):
         # adaptations d'Universal Blue gardées
         self.assertEqual((d / "usr/lib/systemd/system/flatpak-add-fedora-repos.service").read_text(), "flathub")
         self.assertFalse((d / "usr/bin/chsh").exists())
+
+    def test_adaptations_ostree_gardees(self):
+        """Vu dans la CI le 23 déc. : le paquet selinux-policy remettait « /var/home /home » à l'envers."""
+        r, d = self.lancer()
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        for f in (SUBS, "usr/lib/os-release"):
+            self.assertEqual((d / f).read_text(), ADAPTES[f][0])
+        self.assertFalse((d / "var/lib/selinux").exists())
+
+    def test_adaptation_inconnue_perdue_arrete(self):
+        self.refuse("adapté par la base et revenu.*usr/lib/autre.conf", adaptes=ADAPTES | {"usr/lib/autre.conf": ("ublue", "fedora")})
+
+    def test_base_sans_la_regle_de_var_home(self):
+        self.refuse("étiquettes SELinux de /var/home", adaptes={SUBS: ("/var/home   /home\n", "/var/home   /home\n")})
+
+    def test_etiquettes_differentes_apres_la_mise_a_jour(self):
+        self.refuse("étiquettes SELinux changées", CONTEXTES_CHANGES="1")
 
     def test_jamais_noyau_pilote_ni_chaine_de_demarrage(self):
         _, d = self.lancer()

@@ -625,6 +625,11 @@ rm -rf "$tmp"
 
 check "v1.18 : Helper, carte Automatique" bash -c 'test -s /usr/libexec/smoky-helper/CarteAutomatique.qml && test -s /usr/libexec/smoky-helper/automatique.py && grep -q "cle: \"automatique\"" /usr/libexec/smoky-helper/main.qml && grep -q "\"automatique\"" /usr/lib/smoky-recherche/smoky_recherche/reglages.py'
 check "v1.18 : alerte ventilateur arrêté" grep -q "class Chaleur" /usr/libexec/smoky-helper/smoky_notify.py
+# ostree : « /home → /var/home ». À l'envers (paquet selinux-policy mis à jour), le dossier personnel perdrait ses étiquettes.
+check "v1.19 : étiquettes SELinux du dossier personnel" bash -c 'e() { local t; t=$(matchpathcon -n "$1"); [[ $t == *":$2:"* ]] || { echo "$1 : $t au lieu de $2"; return 1; }; }
+  command -v matchpathcon || exit 1
+  e /var/home home_root_t && e /var/home/smoky user_home_dir_t && e /home/smoky user_home_dir_t && e /var/home/smoky/x user_home_t && e /var/home/smoky/.ssh/id ssh_home_t && e /etc/shadow shadow_t && e /usr/bin/bash shell_exec_t'
+echo "  info  SELinux : paquet $(rpm -q --qf "%{VERSION}" selinux-policy-targeted), magasin $(sed -n "s/^store-root *= *//p" /etc/selinux/semanage.conf | tail -1), /var/lib/selinux $([ -e /var/lib/selinux ] && echo présent || echo absent)"
 check "v1.19 : base maison : versions relevées, noyau inchangé depuis" bash -c 'test -s /usr/share/smoky/base-paquets.txt && k=$(rpm -q --qf "%{VERSION}-%{RELEASE}.%{ARCH}" kernel-core) && grep -q "\"noyau\": \"$k\"" /usr/share/smoky/base.json'
 
 check "v1.18 : applis à la demande installées" bash -c 'test -x /usr/bin/smoky-appli && cd /usr/share/applications && grep -q "^Exec=smoky-appli bureautique %F$" smoky-bureautique.desktop && grep -q "^Exec=smoky-appli lecteur %F$" smoky-lecteur.desktop && grep -q "^Exec=smoky-appli pdf %F$" smoky-pdf.desktop && grep -q "wordprocessingml.document=smoky-bureautique.desktop" /etc/xdg/mimeapps.list && grep -q "^video/mp4=smoky-lecteur.desktop" /etc/xdg/mimeapps.list'
