@@ -600,6 +600,15 @@ check "v1.18 : sauvegarde et synchro reportées en jeu" bash -c 'for u in smoky-
 check "v1.18 : pare-feu, zone Smoky minimale par défaut" bash -c 'set -o pipefail; [ "$(firewall-offline-cmd --get-default-zone)" = Smoky ] && firewall-offline-cmd --check-config >/dev/null && [ "$(firewall-offline-cmd --zone=Smoky --list-services | xargs -n1 | sort | xargs)" = "dhcpv6-client kdeconnect mdns" ] && [ -z "$(firewall-offline-cmd --zone=Smoky --list-ports)" ] && [ "$(firewall-offline-cmd --zone=Smoky-public --list-services)" = dhcpv6-client ]'
 check "v1.18 : zone publique posée par NetworkManager (script accepté)" bash -c 'f=/usr/lib/NetworkManager/dispatcher.d/50-smoky-parefeu; [ "$(stat -c "%U %a" $f)" = "root 755" ] && bash -n $f && command -v nmcli firewall-cmd >/dev/null'
 
+check "v1.18 : module ntsync présent et signé" bash -c 'k=$(ls /usr/lib/modules | head -1); modinfo -k "$k" -F signer ntsync | grep -q . && grep -qx ntsync /usr/lib/modules-load.d/ntsync.conf'
+check "v1.18 : tâches de fond derrière les jeux" bash -c 'for u in smoky-maj-auto smoky-maj smoky-applis; do grep -qx "Slice=smokyfond.slice" /usr/lib/systemd/system/$u.service || exit 1; done; ! systemd-analyze verify --man=no smokyfond.slice 2>&1 | grep smokyfond'
+check "v1.18 : mesure-jeu répond" bash -c 'test -x /usr/libexec/smoky/mesure-jeu && /usr/libexec/smoky/mesure-jeu --systeme'
+if SMOKY_MESURE_JEU=/usr/libexec/smoky/mesure-jeu SMOKY_USR=/usr PYTHONDONTWRITEBYTECODE=1 timeout 120 python3 -m unittest discover -s /tests/jeu >"${TMPDIR:-/tmp}/jeu.log" 2>&1; then
+  ok "v1.18 : jeu : $(grep -o 'Ran [0-9]* tests' "${TMPDIR:-/tmp}/jeu.log")"
+else
+  ko "v1.18 : jeu : tests"; tail -30 "${TMPDIR:-/tmp}/jeu.log"
+fi
+
 # Informations (ne bloquent pas) : l'unité de bootupd existe-t-elle dans la base, et qui signe le shim de l'image ?
 echo "  info  bootloader-update.service dans la base : $([ -e /usr/lib/systemd/system/bootloader-update.service ] && echo oui || echo 'non (drop-in sans effet)')"
 SMOKY_EFIVARS=/nulle-part /usr/libexec/smoky/unites-connues etat 2>/dev/null | grep "^shim de l'image" | sed 's/^/  info  /'
@@ -609,6 +618,7 @@ echo "  info  politique des images : $(python3 -c 'import json; p = json.load(op
 echo "  info  langues : $(rpm -q glibc-all-langpacks glibc-langpack-fr glibc-langpack-en | tr '\n' ' ') ; archive : $(du -h /usr/lib/locale/locale-archive 2>/dev/null | cut -f1)"
 echo "  info  nom du PC pas donné au DHCP : $(NetworkManager --print-config 2>&1 | grep -c '^ipv[46].dhcp-send-hostname=0') réglage(s) lus sur 2, clés refusées : $(NetworkManager --print-config 2>&1 | grep -c 'unknown key .ipv[46].dhcp-send-hostname')"
 echo "  info  Wi-Fi : $(grep -rhs '^wifi.cloned-mac-address' /usr/lib/NetworkManager/conf.d /etc/NetworkManager/conf.d | tail -1) ; activés : $(for u in sshd avahi-daemon cups-browsed rpcbind.socket; do printf '%s=%s ' $u "$(systemctl is-enabled $u 2>/dev/null)"; done)"
+echo "  info  Vulkan 32 bits : $(ls /usr/share/vulkan/icd.d/*i686* /usr/lib/libGLX_nvidia.so.0 /usr/lib/libvulkan.so.1 2>/dev/null | tr '\n' ' ')"
 # Clavier tactile de l'écran de verrouillage = celui de la session (kwinrc, [Wayland] InputMethod, posé par Fedora)
 echo "  info  clavier tactile de la session : $(HOME=$(mktemp -d) XDG_CONFIG_DIRS=/etc/xdg:/usr/share/kde-settings/kde-profile/default/xdg kreadconfig6 --file kwinrc --group Wayland --key InputMethod --default 'aucun réglage' 2>&1 | tail -1)"
 if [[ $echec -eq 0 ]]; then echo "RÉSULTAT : image valide"; else echo "RÉSULTAT : image REFUSÉE"; fi
