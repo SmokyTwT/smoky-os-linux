@@ -1,15 +1,15 @@
 """Outils des tests de gestes : la vraie fenêtre de SMOKY VISIONNEUSE dans ce processus, un écran tactile simulé par
 QTest (vrais événements tactiles, un ou deux doigts) et des photos fabriquées à la volée."""
-import os, sys, tempfile, time, unittest
+import ctypes, os, sys, tempfile, time, unittest
 from pathlib import Path
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 ROOT = Path(__file__).resolve().parents[2]
 LIB = os.environ.get("SMOKY_VISIONNEUSE_LIB", str(ROOT / "system/usr/lib/smoky-visionneuse"))
 sys.path.insert(0, LIB)
-from PySide6.QtCore import QEventLoop, QObject, QPoint, QPointF, QRectF, QTimer, QUrl, Signal  # noqa: E402
-from PySide6.QtGui import QColor, QFontDatabase, QGuiApplication, QImage, QPainter, QPdfWriter  # noqa: E402
-from PySide6.QtQml import QQmlComponent, QQmlEngine  # noqa: E402
+from PySide6.QtCore import QEvent, QEventLoop, QObject, QPoint, QPointF, QRectF, Qt, QTimer, QUrl, Signal  # noqa: E402
+from PySide6.QtGui import QColor, QFontDatabase, QGuiApplication, QImage, QKeySequence, QPainter, QPdfWriter  # noqa: E402
+from PySide6.QtQml import QQmlComponent, QQmlEngine, qmlEngine  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
 
 app = QGuiApplication.instance() or QGuiApplication([])
@@ -23,20 +23,50 @@ for _d in (ROOT / "system/usr/share/fonts/smoky", Path("/usr/share/fonts/smoky")
 ecran = QTest.createTouchDevice()
 
 
-# Qt Quick tient un verrou à lui pendant que son fil de lecture demande une image à notre fournisseur Python. Si le fil
-# principal charge alors une autre image SANS avoir rendu le verrou de Python, les deux s'attendent pour toujours. Dans
-# l'appli, exec(), load() et emit() le rendent (mesuré) ; QTest.qWait() et setProperty() non : ces tests s'en passent.
+# Qt Quick tient un verrou à lui (celui de ses images) pendant que son fil de lecture demande imageType() à notre fournisseur
+# Python. Si le fil principal charge alors une autre image SANS avoir rendu le verrou de Python, les deux s'attendent pour
+# toujours : c'est ce qui bloquait la suite sous charge (pile relevée par gdb, v1.21, dans qWaitForWindowActive). Dans
+# l'appli, exec(), load() et emit() le rendent (mesuré). QTest.qWait, qWaitForWindowActive, keyClick et commit(), setProperty() et
+# QQmlExpression.evaluate(), shiboken6.delete() et close() non : remplacés ici ; pour changer une propriété ou lancer du QML, « regler » et « executer ».
 def attente(ms=0):
     boucle = QEventLoop()
     QTimer.singleShot(int(ms), boucle.quit)
     boucle.exec()
 
 
-QTest.qWait = attente
+def attente_active(fenetre, delai=5000):
+    fin = time.monotonic() + delai / 1000
+    while not fenetre.isActive() and time.monotonic() < fin:
+        attente(5)
+    return fenetre.isActive()
+
+
+def _touche_sans_verrou():
+    """keyClick par la même entrée de Qt (qt_handleKeyEvent), appelée par ctypes, qui rend le verrou de Python."""
+    qtgui = next((l.split()[-1] for l in open("/proc/self/maps") if "libQt6Gui.so" in l), None)
+    try:
+        f = ctypes.CDLL(qtgui)._Z17qt_handleKeyEventP7QWindowN6QEvent4TypeEi6QFlagsIN2Qt16KeyboardModifierEERK7QStringbt
+    except (AttributeError, OSError, TypeError):
+        return QTest.keyClick
+    f.argtypes = [ctypes.c_void_p, ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_void_p, ctypes.c_bool, ctypes.c_ushort]
+    f.restype = None
+    texte = (ctypes.c_void_p * 3)()                   # QString vide
+
+    def clic(fenetre, touche, modificateurs=Qt.NoModifier):
+        import shiboken6
+        if isinstance(touche, str):
+            touche = QKeySequence(touche)[0].key()
+        for genre in (QEvent.KeyPress, QEvent.KeyRelease):
+            f(shiboken6.getCppPointer(fenetre)[0], genre.value, int(touche), modificateurs.value, texte, False, 1)
+        attente()
+    return clic
+
+
+QTest.keyClick, QTest.qWait, QTest.qWaitForWindowActive = _touche_sans_verrou(), attente, attente_active
 
 
 class _Regleur(QObject):
-    demande = Signal(QObject, str, float)
+    demande = Signal(QObject, str, "QVariant")
 
     def __init__(self):
         super().__init__()
@@ -55,13 +85,29 @@ def regler(objet, nom, valeur):
     _regleur.demande.emit(objet, nom, valeur)
 
 
+class _Lanceur(QObject):
+    code = Signal(QObject)
+
+
+def executer(objet, js):
+    """Du JavaScript où « o » est l'objet, dans son propre moteur (une liste d'un autre moteur y serait refusée)."""
+    lanceur = _Lanceur()
+    moteur = qmlEngine(objet)
+    c = QQmlComponent(moteur)
+    c.setData(b"import QtQml\nConnections { ignoreUnknownSignals: true; function onCode(o) { %s } }" % js.encode(), QUrl())
+    prise = c.create(moteur.rootContext())
+    assert prise is not None, c.errorString()
+    prise.setProperty("target", lanceur)
+    lanceur.code.emit(objet)
+
+
 class FauxEcran:
     """À la place d'EcranEveille : note ce que la fenêtre demande."""
     def __init__(self):
-        self.actif, self.demandes = False, 0
+        self.actif, self.demandes, self.raison = False, 0, ""
 
-    def tenir(self):
-        self.actif = True; self.demandes += 1
+    def tenir(self, raison="Diaporama en cours"):
+        self.actif, self.raison = True, raison; self.demandes += 1
 
     def lacher(self):
         self.actif = False
@@ -87,7 +133,6 @@ class Fenetre(unittest.TestCase):
         p.end()
 
     def ouvrir(self, nom="a.jpg", taille=(1536, 960)):
-        import shiboken6
         self.v = visio.Viewer(str(self.d / nom))
         self.v._ecran = self.ecran_eveille = FauxEcran()
         moteur = visio.moteur(self.v)
@@ -95,8 +140,8 @@ class Fenetre(unittest.TestCase):
         self.w.resize(*taille)
 
         def fermer():
-            fenetre.close(); app.processEvents()
-            shiboken6.delete(moteur); app.processEvents()
+            executer(fenetre, "o.close()"); attente()
+            moteur.deleteLater(); attente()       # détruit par la boucle : shiboken6.delete() attend le fil d'images avec le verrou
         self.addCleanup(fermer)
         self.vue, self.photo = (self.w.findChild(QObject, n) for n in ("vuePhoto", "photo"))
         self.assertTrue(QTest.qWaitForWindowActive(self.w))
@@ -129,17 +174,18 @@ class Fenetre(unittest.TestCase):
 
     # ---- un doigt
     def _ev(self):
-        """Jamais .stationary() : QTest place alors ce doigt en (-2, -2). Un doigt immobile est « bougé » sur place."""
+        """commit(False) : la file de Qt est vidée par qWait, qui rend le verrou de Python (commit() le garderait).
+        Jamais .stationary() : QTest place alors ce doigt en (-2, -2). Un doigt immobile est « bougé » sur place."""
         return QTest.touchEvent(self.w, ecran)
 
     def poser(self, x, y):
-        self._ev().press(1, QPoint(int(x), int(y)), self.w).commit(); QTest.qWait(12)
+        self._ev().press(1, QPoint(int(x), int(y)), self.w).commit(False); QTest.qWait(12)
 
     def bouger(self, x, y):
-        self._ev().move(1, QPoint(int(x), int(y)), self.w).commit(); QTest.qWait(8)
+        self._ev().move(1, QPoint(int(x), int(y)), self.w).commit(False); QTest.qWait(8)
 
     def lever(self, x, y):
-        self._ev().release(1, QPoint(int(x), int(y)), self.w).commit(); QTest.qWait(12)
+        self._ev().release(1, QPoint(int(x), int(y)), self.w).commit(False); QTest.qWait(12)
 
     def toucher(self, x, y):
         self.poser(x, y); self.lever(x, y)
@@ -176,13 +222,13 @@ class Fenetre(unittest.TestCase):
             e, c = e0 + (e1 - e0) * k, x + dx * k
             return QPoint(int(c - e), int(y)), QPoint(int(c + e), int(y)), c
         a, b, _ = pts(0)
-        self._ev().press(1, a, self.w).press(2, b, self.w).commit(); QTest.qWait(12)
+        self._ev().press(1, a, self.w).press(2, b, self.w).commit(False); QTest.qWait(12)
         for i in range(1, pas + 1):
             a, b, c = pts(i / pas)
-            self._ev().move(1, a, self.w).move(2, b, self.w).commit(); QTest.qWait(8)
+            self._ev().move(1, a, self.w).move(2, b, self.w).commit(False); QTest.qWait(8)
             if suivi:
                 suivi(c, y)
-        self._ev().release(1, a, self.w).release(2, b, self.w).commit(); QTest.qWait(12)
+        self._ev().release(1, a, self.w).release(2, b, self.w).commit(False); QTest.qWait(12)
 
     def en_marche(self):
         """Minuteurs et animations QML qui tournent : doit être vide au repos."""

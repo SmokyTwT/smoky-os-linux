@@ -3,7 +3,7 @@ en pause ni après, aucun défaut d'ergonomie en pause (la barre porte alors deu
     QT_QPA_PLATFORM=offscreen python3 -m unittest discover -s tests/visionneuse
 """
 import shutil, subprocess, sys, unittest
-from doigts import LIB, Fenetre, QTest, app
+from doigts import LIB, Fenetre, QTest, app, regler
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QFont
 
@@ -11,7 +11,7 @@ from PySide6.QtGui import QFont
 class Diaporama(Fenetre):
     def lancer(self, duree=250, **k):
         self.ouvrir(**k)
-        self.w.setProperty("dureePhoto", duree)
+        regler(self.w, "dureePhoto", duree)
         self.toucher_bouton("Diaporama")
         self.assertEqual(self.etat, "lecture")
 
@@ -80,9 +80,9 @@ class Diaporama(Fenetre):
         self.assertEqual((self.etat, self.ecran_eveille.actif), ("", False))
         self.v.load(str(self.d / "a.jpg"))
         QTest.keyClick(self.w, Qt.Key_F5); self.assertTrue(self.ecran_eveille.actif)
-        self.w.setProperty("enArrierePlan", True)                         # autre fenêtre ou écran verrouillé
+        regler(self.w, "enArrierePlan", True)                         # autre fenêtre ou écran verrouillé
         self.attendre(lambda: self.etat == "pause", 2500); self.assertFalse(self.ecran_eveille.actif)
-        self.w.setProperty("enArrierePlan", False)
+        regler(self.w, "enArrierePlan", False)
         QTest.keyClick(self.w, Qt.Key_Space); self.assertTrue(self.ecran_eveille.actif)
         self.w.close(); app.processEvents()
         self.assertFalse(self.ecran_eveille.actif)
@@ -103,7 +103,7 @@ class Diaporama(Fenetre):
             for taille in ((560, 900), (768, 960), (960, 1536), (1536, 960)):
                 with self.subTest(police=police, taille=taille):
                     self.ouvrir(taille=taille)
-                    self.w.setProperty("diaporama", "pause"); QTest.qWait(60)
+                    regler(self.w, "diaporama", "pause"); QTest.qWait(60)
                     self.assertIsNotNone(self.bouton("Arrêter"))
                     self.assertEqual(defauts_qml(self.w), [])
 

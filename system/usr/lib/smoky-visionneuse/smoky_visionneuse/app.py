@@ -17,6 +17,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import threading
 from pathlib import Path
 
 from PySide6.QtCore import Property, QObject, QRect, QSize, QTimer, QUrl, Signal, Slot, Qt
@@ -137,9 +138,13 @@ def charger_photo(path: str, w: int, h: int) -> QImage:
 
 
 class PdfFile:
-    """Un PDF ouvert : nombre de pages, proportions, rendu d'une page à une largeur donnée."""
+    """Un PDF ouvert : nombre de pages, proportions, rendu d'une page à une largeur donnée.
+
+    Les pages se dessinent dans le fil d'images de Qt. « fermer » (fil principal) y détruit le document : sans cela, un
+    PDF changé pendant un dessin l'était par ce fil-là (19 fois sur 100, mesuré), ce que Qt interdit à un QObject."""
 
     def __init__(self, path: str):
+        self._verrou = threading.Lock()            # tenu le temps d'un dessin
         self.path = path
         self.doc = None
         self.sizes: list[tuple[float, float]] = []
@@ -172,6 +177,14 @@ class PdfFile:
     def ok(self) -> bool:
         return bool(self.sizes)
 
+    def fermer(self) -> bool:
+        """Détruit le document ici, dans le fil qui appelle. Faux, sans attendre, si une page se dessine."""
+        if not self._verrou.acquire(blocking=False):
+            return False
+        self.doc = None
+        self._verrou.release()
+        return True
+
     def render(self, page: int, width: int, zone: QRect | None = None) -> QImage:
         """La page dessinée à « width » pixels de large, ou seulement « zone » (en pixels de cette page-là)."""
         if not (0 <= page < len(self.sizes)):
@@ -186,8 +199,10 @@ class PdfFile:
             zone = zone.intersected(QRect(0, 0, size.width(), size.height()))
             if zone.isEmpty():
                 return QImage()
-        if self.doc is not None:
-            if zone is None:
+        with self._verrou:                         # pas de variable locale pour self.doc : elle survivrait au verrou
+            if self.doc is None:
+                img = QImage()
+            elif zone is None:
                 img = self.doc.render(page, size)
             else:
                 options = self._qtpdf.QPdfDocumentRenderOptions()
@@ -196,12 +211,12 @@ class PdfFile:
                 # de 1/largeur et le carreau se décale (4 px au bord d'une page à 400 %, plus pour un carreau étroit)
                 options.setScaledClipRect(zone.adjusted(0, 0, 1, 1))
                 img = self.doc.render(page, zone.size(), options)
-            if not img.isNull():
-                bg = QImage(img.size(), QImage.Format_RGB32)
-                bg.fill(Qt.white)                        # pages transparentes → fond blanc
-                from PySide6.QtGui import QPainter
-                p = QPainter(bg); p.drawImage(0, 0, img); p.end()
-                return bg
+        if not img.isNull():
+            bg = QImage(img.size(), QImage.Format_RGB32)
+            bg.fill(Qt.white)                            # pages transparentes → fond blanc
+            from PySide6.QtGui import QPainter
+            p = QPainter(bg); p.drawImage(0, 0, img); p.end()
+            return bg
         if self._tmp and shutil.which("pdftoppm"):
             z = zone or QRect(0, 0, size.width(), size.height())
             out = Path(self._tmp, f"p{page}-{width}-{z.x()}-{z.y()}")
@@ -261,13 +276,13 @@ class EcranEveille:
 
     org.freedesktop.ScreenSaver.Inhibit (Plasma le relaie à PowerDevil), sur une connexion D-Bus ouverte exprès :
     la fermer rend la main, comme le ferait un plantage de l'appli. Aucun cookie à rendre, rien ne peut rester actif.
-    QtDBus n'est chargé qu'au premier diaporama."""
+    QtDBus n'est chargé qu'au premier diaporama ou PDF en plein écran."""
     CONNEXION = "smoky-visionneuse-diaporama"
 
     def __init__(self):
         self.actif = False
 
-    def tenir(self):
+    def tenir(self, raison="Diaporama en cours"):
         if self.actif:
             return
         try:
@@ -282,7 +297,7 @@ class EcranEveille:
             return
         m = QDBusMessage.createMethodCall("org.freedesktop.ScreenSaver", "/org/freedesktop/ScreenSaver",
                                           "org.freedesktop.ScreenSaver", "Inhibit")
-        m.setArguments(["SMOKY VISIONNEUSE", "Diaporama en cours"])
+        m.setArguments(["SMOKY VISIONNEUSE", raison])
         bus.send(m)                            # sans attendre la réponse : l'interface ne fige pas
 
     def lacher(self):
@@ -310,6 +325,7 @@ class Viewer(QObject):
         self._documents: dict[int, str] = {}       # n° de document → chemin (lu par le fil de décodage)
         self._taille = (0, 0)                      # taille orientée de la photo
         self.pdf: PdfFile | None = None
+        self._anciens: list[PdfFile] = []          # PDF quittés dont une page se dessinait encore
         positions = _smoky_ui("positions")
         self._positions = positions.Positions(positions.dossier_etat() / "visionneuse-positions.json")
         if path:
@@ -337,7 +353,10 @@ class Viewer(QObject):
         self._rotation = self._rotations.get(self._path, 0)
         self._siblings = sorted((str(x) for x in p.parent.iterdir() if x.is_file() and self.kind_of(str(x))),
                                 key=lambda s: Path(s).name.casefold())
-        self.pdf = None
+        if self.pdf:
+            self._anciens.append(self.pdf)
+            self.pdf = None
+            self._fermer_anciens()
         self._taille = (0, 0)
         if self.kind == "pdf":
             self.pdf = PdfFile(self._path)
@@ -354,6 +373,11 @@ class Viewer(QObject):
         for vieux in [d for d in self._documents if d <= self._doc_id - 8]:
             del self._documents[vieux]
         self.changed.emit()
+
+    def _fermer_anciens(self):
+        self._anciens = [p for p in self._anciens if not p.fermer()]
+        if self._anciens:                          # le temps de finir la page en cours
+            QTimer.singleShot(100, self._fermer_anciens)
 
     def chemin_du_document(self, doc_id: int) -> str:
         return self._documents.get(doc_id, "")
@@ -503,7 +527,12 @@ class Viewer(QObject):
 
     @Slot(bool)
     def garderEcranEveille(self, oui):
-        self._ecran.tenir() if oui else self._ecran.lacher()
+        if not oui:
+            self._ecran.lacher()
+        elif self.kind == "pdf":
+            self._ecran.tenir("PDF en plein écran")
+        else:
+            self._ecran.tenir()
 
     @Slot()
     def showInFolder(self):

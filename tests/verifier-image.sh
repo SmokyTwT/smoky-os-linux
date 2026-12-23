@@ -286,7 +286,7 @@ fi
 if [[ -d /tests/visionneuse ]]; then
   if (cd "$tmp" && HOME="$tmp" QT_QPA_PLATFORM=offscreen SMOKY_VISIONNEUSE_LIB=/usr/lib/smoky-visionneuse PYTHONDONTWRITEBYTECODE=1 \
         SMOKY_VISIONNEUSE_CAPTURE="${CAPTURE_DIR:+$CAPTURE_DIR/smoky-visionneuse.png}" \
-        timeout 180 python3 /tests/lancer.py discover -s /tests/visionneuse) >"$tmp/log" 2>&1; then
+        timeout 300 python3 /tests/lancer.py discover -s /tests/visionneuse) >"$tmp/log" 2>&1; then
     ok "SMOKY VISIONNEUSE : $(grep -o 'Ran [0-9]* tests' "$tmp/log")"
   else
     ko "SMOKY VISIONNEUSE : tests"; grep -v propagateSizeHints "$tmp/log" | tail -25

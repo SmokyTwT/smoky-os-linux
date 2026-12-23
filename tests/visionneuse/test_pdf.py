@@ -5,9 +5,10 @@ Avant (v1.17) : le zoom d'un PDF partait du haut de la page (le point pris entre
 du geste redessinait toutes les pages, et une fois un doigt posé puis glissé le second ne pinçait plus.
     QT_QPA_PLATFORM=offscreen python3 -m unittest discover -s tests/visionneuse
 """
-import hashlib, json, os, sys, unittest
+import hashlib, json, os, sys, threading, time, unittest
 from pathlib import Path
-from doigts import Fenetre, QTest, app, regler, visio  # noqa: E402
+from unittest import mock
+from doigts import Fenetre, QTest, app, executer, regler, visio  # noqa: E402
 from PySide6.QtCore import QMarginsF, QObject, QPoint, QPointF, QRectF, Qt
 from PySide6.QtGui import QPageLayout, QPageSize, QPainter, QPdfWriter, QWheelEvent
 
@@ -81,9 +82,30 @@ class Pdf(Fenetre):
         return self.dessous(768, self.pages.mapToScene(QPointF(0, 1)).y())
 
     def fermer(self):
-        self.w.close(); QTest.qWait(20)
+        executer(self.w, "o.close()"); QTest.qWait(20)
 
     fichier = property(lambda s: s.dossier_etat / "smoky/visionneuse-positions.json")
+
+
+class Fil(Pdf):
+    def test_pdf_change_pendant_un_dessin_detruit_dans_le_fil_principal(self):
+        """v1.21 : le fil d'images était parfois le dernier à tenir le QPdfDocument, et le détruisait lui-même."""
+        morts, principal, init, dessin = [], threading.get_ident(), visio.PdfFile.__init__, visio.PdfFile.render
+
+        def suivi(f, chemin):
+            init(f, chemin)
+            f.doc.destroyed.connect(lambda *_: morts.append(threading.get_ident() == principal), Qt.DirectConnection)
+
+        def lent(f, *k):
+            time.sleep(.03); i = dessin(f, *k); time.sleep(.03)
+            return i
+        cours(self.d / "autre.pdf", 6)
+        with mock.patch.object(visio.PdfFile, "__init__", suivi), mock.patch.object(visio.PdfFile, "render", lent):
+            self.ouvrir_pdf(6)
+            for i in range(12):
+                QTest.qWait(45); self.v.load(str(self.d / ("cours.pdf" if i % 2 else "autre.pdf")))
+            self.attendre(lambda: len(morts) == 12)
+        self.assertEqual(morts, [True] * 12, "document détruit hors du fil principal")
 
 
 class Pincement(Pdf):
@@ -113,16 +135,16 @@ class Pincement(Pdf):
         self.poser(700, 700)
         for i in range(1, 9):
             self.bouger(700, 700 - 15 * i)
-        self._ev().move(1, QPoint(700, 580), self.w).press(2, QPoint(840, 580), self.w).commit(); QTest.qWait(12)
+        self._ev().move(1, QPoint(700, 580), self.w).press(2, QPoint(840, 580), self.w).commit(False); QTest.qWait(12)
         for i in range(1, 16):
-            self._ev().move(1, QPoint(700 - 6 * i, 580), self.w).move(2, QPoint(840 + 6 * i, 580), self.w).commit(); QTest.qWait(8)
+            self._ev().move(1, QPoint(700 - 6 * i, 580), self.w).move(2, QPoint(840 + 6 * i, 580), self.w).commit(False); QTest.qWait(8)
         avant = self.dessous(770, 580)
         # un doigt se lève, l'autre traîne encore : la page ne saute pas et ne part pas
-        self._ev().move(1, QPoint(610, 580), self.w).release(2, QPoint(930, 580), self.w).commit(); QTest.qWait(12)
+        self._ev().move(1, QPoint(610, 580), self.w).release(2, QPoint(930, 580), self.w).commit(False); QTest.qWait(12)
         self.assertMeme(avant, self.dessous(770, 580))
         for i in range(1, 11):
-            self._ev().move(1, QPoint(610, 580 - 8 * i), self.w).commit(); QTest.qWait(8)
-        self._ev().release(1, QPoint(610, 500), self.w).commit()
+            self._ev().move(1, QPoint(610, 580 - 8 * i), self.w).commit(False); QTest.qWait(8)
+        self._ev().release(1, QPoint(610, 500), self.w).commit(False); QTest.qWait(0)
         self.assertGreater(self.pdf_zoom, 1.5)
         QTest.qWait(300)
         self.assertMeme(avant, self.dessous(770, 580))
