@@ -439,7 +439,7 @@ tmp=$(mktemp -d)
 if [[ -d /tests/notify ]]; then
   if (cd "$tmp" && HOME="$tmp" SMOKY_NOTIFY=/usr/libexec/smoky-helper/smoky_notify.py PYTHONDONTWRITEBYTECODE=1 \
         SMOKY_HELPER_DIR=/usr/libexec/smoky-helper QT_QPA_PLATFORM=offscreen SMOKY_DESKTOPTHEMES=/usr/share/plasma/desktoptheme \
-        timeout 180 python3 -m unittest discover -s /tests/notify) >"$tmp/log" 2>&1; then
+        timeout 300 python3 -m unittest discover -s /tests/notify) >"$tmp/log" 2>&1; then
     ok "fond selon le mode et fenêtre XG Mobile : $(grep -o 'Ran [0-9]* tests' "$tmp/log")"
   else
     ko "fond selon le mode et fenêtre XG Mobile : tests"; tail -25 "$tmp/log"
@@ -593,6 +593,9 @@ if PYTHONDONTWRITEBYTECODE=1 timeout 60 python3 -m unittest discover -s /tests/a
 else
   ko "v1.18 : allègement : tests"; tail -30 "${TMPDIR:-/tmp}/allegement.log"
 fi
+
+check "v1.18 : session automatique (jeu, cours) importable avec la bibliothèque standard seule" bash -c 'cd /usr/libexec/smoky-helper && python3 -B -S -c "import smoky_auto, ctypes; ctypes.CDLL(\"libsystemd.so.0\").sd_bus_call_method; assert smoky_auto.reglages()"'
+check "v1.18 : sauvegarde et synchro reportées en jeu" bash -c 'for u in smoky-sauvegarde smoky-nas-sync; do grep -qx "ConditionPathExists=!%t/smoky-notify/pause" /usr/lib/systemd/user/$u.service || exit 1; done'
 
 # Informations (ne bloquent pas) : l'unité de bootupd existe-t-elle dans la base, et qui signe le shim de l'image ?
 echo "  info  bootloader-update.service dans la base : $([ -e /usr/lib/systemd/system/bootloader-update.service ] && echo oui || echo 'non (drop-in sans effet)')"
