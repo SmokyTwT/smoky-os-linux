@@ -14,6 +14,7 @@ import errno
 import os
 import re
 import shutil
+import stat
 import unicodedata
 from dataclasses import dataclass
 from datetime import datetime
@@ -110,7 +111,7 @@ def check_name(name: str) -> str:
     name = name.strip()
     if not name or name in (".", "..") or "/" in name or "\0" in name:
         raise FileError("Nom impossible : pas de « / », et pas vide")
-    if len(name.encode()) > 255:
+    if len(os.fsencode(name)) > 255:
         raise FileError("Nom trop long")
     return name
 
@@ -159,81 +160,178 @@ def _inside(child: Path, parent: Path) -> bool:
         return False
 
 
-class _DisquePlein(Exception):
-    """Sort de shutil.copytree, qui continue après chaque OSError : sur un disque plein, il tronquerait tout le reste."""
-
-
 PLEIN = (errno.ENOSPC, errno.EDQUOT)
+ARRET = PLEIN + (errno.ENODEV, errno.EROFS)          # le disque ne prendra plus rien : inutile d'essayer la suite
+RAISONS = {errno.EFBIG: "trop gros pour ce disque (4 Go au plus par fichier en FAT32)",
+           errno.EINVAL: "nom refusé par ce disque (interdits : \\ : * ? \" < > |)",
+           errno.EEXIST: "un nom identique, aux majuscules près, existe déjà sur ce disque",
+           errno.EPERM: "lien ou droits refusés par ce disque",
+           errno.EACCES: "accès refusé",
+           errno.EIO: "erreur de lecture ou d'écriture (disque débranché ?)",
+           errno.ENODEV: "disque débranché", errno.ENXIO: "ce n'est pas un vrai fichier",
+           errno.EROFS: "disque en lecture seule", errno.ENOENT: "disparu entre-temps (disque débranché ?)",
+           errno.ENAMETOOLONG: "nom trop long pour ce disque",
+           **{n: "plus assez de place" for n in PLEIN}}
+
+
+def raison(e: OSError) -> str:
+    """Pourquoi le disque a refusé, en français."""
+    return "ce n'est pas un vrai fichier" if isinstance(e, shutil.SpecialFileError) else RAISONS.get(e.errno) or e.strerror or str(e)
+
+
+def _supprimer_dossier(p):
+    """rmtree, y compris d'un dossier en lecture seule (copié avec ses droits, il ne se laisserait pas vider)."""
+    def ouvrir(fonction, chemin, exc):
+        if not isinstance(exc, PermissionError):
+            raise exc
+        for d in (os.path.dirname(chemin), chemin):
+            if os.path.isdir(d) and not os.path.islink(d) and (d == str(p) or d.startswith(f"{p}/")):
+                os.chmod(d, 0o700)
+        if fonction in (os.unlink, os.rmdir):
+            fonction(chemin)
+        else:                                # dossier illisible : maintenant ouvert, on le reprend
+            shutil.rmtree(chemin)
+    shutil.rmtree(p, onexc=ouvrir)
 
 
 def _effacer(p: Path):
     """Retire une copie provisoire (jamais appelé sur un original ni sur une copie entière)."""
-    if p.is_dir() and not p.is_symlink():
-        shutil.rmtree(p, ignore_errors=True)
-    else:
-        try:
-            p.unlink(missing_ok=True)
-        except OSError:
-            pass
-
-
-def _copier_fichier(s, d):
     try:
-        shutil.copyfile(s, d, follow_symlinks=False)
-    except OSError as e:
-        _effacer(Path(d))                    # jamais un fichier tronqué
-        if e.errno in PLEIN:
-            raise _DisquePlein from e
-        raise
+        if p.is_dir() and not p.is_symlink():
+            _supprimer_dossier(p)
+        else:
+            p.unlink(missing_ok=True)
+    except OSError:
+        pass
+
+
+def _ecrire(fd: int):
+    """Attend que tout soit réellement écrit sur le disque de `fd` ; une écriture ratée (clé retirée) lève OSError."""
+    import ctypes
+    if ctypes.CDLL(None, use_errno=True).syncfs(fd):
+        n = ctypes.get_errno()
+        raise OSError(n, os.strerror(n))
+
+
+def _reserver(dest: str) -> int:
+    """Ouvre `dest` pour la durée d'une copie. Si aucune autre copie n'y est en cours (verrou), retire les copies
+    provisoires qu'une coupure y a laissées : jamais renommées, elles n'ont jamais remplacé un original."""
+    import fcntl
+    fd = os.open(dest, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        for nom in os.listdir(dest):
+            if re.match(r"\.smoky-copie-[0-9a-f]{8}(-|$)", nom):
+                _effacer(Path(dest, nom))
+    except OSError:
+        pass
+    try:
+        fcntl.flock(fd, fcntl.LOCK_SH | fcntl.LOCK_NB)
+    except OSError:
+        pass                                 # partage réseau sans verrou : rien n'y sera nettoyé
+    return fd
+
+
+def _empreinte(p):
+    """De quoi savoir si un original a changé depuis qu'on l'a copié."""
+    st = os.lstat(p)
+    return "dossier" if stat.S_ISDIR(st.st_mode) else (stat.S_IFMT(st.st_mode), st.st_size, st.st_mtime_ns)
+
+
+def _copier_element(s: str, d: str, vus: dict, rates: list):
+    """Copie un fichier, un lien ou un dossier entier. Dans un dossier, un élément refusé est noté dans `rates` et la
+    suite continue ; ce qui a été copié est noté dans `vus` avec son empreinte d'avant la copie."""
+    empreinte = _empreinte(s)
+    if empreinte == "dossier":
+        noms = os.listdir(s)
+        os.mkdir(d)                          # déjà là (« TD » et « td » sur une clé) : refusé, jamais fusionné
+        for nom in noms:
+            try:
+                _copier_element(os.path.join(s, nom), os.path.join(d, nom), vus, rates)
+            except OSError as e:
+                if e.errno in ARRET:
+                    raise
+                rates.append((nom, raison(e)))
+    else:
+        if os.path.lexists(d):               # « a.txt » et « A.txt » sur une clé : jamais l'un par-dessus l'autre
+            raise FileExistsError(errno.EEXIST, os.strerror(errno.EEXIST), d)
+        try:
+            shutil.copyfile(s, d, follow_symlinks=False)
+        except OSError:
+            _effacer(Path(d))                # jamais un fichier tronqué
+            raise
+    vus[s] = empreinte
     try:
         shutil.copystat(s, d, follow_symlinks=False)
     except OSError:
         pass                                 # dates ou droits refusés (clé, partage réseau) : le contenu est là
-    return d
 
 
-def _copier(src: Path, dest: str) -> tuple[str, list[str]]:
-    """Copie `src` dans `dest` sous un nom provisoire caché, renommé une fois entier : fenêtre fermée, clé retirée ou
-    disque plein ne laissent jamais un fichier à moitié copié sous son vrai nom. Renvoie (chemin, noms non copiés)."""
-    tmp, rates = Path(dest, f".smoky-copie-{os.urandom(4).hex()}"), []
+def _copier(src: Path, dest: str, deplace=False) -> tuple[str, list, dict]:
+    """Copie `src` dans `dest` sous un nom provisoire caché, renommé une fois entier (et écrit pour de bon, d'un disque
+    à l'autre) : fenêtre fermée, clé retirée, coupure ou disque plein ne laissent jamais un fichier à moitié copié
+    sous son vrai nom. Renvoie (chemin, éléments non copiés, empreintes de ce qui l'a été)."""
+    vus, rates = {}, []
+    fd = _reserver(dest)
     try:
-        if src.is_dir() and not src.is_symlink():
-            try:
-                shutil.copytree(src, tmp, symlinks=True, copy_function=_copier_fichier)
-            except shutil.Error as e:
-                if any(os.strerror(n) in str(x[2]) for x in e.args[0] for n in PLEIN):
-                    raise _DisquePlein from e
-                rates = [os.path.basename(str(x[0])) for x in e.args[0]]
-        else:
-            _copier_fichier(src, tmp)
-        target = free_name(dest, src.name)
-        os.rename(tmp, target)
-    except BaseException as e:
-        _effacer(tmp)
-        if isinstance(e, _DisquePlein):
-            raise FileError(f"Plus assez de place : « {src.name} » n'a pas été copié") from e
-        raise
-    return target, rates
+        # le vrai nom est dans le provisoire : un nom refusé par le disque l'est tout de suite, pas après 4 Go
+        tmp = Path(dest, f".smoky-copie-{os.urandom(4).hex()}-{src.name[:50]}")
+        try:
+            durable = deplace or os.lstat(src).st_dev != os.fstat(fd).st_dev
+            _copier_element(str(src), str(tmp), vus, rates)
+            if durable:
+                _ecrire(fd)
+            target = free_name(dest, src.name)
+            os.rename(tmp, target)
+        except BaseException:
+            _effacer(tmp)
+            raise
+        if durable:
+            _ecrire(fd)
+    finally:
+        os.close(fd)
+    return target, rates, vus
 
 
-def _dire_rates(src: Path, rates: list[str], suite="") -> FileError:
-    n = len(rates)
-    return FileError(f"« {src.name} » copié sauf {n} élément{'s' if n > 1 else ''} ({rates[0][:40]}{'…' if n > 1 else ''}){suite}")
+def _dire_rates(src: Path, rates: list, suite="") -> FileError:
+    n, (nom, pourquoi) = len(rates), rates[0]
+    return FileError(f"« {src.name} » copié sauf {n} élément{'s' if n > 1 else ''} "
+                     f"({nom[:40]}{'…' if n > 1 else ''}) : {pourquoi}{suite}")
 
 
-def _deplacer(src: Path, target: str) -> str:
-    """Renomme, ou, d'un disque à l'autre, copie puis efface l'original, seulement si la copie est entière."""
+def _intact(src: Path, vus: dict) -> bool:
+    """Rien n'a été ajouté ni modifié dans l'original depuis sa copie."""
+    def tous():
+        yield str(src)
+        if not src.is_symlink():
+            for d, dossiers, fichiers in os.walk(src):
+                yield from (os.path.join(d, n) for n in dossiers + fichiers)
+    for p in tous():
+        try:
+            if vus.get(p) != _empreinte(p):
+                return False
+        except FileNotFoundError:
+            pass                             # retiré entre-temps : il est dans la copie
+    return True
+
+
+def _deplacer(src: Path, target: str, impose=False) -> str:
+    """Renomme, ou, d'un disque à l'autre, copie puis efface l'original, seulement si la copie est entière, écrite sur
+    le disque, et si l'original n'a pas changé entre-temps. `impose` : nom réservé d'avance (corbeille)."""
     try:
         os.rename(src, target)
         return target
     except OSError as e:
         if e.errno != errno.EXDEV:
             raise
-    copie, rates = _copier(src, os.path.dirname(target))
+    copie, rates, vus = _copier(src, os.path.dirname(target), deplace=True)
     if rates:
-        raise _dire_rates(src, rates, " : l'original est gardé")
-    if copie != target:                      # corbeille : le nom y est imposé
+        raise _dire_rates(src, rates, " ; l'original est gardé")
+    if impose and copie != target:           # sinon, `target` a pu être pris pendant la copie : on garde « nom (2) »
         os.rename(copie, target)
+        copie = target
+    if not _intact(src, vus):
+        raise FileError(f"« {src.name} » a changé pendant la copie : la copie est faite et l'original est gardé")
     try:
         if src.is_dir() and not src.is_symlink():
             shutil.rmtree(src)
@@ -241,7 +339,7 @@ def _deplacer(src: Path, target: str) -> str:
             src.unlink()
     except OSError as e:
         raise FileError(f"« {src.name} » est copié, mais l'original n'a pas pu être supprimé") from e
-    return target
+    return copie
 
 
 def transfer(paths: list[str], dest: str, move: bool, progress=None) -> list[str]:
@@ -257,12 +355,15 @@ def transfer(paths: list[str], dest: str, move: bool, progress=None) -> list[str
         if move and src.parent.resolve() == destp.resolve():
             done.append(str(src))               # déplacer au même endroit : rien à faire
             continue
-        if move:
-            target = _deplacer(src, free_name(dest, src.name))
-        else:
-            target, rates = _copier(src, dest)
-            if rates:
-                avis = avis or _dire_rates(src, rates)
+        try:
+            if move:
+                target = _deplacer(src, free_name(dest, src.name))
+            else:
+                target, rates, _ = _copier(src, dest)
+                if rates:
+                    avis = avis or _dire_rates(src, rates)
+        except OSError as e:
+            raise FileError(f"« {src.name} » n'a pas été {'déplacé' if move else 'copié'} : {raison(e)}") from e
         done.append(target)
         if progress:
             progress(i + 1, len(paths))
@@ -359,6 +460,8 @@ def _trash_for(src: Path) -> Path:
     if src.lstat().st_dev == home_trash.stat().st_dev:
         return home_trash
     top = _mount_top(src.parent) / f".Trash-{os.getuid()}"
+    if any(d.is_symlink() for d in (top, top / "files", top / "info")):
+        raise FileError("La corbeille de ce disque mène ailleurs : rien n'a été supprimé")
     (top / "files").mkdir(parents=True, exist_ok=True, mode=0o700)
     (top / "info").mkdir(parents=True, exist_ok=True, mode=0o700)
     return top
@@ -376,6 +479,9 @@ def move_to_trash(path: str) -> str:
     (base / "info").mkdir(parents=True, exist_ok=True)
     name = src.name
     stem, ext = os.path.splitext(name)
+    while len(os.fsencode(stem + ext)) > 235:     # « .123.trashinfo » doit tenir en 255 octets ; le vrai nom est dans Path=
+        stem, ext = (stem[:-1], ext) if len(stem) > 1 else (stem, ext[:-1])
+    name = stem + ext
     i = 1
     while True:                                   # nom libre dans files/ ET info/ (création exclusive)
         cand = name if i == 1 else f"{stem}.{i}{ext}"
@@ -385,7 +491,7 @@ def move_to_trash(path: str) -> str:
         except FileExistsError:
             i += 1
             continue
-        if (base / "files" / cand).exists():
+        if os.path.lexists(base / "files" / cand):
             os.close(fd); os.unlink(info); i += 1
             continue
         break
@@ -396,8 +502,8 @@ def move_to_trash(path: str) -> str:
     target = base / "files" / cand
     try:
         with os.fdopen(fd, "w") as f:
-            f.write("[Trash Info]\nPath=%s\nDeletionDate=%s\n" % (quote(orig), datetime.now().strftime("%Y-%m-%dT%H:%M:%S")))
-        _deplacer(src, str(target))               # même disque : instantané
+            f.write("[Trash Info]\nPath=%s\nDeletionDate=%s\n" % (quote(os.fsencode(orig)), datetime.now().strftime("%Y-%m-%dT%H:%M:%S")))
+        _deplacer(src, str(target), impose=True)               # même disque : instantané
     except (OSError, FileError):
         if not os.path.lexists(target):           # copie entière déjà là : elle doit rester restaurable
             os.unlink(info)
@@ -407,20 +513,60 @@ def move_to_trash(path: str) -> str:
 
 def restore(trashed: str) -> str:
     """Remet un élément de la corbeille à sa place d'origine (sans écraser)."""
-    from urllib.parse import unquote
+    from urllib.parse import unquote_to_bytes
     t = Path(trashed)
     info = t.parent.parent / "info" / f"{t.name}.trashinfo"
     try:
-        orig = next(unquote(l.split("=", 1)[1].strip()) for l in info.read_text().splitlines() if l.startswith("Path="))
-    except (OSError, StopIteration):
+        orig = next(os.fsdecode(unquote_to_bytes(l.split("=", 1)[1].strip())) for l in info.read_text().splitlines() if l.startswith("Path="))
+    except (OSError, StopIteration, UnicodeDecodeError):
         raise FileError("Emplacement d'origine inconnu")
     if not os.path.isabs(orig):
         orig = str(t.parent.parent.parent / orig)
+    # corbeille d'une clé : elle vient peut-être d'ailleurs, et ne doit rien déposer hors de la clé (démarrage auto…)
+    if t.parent.parent.name.startswith(".Trash-") and not _inside(Path(orig).parent, t.parent.parent.parent):
+        raise FileError("Emplacement d'origine hors de ce disque : copie l'élément où tu veux")
     Path(orig).parent.mkdir(parents=True, exist_ok=True)
-    target = free_name(str(Path(orig).parent), Path(orig).name)
-    _deplacer(t, target)
+    target = _deplacer(t, free_name(str(Path(orig).parent), Path(orig).name))
     info.unlink(missing_ok=True)
     return target
+
+
+def corbeille_de(path: str) -> Path | None:
+    """La corbeille (dossier « files ») où se trouve `path` : celle du compte ou celle d'une clé ; None ailleurs."""
+    p = Path(path)
+    for q in (p, *p.parents):
+        if q in (trash_dir(), trash_dir().resolve()) or (q.name == "files" and q.parent.name == f".Trash-{os.getuid()}"):
+            return q
+    return None
+
+
+def corbeille_du_disque(montage: str) -> Path | None:
+    """Corbeille non vide d'une clé montée sur `montage`."""
+    t = Path(montage, f".Trash-{os.getuid()}/files")
+    try:
+        return t if not t.is_symlink() and not t.parent.is_symlink() and any(t.iterdir()) else None
+    except OSError:
+        return None
+
+
+def vider_corbeille(t: Path) -> tuple[int, int]:
+    """Supprime pour de bon le contenu d'une corbeille ; renvoie (supprimés, impossibles). Un élément qui résiste garde
+    sa fiche « info », donc son bouton Restaurer."""
+    n = rates = 0
+    for x in list(t.iterdir()) if t.is_dir() else []:
+        try:
+            _supprimer_dossier(x) if x.is_dir() and not x.is_symlink() else x.unlink()
+            n += 1
+        except OSError:
+            rates += 1
+    info = t.parent / "info"
+    for x in list(info.iterdir()) if info.is_dir() and not info.is_symlink() else []:
+        if not os.path.lexists(t / x.name.removesuffix(".trashinfo")):
+            try:
+                x.unlink()
+            except OSError:
+                pass
+    return n, rates
 
 
 # ---------------------------------------------------------------- disques non montés
@@ -530,7 +676,23 @@ def eject(drive: dict, eteindre=True, run=None) -> tuple[bool, str]:
     import subprocess
     run = run or (lambda cmd: subprocess.run(cmd, capture_output=True, text=True, timeout=120))
     nom = drive.get("label") or drive.get("dev")
-    r = run(unmount_command(drive))
+    # d'abord tout écrire, sans limite de temps (une clé lente peut demander des minutes) : un démontage qui dépasse
+    # son délai, ou une écriture ratée, ne doit jamais passer pour « tu peux le retirer »
+    try:
+        fd = os.open(drive.get("mountpoint") or "", os.O_RDONLY | os.O_DIRECTORY)
+    except OSError:
+        fd = -1                                  # déjà démonté : udisks le dira
+    if fd >= 0:
+        try:
+            _ecrire(fd)
+        except OSError as e:
+            return False, f"« {nom} » n'a pas tout enregistré ({raison(e)}) : vérifie tes derniers fichiers avant de le retirer"
+        finally:
+            os.close(fd)
+    try:
+        r = run(unmount_command(drive))
+    except subprocess.TimeoutExpired:
+        return False, f"« {nom} » n'a pas fini d'écrire : ne le retire pas, réessaie dans un moment"
     sortie = (r.stdout or "") + (r.stderr or "")
     if r.returncode != 0 and "NotMounted" in sortie:
         r, sortie = None, ""                     # déjà démonté ailleurs (Plasma, autre appli) : on continue

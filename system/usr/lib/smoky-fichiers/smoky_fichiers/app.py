@@ -95,6 +95,8 @@ class Files(QObject):
         self._undo_text = ""
         self._clip, self._clip_move = [], False
         self._infos = None                   # créé à la première ouverture de « Propriétés »
+        self._corbeilles: list = []          # (nom de la clé, chemin) des corbeilles non vides des clés montées
+        self._fil, self._bilan = None, ""    # copie ou éjection en cours, et ce qu'elle a donné
         self._a_confirmer = None             # ce qui sera lancé si Smoky confirme
         cfg = self._load_cfg()
         self._hidden = bool(cfg.get("hidden", False))
@@ -109,6 +111,7 @@ class Files(QObject):
         self._ejected.connect(self._after_eject)
         self._searchEnded.connect(self._on_search_ended)
         self._drives = self._scan_drives()
+        self._suivre_corbeilles()
         self._drive_timer = QTimer(self, interval=4000, timeout=self._poll_drives)
         self._drive_timer.start()
         self.refresh()
@@ -278,6 +281,8 @@ class Files(QObject):
         home = str(maison())
         if self._path == home:
             return "Accueil"
+        if core.corbeille_de(self._path) == Path(self._path):
+            return "Corbeille"
         return core.nom_visible(Path(self._path).name) or "/"
 
     @Property("QVariantList", notify=changed)
@@ -359,6 +364,9 @@ class Files(QObject):
                 out.append({"name": core.nom_visible(Path(p).name), "path": p, "icon": "image://icone/folder", "pin": True})
         t = core.trash_dir()
         out.append({"name": "Corbeille", "path": str(t), "icon": "image://icone/user-trash", "pin": False})
+        # ce qui est supprimé sur une clé reste sur la clé : sans cette ligne, on ne le retrouvait nulle part
+        out += [{"name": "Corbeille de " + core.nom_visible(nom), "path": p, "icon": "image://icone/user-trash", "pin": False}
+                for nom, p in self._corbeilles]
         return out
 
     @Property("QVariantList", notify=placesChanged)
@@ -383,12 +391,21 @@ class Files(QObject):
         except (OSError, ValueError, subprocess.SubprocessError):
             return []
 
+    def _suivre_corbeilles(self):
+        """Corbeilles non vides des clés montées : la colonne n'est refaite que si elles changent."""
+        c = [(str(d.get("label") or d["dev"]), str(t)) for d in self._drives if d.get("mountpoint")
+             for t in [core.corbeille_du_disque(d["mountpoint"])] if t]
+        if c != self._corbeilles:
+            self._corbeilles = c
+            self.placesChanged.emit()
+
     def _poll_drives(self):
         """Clé USB branchée / retirée : la colonne se met à jour (toutes les 4 s, seulement si ça change)."""
         d = self._scan_drives()
         if d != self._drives:
             self._drives = d
             self.placesChanged.emit()
+            self._suivre_corbeilles()
 
     @Property("QVariantList", notify=placesChanged)
     def drives(self):
@@ -418,6 +435,7 @@ class Files(QObject):
         self._set_busy("")
         self._drives = self._scan_drives()
         self.placesChanged.emit()
+        self._suivre_corbeilles()
         if not ok:
             self.say("Impossible d'ouvrir ce disque : " + (out.splitlines()[-1] if out else "erreur"))
             return
@@ -450,20 +468,38 @@ class Files(QObject):
                 ok, msg = core.eject(dict(drive), eteindre=eteindre)
             except Exception as e:  # noqa: BLE001 (udisksctl absent, délai dépassé…) : on le dit, sans planter
                 ok, msg = False, f"Impossible d'éjecter « {drive.get('label')} » : {e}"
+            self._bilan = msg
             self._ejected.emit(ok, msg)
 
-        threading.Thread(target=work, daemon=True).start()
+        self._en_fond(work)
 
     def _after_eject(self, ok, msg):
         self._ejecting = ""
         self._set_busy("")
         self._drives = self._scan_drives()
         self.placesChanged.emit()
+        self._suivre_corbeilles()
         self.say(msg)
 
     @Property(str, notify=placesChanged)
     def ejecting(self):
         return self._ejecting
+
+    def _en_fond(self, work):
+        self._fil = threading.Thread(target=work, daemon=True)
+        self._fil.start()
+
+    def finir(self):
+        """Fenêtre fermée pendant une copie ou une éjection : la finir au lieu de la couper, puis dire le résultat."""
+        import subprocess
+        if self._fil is None or not self._fil.is_alive():
+            return
+        self._fil.join()
+        try:
+            subprocess.run(["notify-send", "-a", "SMOKY Fichiers", "-i", "smoky-fichiers", "SMOKY Fichiers",
+                            core.nom_visible(self._bilan)], timeout=10, capture_output=True)
+        except (OSError, subprocess.SubprocessError):
+            print(core.nom_visible(self._bilan), file=sys.stderr)
 
     def _set_busy(self, text):
         self._busy, self._busy_text = bool(text), core.nom_visible(text)
@@ -524,7 +560,7 @@ class Files(QObject):
 
     @Property(bool, notify=changed)
     def inTrash(self):
-        return Path(self._path) == core.trash_dir() or core.trash_dir() in Path(self._path).parents
+        return core.corbeille_de(self._path) is not None
 
     # ------------------------------------------------------------------ actions
     @Slot(str)
@@ -640,7 +676,7 @@ class Files(QObject):
         try:
             core.new_folder(self._path, name)
         except (core.FileError, OSError) as e:
-            self.say(str(e) if isinstance(e, core.FileError) else f"Impossible : {e.strerror}")
+            self.say(str(e) if isinstance(e, core.FileError) else f"Impossible : {core.raison(e)}")
             return False
         self.say(f"Dossier « {name.strip()} » créé")
         self.refresh()
@@ -651,7 +687,7 @@ class Files(QObject):
         try:
             core.rename(path, name)
         except (core.FileError, OSError) as e:
-            self.say(str(e) if isinstance(e, core.FileError) else f"Impossible : {e.strerror}")
+            self.say(str(e) if isinstance(e, core.FileError) else f"Impossible : {core.raison(e)}")
             return False
         self.refresh()
         return True
@@ -677,6 +713,7 @@ class Files(QObject):
                                + (f" ({rate} impossible{'s' if rate > 1 else ''})" if rate else ""))
             self.trashUndoChanged.emit()
         self.refresh()
+        self._suivre_corbeilles()
 
     @Property(int, notify=trashUndoChanged)
     def undoCount(self):
@@ -699,12 +736,13 @@ class Files(QObject):
                 core.restore(t)
                 n += 1
             except (core.FileError, OSError) as e:
-                erreur = str(e) if isinstance(e, core.FileError) else f"Impossible : {e.strerror}"
+                erreur = str(e) if isinstance(e, core.FileError) else f"Impossible : {core.raison(e)}"
         if n == len(jetes):
             self.say(f"{n} élément{'s' if n > 1 else ''} remis en place")
         else:
             self.say(f"{n} sur {len(jetes)} remis en place ; {erreur}")
         self.refresh()
+        self._suivre_corbeilles()
 
     @Slot("QVariantList")
     def copy(self, paths):
@@ -726,22 +764,27 @@ class Files(QObject):
         self._set_busy("Déplacement en cours…" if move else "Copie en cours…")
 
         def work():
+            faits = [0]
             try:
-                done = core.transfer(paths, dest, move)
+                done = core.transfer(paths, dest, move, progress=lambda i, _n: faits.__setitem__(0, i))
                 msg = f"{len(done)} élément{'s' if len(done) > 1 else ''} {'déplacé' if move else 'collé'}{'s' if len(done) > 1 else ''}"
-            except (core.FileError, OSError) as e:
+            except Exception as e:  # noqa: BLE001 : l'appli ne doit jamais rester « en cours », ni l'éjection bloquée
                 done, msg = [], (str(e) if isinstance(e, core.FileError) else f"Impossible : {e}")
+                if 0 < faits[0] < len(paths):
+                    msg += f" ({faits[0]} sur {len(paths)} {'déplacés' if move else 'copiés'} avant)"
+            self._bilan = msg
             self._transferDone.emit(msg, done)
 
-        threading.Thread(target=work, daemon=True).start()
+        self._en_fond(work)
 
     def _after_transfer(self, msg, done):
-        if self._clip_move and done:
-            self._clip = []
+        if self._clip_move:                  # arrêt en route : « Déplacer ici » reprend avec ce qui reste
+            self._clip = [] if done else [p for p in self._clip if os.path.lexists(p)]
             self.clipboardChanged.emit()
         self._set_busy("")
         self.say(msg)
         self.refresh()
+        self._suivre_corbeilles()
 
     @Slot("QVariantList")
     def restore(self, paths):
@@ -751,33 +794,22 @@ class Files(QObject):
                 core.restore(str(p))
                 n += 1
             except (core.FileError, OSError) as e:
-                self.say(str(e) if isinstance(e, core.FileError) else f"Impossible : {e.strerror}")
+                self.say(str(e) if isinstance(e, core.FileError) else f"Impossible : {core.raison(e)}")
         if n:
             self.say(f"{n} élément{'s' if n > 1 else ''} restauré{'s' if n > 1 else ''}")
         self.refresh()
+        self._suivre_corbeilles()
 
     @Slot()
     def emptyTrash(self):
         if self._undo:                       # plus rien à remettre en place
             self._undo, self._undo_text = [], ""
             self.trashUndoChanged.emit()
-        t = core.trash_dir()
-        info = t.parent / "info"
-        n = 0
-        for d in (t, info):
-            if d.is_dir():
-                for child in d.iterdir():
-                    try:
-                        if child.is_dir() and not child.is_symlink():
-                            import shutil
-                            shutil.rmtree(child)
-                        else:
-                            child.unlink()
-                        n += d is t
-                    except OSError:
-                        pass
-        self.say(f"Corbeille vidée ({n} élément{'s' if n > 1 else ''})")
+        n, rates = core.vider_corbeille(core.corbeille_de(self._path) or core.trash_dir())
+        self.say(f"Corbeille vidée ({n} élément{'s' if n > 1 else ''})"
+                 + (f", {rates} impossible{'s' if rates > 1 else ''} à supprimer" if rates else ""))
         self.refresh()
+        self._suivre_corbeilles()
 
     @Slot(str)
     def pin(self, path):
@@ -904,6 +936,9 @@ def main():
         QTimer.singleShot(int(os.environ.get("SMOKY_FICHIERS_DELAY", "1200")), capture)
     code = app.exec()
     del engine
+    if server:
+        server.close()                       # une relance ouvre une nouvelle fenêtre pendant que la copie se finit
+    files.finir()
     return code
 
 
