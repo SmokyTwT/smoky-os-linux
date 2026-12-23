@@ -205,7 +205,8 @@ ApplicationWindow {
                     width: 6; height: 6; radius: 3; color: win.accent
                     anchors.verticalCenter: parent.verticalCenter
                     SequentialAnimation on opacity {
-                        running: win.mode === "BEAST"; loops: Animation.Infinite
+                        // trois battements puis fixe : sans fin, la fenêtre se redessinait en continu pour un point de 6 px
+                        running: win.mode === "BEAST"; loops: 3
                         NumberAnimation { to: 0.3; duration: 800 } NumberAnimation { to: 1; duration: 800 }
                     }
                 }

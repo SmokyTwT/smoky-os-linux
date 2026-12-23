@@ -35,5 +35,13 @@ class Script(unittest.TestCase):
         self.assertEqual(self.run_("rapides").returncode, 64)
 
 
+class SansFin(unittest.TestCase):
+    @unittest.skipUnless((ROOT / "system").is_dir(), "dépôt absent (test lancé dans l'image)")
+    def test_aucune_animation_sans_fin(self):
+        """Une animation sans fin redessine la fenêtre en continu : processeur et puce graphique ne dorment plus."""
+        fautifs = [str(f.relative_to(ROOT)) for f in (ROOT / "system").rglob("*.qml") if "Animation.Infinite" in f.read_text()]
+        self.assertEqual(fautifs, [])
+
+
 if __name__ == "__main__":
     unittest.main()

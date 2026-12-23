@@ -573,11 +573,21 @@ check "v1.17 : recherche, greffon et service D-Bus en place" bash -c 'test -x /u
 check "v1.17 : recherche, chaque appli sait ouvrir un élément (--ouvrir)" bash -c 'test -s /usr/lib/smoky-ui/smoky_ui/ouvrir.py && for f in /usr/lib/smoky-notes/smoky_notes/main.py /usr/lib/smoky-planner/smoky_planner/app.py /usr/lib/smoky-campus/smoky_campus/app.py /usr/libexec/smoky-helper/smoky_helper.py; do grep -q "ouvrir.demande(sys.argv)" "$f" || exit 1; done'
 check "v1.17 : recherche, PyGObject présent" /usr/bin/python3 -IBc "from gi.repository import Gio, GLib"
 check "v1.17 : verrouillage, écran de KDE présent" test -s /usr/share/plasma/shells/org.kde.plasma.desktop/contents/lockscreen/LockScreen.qml
+# v1.18 — le système d'abord
+check "v1.18 : widgets prévenus par smokyctl (plus de relecture en boucle)" bash -c 'test "$(SMOKY_RUN_DIR=/nonexistent smokyctl suivre - | head -1)" = absent && ! grep -l "cat /run/smoky" /usr/share/plasma/plasmoids/org.smoky.{mode,energie}/contents/ui/main.qml && test -s /usr/lib/smoky-ui/qml/Smoky/Suivi.qml'
+check "v1.18 : pause au verrouillage (module D-Bus de Plasma présent)" bash -c 'test -s "$(qtpaths6 --query QT_INSTALL_QML 2>/dev/null || echo /usr/lib64/qt6/qml)/org/kde/plasma/workspace/dbus/qmldir"'
+check "v1.18 : mesure d'autonomie (lecture seule, sans root)" bash -c 'export XDG_STATE_HOME=$(mktemp -d); /usr/libexec/smoky/autonomie 0.02 | grep -q "programmes les plus actifs" && /usr/libexec/smoky/autonomie --resume | grep -q "dernier rapport"'
+check "v1.18 : smokyd.service confiné, /sys et /dev/nvidia* laissés ouverts" bash -c 'u=/usr/lib/systemd/system/smokyd.service; grep -q "^RestrictAddressFamilies=AF_UNIX AF_NETLINK$" $u && grep -q "^SystemCallErrorNumber=EPERM$" $u && ! grep -qE "^(ProtectKernelTunables|PrivateDevices|ProtectClock|DevicePolicy|ProtectSystem)=" $u && ! systemd-analyze verify --man=no smokyd.service 2>&1 | grep "smokyd.service"'
+check "v1.18 : rappels, sauvegarde et synchro NAS sans droits inutiles" bash -c 'cd /usr/lib/systemd/user && grep -q "^RestrictAddressFamilies=AF_UNIX$" smoky-planner-rappels.service && grep -q "^RestrictAddressFamilies=AF_UNIX$" smoky-sauvegarde.service && grep -q "^RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK$" smoky-nas-sync.service'
+check "v1.18 : redirections ICMP ignorées" grep -qF "net.ipv4.conf.*.accept_redirects = 0" /usr/lib/sysctl.d/60-smoky-reseau.conf
+check "v1.18 : diag dit si la signature des mises à jour est exigée" grep -q "signature exigée" /usr/libexec/smoky/diag
+
 # Informations (ne bloquent pas) : l'unité de bootupd existe-t-elle dans la base, et qui signe le shim de l'image ?
 echo "  info  bootloader-update.service dans la base : $([ -e /usr/lib/systemd/system/bootloader-update.service ] && echo oui || echo 'non (drop-in sans effet)')"
 SMOKY_EFIVARS=/nulle-part /usr/libexec/smoky/unites-connues etat 2>/dev/null | grep "^shim de l'image" | sed 's/^/  info  /'
 # Avertissements systemd-tmpfiles « /usr/local/* : Read-only file system » vus sur le Z13 : /usr/local est-il un lien ?
 echo "  info  /usr/local : $(ls -ld /usr/local 2>&1 | awk '{print $1, $NF}') ; /var/usrlocal : $(ls -ld /var/usrlocal 2>&1 | awk '{print $1}')"
+echo "  info  politique des images : $(python3 -c 'import json; p = json.load(open("/etc/containers/policy.json")); d = p.get("transports", {}).get("docker", {}); print("défaut", p["default"][0]["type"], "; docker", {k or "*": v[0]["type"] for k, v in d.items()})' 2>&1 | tail -1) ; cosign : $(command -v cosign || echo absent) ; sshd : $(systemctl is-enabled sshd.service 2>/dev/null || true)"
 # Clavier tactile de l'écran de verrouillage = celui de la session (kwinrc, [Wayland] InputMethod, posé par Fedora)
 echo "  info  clavier tactile de la session : $(HOME=$(mktemp -d) XDG_CONFIG_DIRS=/etc/xdg:/usr/share/kde-settings/kde-profile/default/xdg kreadconfig6 --file kwinrc --group Wayland --key InputMethod --default 'aucun réglage' 2>&1 | tail -1)"
 if [[ $echec -eq 0 ]]; then echo "RÉSULTAT : image valide"; else echo "RÉSULTAT : image REFUSÉE"; fi
