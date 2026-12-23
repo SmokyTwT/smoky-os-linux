@@ -151,10 +151,20 @@ class Cache:
         return self.data.get("site", "")
 
 
+def date_sure(v) -> int:
+    """Date Unix reçue de la Moodle ; 0 (« sans date ») si elle est absurde (millisecondes, texte, après 2100) : une seule
+    faisait échouer toute la liste."""
+    try:
+        v = int(v or 0)
+    except (TypeError, ValueError, OverflowError):
+        return 0
+    return v if 0 < v < 4_102_444_800 else 0
+
+
 def devoirs(m: Moodle, courses: list) -> list:
     """Devoirs de ces cours, au format de cache.json, du plus proche au plus lointain (sans date à la fin)."""
     assigns = [{"id": a["id"], "course": course.get("fullname", ""), "courseid": course.get("id"),
-                "name": a.get("name", ""), "due": int(a.get("duedate") or 0),
+                "name": a.get("name", ""), "due": date_sure(a.get("duedate")),
                 "cmid": a.get("cmid"), "intro": a.get("intro", "")}
                for course in (m.assignments([c["id"] for c in courses]) if courses else [])
                for a in course.get("assignments", [])]

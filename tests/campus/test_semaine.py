@@ -2,7 +2,7 @@
 mise à jour sans fenêtre. Faux Moodle local, faux trousseau, faux busctl.
     python3 -m unittest discover -s tests/campus
 """
-import json, os, stat, subprocess, sys, tempfile, unittest
+import json, os, stat, subprocess, sys, tempfile, time, unittest
 from datetime import datetime
 from pathlib import Path
 from unittest import mock
@@ -109,6 +109,38 @@ class DansPlanner(Base):
         reste = {502: ("TD 2", "Automatique", NOW + 3 * JOUR)}
         self.reporter({**self.UN, **reste})
         self.assertEqual(sorted(self.reporter(reste)), ["TD 2"])
+
+    def test_change_par_smoky_puis_absent_de_la_moodle(self):
+        """Cours masqué un moment par l'enseignant : le devoir corrigé à la main disparaissait avec la correction."""
+        reste = {502: ("TD 2", "Automatique", NOW + 3 * JOUR)}
+        self.reporter({**self.UN, **reste})
+        p = pm.Planner()
+        next(h for h in p.homework if h.title == "TD 1").due = "2026-12-19"
+        p.save()
+        self.assertEqual(self.reporter(reste)["TD 1"].due, "2026-12-19")
+        self.assertEqual({k: h.due for k, h in self.reporter({**self.UN, **reste}).items()}["TD 1"], "2026-12-19")
+        self.assertEqual(len(pm.Planner().homework), 2)                  # revenu : retrouvé, pas doublé
+
+    def test_reponse_demesuree(self):
+        """Une Moodle déréglée ou hostile ne remplit pas Planner et ne retient pas son verrou pendant des minutes."""
+        elements = [{"genre": "devoir", "id": i, "name": f"D{i}", "course": "", "ts": NOW + JOUR + i, "groupe": "Plus tard"}
+                    for i in range(20_000)]
+        t = time.monotonic()
+        for _ in range(3):                                               # ni d'un coup, ni heure après heure
+            vp.reporter(SITE, elements, NOW)
+        self.assertLess(time.monotonic() - t, 5)
+        self.assertEqual(len(pm.Planner().homework), vp.SUIVIS_MAX)
+
+    def test_une_date_absurde_ne_bloque_pas_les_autres(self):
+        """Date en millisecondes ou démesurée : toute la mise à jour échouait, à chaque heure, et la fenêtre restait vide."""
+        for fou in (int(NOW) * 1000, 10 ** 18, 10 ** 30, -10 ** 14):
+            for etats in ({}, {"1": {"etat": "a_rendre", "prolongation": fou}}):
+                devoirs = [{"id": 1, "name": "fou", "course": "", "due": int(NOW + JOUR) if etats else fou},
+                           {"id": 2, "name": "vrai", "course": "", "due": int(NOW + JOUR)}]
+                autres = [{"id": 3, "nom": "test fou", "module": "quiz", "cours": "", "date": fou, "url": ""}]
+                elements = ec.liste(devoirs, {"etats": etats, "autres": autres}, SITE, set(), NOW)
+                vp.reporter(SITE, elements, NOW)
+                self.assertIn("vrai", [h.title for h in pm.Planner().homework])
 
     def test_liste_vide_moodle_en_panne_planner_garde_tout(self):
         self.reporter(self.UN)

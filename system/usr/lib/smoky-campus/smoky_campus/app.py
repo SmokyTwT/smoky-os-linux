@@ -364,7 +364,7 @@ class Backend(QObject):
         planned = set(self._planner_titles())
         out = []
         for a in self.cache.data.get("assignments", []):
-            due = a.get("due") or 0
+            due = store.date_sure(a.get("due"))
             if due and due < now - 7 * 86400:
                 continue            # vieux devoirs : masqués
             out.append({"id": a["id"], "name": a["name"], "course": a.get("course", ""), "due": due_label(due),

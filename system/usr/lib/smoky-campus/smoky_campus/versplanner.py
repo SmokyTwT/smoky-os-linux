@@ -8,7 +8,7 @@ Règles, dans l'ordre :
 - un devoir déjà noté (même titre, même cours ou sans cours) est repris, jamais doublé ;
 - ce que Smoky change à la main (titre, date, fait, supprimé) gagne toujours ;
 - rendu dans la Moodle : coché ; rouvert par l'enseignant : décoché, seulement si c'est nous qui l'avions coché ;
-- disparu de la Moodle : le devoir que nous avions créé est retiré, celui noté à la main reste ; liste entièrement vide :
+- disparu de la Moodle : le devoir que nous avions créé est retiré, celui noté ou changé à la main reste ; liste entièrement vide :
   une panne plus sûrement qu'un départ, rien n'est touché.
 """
 
@@ -25,6 +25,7 @@ from datetime import datetime
 from . import store
 
 FICHIER = "liens-planner.json"
+SUIVIS_MAX = 300                         # échéances suivies en même temps : une Moodle déréglée ne remplit pas Planner
 
 
 def _modele():
@@ -82,12 +83,13 @@ def _lier(p, liens: dict, site: str, e: dict):
 def _reporter(p, liens: dict, site: str, elements: list, now: float):
     if not elements:                         # Moodle en maintenance, droits retirés un moment : ne pas vider Planner
         return
+    elements = [e for e in elements if isinstance(e["id"], int)]
     a_faire = {_cle(e): e for e in elements if e["ts"] and e["groupe"] != "Rendus"}
     rendus = {_cle(e) for e in elements if e["groupe"] == "Rendus"}
     for cle, e in a_faire.items():
         lien = liens.get(cle)
         if lien is None:
-            if e["ts"] >= now:               # déjà en retard quand on la découvre : reste dans Campus
+            if e["ts"] >= now and len(liens) < SUIVIS_MAX:      # déjà en retard quand on la découvre : reste dans Campus
                 _lier(p, liens, site, e)
             continue
         h = p.get_homework(lien["id"])
@@ -105,7 +107,8 @@ def _reporter(p, liens: dict, site: str, elements: list, now: float):
             if not h.done:
                 h.done = liens[cle]["clos"] = True
             continue
-        if h is not None and not h.done and liens[cle].get("cree"):
+        if (h is not None and not h.done and liens[cle].get("cree")
+                and (h.title, h.due) == (liens[cle].get("titre"), liens[cle].get("due"))):
             p.homework.remove(h)
         del liens[cle]
 
