@@ -84,6 +84,8 @@ class Planner(tt.ToutTelecharger):
         """Les rappels ou la fenêtre de Planner écrivent au même moment : le devoir, ou leur écriture, était perdu."""
         from smoky_planner import model as pm
         p = pm.Planner()
+        p.homework.clear()                       # v1.20 : la mise à jour les y met déjà ; supprimés, puis redemandés
+        p.save()
         aid = self.b.assignments[0]["id"]
         with p.locked():                                                     # Planner est en train d'écrire
             t = threading.Thread(target=self.b.addToPlanner, args=(aid,), daemon=True)

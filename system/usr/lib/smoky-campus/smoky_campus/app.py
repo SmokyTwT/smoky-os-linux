@@ -513,7 +513,9 @@ class Backend(QObject):
 
         def work():
             store.sync(m, self.cache)               # cours, contenus, notes, devoirs (lève AuthError si refusé)
-            return echeances.synchroniser(m, self.cache, self.ech)    # ne lève rien : garde la copie précédente
+            res = echeances.synchroniser(m, self.cache, self.ech)     # ne lève rien : garde la copie précédente
+            self._vers_planner(m.site)
+            return res
 
         def done(res):
             if isinstance(res, AuthError):
@@ -577,6 +579,14 @@ class Backend(QObject):
         from smoky_planner import model as pm     # noqa: E402
         return pm
 
+    def _vers_planner(self, site):
+        """Échéances reportées dans les devoirs de Planner (fil de travail). Planner absent ou illisible : Campus continue."""
+        try:
+            from . import versplanner
+            versplanner.reporter(site, echeances.liste(self.cache.data.get("assignments", []), self.ech.pour(site), site, set()))
+        except Exception as e:
+            print(f"échéances non reportées dans Planner : {type(e).__name__}", file=sys.stderr)
+
     def _planner_titles(self):
         try:
             pm = self._planner()
@@ -590,14 +600,9 @@ class Backend(QObject):
         if a is None:
             return
         try:
-            pm = self._planner()
-            p = pm.Planner()
-            due = datetime.fromtimestamp(a["due"]).strftime("%Y-%m-%dT%H:%M") if a.get("due") else ""
-            with p.locked():                 # Planner et ses rappels écrivent sous ce verrou
-                p.load()
-                if not any(h.title == a["name"] for h in p.homework):
-                    p.add_homework(a["name"], a.get("course", ""), due)
-                    p.save()
+            from . import versplanner        # écrit sous le verrou de Planner et de ses rappels
+            versplanner.ajouter(self.cache.site, {"genre": "devoir", "id": aid, "name": a["name"],
+                                                  "course": a.get("course", ""), "ts": a.get("due") or 0})
             self.say(f"« {a['name']} » ajouté aux devoirs de SMOKY PLANNER")
         except Exception as e:
             self.say(f"SMOKY PLANNER indisponible : {e}")
