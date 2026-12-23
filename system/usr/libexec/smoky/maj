@@ -2,16 +2,24 @@
 """Mises à jour SMOKY OS : télécharge la nouvelle image et la prépare, SANS redémarrer.
 
     maj           vérification demandée (SMOKY Helper, smokyctl maj)
-    maj --auto    vérification du minuteur : ne fait rien sur batterie (mode SILENT) ; pendant un jeu, attend la fin de
-                  la partie (v1.18 : plusieurs Go à télécharger et à décompresser feraient des à-coups et du retard réseau)
+    maj --auto    vérification du minuteur, au plus une réussie toutes les 6 h : rien sur batterie (mode SILENT) ni sur une
+                  connexion limitée (partage du téléphone) ; pendant un jeu, attend la fin de la partie (v1.18 : plusieurs Go
+                  à télécharger et à décompresser feraient des à-coups et du retard réseau). Débranché, passé sur le
+                  téléphone ou jeu lancé en plein téléchargement : pause. bootc garde chaque couche déjà reçue en entier.
+
+« bootc upgrade --check » passe d'abord (quelques Ko) : il donne la taille, et une version mise de côté par SMOKY Helper
+n'est pas retéléchargée. La place libre est vérifiée par bootc avant le téléchargement.
 
 La nouvelle version s'installe au prochain redémarrage ; l'ancienne reste dans le menu de démarrage
 (retour arrière : la choisir au démarrage, ou « sudo bootc rollback »).
 Écrit l'état dans /run/smoky/update.json, lu par SMOKY Helper et les notifications.
 """
+import fcntl
 import glob
 import json
 import os
+import re
+import signal
 import subprocess
 import sys
 import tempfile
@@ -23,11 +31,22 @@ RUN_DIR = Path(os.environ.get("SMOKY_RUN_DIR", "/run/smoky"))
 SYS = os.environ.get("SMOKY_SYSFS_ROOT", "")
 PAS_JEU = float(os.environ.get("SMOKY_MAJ_PAS_JEU", "600"))      # s entre deux regards pendant une partie
 JEU_MAX = 6 * 3600                                                # s : une sécurité n'attend pas plus longtemps
+PAS_SUIVI = float(os.environ.get("SMOKY_MAJ_PAS_SUIVI", "30"))   # s entre deux regards pendant un téléchargement
+DUREE_MAX = float(os.environ.get("SMOKY_MAJ_DUREE_MAX", str(6 * 3600)))    # s : 4,3 Go passent même à 2 Mbit/s
+FRAIS = 6 * 3600 - 600                                            # s : le minuteur passe toutes les 30 min, voir recent()
+SANTE_STATE = Path(os.environ.get("SMOKY_SANTE_STATE", "/var/lib/smoky/sante.json"))
+DURABLES = ("ready", "up-to-date", "ignored")                     # états encore vrais si une vérification n'aboutit pas
+RESEAU = re.compile(r"dial tcp|no such host|timeout|timed out|connection re|unreachable|unexpected EOF|TLS handshake|"
+                    r"Temporary failure|name resolution", re.I)
 
 
-def write(state):
+class Pause(Exception):
+    """Le téléchargement s'arrête là ; il reprendra tout seul."""
+
+
+def write(state, checked=None):
     RUN_DIR.mkdir(parents=True, exist_ok=True)
-    state["checked"] = datetime.now().astimezone().isoformat(timespec="seconds")
+    state["checked"] = checked or datetime.now().astimezone().isoformat(timespec="seconds")
     fd, tmp = tempfile.mkstemp(dir=RUN_DIR, prefix=".update.")
     with os.fdopen(fd, "w") as f:
         json.dump(state, f, ensure_ascii=False)
@@ -52,6 +71,87 @@ def en_jeu():
         return False
 
 
+def lire(chemin):
+    try:
+        d = json.loads(chemin.read_text())
+        return d if isinstance(d, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def recent(etat):
+    """Dernière vérification aboutie il y a moins de 6 h."""
+    try:
+        age = (datetime.now().astimezone() - datetime.fromisoformat(etat["checked"])).total_seconds()
+    except (KeyError, TypeError, ValueError):
+        return False
+    return etat.get("state") in DURABLES and 0 <= age < FRAIS
+
+
+def reseau():
+    """(Connectivity, Metered) de NetworkManager. Connectivity : 1 aucune, 2 page de connexion, 3 limitée, 4 complète ;
+    Metered : 1 oui, 3 sans doute (partage du téléphone). Illisible : (0, 0), on essaie."""
+    try:
+        out = subprocess.run(["busctl", "--system", "get-property", "org.freedesktop.NetworkManager",
+                              "/org/freedesktop/NetworkManager", "org.freedesktop.NetworkManager", "Connectivity", "Metered"],
+                             capture_output=True, text=True, timeout=5).stdout
+        c, m = re.findall(r"^u (\d+)$", out, re.M)
+        return int(c), int(m)
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return 0, 0
+
+
+def limitee():
+    return reseau()[1] in (1, 3)
+
+
+def francais(taille):
+    return re.sub(r"\s+", " ", taille).replace(".", ",").replace("GB", "Go").replace("MB", "Mo").replace("kB", "ko")
+
+
+def expliquer(brut):
+    """(message pour Smoky, panne du réseau ou non) d'après la dernière ligne de bootc."""
+    place = re.search(r"Insufficient free space.*available: (.+?) required: (.+?)\)", brut)
+    if place:
+        libre, besoin = map(francais, place.groups())
+        return f"pas assez de place : {besoin} à télécharger, {libre} libres. Rien n'a été téléchargé", False
+    if "min-free-space" in brut or "No space left" in brut:
+        return "disque presque plein : la mise à jour attend que tu libères de la place", False
+    portail = reseau()[0]
+    if portail == 2:
+        return "ce réseau attend que tu te connectes sur sa page web : ouvre Firefox d'abord", True
+    if portail == 1 or RESEAU.search(brut):
+        return "serveur des mises à jour injoignable pour le moment", True
+    return brut.removeprefix("error: "), False
+
+
+def bootc(*args, empeche=lambda: None, duree=DUREE_MAX):
+    """Lance bootc et l'arrête proprement (Pause) si « empeche » donne une raison, ou au bout de « duree »."""
+    p = subprocess.Popen(["bootc", *args], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+                         env={**os.environ, "LC_ALL": "C.UTF-8"}, start_new_session=True)
+    fin = time.monotonic() + duree
+    try:
+        while True:
+            try:
+                out, err = p.communicate(timeout=min(PAS_SUIVI, max(0.01, fin - time.monotonic())))
+                return p.returncode, out, err
+            except subprocess.TimeoutExpired:
+                raison = empeche() or ("connexion trop lente" if time.monotonic() >= fin else None)
+                if raison:
+                    raise Pause(raison) from None
+    finally:
+        if p.poll() is None:
+            for sig in (signal.SIGTERM, signal.SIGKILL):     # tout le groupe : skopeo télécharge pour bootc
+                try:
+                    os.killpg(p.pid, sig)
+                    p.wait(timeout=30)
+                    break
+                except ProcessLookupError:
+                    break
+                except subprocess.TimeoutExpired:
+                    continue
+
+
 def image(entry):
     img = ((entry or {}).get("image") or {})
     return {"digest": img.get("imageDigest", ""), "version": img.get("version") or "",
@@ -64,40 +164,102 @@ def status():
     return image(st.get("booted")), (image(st.get("staged")) if st.get("staged") else None)
 
 
+def chercher(previous, auto, malgre_jeu):
+    """Étapes de bootc. Rend (démarrée, prête ou None, taille), ou None si l'état est déjà écrit."""
+    def empeche():
+        if not auto:
+            return None                 # demandée par Smoky : elle va au bout
+        return ("sur batterie" if not on_ac() else "connexion limitée" if limitee()
+                else "partie en cours" if en_jeu() and not malgre_jeu else None)
+
+    rc, out, err = bootc("upgrade", "--check", duree=600)
+    taille = ""
+    if rc == 0:
+        # « No changes » : rien de nouveau, ou image déjà reçue mais pas encore prête ; bootc upgrade finit sans télécharger
+        digest = re.search(r"^\s*Digest: (\S+)", out, re.M)
+        if digest and digest[1] in (lire(SANTE_STATE).get("ignorees") or []):
+            write({"state": "ignored", "staged": {"digest": digest[1]},
+                   "message": "cette version n'avait pas démarré : elle n'est pas installée"})
+            return None
+        nouveau = re.search(r"^Added layers:.*Size: (.+)$", out, re.M)
+        if nouveau:
+            taille = francais(nouveau[1])
+            print(f"nouvelle version : {taille} à télécharger au plus", flush=True)
+            write({**previous, "state": "checking", "size": taille})
+        rc, out, err = bootc("upgrade", "--quiet", empeche=empeche)
+    if rc != 0:
+        lignes = (err or out).strip().splitlines()
+        print("\n".join(lignes[-5:]), file=sys.stderr)
+        message, panne = expliquer(lignes[-1]) if lignes else (f"bootc a échoué ({rc})", False)
+        if panne and auto:
+            raise Pause(message)
+        raise ValueError(message)
+    return (*status(), taille)
+
+
 def main():
     auto = "--auto" in sys.argv
     if auto and not on_ac():
         print("sur batterie : vérification reportée")
         return 0
+    if auto and recent(lire(RUN_DIR / "update.json")):
+        return 0
+    debut = time.monotonic()
     if auto and en_jeu():
         print("partie en cours : vérification reportée à la fin", flush=True)
-        fin = time.monotonic() + JEU_MAX
-        while en_jeu() and time.monotonic() < fin:
+        while en_jeu() and time.monotonic() < debut + JEU_MAX:
             time.sleep(PAS_JEU)
         if not on_ac():
             print("sur batterie après la partie : vérification reportée")
             return 0
+    if auto and limitee():
+        print("connexion limitée (partage du téléphone ?) : vérification reportée")
+        return 0
+    RUN_DIR.mkdir(parents=True, exist_ok=True)
+    verrou = open(RUN_DIR / "maj.lock", "w")
     try:
-        previous = json.loads((RUN_DIR / "update.json").read_text())
-    except (OSError, ValueError):
+        fcntl.flock(verrou, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        print("une vérification est déjà en cours")
+        return 0
+    previous = lire(RUN_DIR / "update.json")
+    if previous.get("state") not in DURABLES:
         previous = {}
+    if lire(SANTE_STATE).get("retour"):
+        # préparer une version ici effacerait la question posée à Smoky, et la suivante démarrerait sans surveillance
+        write({"state": "waiting", "message": "choisis d'abord dans SMOKY Helper : garder cette version ou réessayer"})
+        return 0
+
+    def arret(*_):
+        raise Pause("arrêt demandé")
+    signal.signal(signal.SIGTERM, arret)
     write({**previous, "state": "checking"})
     try:
-        r = subprocess.run(["bootc", "upgrade", "--quiet"], capture_output=True, text=True, timeout=3600)
-        if r.returncode != 0:
-            msg = (r.stderr or r.stdout).strip().splitlines()
-            write({"state": "error", "message": msg[-1] if msg else f"bootc a échoué ({r.returncode})"})
-            print("\n".join(msg[-5:]), file=sys.stderr)
-            return 1
-        booted, staged = status()
+        trouve = chercher(previous, auto, time.monotonic() >= debut + JEU_MAX)
+        if trouve is None:
+            return 0
+        booted, staged, taille = trouve
+    except Pause as e:
+        print(f"en pause : {e}", flush=True)
+        if previous:                    # ce qui était vrai avant le reste (mise à jour déjà prête, par exemple)
+            write(previous, previous.get("checked"))
+        else:
+            write({"state": "waiting", "message": f"Mise à jour en pause ({e}). Elle reprend toute seule, "
+                                                  "sans recommencer ce qui est déjà reçu."})
+        return 0
     except (OSError, ValueError, subprocess.SubprocessError) as e:
-        write({"state": "error", "message": str(e)})
+        print(e, file=sys.stderr)
+        if previous.get("state") == "ready":
+            write(previous, previous.get("checked"))
+        else:
+            write({"state": "error", "message": str(e)})
         return 1
+    signal.signal(signal.SIGTERM, signal.SIG_IGN)       # la fin est brève : ne pas laisser l'état à moitié écrit
     if staged and staged["digest"] and staged["digest"] != booted["digest"]:
         # Démarrage surveillé : si la nouvelle version ne démarre pas deux fois de suite,
         # GRUB revient tout seul à la version actuelle (voir /usr/libexec/smoky/sante).
         sante = os.environ.get("SMOKY_SANTE", "/usr/libexec/smoky/sante")
-        rc = subprocess.run([sante, "arme", staged["digest"]]).returncode if os.path.exists(sante) else 0
+        rc = subprocess.run([sante, "arme", staged["digest"], booted["digest"]]).returncode if os.path.exists(sante) else 0
         if rc == 3:
             # version qui avait déjà raté son démarrage : on retire la mise à jour en attente
             subprocess.run(["rpm-ostree", "cleanup", "--pending"], capture_output=True)
@@ -110,7 +272,10 @@ def main():
             return 0
         if rc not in (0, 3, 4):
             print("démarrage surveillé non armé : la mise à jour reste prête, sans retour automatique", file=sys.stderr)
-        write({"state": "ready", "staged": staged, "booted": booted, "watched": rc == 0})
+        meme = (previous.get("staged") or {}).get("digest") == staged["digest"]
+        write({"state": "ready", "staged": staged, "booted": booted, "watched": rc == 0,
+               "size": taille or (previous.get("size", "") if meme else ""),
+               "since": previous.get("since") or datetime.now().astimezone().isoformat(timespec="seconds")})
         print(f"mise à jour prête ({staged['digest'][:19]}) : redémarrer pour l'installer")
     else:
         write({"state": "up-to-date", "booted": booted})

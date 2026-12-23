@@ -1,11 +1,12 @@
 [Unit]
-Description=SMOKY OS : vérifier les mises à jour 20 min après le démarrage puis toutes les 6 h
+Description=SMOKY OS : vérifier les mises à jour quand le PC est branché
 
+# « maj --auto » s'arrête aussitôt si une vérification a abouti depuis moins de 6 h. Passer toutes les 30 min sert à
+# rattraper une vérification empêchée (batterie, téléphone, réseau coupé, veille) sans attendre 6 h de plus.
 [Timer]
 OnBootSec=20min
-OnUnitActiveSec=6h
-RandomizedDelaySec=15min
-Persistent=true
+OnUnitActiveSec=30min
+RandomizedDelaySec=5min
 
 [Install]
 WantedBy=timers.target
