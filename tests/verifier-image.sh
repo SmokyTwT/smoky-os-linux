@@ -659,6 +659,8 @@ check "v1.20 : Fichiers n'efface un original qu'une fois la copie écrite, corbe
 check "v1.20 : Planner, changements signalés, réseau vérifié, adresse jamais au journal" bash -c 'cd /usr/lib/smoky-planner/smoky_planner && grep -q "def poser" changements.py && grep -q "Metered" reseau.py && grep -q "ics.raison(e)" reminders.py'
 check "v1.20 : Campus, échéances relues sans fenêtre ni déverrouiller le trousseau" bash -c 'grep -q "SearchItems" /usr/lib/smoky-campus/smoky_campus/auto.py && grep -q "smoky_campus.auto" /usr/lib/smoky-planner/smoky_planner/campus.py && PYTHONPATH=/usr/lib/smoky-campus python3 -P -c "import smoky_campus.auto"'
 check "v1.20 : écritures croisées fusionnées (Planner, Budget), PDF annoté jamais remplacé (Campus)" bash -c 'grep -q "def fusionner" /usr/lib/smoky-planner/smoky_planner/model.py && grep -q "def fusionner" /usr/lib/smoky-budget/smoky_budget/model.py && grep -q "def garder_ancien" /usr/lib/smoky-campus/smoky_campus/moodle.py'
+check "v1.20 : corbeille piégée d'une clé refusée, eduroam garde le Wi-Fi de la maison" bash -c 'grep -q "mène ailleurs" /usr/lib/smoky-fichiers/smoky_fichiers/core.py && grep -q "def mot_de_passe_partage" /usr/bin/smoky-eduroam'
+check "v1.20 : réponses démesurées bornées (PDF, calendrier, Moodle)" bash -c 'PYTHONPATH=/usr/lib/smoky-notes python3 -P -c "from smoky_notes import pdf_vecteur as p; assert p.FLUX_MAX == 16 << 20" && grep -q COMPARER_MAX /usr/lib/smoky-planner/smoky_planner/changements.py && grep -q SUIVIS_MAX /usr/lib/smoky-campus/smoky_campus/versplanner.py && grep -q "def date_sure" /usr/lib/smoky-campus/smoky_campus/store.py'
 # Firefox et éclairage nocturne : valeurs par défaut, jamais verrouillées
 tmp=$(mktemp -d)
 if [[ -d /tests/web ]]; then

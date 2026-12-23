@@ -30,7 +30,10 @@
       "Rapport de diagnostic : noms de Wi-Fi, adresses, fichiers personnels et jetons retirés partout ; il ne réveille plus la RTX et finit toujours.",
       "Sauvegarde : plus de reste après une coupure, et un disque plein est toujours annoncé.",
       "Chargeur retiré pendant la veille : l'écran repasse à 60 Hz même si le bureau tarde à répondre au réveil.",
-      "Ménage : outils inutiles sur ce PC retirés (client Amazon, Vim complet, saisie du chinois et du japonais). nano et vi restent."
+      "Ménage : outils inutiles sur ce PC retirés (client Amazon, Vim complet, saisie du chinois et du japonais). nano et vi restent.",
+      "Fichiers : la corbeille d'une clé piégée ne peut plus effacer tes documents ni déposer un fichier ailleurs.",
+      "Eduroam : un fichier de réglage piégé ne peut plus effacer le Wi-Fi de ta maison.",
+      "Diagnostic : le rapport masque davantage de mots de passe et de jetons."
     ]
   },
   {
