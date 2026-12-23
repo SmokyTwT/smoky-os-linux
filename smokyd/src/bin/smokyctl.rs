@@ -3,6 +3,8 @@
 //!   smokyctl                          état : mode, batterie, cartes graphiques, réglages
 //!   smokyctl profil <auto|silent|secteur|beast>
 //!   smokyctl gpu <eco|standard|ultimate|xg>   appliqué au prochain redémarrage
+//!   smokyctl gpu standard --maintenant [--oui]   Éco → Standard sans redémarrer (docs/gpu-sans-redemarrer.md)
+//!   smokyctl gpu diagnostic           relevé en lecture seule des cartes graphiques
 //!   smokyctl beast                    = gpu xg (XG Mobile au prochain démarrage)
 //!   smokyctl retirer                  = gpu standard (avant de débrancher le XG Mobile)
 //!   smokyctl charge <20-100>          limite de charge de la batterie
@@ -10,13 +12,13 @@
 //!   smokyctl clavier <0-3>            rétroéclairage du clavier (0 = éteint)
 //!   smokyctl suivre [planner] <jeton> pour les widgets : attend un changement et l'affiche (smokyd/src/suivre.rs)
 
-use smokyd::{suivre, RUN_DIR};
+use smokyd::{gpu_chaud, suivre, RUN_DIR};
 use std::fs;
-use std::io::{BufRead, BufReader, ErrorKind, Write};
+use std::io::{BufRead, BufReader, ErrorKind, IsTerminal, Write};
 use std::os::unix::net::UnixStream;
 use std::path::PathBuf;
 use std::process::exit;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 fn run_dir() -> PathBuf {
     PathBuf::from(std::env::var("SMOKY_RUN_DIR").unwrap_or_else(|_| RUN_DIR.to_string()))
@@ -56,6 +58,55 @@ fn print_reply(r: &str) {
         eprintln!("{}", r.strip_prefix("err ").unwrap_or(r));
         exit(1);
     }
+}
+
+fn racine() -> PathBuf {
+    PathBuf::from(std::env::var("SMOKY_SYSFS_ROOT").unwrap_or_else(|_| "/".into()))
+}
+
+/// Éco → Standard sans redémarrer : confirmation, demande à smokyd, puis suivi des étapes jusqu'au résultat.
+fn gpu_maintenant(cible: &str, oui: bool) {
+    if !oui {
+        if !std::io::stdin().is_terminal() {
+            eprintln!("Confirmation impossible hors d'un terminal : ajoute --oui.");
+            exit(2);
+        }
+        println!("Essai SANS redémarrer. Enregistre ton travail et ferme tes documents d'abord :");
+        println!("si l'écran se fige, il faudra éteindre le PC et ce qui n'est pas enregistré sera perdu.");
+        print!("Tape « oui » pour continuer : ");
+        let _ = std::io::stdout().flush();
+        let mut l = String::new();
+        let _ = std::io::stdin().read_line(&mut l);
+        if l.trim().to_lowercase() != "oui" {
+            println!("Rien n'a changé.");
+            exit(1);
+        }
+    }
+    let r = send(&format!("gpu-chaud {}", cible));
+    if !r.starts_with("ok ") {
+        eprintln!("{}", r.strip_prefix("err ").unwrap_or(&r));
+        exit(1);
+    }
+    let suivi = run_dir().join(gpu_chaud::SUIVI);
+    let fin = Instant::now() + Duration::from_secs(160); // au-delà de la limite de smoky-gpu-chaud.service
+    let mut lues = 0;
+    while Instant::now() < fin {
+        let t = fs::read_to_string(&suivi).unwrap_or_default();
+        for l in t.split_inclusive('\n').skip(lues).filter(|l| l.ends_with('\n')) {
+            lues += 1;
+            print!("{}", l);
+            if l.contains(gpu_chaud::FIN_OK) {
+                return;
+            }
+            if l.contains(gpu_chaud::FIN_ECHEC) {
+                eprintln!("Le prochain démarrage se fera en Standard. Pour rester en Éco : smokyctl gpu eco");
+                exit(1);
+            }
+        }
+        std::thread::sleep(Duration::from_millis(250));
+    }
+    eprintln!("Pas de réponse : enregistre ton travail et redémarre. Détails : journalctl -u {}", gpu_chaud::UNITE);
+    exit(1);
 }
 
 fn status() {
@@ -124,6 +175,10 @@ fn main() {
     match args.first().map(|s| s.as_str()) {
         None | Some("status") | Some("etat") => status(),
         Some("profil") => print_reply(&send(&format!("profil {}", a1))),
+        Some("gpu") if args.iter().any(|a| a == "--maintenant") => {
+            gpu_maintenant(a1, args.iter().any(|a| a == "--oui"))
+        }
+        Some("gpu") if a1 == "diagnostic" => print!("{}", gpu_chaud::diagnostic(&racine(), &run_dir())),
         Some("gpu") => print_reply(&send(&format!("gpu {}", a1))),
         Some("beast") => print_reply(&send("gpu xg")),
         Some("retirer") => {
@@ -146,20 +201,19 @@ fn main() {
             let sortie = if a1 == "planner" {
                 suivre::fichier(&suivre::planner_json(), args.get(2).map_or("", |s| s))
             } else {
-                let racine = std::env::var("SMOKY_SYSFS_ROOT").unwrap_or_else(|_| "/".into());
                 let d = suivre::Demande {
                     jeton: a1.to_string(),
                     top: args.iter().any(|a| a == "--top"),
                     pause: args.iter().any(|a| a == "--pause"),
                 };
-                suivre::etat(&run_dir(), &PathBuf::from(racine), &d)
+                suivre::etat(&run_dir(), &racine(), &d)
             };
             if let Some(t) = sortie {
                 let _ = std::io::stdout().write_all(t.as_bytes());
             }
         }
         Some("-h") | Some("--help") | Some("aide") => println!(
-            "smokyctl — SMOKY Helper en ligne de commande\n\n  smokyctl                               état\n  smokyctl profil <auto|silent|secteur|beast>\n  smokyctl gpu <eco|standard|ultimate|xg>  (au prochain redémarrage)\n  smokyctl beast | retirer               XG Mobile : activer / préparer le débranchement\n  smokyctl charge <20-100>               limite de charge\n  smokyctl ventilos <auto|usine|silencieux|perf>\n  smokyctl clavier <0-3>                 rétroéclairage du clavier (0 = éteint)\n  smokyctl maj                           chercher et préparer une mise à jour (sans redémarrer)\n  smokyctl sante garder|reessayer        après un retour arrière automatique"
+            "smokyctl — SMOKY Helper en ligne de commande\n\n  smokyctl                               état\n  smokyctl profil <auto|silent|secteur|beast>\n  smokyctl gpu <eco|standard|ultimate|xg>  (au prochain redémarrage)\n  smokyctl gpu standard --maintenant     Éco → Standard sans redémarrer (essai)\n  smokyctl gpu diagnostic                relevé des cartes graphiques (lecture seule)\n  smokyctl beast | retirer               XG Mobile : activer / préparer le débranchement\n  smokyctl charge <20-100>               limite de charge\n  smokyctl ventilos <auto|usine|silencieux|perf>\n  smokyctl clavier <0-3>                 rétroéclairage du clavier (0 = éteint)\n  smokyctl maj                           chercher et préparer une mise à jour (sans redémarrer)\n  smokyctl sante garder|reessayer        après un retour arrière automatique"
         ),
         Some(other) => {
             eprintln!("Commande inconnue : {}. Voir : smokyctl --help", other);

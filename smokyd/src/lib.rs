@@ -15,6 +15,7 @@ pub const CONF_FILE: &str = "/etc/smoky/smokyd.conf";
 pub mod asus;
 pub mod clavier;
 pub mod gpu;
+pub mod gpu_chaud;
 pub mod repos;
 pub mod settings;
 pub mod socket;

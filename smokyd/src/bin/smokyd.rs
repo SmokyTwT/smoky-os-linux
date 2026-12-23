@@ -6,10 +6,12 @@
 //!                   Réglages : profil, gpu, charge, ventilos, clavier (rétroéclairage 0 à 3), maj, sante.
 //!   smokyd boot     lancé une fois au démarrage, AVANT l'écran de connexion : applique le mode
 //!                   graphique choisi (Éco / Standard / Ultimate / XG Mobile) et la limite de charge.
+//!   smokyd gpu-chaud standard   Éco → Standard sans redémarrer (smoky-gpu-chaud.service, sur demande).
 //!   smokyd --once   une seule lecture, état affiché (tests, diagnostic).
 //!
 //! Le mode graphique n'est jamais changé pendant une session : il est enregistré, puis appliqué
-//! au démarrage suivant (c'est la manière sûre de détacher une carte NVIDIA).
+//! au démarrage suivant (c'est la manière sûre de détacher une carte NVIDIA). Seule exception, à la demande :
+//! Éco → Standard (gpu_chaud.rs), dans une unité à part pour ne jamais bloquer ce démon.
 
 use smokyd::asus::{self, FanPreset, GpuMode};
 use smokyd::clavier::{self, Clavier};
@@ -276,6 +278,32 @@ fn handle(cmd: &str, root: &Path, shared: &Mutex<Shared>, wake: &Reveil) -> Stri
                 format!("ok gpu {} au prochain redémarrage", target.name())
             }
         }
+        "gpu-chaud" => {
+            let Some(cible) = GpuMode::parse(arg) else {
+                return "err mode attendu : gpu-chaud standard".into();
+            };
+            if let Some(r) = gpu_chaud::refus_du_mode(cible) {
+                return format!("err rien n'a changé : {}. Au prochain redémarrage : smokyctl gpu {}", r, cible.name());
+            }
+            let refus = gpu_chaud::refus(root, &run_dir());
+            if !refus.is_empty() {
+                return format!("err rien n'a changé : {}", refus.join(" ; "));
+            }
+            // D'abord le choix enregistré : quoi qu'il arrive, le prochain démarrage donne un Standard normal.
+            let avant = g.settings.gpu.replace(cible);
+            if let Err(e) = g.settings.save(&path) {
+                g.settings.gpu = avant;
+                return format!("err rien n'a changé, choix non enregistré : {}", e);
+            }
+            drop(g);
+            let _ = fs::remove_file(run_dir().join(gpu_chaud::SUIVI)); // smokyctl ne doit pas lire l'ancien résultat
+            if std::env::var("SMOKY_NO_REBOOT").is_err() && !run("systemctl", &["start", "--no-block", gpu_chaud::UNITE]) {
+                return "err bascule non lancée ; mode Standard au prochain redémarrage".into();
+            }
+            log("commande : gpu-chaud standard → bascule lancée");
+            wake.sonner();
+            return "ok bascule lancée".into();
+        }
         "charge" => match arg.parse::<u8>() {
             Ok(c) => match asus::set_charge_limit(root, c) {
                 Ok(()) => {
@@ -341,7 +369,7 @@ fn handle(cmd: &str, root: &Path, shared: &Mutex<Shared>, wake: &Reveil) -> Stri
                 _ => "err impossible de lancer smoky-maj.service".into(),
             };
         }
-        _ => return "err commandes : etat, profil, gpu, charge, ventilos, clavier, maj, sante".into(),
+        _ => return "err commandes : etat, profil, gpu, gpu-chaud, charge, ventilos, clavier, maj, sante".into(),
     };
 
     if let Err(e) = g.settings.save(&path) {
@@ -457,6 +485,17 @@ fn main() {
     if args.first().map(|s| s.as_str()) == Some("boot") {
         boot(&root);
         return;
+    }
+    if args.first().map(|s| s.as_str()) == Some("gpu-chaud") {
+        // un seul mode : un argument absent ou autre ne doit rien faire
+        if args.get(1).and_then(|a| GpuMode::parse(a)) != Some(GpuMode::Standard) {
+            log("usage : smokyd gpu-chaud standard");
+            std::process::exit(2);
+        }
+        let durable = std::env::var("SMOKY_GPU_CHAUD_JOURNAL").unwrap_or_else(|_| gpu_chaud::JOURNAL.to_string());
+        let machine = gpu_chaud::Reelle { delai: gpu_chaud::DELAI_ECRITURE };
+        let r = gpu_chaud::basculer(&root, &run_dir(), Path::new(&durable), &machine);
+        std::process::exit(if r.is_ok() { 0 } else { 1 });
     }
 
     let once = args.iter().any(|a| a == "--once");
