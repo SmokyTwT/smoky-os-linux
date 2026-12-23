@@ -1,0 +1,314 @@
+#!/usr/bin/python3
+"""SMOKY OS — ce que consomme le PC sur batterie, et ce qui l'empêche de se reposer (lecture seule, sans root).
+
+    autonomie              mesure de 5 minutes
+    autonomie 15           mesure de 15 minutes (1 à 180)
+    autonomie --resume     compteurs depuis le démarrage et dernier rapport (repris par le diagnostic, instantané)
+
+À lancer sur batterie, puis ne plus toucher au PC (ou faire toujours la même chose) : deux rapports se comparent alors.
+Le rapport est affiché et gardé dans ~/.local/state/smoky/autonomie.txt. Rien n'est réglé.
+
+La mesure ne se mesure pas elle-même : les programmes sont relevés juste avant et juste après la fenêtre, et pendant,
+seuls quatre petits fichiers sont lus toutes les 10 s. Son propre coût est écrit en bas du rapport.
+La carte NVIDIA n'est jamais interrogée : son état est lu dans /sys (runtime_status), ce qui ne la réveille pas.
+"""
+import importlib.machinery
+import importlib.util
+import json
+import os
+import signal
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+sys.dont_write_bytecode = True
+PROC = Path(os.environ.get("SMOKY_PROC", "/proc"))
+SYS = Path(os.environ.get("SMOKY_SYS", "/sys"))
+RUN = Path(os.environ.get("SMOKY_RUN_DIR", "/run/smoky"))
+GARDE = Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local/state") / "smoky/autonomie.txt"
+PAS = float(os.environ.get("SMOKY_AUTONOMIE_PAS", "10"))        # s entre deux lectures de la batterie
+HZ = os.sysconf("SC_CLK_TCK")
+
+
+def voisin(nom):
+    """Fonctions de « reveils », à côté de ce script (fils, interruptions, changements de contexte)."""
+    f = str(Path(__file__).resolve().with_name(nom))
+    ch = importlib.machinery.SourceFileLoader(nom, f)
+    m = importlib.util.module_from_spec(importlib.util.spec_from_loader(nom, ch))
+    ch.exec_module(m)
+    return m
+
+
+def lire(p, defaut=None):
+    try:
+        return Path(p).read_text().strip()
+    except (OSError, UnicodeDecodeError):
+        return defaut
+
+
+def nombre(p):
+    try:
+        return int(lire(p, ""))
+    except ValueError:
+        return None
+
+
+def fr(x, d=1):
+    return f"{x:.{d}f}".replace(".", ",")
+
+
+# ---------------------------------------------------------------- lectures
+def batterie():
+    """{watts, wh, pleine, statut, pct} de la batterie du PC ; {} sans batterie."""
+    for d in sorted((SYS / "class/power_supply").glob("*")):
+        if lire(d / "type") != "Battery" or lire(d / "scope") == "Device":        # Device : clavier, souris, stylet
+            continue
+        volt = (nombre(d / "voltage_now") or 0) / 1e6
+        p, i = nombre(d / "power_now"), nombre(d / "current_now")
+        watts = p / 1e6 if p is not None else i * volt / 1e6 if i is not None else None
+
+        def wh(quoi):
+            e, c = nombre(d / f"energy_{quoi}"), nombre(d / f"charge_{quoi}")
+            return e / 1e6 if e is not None else c * volt / 1e6 if c is not None else None
+        return {"watts": watts, "wh": wh("now"), "pleine": wh("full"), "statut": lire(d / "status", "?"), "pct": nombre(d / "capacity")}
+    return {}
+
+
+def ecran_allume():
+    """None : inconnu. `dpms` est gardé en mémoire par le noyau : aucune carte réveillée."""
+    v = [lire(f) for f in (SYS / "class/drm").glob("*/dpms")]
+    return any(x == "On" for x in v) if v else None
+
+
+def rtx():
+    """[(adresse, runtime_status, ms éveillée, ms endormie)] des cartes NVIDIA."""
+    out = []
+    for d in sorted((SYS / "bus/pci/devices").glob("*")):
+        if lire(d / "vendor") == "0x10de" and str(lire(d / "class")).startswith("0x03"):
+            p = d / "power"
+            out.append((d.name, lire(p / "runtime_status", "?"), nombre(p / "runtime_active_time") or 0, nombre(p / "runtime_suspended_time") or 0))
+    return out
+
+
+def repos_coeurs():
+    """({état: µs}, entrées, cœurs) : repos demandé par le noyau, additionné sur tous les cœurs (cpuidle)."""
+    temps, entrees, coeurs = {}, 0, 0
+    for c in (SYS / "devices/system/cpu").glob("cpu[0-9]*/cpuidle"):
+        coeurs += 1
+        for s in c.glob("state*"):
+            n = lire(s / "name", "?")
+            temps[n] = temps.get(n, 0) + (nombre(s / "time") or 0)
+            entrees += nombre(s / "usage") or 0
+    return temps, entrees, coeurs
+
+
+def paquet():
+    """(µs en C10 de tout le processeur, µs en S0ix) : compteurs matériels de la table ACPI LPIT, None si absents."""
+    d = SYS / "devices/system/cpu/cpuidle"
+    return nombre(d / "low_power_idle_cpu_residency_us"), nombre(d / "low_power_idle_system_residency_us")
+
+
+def wifi():
+    """(interface, octets échangés) de la carte Wi-Fi ; None sans carte."""
+    for d in sorted((SYS / "class/net").glob("*")):
+        if (d / "phy80211").exists() or (d / "wireless").exists():
+            return d.name, (nombre(d / "statistics/rx_bytes") or 0) + (nombre(d / "statistics/tx_bytes") or 0)
+    return None
+
+
+def lances():
+    """Programmes et fils créés depuis le démarrage."""
+    for l in (lire(PROC / "stat") or "").splitlines():
+        if l.startswith("processes "):
+            return int(l.split()[1])
+    return 0
+
+
+def temps_cpu():
+    """{pid: tics de processeur}"""
+    out = {}
+    for d in PROC.iterdir():
+        brut = lire(d / "stat") if d.name.isdigit() else None
+        if brut and ")" in brut:
+            f = brut[brut.rindex(")") + 1:].split()
+            out[d.name] = int(f[11]) + int(f[12])
+    return out
+
+
+def nom_court(n):
+    return "noyau (kworker)" if n.startswith("kworker/") else "noyau (interruptions)" if n.startswith("irq/") else n
+
+
+# ---------------------------------------------------------------- réglages vus au départ (avant la fenêtre)
+def commande(*c, delai=5):
+    try:
+        return subprocess.run(c, capture_output=True, text=True, timeout=delai).stdout
+    except (OSError, subprocess.SubprocessError):
+        return ""
+
+
+def frequence():
+    try:
+        for o in json.loads(commande("kscreen-doctor", "-j") or "{}").get("outputs", []):
+            m = next((m for m in o.get("modes", []) if m.get("id") == o.get("currentModeId")), None)
+            if o.get("enabled") and m:
+                return f"{round(m['refreshRate'])} Hz"
+    except (ValueError, KeyError, TypeError, AttributeError):
+        pass
+    return "fréquence inconnue"
+
+
+def contexte():
+    try:
+        st = json.loads(lire(RUN / "state.json") or "{}")
+    except ValueError:
+        st = {}
+    lum = [round(100 * (nombre(d / "brightness") or 0) / m) for d in sorted((SYS / "class/backlight").glob("*")) if (m := nombre(d / "max_brightness"))]
+    w = wifi()
+    eco = "absent"
+    if w:
+        ps = commande("iw", "dev", w[0], "get", "power_save")
+        eco = f"{lire(SYS / 'class/net' / w[0] / 'operstate', '?')}, économie " + ("active" if ": on" in ps else "coupée" if ": off" in ps else "inconnue")
+    radio = [lire(d / "state") for d in (SYS / "class/rfkill").glob("*") if lire(d / "type") == "bluetooth"]
+    return {"mode": st.get("mode", "?"), "ecran": f"{frequence()}, luminosité {lum[0] if lum else '?'} %",
+            "wifi": eco, "bt": "absent" if not radio else "allumé" if "1" in radio else "éteint"}
+
+
+def leger():
+    """Lu en dernier au départ et en premier à la fin : les bords exacts de la fenêtre."""
+    return {"t": time.monotonic(), "reel": time.clock_gettime(time.CLOCK_BOOTTIME), "moi": time.process_time(), "bat": batterie(),
+            "coeurs": repos_coeurs(), "paquet": paquet(), "rtx": rtx(), "wifi": wifi(), "lances": lances()}
+
+
+def part(a, b, us):
+    return None if a is None or b is None or b < a else min(100.0, (b - a) / us * 100)
+
+
+def repos(a, b, us, total=None):
+    """Lignes « repos profond » entre deux relevés (us : durée en µs ; total : la même, veille comprise)."""
+    l = []
+    c10, s0 = (part(x, y, total or us) for x, y in zip(a["paquet"], b["paquet"]))
+    l.append("repos profond du processeur entier (C10) : " + (f"{fr(c10)} % du temps" if c10 is not None else "compteur absent")
+             + (", veille comprise" if total and c10 is not None else "")
+             + (f" · plateforme (S0ix) : {fr(s0)} %" if s0 is not None else ""))
+    n = b["coeurs"][2]
+    if n:
+        parts = {k: 100 * (v - a["coeurs"][0].get(k, 0)) / us / n for k, v in b["coeurs"][0].items()}
+        l.append("repos de chaque cœur : " + " · ".join(f"{k} {fr(max(0, v))} %" for k, v in parts.items())
+                 + f" · {(b['coeurs'][1] - a['coeurs'][1]) * 1e6 / us:.0f} endormissements/s")
+    return l
+
+
+def etat_rtx(a, b):
+    if not b["rtx"]:
+        return "carte NVIDIA : absente du bus (coupée, mode Éco)"
+    avant = {r[0]: r for r in a["rtx"]}
+    l = []
+    for nom, st, on, off in b["rtx"]:
+        o = avant.get(nom, (nom, st, 0, 0))
+        d_on, d_off = on - o[2], off - o[3]
+        l.append(f"{ {'suspended': 'endormie', 'active': 'éveillée'}.get(st, st)} ({100 * d_on / (d_on + d_off):.0f} % du temps éveillée)" if d_on + d_off > 0 else st)
+    return "carte NVIDIA : " + " · ".join(l)
+
+
+def mesure(minutes):
+    r = voisin("reveils")
+    ctx = contexte()
+    fils0, cpu0, irq0, ctxt0 = r.taches(), temps_cpu(), r.interruptions(), r.ctxt()
+    a = leger()
+    fin, watts, statuts, noirs, lus = a["t"] + minutes * 60, [], set(), 0, 0
+    while True:
+        b = batterie()
+        statuts.add(b.get("statut", "absente"))
+        if b.get("watts"):
+            watts.append(b["watts"])
+        lus += 1
+        noirs += ecran_allume() is False
+        reste = fin - time.monotonic()
+        if reste <= 0:
+            break
+        time.sleep(min(PAS, reste))
+    b = leger()
+    ctxt1, irq1, cpu1, fils1 = r.ctxt(), r.interruptions(), temps_cpu(), r.taches()
+    dt = b["t"] - a["t"]
+    us, k = dt * 1e6, 60 / dt
+
+    l = [f"SMOKY OS · autonomie · {time.strftime('%Y-%m-%d %H:%M')} · {fr(dt / 60)} min · mode {ctx['mode']}"]
+    if (b["reel"] - a["reel"]) - dt > 2:
+        l.append("ATTENTION : le PC s'est mis en veille pendant la mesure, à refaire")
+    if statuts != {"Discharging"}:
+        l.append(f"ATTENTION : batterie « {', '.join(sorted(statuts))} » : consommation valable seulement sur batterie, chargeur débranché")
+    elif watts:
+        w = sum(watts) / len(watts)
+        ligne = f"consommation : {fr(w)} W en moyenne ({fr(min(watts))} à {fr(max(watts))}, {len(watts)} relevés)"
+        if b["bat"].get("pleine"):
+            ligne += f" · batterie pleine : ≈ {int(b['bat']['pleine'] / w)} h {int(b['bat']['pleine'] / w * 60) % 60:02d} à ce rythme"
+        l.append(ligne)
+        if None not in (a["bat"].get("wh"), b["bat"].get("wh")) and a["bat"]["wh"] > b["bat"]["wh"]:
+            l.append(f"énergie sortie de la batterie : {fr(a['bat']['wh'] - b['bat']['wh'], 2)} Wh, soit {fr((a['bat']['wh'] - b['bat']['wh']) * 3600 / dt)} W"
+                     " (la jauge avance par paliers : fiable à partir de 15 min)")
+    l += repos(a, b, us)
+    l.append(f"écran : {ctx['ecran']}" + (f" · éteint {100 * noirs // lus} % de la mesure" if noirs else ""))
+    debit = f", {fr((b['wifi'][1] - a['wifi'][1]) / 1e6 * k)} Mo/min" if a["wifi"] and b["wifi"] else ""
+    l.append(f"Wi-Fi : {ctx['wifi']}{debit} · Bluetooth : {ctx['bt']}")
+    l.append(etat_rtx(a, b))
+    irq = sum(max(0, v - irq0.get(x, v)) for x, v in irq1.items())
+    l.append(f"activité : {(ctxt1 - ctxt0) / dt:.0f} changements de contexte/s · {irq / dt:.0f} interruptions/s · "
+             f"{(b['lances'] - a['lances']) * k:.0f} programmes ou fils lancés/min")
+
+    par = {}
+    for pid, (nom, n) in fils1.items():
+        if pid in fils0:
+            c, v = par.get(nom_court(nom), (0, 0))
+            par[nom_court(nom)] = (c + max(0, cpu1.get(pid, 0) - cpu0.get(pid, cpu1.get(pid, 0))), v + max(0, n - fils0[pid][1]))
+    l.append("-- 10 programmes les plus actifs (part d'un cœur · réveils/s) --")
+    for nom, (c, v) in sorted(par.items(), key=lambda x: (-x[1][0], -x[1][1]))[:10]:
+        l.append(f"{fr(100 * c / HZ / dt, 2):>7} %  {fr(v / dt):>7}/s  {nom}")
+    l.append("-- interruptions les plus fréquentes (/s) --")
+    delta = {x: v - irq0[x] for x, v in irq1.items() if x in irq0 and v > irq0[x]}
+    l += [f"{fr(v / dt):>7}  {x}" for x, v in sorted(delta.items(), key=lambda y: -y[1])[:5]]
+    l.append(f"(coût de cette mesure pendant la fenêtre : {(b['moi'] - a['moi']) * 1000:.0f} ms de processeur)")
+    return l
+
+
+def resume():
+    b = leger()
+    zero = {"coeurs": ({}, 0, 0), "paquet": (0, 0), "rtx": []}
+    l = [f"depuis le démarrage ({fr(b['t'] / 3600)} h éveillé) :"] + repos(zero, b, b["t"] * 1e6, b["reel"] * 1e6) + [etat_rtx(zero, b)]
+    dernier = lire(GARDE)
+    return l + (["-- dernier rapport d'autonomie --"] + dernier.splitlines()[:30] if dernier else
+                ["aucun rapport d'autonomie : /usr/libexec/smoky/autonomie 15 (sur batterie)"])
+
+
+def main():
+    arg = sys.argv[1] if len(sys.argv) > 1 else "5"
+    if arg == "--resume":
+        print("\n".join(resume()))
+        return 0
+    try:
+        minutes = float(arg.replace(",", "."))
+    except ValueError:
+        minutes = 0
+    if not 0 < minutes <= 180:
+        print("usage : autonomie [minutes, 1 à 180] | autonomie --resume", file=sys.stderr)
+        return 2
+    print(f"Mesure de {minutes:g} min : laisse le PC tranquille (Ctrl+C pour arrêter)…", file=sys.stderr, flush=True)
+    texte = "\n".join(mesure(minutes))
+    print(texte)
+    try:
+        GARDE.parent.mkdir(parents=True, exist_ok=True)
+        GARDE.write_text(texte + "\n")
+        print(f"\nRapport gardé dans {GARDE}", file=sys.stderr)
+    except OSError as e:
+        print(f"\nRapport non gardé : {e}", file=sys.stderr)
+    return 0
+
+
+if __name__ == "__main__":
+    signal.signal(signal.SIGPIPE, signal.SIG_DFL)
+    try:
+        sys.exit(main())
+    except KeyboardInterrupt:
+        print("\nMesure arrêtée, rien n'est gardé.", file=sys.stderr)
+        sys.exit(130)
