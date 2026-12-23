@@ -103,6 +103,17 @@ class Autonomie(unittest.TestCase):
         self.assertNotIn("wlo1", out)                                       # ni interface, ni réseau
         self.assertEqual((self.d / "etat/smoky/autonomie.txt").read_text(), out)
 
+    def test_etats_du_plus_leger_au_plus_profond(self):
+        """glob rend les dossiers dans l'ordre du disque : C10 passait parfois avant C1E (vu dans la CI)."""
+        for n in (10, 2, 9):                                                  # créés dans le désordre
+            self.sys(f"devices/system/cpu/cpu0/cpuidle/state{n}/name", f"E{n}")
+        out = subprocess.run(["python3", "-c", "import importlib.machinery as m, importlib.util as u, pathlib, sys\n"
+                              "vrai = pathlib.Path.glob\n"
+                              "pathlib.Path.glob = lambda p, *a: iter(sorted(vrai(p, *a), reverse=True))\n"
+                              "l = m.SourceFileLoader('a', sys.argv[1]); x = u.module_from_spec(u.spec_from_loader('a', l)); l.exec_module(x)\n"
+                              "print(*x.repos_coeurs()[0])", SCRIPT], env=self.env, capture_output=True, text=True)
+        self.assertEqual(out.stdout.split(), ["C1E", "C10", "E2", "E9", "E10"], out.stderr)
+
     def test_ne_reveille_pas_la_carte_et_ne_change_rien(self):
         avant = {f: f.read_bytes() for f in (self.d / "sys").rglob("*") if f.is_file()}
         self.assertEqual(self.lancer("0.02", vie=False).returncode, 0)

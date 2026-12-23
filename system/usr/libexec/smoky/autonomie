@@ -96,7 +96,7 @@ def repos_coeurs():
     temps, entrees, coeurs = {}, 0, 0
     for c in (SYS / "devices/system/cpu").glob("cpu[0-9]*/cpuidle"):
         coeurs += 1
-        for s in c.glob("state*"):
+        for s in sorted(c.glob("state*"), key=lambda p: (len(p.name), p.name)):     # C1E… C10 : du plus léger au plus profond
             n = lire(s / "name", "?")
             temps[n] = temps.get(n, 0) + (nombre(s / "time") or 0)
             entrees += nombre(s / "usage") or 0
