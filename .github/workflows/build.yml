@@ -227,17 +227,35 @@ jobs:
             bash /tests/inventaire-apps.sh | tee /tmp/apps.txt
           { echo '### Applications du menu'; echo '```'; cat /tmp/apps.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
 
-      - name: Publier sur ghcr.io
+      # Ordre voulu : envoyer, signer, étiqueter. L'image part sous une étiquette provisoire que personne ne suit, « latest »
+      # n'est posée que sur l'empreinte signée et vérifiée. Tout échec avant laisse « latest » sur l'image d'avant.
+      - name: Publier sur ghcr.io (étiquette provisoire)
         env:
           JETON: ${{ secrets.GITHUB_TOKEN }}
         run: |
           printf '%s' "$JETON" | sudo podman login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
-          sudo bash build/decouper.sh publier localhost/smoky-os:build "$IMAGE:$TAG" /tmp/digest
+          sudo bash build/decouper.sh publier localhost/smoky-os:build "$IMAGE:candidate-$TAG" /tmp/digest
           echo "DIGEST=$(cat /tmp/digest)" >> "$GITHUB_ENV"
-          if [[ "$TAG" == latest ]]; then
-            sudo bash build/decouper.sh publier localhost/smoky-os:build "$IMAGE:$(date -u +%Y%m%d)" /tmp/digest-date
-          fi
-          echo "Publiée : $IMAGE:$TAG" >> "$GITHUB_STEP_SUMMARY"
+
+      # Signature sans clé : Sigstore atteste que l'image a été construite par CE dépôt (ce workflow, cette branche).
+      # Vérifiable par tous : cosign verify ghcr.io/smokytwt/smoky-os-linux:latest \
+      #   --certificate-identity https://github.com/SmokyTwT/smoky-os-linux/.github/workflows/build.yml@refs/heads/main \
+      #   --certificate-oidc-issuer https://token.actions.githubusercontent.com
+      # Le PC ne l'exige pas encore pour se mettre à jour (décision de Smoky).
+      - name: Signer l'image
+        env:
+          JETON: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          printf '%s' "$JETON" | cosign login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          build/publier.sh signer "$IMAGE@$DIGEST"
+          echo "Signée (Sigstore) : $IMAGE@$DIGEST" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Poser les étiquettes sur l'image signée
+        run: |
+          etiquettes=("$TAG")
+          if [[ "$TAG" == latest ]]; then etiquettes=("$(date -u +%Y%m%d)" latest); fi     # « latest » en dernier
+          build/publier.sh etiqueter "$IMAGE" "$DIGEST" "${etiquettes[@]}"
+          echo "Publiée : $IMAGE:$TAG ($DIGEST)" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Poids de la mise à jour (informatif)
         continue-on-error: true
@@ -256,20 +274,3 @@ jobs:
           n=$(grep -c FEDORA- /tmp/attente.txt || true)
           [[ "$n" -eq 0 ]] || echo "::warning::$n correctif(s) de sécurité de Fedora en attente : renouveler la base maison"
           { echo '### Correctifs de sécurité en attente'; echo '```'; head -c 20000 /tmp/attente.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
-
-      # Signature sans clé : Sigstore atteste que l'image a été construite par CE dépôt (workflow build).
-      # Vérifiable par tous : cosign verify ghcr.io/smokytwt/smoky-os-linux:latest \
-      #   --certificate-identity-regexp 'https://github.com/SmokyTwT/smoky-os-linux/' \
-      #   --certificate-oidc-issuer https://token.actions.githubusercontent.com
-      # Le PC ne l'exige pas encore pour se mettre à jour (étape suivante, avec retour possible).
-      - name: Signer l'image
-        continue-on-error: true
-        env:
-          JETON: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          printf '%s' "$JETON" | cosign login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
-          cosign sign --yes "$IMAGE@$DIGEST"
-          cosign verify "$IMAGE@$DIGEST" \
-            --certificate-identity-regexp "^https://github.com/${GITHUB_REPOSITORY}/" \
-            --certificate-oidc-issuer https://token.actions.githubusercontent.com >/dev/null
-          echo "Signée (Sigstore) : $IMAGE@$DIGEST" >> "$GITHUB_STEP_SUMMARY"
