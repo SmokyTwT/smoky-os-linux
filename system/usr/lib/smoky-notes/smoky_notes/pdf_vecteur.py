@@ -19,7 +19,11 @@ import zlib
 from collections import deque
 from pathlib import Path
 
-FLUX_MAX = 64 << 20              # octets d'une table de références ou d'un flux d'objets, une fois décompressé
+# Un PDF de 16 Ko suffisait à prendre 2 Go de mémoire (mesuré) : tout ce qui coûte est compté, par document.
+FLUX_MAX = 16 << 20              # octets d'une table de références ou d'un flux d'objets, une fois décompressé
+ENTREES_MAX = 1_000_000          # objets annoncés par les tables de références
+TRAVAIL_MAX = 256 << 20          # octets décompressés (× 1), analysés (× 8) ou passés au prédicteur (× 2 ou × 16)
+STRUCTURE_MAX = 64 << 20         # octets écrits hors images, polices et contenus : ressources répétées à chaque page
 PROFONDEUR = 60
 
 
@@ -45,7 +49,7 @@ class Flux:
 
 
 NUL = Brut(b"null")
-_BLANC = re.compile(rb"(?:[\x00\t\n\x0c\r ]+|%[^\r\n]*)*")
+_BLANC = re.compile(rb"(?:[\x00\t\n\x0c\r ]++|%[^\r\n]*+)*+")     # sans retour : 160 octets de mémoire par ligne sinon
 _NOM = re.compile(rb"/([^\x00\t\n\x0c\r ()<>\[\]{}/%]*)")
 _REF = re.compile(rb"(\d{1,10})[\x00\t\n\x0c\r ]+(\d{1,5})[\x00\t\n\x0c\r ]+R(?![^\x00\t\n\x0c\r ()<>\[\]{}/%])")
 _ATOME = re.compile(rb"[^\x00\t\n\x0c\r ()<>\[\]{}/%]+")
@@ -135,6 +139,7 @@ class Lecteur:
     """Un PDF ouvert en lecture seule. `pages` : dictionnaires des pages, attributs hérités compris."""
 
     def __init__(self, chemin):
+        self.travail = self.entrees = self.copies = 0
         self.f = open(chemin, "rb")
         try:
             self.b = mmap.mmap(self.f.fileno(), 0, access=mmap.ACCESS_READ)
@@ -154,6 +159,16 @@ class Lecteur:
     def fermer(self):
         self.b.close()
         self.f.close()
+
+    def depenser(self, n):
+        self.travail += n
+        if self.travail > TRAVAIL_MAX:
+            raise NonPris("document démesuré")
+
+    def _annoncer(self, n):
+        self.entrees += n
+        if self.entrees > ENTREES_MAX:
+            raise NonPris("trop d'objets")
 
     def _ouvrir(self):
         self.places = {}                      # numéro -> ("place", position) ou ("dans", flux d'objets, rang)
@@ -194,6 +209,7 @@ class Lecteur:
                 debut, n = entier(debut), entier(n)
                 if debut is None or n is None or n < 0 or n * 18 > len(self.b):
                     raise NonPris("table de références abîmée")
+                self._annoncer(n)
                 for num in range(debut, debut + n):
                     f = re.compile(rb"[\x00\t\n\x0c\r ]*(\d{1,20}) (\d{1,5}) ([nf])").match(self.b, i)
                     if f is None:
@@ -211,7 +227,9 @@ class Lecteur:
         plages = [entier(x) for x in flux.dico.get(b"Index", [Brut(b"0"), flux.dico[b"Size"]])]
         k = 0
         for debut, n in zip(plages[::2], plages[1::2]):
-            for num in range(debut, debut + min(n, (len(d) - k) // pas)):
+            n = min(n, (len(d) - k) // pas)
+            self._annoncer(max(0, n))
+            for num in range(debut, debut + n):
                 t = int.from_bytes(d[k:k + w[0]], "big") if w[0] else 1
                 a = int.from_bytes(d[k + w[0]:k + w[0] + w[1]], "big")
                 c = int.from_bytes(d[k + w[0] + w[1]:k + pas], "big")
@@ -224,6 +242,7 @@ class Lecteur:
         if f is None or num is not None and int(f[1]) != num:
             raise NonPris("objet introuvable à sa place")
         o, i = lire_objet(self.b, f.end())
+        self.depenser(8 * (i - pos))
         if type(o) is dict:
             i = _BLANC.match(self.b, i).end()
             f = _FLUX.match(self.b, i)
@@ -250,10 +269,12 @@ class Lecteur:
             parms = self.voir(parms[0]) if type(parms) is list and parms else parms
         d = self.octets(flux)
         if filtre is None:
+            self.depenser(len(d))
             return d
         if filtre != b"FlateDecode":
             raise NonPris("compression inattendue")
         d = decompresser(d)
+        self.depenser(len(d))
         parms = parms if type(parms) is dict else {}
         pred = entier(parms.get(b"Predictor"), 1)
         if pred == 1:
@@ -264,6 +285,7 @@ class Lecteur:
         out, avant = bytearray(), bytes(n)
         for k in range(0, len(d) - n, n + 1):
             t, l = d[k], bytearray(d[k + 1:k + 1 + n])
+            self.depenser(n * (2 if t in (0, 2) else 16))
             if t == 2:
                 l = bytearray((x + y) & 255 for x, y in zip(l, avant))
             elif t:
@@ -306,7 +328,8 @@ class Lecteur:
             paquet = self.paquets[place[1]]
             if not paquet or num not in paquet[0]:
                 raise NonPris("objet introuvable à sa place")
-            o = lire_objet(paquet[1], paquet[0][num])[0]
+            o, fin = lire_objet(paquet[1], paquet[0][num])
+            self.depenser(8 * (fin - paquet[0][num]))
         self.objets[num] = o
         return o
 
@@ -360,7 +383,7 @@ class Ecrivain:
     def __init__(self, chemin):
         self.s = open(chemin, "wb")
         self.s.write(b"%PDF-1.7\n%\xe2\xe3\xcf\xd3\n")
-        self.positions = [0]
+        self.positions, self.structure = [0], 0
         self.connus, self.file = {}, deque()          # (lecteur, numéro d'origine) -> numéro ici ; à recopier
 
     def reserver(self):
@@ -393,6 +416,9 @@ class Ecrivain:
         return bytes(o)
 
     def objet(self, num, corps, flux=None):
+        self.structure += len(corps)
+        if self.structure > STRUCTURE_MAX:
+            raise NonPris("document démesuré")
         self.positions[num] = self.s.tell()
         self.s.write(b"%d 0 obj\n" % num + corps)
         if flux is not None:
@@ -411,6 +437,9 @@ class Ecrivain:
             if type(o) is Flux:
                 d = {c: v for c, v in o.dico.items() if c not in (b"Length", b"StructParents", b"StructParent", b"PieceInfo")}
                 donnees = src.octets(o)
+                src.copies += len(donnees)
+                if src.copies > len(src.b):          # des flux qui se recouvrent : le fichier serait recopié mille fois
+                    raise NonPris("flux qui se recouvrent")
                 d[b"Length"] = Brut(b"%d" % len(donnees))
                 self.objet(self.connus[cle], self.texte(src, d), donnees)
             else:

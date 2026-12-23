@@ -2,7 +2,7 @@
 au stylet, enregistrement, export qui garde le fond d'origine ; PDF protégés, abîmés, énormes.
     QT_QPA_PLATFORM=offscreen python3 -m unittest discover -s tests/notes
 """
-import base64, configparser, hashlib, json, os, shutil, subprocess, sys, tempfile, time, unittest
+import base64, configparser, hashlib, json, os, shutil, subprocess, sys, tempfile, time, unittest, zlib
 from pathlib import Path
 from unittest import mock
 
@@ -358,6 +358,94 @@ class Export(Base):
                 refus += 1
         self.assertGreater(refus, 30)
         self.assertLess(time.monotonic() - t, 60)
+
+    def test_bombes(self):
+        """Petits fichiers qui demandaient des Go de mémoire ou de disque, ou figeaient la fenêtre : refus rapide et sobre."""
+        def numeroter(objets, racine=b"/Root 1 0 R"):
+            b, ou = bytearray(b"%PDF-1.7\n"), {}
+            for n, o in objets:
+                ou[n] = len(b)
+                b += b"%d 0 obj\n" % n + o + b"\nendobj\n"
+            k = len(b)
+            b += b"xref\n" + b"".join(b"%d 1\n%010d 00000 n \n" % x for x in ou.items())
+            return bytes(b + b"trailer\n<</Size %d%s>>\nstartxref\n%d\n%%%%EOF\n" % (len(ou), racine, k))
+
+        def flux(dico, clair):
+            z = zlib.compress(clair, 9)
+            return b"<<%s/Filter/FlateDecode/Length %d>>\nstream\n" % (dico, len(z)) + z + b"\nendstream"
+
+        tete = b"%PDF-1.7\n"
+        annonces = (tete + b"1 0 obj\n" + flux(b"/Type/XRef/Size 16777216/W[0 1 0]/Root 2 0 R", bytes(16 << 20))
+                    + b"\nendobj\nstartxref\n%d\n%%%%EOF" % len(tete))
+        # 40 flux d'objets de 15 Mo : un par page, tous gardés en mémoire
+        n, bourre = 40, b" " * (15 << 20)
+        page = b"<</Type/Page/MediaBox[0 0 9 9]>>"
+        table = b"\0" * 7 + b"".join(b"\2" + (1000 + i).to_bytes(4, "big") + b"\0\0" for i in range(n))
+        b, ou = bytearray(tete), {}
+        for num, o in ([(500, b"<</Type/Catalog/Pages 501 0 R>>"),
+                        (501, b"<</Type/Pages/Kids[" + b" ".join(b"%d 0 R" % (i + 1) for i in range(n)) + b"]>>")]
+                       + [(1000 + i, flux(b"/Type/ObjStm/N 1/First 8", (b"%d 0" % (i + 1)).ljust(8) + page + bourre)) for i in range(n)]):
+            ou[num] = len(b)
+            b += b"%d 0 obj\n" % num + o + b"\nendobj\n"
+        ou[2000] = k = len(b)
+        ligne = lambda num: b"\1" + ou[num].to_bytes(4, "big") + b"\0\0"
+        table += ligne(500) + ligne(501) + b"".join(ligne(1000 + i) for i in range(n))
+        b += b"2000 0 obj\n" + flux(b"/Type/XRef/Size 2001/W[1 4 2]/Index[0 %d 500 2 1000 %d]/Root 500 0 R" % (n + 1, n), table)
+        paquets = bytes(b + b"\nendobj\nstartxref\n%d\n%%%%EOF" % k)
+        # ressources écrites une fois dans l'arbre, héritées par 2 000 pages : 200 Ko → 400 Mo recopiés
+        n = 2000
+        heritage = numeroter([(1, b"<</Type/Catalog/Pages 2 0 R>>"),
+                              (2, b"<</Type/Pages/MediaBox[0 0 9 9]/Resources<</X[" + b"0 " * 100_000 + b"]>>/Kids["
+                               + b" ".join(b"%d 0 R" % (3 + i) for i in range(n)) + b"]>>")]
+                             + [(3 + i, b"<</Type/Page>>") for i in range(n)])
+        # chaque flux contient tous les suivants : 0,5 Mo → des centaines de Mo
+        n, corps, fin = 2000, [], b"\nendstream\nendobj\n"
+        reste = b"x" * 300_000 + fin
+        for i in range(n):
+            d = b"%d 0 obj\n<</Length %010d>>\nstream\n" % (n + 3 - i, sum(map(len, corps)) + len(reste) - len(fin))
+            corps.insert(0, d)
+        debut = tete + b"".join(corps) + reste
+        objets = [(1, b"<</Type/Catalog/Pages 2 0 R>>"), (2, b"<</Type/Pages/Kids[3 0 R]>>"),
+                  (3, b"<</Type/Page/MediaBox[0 0 9 9]/X[" + b" ".join(b"%d 0 R" % (4 + i) for i in range(n)) + b"]>>")]
+        b, ou = bytearray(debut), {}
+        p = len(tete)
+        for i, d in enumerate(corps):
+            ou[4 + i], p = p, p + len(d)
+        for num, o in objets:
+            ou[num] = len(b)
+            b += b"%d 0 obj\n" % num + o + b"\nendobj\n"
+        k = len(b)
+        b += b"xref\n" + b"".join(b"%d 1\n%010d 00000 n \n" % x for x in ou.items())
+        recouvre = bytes(b + b"trailer\n<</Size %d/Root 1 0 R>>\nstartxref\n%d\n%%%%EOF\n" % (n + 4, k))
+        commentaires = tete + b"%\n" * 5_000_000 + b"startxref\n9\n%%EOF"
+        code = """if 1:
+            import resource, sys
+            sys.path.insert(0, sys.argv[1])
+            from smoky_notes import pdf_vecteur as vec
+            r = "recopié"
+            try:
+                lu = vec.Lecteur(sys.argv[2])
+                e = vec.Ecrivain(sys.argv[3])
+                for p in lu.pages:
+                    e.objet(e.reserver(), e.texte(lu, p))
+                    e.recopier()
+            except vec.NonPris as x:
+                r = str(x)
+            print(resource.getrusage(resource.RUSAGE_SELF).ru_maxrss // 1024, r)"""
+        for nom, octets in (("annonces", annonces), ("paquets", paquets), ("héritage", heritage), ("recouvrement", recouvre),
+                            ("commentaires", commentaires)):
+            with self.subTest(nom):
+                f, sortie = self.cours / "bombe.pdf", self.d / "z.pdf"
+                f.write_bytes(octets)
+                self.assertLess(len(octets), 12_000_000)
+                sortie.unlink(missing_ok=True)
+                r = subprocess.run([sys.executable, "-c", code, str(LIB), str(f), str(sortie)],
+                                   capture_output=True, text=True, timeout=60)
+                mo, _, raison = r.stdout.strip().partition(" ")
+                self.assertNotEqual(raison, "recopié", r.stderr[-500:])
+                self.assertIn(raison, ("trop d'objets", "document démesuré", "flux qui se recouvrent", "objet introuvable à sa place"))
+                self.assertLess(int(mo), 500, raison)
+                self.assertLess(sortie.stat().st_size if sortie.exists() else 0, 100_000_000)
 
     def test_l_original_jamais_ecrase(self):
         w = self.fenetre()
