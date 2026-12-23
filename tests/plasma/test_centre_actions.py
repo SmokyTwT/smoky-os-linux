@@ -79,7 +79,7 @@ class Moteur(QObject):
             return
         p = c["p"] = QProcess(self)
         env = QProcessEnvironment.systemEnvironment()
-        env.insert("PATH", f"{self.scene.d}/bin:/usr/bin:/bin")
+        env.insert("PATH", self.scene.chemin)
         env.insert("SMOKY_CENTRE_DELAI", str(self.scene.delai))
         for k in ("SMOKY_SYSFS_ROOT", "SMOKY_RUN_DIR", "XDG_RUNTIME_DIR", "XDG_CONFIG_HOME"):
             env.insert(k, str(self.scene.d))
@@ -106,6 +106,17 @@ class Scene:
             f = self.d / "bin" / nom
             f.write_text(TETE.format(d=self.d, nom=nom, erreur=erreur) + corps + "\n")
             f.chmod(0o755)
+        # Absente veut dire introuvable : l'image de SMOKY OS a les vraies commandes dans /usr/bin (la CI du 23 déc. a lu
+        # le vrai nmcli). Le chemin des commandes devient donc une copie de liens de /usr/bin, sans elles.
+        self.chemin = f"{self.d}/bin:/usr/bin:/bin"
+        if absentes:
+            (self.d / "usr").mkdir()
+            for dossier in ("/bin", "/usr/bin"):
+                for f in os.scandir(dossier):
+                    lien = self.d / "usr" / f.name
+                    if f.name not in absentes and not lien.is_symlink():
+                        lien.symlink_to(f.path)
+            self.chemin = f"{self.d}/bin:{self.d}/usr"
         for k, v in ETAT.items():
             (self.d / k).write_text(v)
         b = self.d / "sys/class/backlight/intel_backlight"
