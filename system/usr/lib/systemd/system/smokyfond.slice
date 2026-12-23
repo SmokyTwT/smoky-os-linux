@@ -1,0 +1,11 @@
+[Unit]
+Description=SMOKY OS : tâches de fond du système (seulement quand le processeur est libre)
+Documentation=man:systemd.resource-control(5)
+# « Nice=10 » ne joue qu'à l'intérieur d'un même groupe : face à un jeu (user.slice), un service de system.slice reçoit la
+# moitié d'un cœur disputé, avec ou sans lui (essayé sur un cœur au banc : 50/50 ; avec cette
+# tranche : 100/0). Le groupe doit donc être à côté de user.slice,
+# pas dans system.slice. Processeur libre : aucune différence de vitesse.
+# Retour arrière pour un service : « Slice=system.slice » dans /etc/systemd/system/<service>.d/60-local.conf.
+
+[Slice]
+CPUWeight=idle

@@ -6,5 +6,7 @@ After=network-online.target
 [Service]
 Type=oneshot
 ExecStart=/usr/libexec/smoky/maj --auto
+# derrière les jeux et les applis (voir smokyfond.slice)
+Slice=smokyfond.slice
 Nice=10
 IOSchedulingClass=idle

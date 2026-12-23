@@ -7,6 +7,8 @@ ConditionPathExists=!/var/lib/smoky/applis-v4
 [Service]
 Type=oneshot
 ExecStart=/usr/libexec/smoky/applis
+# derrière les jeux et les applis (voir smokyfond.slice)
+Slice=smokyfond.slice
 Nice=10
 IOSchedulingClass=idle
 TimeoutStartSec=45min
