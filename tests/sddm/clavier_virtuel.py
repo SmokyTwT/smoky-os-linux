@@ -12,8 +12,7 @@ v, sddm, errors = t.load()
 root = v.rootObject()
 root.toggleKeyboard(True)
 QTest.qWait(800)
-panel = next((o for o in root.findChildren(QQuickItem) if o.metaObject().className().startswith("QQuickInputPanel")
-              or "InputPanel" in o.metaObject().className() or "KeyboardPanel" in o.metaObject().className()), None)
+panel = next((o for o in root.findChildren(QQuickItem) if o.objectName() == "clavierVirtuel"), None)
 res = {"module": os.environ.get("QT_IM_MODULE", ""),
        "panneau": panel is not None,
        "visible": bool(panel and panel.isVisible()),

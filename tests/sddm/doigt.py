@@ -76,7 +76,7 @@ def fleches(item=None):
 
 
 def bas():
-    return [o for o in root.findChildren(QQuickItem) if "GlassButton" in o.metaObject().className()]
+    return [o for o in root.findChildren(QQuickItem) if o.property("label") is not None and o.property("icon") is not None]
 
 
 def etat(nom):

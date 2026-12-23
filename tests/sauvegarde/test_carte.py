@@ -64,7 +64,7 @@ def texte(nom):
     return next((i.property("text") for i in tous(nom)), None)
 
 def lisibles():
-    return [i.property("text") for i in capture._tous(tous("carteSauvegarde")[0]) if i.isVisible() and i.metaObject().indexOfProperty("truncated") >= 0]
+    return [i.property("text") for i in capture._tous(tous("carteSauvegarde")[0]) if i.isVisible() and i.inherits("QQuickText")]
 
 def nom(it):
     return QAccessible.queryAccessibleInterface(it).text(QAccessible.Name)
@@ -249,7 +249,7 @@ s["auto"] = [i is not None and i.objectName(), bool(QAccessible.queryAccessibleI
 from PySide6.QtCore import QMetaObject
 from PySide6.QtQuick import QQuickItem
 attendre(libre)
-charge = [i for i in capture._tous(tous("carteSauvegarde")[0]) if i.metaObject().indexOfProperty("sourceComponent") >= 0][0]
+charge = [i for i in capture._tous(tous("carteSauvegarde")[0]) if i.inherits("QQuickLoader")][0]
 s["avant"] = charge.property("item") is None
 clic("sauvegardeAutreDossier")
 d = charge.property("item")
@@ -272,7 +272,7 @@ s["dossier"] = [sv.etat["dossier"], tous("sauvegardeAutreDossier")[0].property("
 QTest.qWait(700)
 s["avant"] = Path(sys.argv[5]).with_name("appels").exists()
 f = tous("carteSauvegarde")[0].parentItem()
-while f.metaObject().indexOfProperty("flickableDirection") < 0: f = f.parentItem()
+while not f.inherits("QQuickFlickable"): f = f.parentItem()
 f.setProperty("contentY", f.property("contentHeight") - f.height())
 attendre(lambda: sv.erreur)
 s["apres"] = [Path(sys.argv[5]).with_name("appels").exists(), sv.erreur]

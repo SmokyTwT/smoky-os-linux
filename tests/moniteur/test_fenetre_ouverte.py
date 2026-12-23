@@ -134,7 +134,7 @@ class Fenetre(Base):
         for _ in range(self.core.Moniteur.HISTO):                   # historique plein, valeurs constantes
             self.mon.actualiser()
         self.attendre(200)
-        courbes = [o for o in self.items() if o.metaObject().className().startswith("Courbe")]
+        courbes = [o for o in self.items() if o.inherits("QQuickCanvasItem")]
         self.assertEqual(len(courbes), 4)
         peintes = []
         for c in courbes:
