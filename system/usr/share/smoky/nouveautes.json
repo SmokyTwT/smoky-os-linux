@@ -4,6 +4,9 @@
     "points": [
       "Fichiers : choisis un PDF puis « Annoter » : il s'ouvre dans Notes, prêt pour le stylet. Le même PDF retrouve toujours son cahier.",
       "Notes : un PDF annoté s'exporte avec ses pages d'origine, nettes et légères ; le PDF de départ n'est jamais modifié. Les diapositives gardent leurs proportions.",
+      "Planner : une salle ou un horaire changé par l'université, ou une séance retirée, est signalé une fois. L'emploi du temps se relit seul toutes les 12 h.",
+      "Campus : les échéances arrivent seules dans Planner et le widget Aujourd'hui, sans doublon. Un devoir rendu sur Moodle se coche tout seul.",
+      "Rappels : si le PC dormait la veille au soir, les devoirs du jour sont rappelés le matin.",
       "Fichiers : déplacer vers une clé n'efface l'original qu'une fois la copie vraiment écrite, et jamais s'il a changé entre-temps.",
       "Fichiers : la corbeille d'une clé USB apparaît dans la colonne : tu peux restaurer ou la vider.",
       "Fichiers : fermer la fenêtre ne coupe plus une copie, et l'éjection attend que tout soit écrit.",

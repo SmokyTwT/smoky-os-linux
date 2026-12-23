@@ -68,7 +68,7 @@ class DansPlanner(Base):
                          [("td 1", "", "2026-12-17"), ("TD 1", "Physique", "2026-12-20")])
         self.reporter(self.UN, {501: "rendu"})
         self.assertEqual([h.done for h in pm.Planner().homework], [True, False])
-        self.reporter({})                                                        # disparu : ce qui est noté à la main reste
+        self.reporter({9: ("Autre", "Chimie", NOW - JOUR)})                      # disparu : ce qui est noté à la main reste
         self.assertEqual(len(pm.Planner().homework), 2)
 
     def test_meme_titre_dans_deux_cours(self):
@@ -106,8 +106,13 @@ class DansPlanner(Base):
         self.assertEqual(self.reporter(self.UN)["TD 1"].due, "2026-12-19")
 
     def test_retire_de_la_moodle(self):
+        reste = {502: ("TD 2", "Automatique", NOW + 3 * JOUR)}
+        self.reporter({**self.UN, **reste})
+        self.assertEqual(sorted(self.reporter(reste)), ["TD 2"])
+
+    def test_liste_vide_moodle_en_panne_planner_garde_tout(self):
         self.reporter(self.UN)
-        self.assertEqual(self.reporter({}), {})
+        self.assertEqual(sorted(self.reporter({})), ["TD 1"])
 
     def test_deja_en_retard_a_la_decouverte_reste_dans_campus(self):
         self.assertEqual(self.reporter({9: ("Vieux", "Maths", NOW - 3 * JOUR)}, {9: "a_rendre"}), {})

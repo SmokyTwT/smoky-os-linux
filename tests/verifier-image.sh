@@ -656,6 +656,8 @@ check "v1.20 : bootc sait annoncer une mise à jour sans la télécharger" bash 
 check "v1.20 : Notes ouvre un PDF donné, sans devenir le lecteur par défaut" bash -c 'grep -qx "Exec=smoky-notes %f" /usr/share/applications/smoky-notes.desktop && grep -q "^application/pdf=smoky-visionneuse" /etc/xdg/mimeapps.list'
 check "v1.20 : export PDF au fond d'origine et « Annoter » dans Fichiers" bash -c 'PYTHONPATH=/usr/lib/smoky-notes python3 -c "from smoky_notes import pdf_vecteur" && grep -q "Annoter dans Notes" /usr/lib/smoky-fichiers/smoky_fichiers/main.qml'
 check "v1.20 : Fichiers n'efface un original qu'une fois la copie écrite, corbeille des clés" bash -c 'f=/usr/lib/smoky-fichiers/smoky_fichiers/core.py; grep -q "syncfs(fd)" $f && grep -q "def corbeille_du_disque" $f'
+check "v1.20 : Planner, changements signalés, réseau vérifié, adresse jamais au journal" bash -c 'cd /usr/lib/smoky-planner/smoky_planner && grep -q "def poser" changements.py && grep -q "Metered" reseau.py && grep -q "ics.raison(e)" reminders.py'
+check "v1.20 : Campus, échéances relues sans fenêtre ni déverrouiller le trousseau" bash -c 'grep -q "SearchItems" /usr/lib/smoky-campus/smoky_campus/auto.py && grep -q "smoky_campus.auto" /usr/lib/smoky-planner/smoky_planner/campus.py && PYTHONPATH=/usr/lib/smoky-campus python3 -P -c "import smoky_campus.auto"'
 # Firefox et éclairage nocturne : valeurs par défaut, jamais verrouillées
 tmp=$(mktemp -d)
 if [[ -d /tests/web ]]; then

@@ -8,7 +8,8 @@ Règles, dans l'ordre :
 - un devoir déjà noté (même titre, même cours ou sans cours) est repris, jamais doublé ;
 - ce que Smoky change à la main (titre, date, fait, supprimé) gagne toujours ;
 - rendu dans la Moodle : coché ; rouvert par l'enseignant : décoché, seulement si c'est nous qui l'avions coché ;
-- disparu de la Moodle : le devoir que nous avions créé est retiré, celui noté à la main reste.
+- disparu de la Moodle : le devoir que nous avions créé est retiré, celui noté à la main reste ; liste entièrement vide :
+  une panne plus sûrement qu'un départ, rien n'est touché.
 """
 
 from __future__ import annotations
@@ -79,6 +80,8 @@ def _lier(p, liens: dict, site: str, e: dict):
 
 
 def _reporter(p, liens: dict, site: str, elements: list, now: float):
+    if not elements:                         # Moodle en maintenance, droits retirés un moment : ne pas vider Planner
+        return
     a_faire = {_cle(e): e for e in elements if e["ts"] and e["groupe"] != "Rendus"}
     rendus = {_cle(e) for e in elements if e["groupe"] == "Rendus"}
     for cle, e in a_faire.items():
