@@ -86,7 +86,7 @@
  {
   "id": "ventilateurs-fn-f5",
   "titre": "Ventilateurs après Fn+F5",
-  "comment": "Branché, en mode SECTEUR, attends que les ventilateurs tournent puis appuie sur Fn+F5 : s'ils s'arrêtent, ils repartent en quelques secondes.",
+  "comment": "Dans Helper, règle Ventilateurs sur Auto (« Usine » laisse faire ASUS). Branché, en mode SECTEUR, attends qu'ils tournent puis appuie sur Fn+F5 : s'ils s'arrêtent, ils repartent en quelques secondes.",
   "depuis": "1.16"
  },
  {

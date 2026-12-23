@@ -298,6 +298,12 @@ Source de vérité : `system/usr/lib/smoky-ui/qml/Smoky/Theme.qml` (Notes la rel
 - **`tools/tests.sh [suites]`** : toutes les suites du dépôt, trois à la fois, comme la CI (≈ 10 min). La CI les lance **sans être
   root**, l'image **en root** : un test doit passer dans les deux cas. smokyd écrit `state.json` puis `state.env` : un test qui lit
   le second doit l'attendre.
+- **Vu sur le Z13 (v1.18, diag du 23 déc. 16 h 50, BEAST forcé, Ultimate, écran externe, Path of Exile 2)** : le mode jeu marche
+  (notifications coupées, NAS en pause, mise à jour repoussée à la fin de la partie : unité « 1 h 30 », normal). Connexion au doigt,
+  lumière du clavier et zoom à deux doigts : OK. « Fn+F5 » en PROBLÈME, mais `fans` = **usine** (choisi dans Helper) : smokyd ne
+  touche alors à rien ; à refaire sur Auto. **40 W refusés aussi en Ultimate** (relue 35 W), contrairement à la v1.05. Mémoire vidéo
+  pleine à 16 h 43 (rafale `nv_drm_dumb_create`, curseur de KWin). Limite MMIO du micrologiciel : 35 W sur 56 s, sous les 60 W de
+  BEAST. Mémoire vive : 3,4 Go relus du zram, 12 s d'attente en 2 h. Les 3 veilles du 22 déc. n'ont **aucune ligne smoky-veille**.
 - **`tests/lancer.py`** (v1.20) remplace `python3 -m unittest` dans la CI et l'image : le ramasse-miettes ne passe qu'entre deux tests.
   Sinon il détruit des fenêtres Qt depuis un fil de travail : plantage ou blocage au hasard (« Timers cannot be stopped from
   another thread », prouvé). Une suite qui plante parfois : la lancer par lui.
