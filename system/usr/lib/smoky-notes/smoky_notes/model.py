@@ -236,6 +236,8 @@ class Notebook:
         self.pages: list[Page] = pages or []
         self.modified = time.time()
         self._retirees: list[Page] = []       # pages supprimées pendant la séance : fichiers gardés (voir purger)
+        self._abimes: list[Path] = []         # fichiers illisibles à l'ouverture : mis de côté par save, jamais écrasés
+        self.perdues = 0                      # pages dont le fichier et sa copie sont illisibles : à dire à l'ouverture
 
     # -- création / ouverture
     @staticmethod
@@ -243,6 +245,8 @@ class Notebook:
         root = root or notes_root()
         root.mkdir(parents=True, exist_ok=True)
         base = re.sub(r"[^\w\- ]+", "", name).strip() or "Cahier"
+        while len(base.encode()) > 200:           # 255 octets au plus par nom de fichier ; le titre entier est gardé
+            base = base[:-1].rstrip()
         path = root / base
         n = 2
         while path.exists():
@@ -260,20 +264,18 @@ class Notebook:
 
     @staticmethod
     def open(path: Path) -> "Notebook":
-        path = Path(path)
-        meta = lire_cahier(path)
+        path, abimes = Path(path), []
+        meta = lire_cahier(path, abimes)
         nb = Notebook(path, meta.get("name", path.name), paper=meta.get("paper", "lignes"))
+        nb._abimes = abimes
         for p in meta.get("pages", []):
             page = Page(p["id"], p.get("bg", nb.paper))
             f = path / f"page-{page.id}.json"
-            for candidate in (f, f.with_suffix(".json.bak")):
-                if candidate.exists():
-                    try:
-                        page.strokes = [Stroke.from_json(s) for s in json.loads(candidate.read_text()).get("strokes", [])]
-                        break
-                    except ValueError:
-                        continue      # fichier abîmé (ou absent) : on prend la copie de sécurité si elle existe
-            page.formulas = Notebook._read_formulas(path / f"formules-{page.id}.json")
+            avant = len(abimes)
+            traits = _lire(f, lambda d: [Stroke.from_json(s) for s in d.get("strokes", [])], abimes)
+            nb.perdues += traits is None and len(abimes) > avant
+            page.strokes = traits or []
+            page.formulas = Notebook._read_formulas(path / f"formules-{page.id}.json", abimes)
             nb.pages.append(page)
         Notebook._read_infinite(path, nb.pages)
         if not nb.pages:
@@ -282,15 +284,9 @@ class Notebook:
         return nb
 
     @staticmethod
-    def _read_formulas(f: Path):
-        for candidate in (f, f.with_suffix(".json.bak")):
-            if candidate.exists():
-                try:
-                    data = json.loads(candidate.read_text())
-                    return [Formula.from_json(d) for d in data.get("formules", []) if d.get("src")]
-                except (ValueError, AttributeError, TypeError):
-                    continue          # fichier abîmé : on essaie la copie de sécurité
-        return []
+    def _read_formulas(f: Path, abimes=None):
+        return _lire(f, lambda d: [Formula.from_json(x) for x in d.get("formules", []) if x.get("src")],
+                     [] if abimes is None else abimes) or []
 
     @staticmethod
     def _read_infinite(path: Path, pages):
@@ -386,7 +382,10 @@ class Notebook:
         """`path` existe à tout instant : la copie de sécurité est un second nom de l'ancien fichier, puis le nouveau
         le remplace d'un coup (avant, une coupure entre deux renommages laissait un cahier sans notebook.json)."""
         tmp = path.with_suffix(path.suffix + ".tmp")
-        tmp.write_text(json.dumps(data, ensure_ascii=False, separators=(",", ":")))
+        with open(tmp, "w") as f:
+            f.write(json.dumps(data, ensure_ascii=False, separators=(",", ":")))
+            f.flush()
+            os.fsync(f.fileno())                  # sinon une coupure peut laisser une page vide sous le bon nom
         if path.exists():
             bak, btmp = path.with_suffix(path.suffix + ".bak"), path.with_suffix(path.suffix + ".bak.tmp")
             btmp.unlink(missing_ok=True)
@@ -398,6 +397,10 @@ class Notebook:
         tmp.replace(path)
 
     def save(self, only_dirty=True):
+        for f in self._abimes:
+            if f.exists():
+                f.replace(f.with_name(f"{f.name}.abime-{time.strftime('%Y%m%d-%H%M%S')}"))
+        self._abimes = []
         for page in self.pages:
             if page.dirty or not only_dirty or not (self.path / f"page-{page.id}.json").exists():
                 self._write(self.path / f"page-{page.id}.json",
@@ -423,7 +426,10 @@ class Notebook:
         while (self.path / f"source-{n}.pdf").exists():
             n += 1
         dest = self.path / f"source-{n}.pdf"
-        dest.write_bytes(Path(pdf).read_bytes())
+        with open(dest, "wb") as f:
+            f.write(Path(pdf).read_bytes())
+            f.flush()
+            os.fsync(f.fileno())
         if replace_blank and len(self.pages) == 1 and self.pages[0].empty and not self.pages[0].pdf_source:
             self.pages.clear()
         new = [self.add_page(f"pdf:{dest.name}#{i}") for i in range(page_count)]
@@ -434,18 +440,34 @@ def est_cahier(path: Path) -> bool:
     return (path / "notebook.json").exists() or (path / "notebook.json.bak").exists()
 
 
-def lire_cahier(path: Path) -> dict:
+def _lire(f: Path, lire, abimes: list):
+    """`f` passé par `lire`, sinon sa copie de sécurité ; None si aucun n'est lisible. Les fichiers présents mais
+    illisibles (coupés, vides, secteur défectueux, contenu inattendu) sont ajoutés à `abimes`."""
+    for candidate in (f, f.with_suffix(".json.bak")):
+        try:
+            return lire(json.loads(candidate.read_text()))
+        except FileNotFoundError:
+            continue
+        except (OSError, ValueError, TypeError, AttributeError, KeyError):
+            abimes.append(candidate)
+    return None
+
+
+def lire_cahier(path: Path, abimes=None) -> dict:
     """notebook.json, ou sa copie de sécurité s'il est absent ou abîmé : un cahier ne disparaît jamais de la liste
     à cause d'une coupure de courant. Lève l'erreur du premier fichier si aucun n'est lisible."""
     erreur = None
     for nom in ("notebook.json", "notebook.json.bak"):
         try:
             meta = json.loads((path / nom).read_text())
-            if isinstance(meta, dict):
+            if isinstance(meta, dict) and isinstance(meta.get("pages", []), list) and all(
+                    isinstance(p, dict) and isinstance(p.get("id"), str) for p in meta.get("pages", [])):
                 return meta
             raise ValueError(f"{nom} : contenu inattendu")
         except (OSError, ValueError) as e:
             erreur = erreur or e
+            if abimes is not None and not isinstance(e, FileNotFoundError):
+                abimes.append(path / nom)
     raise erreur
 
 

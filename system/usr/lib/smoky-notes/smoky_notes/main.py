@@ -343,14 +343,38 @@ def export_pdf(nb: m.Notebook, out: Path, pdf_cache: PdfCache, dark_theme=True):
     """Export vectoriel : papier clair, encre foncée (lisible et imprimable).
     Page infinie : découpée en pages A4 successives (imprimable, même format que les autres pages du cahier, lu
     de haut en bas comme à l'écran), coupée entre deux lignes d'écriture ; plus large que l'A4, elle est réduite à
-    la largeur de l'A4 (aucune ligne coupée en largeur)."""
+    la largeur de l'A4 (aucune ligne coupée en largeur).
+    Écrit à côté puis renommé : lève OSError si le disque refuse, et l'ancien PDF du même nom reste intact."""
+    part = out.with_name(f".{out.name[:60]}.export-{os.getpid()}")
+    try:
+        _ecrire_pdf(nb, part, pdf_cache)
+        with open(part, "rb+") as f:                 # Qt ne signale pas un disque plein : un PDF entier finit par %%EOF
+            f.seek(max(0, os.fstat(f.fileno()).st_size - 32))
+            if b"%%EOF" not in f.read():
+                raise OSError(errno.ENOSPC, "PDF incomplet (plus de place sur le disque ?)")
+            os.fsync(f.fileno())
+        os.replace(part, out)
+    finally:
+        part.unlink(missing_ok=True)
+
+
+def _ecrire_pdf(nb: m.Notebook, out: Path, pdf_cache: PdfCache):
     w = QPdfWriter(str(out))
     w.setPageSize(QPageSize(QPageSize.A4))
     w.setPageMargins(QMarginsF(0, 0, 0, 0))
     w.setResolution(96)          # 1 unité page = 1 point à 96 ppp : A4 = 794 × 1123
     w.setTitle(nb.name)
     w.setCreator(APP_NAME)
-    p = QPainter(w)
+    p = QPainter()
+    if not p.begin(w):
+        raise OSError(errno.EACCES, "ce dossier refuse l'écriture")
+    try:
+        _dessiner_pdf(nb, w, p, pdf_cache)
+    finally:
+        p.end()
+
+
+def _dessiner_pdf(nb: m.Notebook, w: QPdfWriter, p: QPainter, pdf_cache: PdfCache):
     p.setRenderHint(QPainter.Antialiasing)
     vp = p.viewport()
     scale = min(vp.width() / m.PAGE_W, vp.height() / m.PAGE_H)
@@ -385,7 +409,6 @@ def export_pdf(nb: m.Notebook, out: Path, pdf_cache: PdfCache, dark_theme=True):
             img = pdf_cache.image(nb.path / src[0], src[1], QSize(int(m.PAGE_W * 2.5), int(m.PAGE_H * 2.5)))
         draw_paper(p, page, rect, scale, dark_theme=False, pdf_image=img)
         _dessiner_contenu(p, page, scale)
-    p.end()
 
 
 class NotesWindow(QMainWindow):
@@ -1032,8 +1055,13 @@ class NotesWindow(QMainWindow):
         nb = self.nb if self.nb and self.nb.path == path else m.Notebook.open(path)
         name, ok = QInputDialog.getText(self, "Renommer", "Nouveau nom :", text=nb.name)
         if ok and name.strip():
-            nb.name = name.strip()
-            nb.save(only_dirty=True)
+            ancien, nb.name = nb.name, name.strip()
+            try:
+                nb.save(only_dirty=True)
+            except OSError as e:
+                nb.name = ancien
+                self._avis_disque("Ce cahier n'a pas pu être renommé", e)
+                return
             if nb is self.nb:
                 self._set_title()
             self.refresh_list()
@@ -1042,8 +1070,16 @@ class NotesWindow(QMainWindow):
         titre = "Nouveau cahier à page infinie" if infinite else "Nouveau cahier"
         name, ok = QInputDialog.getText(self, titre, "Nom du cahier :", text="Nouveau cahier")
         if ok and name.strip():
-            nb = m.Notebook.create(name.strip(), infinite=infinite)
+            try:
+                nb = m.Notebook.create(name.strip(), infinite=infinite)
+            except OSError as e:
+                self._avis_disque("Ce cahier n'a pas pu être créé", e)
+                return
             self.open_notebook(nb.path, reprendre=False)
+
+    def _avis_disque(self, quoi, e: OSError):
+        raison = "plus assez de place sur le disque" if e.errno in (errno.ENOSPC, errno.EDQUOT) else e.strerror or e
+        QMessageBox.warning(self, APP_NAME, f"{quoi} : {raison}.")
 
     def open_notebook(self, path: Path, reprendre=True):
         """Ouvre un cahier, à l'endroit et au zoom où il avait été laissé (`reprendre` faux : cahier tout neuf, même
@@ -1055,6 +1091,9 @@ class NotesWindow(QMainWindow):
             self.nb.purger()                        # l'historique est oublié : une page supprimée ne reviendra plus
         self._noter_position()
         self.nb = m.Notebook.open(path)
+        if self.nb.perdues:
+            self.statusBar().showMessage(f"{self.nb.perdues} page{'s' if self.nb.perdues > 1 else ''} illisible"
+                                         f"{'s' if self.nb.perdues > 1 else ''} : fichiers gardés dans le dossier du cahier", 15000)
         self.history = m.History()
         self.vignettes.ouvrir(self.nb)
         self._set_title()
@@ -1329,8 +1368,7 @@ class NotesWindow(QMainWindow):
         except OSError as e:
             if nb is not None:
                 shutil.rmtree(nb.path, ignore_errors=True)       # créé à l'instant : rien d'autre que cet import
-            raison = "plus assez de place sur le disque" if e.errno in (errno.ENOSPC, errno.EDQUOT) else e.strerror or e
-            QMessageBox.warning(self, APP_NAME, f"Ce PDF n'a pas pu être importé : {raison}.")
+            self._avis_disque("Ce PDF n'a pas pu être importé", e)
             return
         self.open_notebook(nb.path, reprendre=False)
 
@@ -1343,7 +1381,11 @@ class NotesWindow(QMainWindow):
         if f:
             if not f.lower().endswith(".pdf"):
                 f += ".pdf"
-            export_pdf(self.nb, Path(f), self.pdf_cache)
+            try:
+                export_pdf(self.nb, Path(f), self.pdf_cache)
+            except OSError as e:
+                self._avis_disque("Ce cahier n'a pas pu être exporté", e)
+                return
             self.statusBar().showMessage(f"Exporté : {f}", 5000)
 
     # ------------------------------------------------------------ formules

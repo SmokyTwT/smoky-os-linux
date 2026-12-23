@@ -458,9 +458,11 @@ class Fenetre(unittest.TestCase):
         QPainter(w).end()
         racine = m.notes_root()
         avant = sorted(p.name for p in racine.iterdir())
-        plein = OSError(28, "No space left on device")
-        for cible, nom in ((m.Path, "write_bytes"), (m.Path, "write_text")):      # à la copie du PDF, puis dès la création
-            with self.subTest(nom), mock.patch.object(cible, nom, side_effect=plein), \
+        for nom in ("source-1.pdf", ""):                      # à la copie du PDF, puis dès la création
+            def fsync(fd, nom=nom):
+                if os.readlink(f"/proc/self/fd/{fd}").endswith(nom):
+                    raise OSError(28, "No space left on device")
+            with self.subTest(nom), mock.patch.object(m.os, "fsync", fsync), \
                     mock.patch.object(QFileDialog, "getOpenFileName", return_value=(str(pdf), "")), \
                     mock.patch.object(QMessageBox, "warning") as dit:
                 win.import_pdf()
