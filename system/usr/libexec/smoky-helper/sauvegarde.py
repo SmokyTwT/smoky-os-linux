@@ -89,6 +89,7 @@ class Sauvegarde(QObject):
         self._avis = ""
         self._apercu = {}
         self._lecture = False
+        self._relire = False                    # relecture demandée pendant une commande ou une lecture : faite juste après
         self._fini.connect(self._terminer)
 
     etat = Property("QVariantMap", lambda self: self._etat, notify=change)
@@ -101,7 +102,8 @@ class Sauvegarde(QObject):
     def _lancer(self, quoi, *args):
         """Une seule commande à la fois ; la lecture de l'état ne retient pas les boutons."""
         if quoi == "etat":
-            if self._lecture or self._occupe:
+            self._relire = self._lecture or bool(self._occupe)
+            if self._relire:
                 return
             self._lecture = True
         else:
@@ -132,6 +134,8 @@ class Sauvegarde(QObject):
                 self._erreur = self._phrase(erreur)
             self._etat = presenter(r)
             self.change.emit()
+            if self._relire:
+                self.lire()
             return
         self._occupe = ""
         self._erreur = self._phrase(erreur)
@@ -145,7 +149,7 @@ class Sauvegarde(QObject):
                 self.restauree.emit()
             self._dire(self._bilan(quoi, r))
         self.change.emit()
-        if quoi != "apercu":
+        if quoi != "apercu" or self._relire:
             self.lire()
 
     @staticmethod

@@ -97,7 +97,12 @@ def image(n):
         k = r.devicePixelRatio()
         r.copy(0, int((p.y() - 14) * k), r.width(), int((c.height() + 28) * k)).save(f"{os.environ['SMOKY_CAPTURES']}/sauvegarde-{n}-{largeur}.png")
 
-exec(open(sys.argv[5]).read())
+try:
+    exec(open(sys.argv[5]).read())
+finally:                                                  # une commande a sa propre session : elle écrirait encore dans le bac effacé
+    fin = time.monotonic() + 30
+    while (sv.occupe or sv._lecture) and time.monotonic() < fin:
+        QTest.qWait(20)
 print("RESULTAT " + json.dumps(s, ensure_ascii=False), flush=True)
 os._exit(0)
 """
@@ -238,6 +243,32 @@ s["duree"], s["trou"] = time.monotonic() - debut, max(trous)
 """, SMOKY_SAUVEGARDE_CMD=str(self.d / "lente"))
         self.assertGreater(s["duree"], 2)
         self.assertLess(s["trou"], 0.8)
+
+    def test_l_etat_lu_pendant_une_sauvegarde_n_est_pas_garde(self):
+        """Une lecture commencée avant la fin d'une commande rend l'état d'avant : la carte le gardait (« Annuler la
+        restauration » proposé après l'annulation), sa relecture étant refusée puisqu'une lecture était en cours."""
+        lent = f'''#!/bin/sh
+if [ "$1" = etat ] && [ -e "{self.d}/lent" ]; then
+  r=$("{self.commande}" "$@"); rm "{self.d}/lent"
+  while [ ! -e "{self.d}/reponds" ]; do sleep 0.05; done
+  echo "$r"; exit
+fi
+exec "{self.commande}" "$@"
+'''
+        executable(self.d / "lente", lent)
+        s = self.piloter(r"""
+bac = Path(sys.argv[5]).parent
+attendre(libre)
+(bac / "lent").touch()
+sv.lire()
+attendre(lambda: not (bac / "lent").exists())             # l'état d'avant est lu, pas encore rendu
+clic("sauvegarderMaintenant")
+attendre(lambda: not sv.occupe)
+(bac / "reponds").touch()
+attendre(libre)
+s["titre"] = texte("sauvegardeTitre")
+""", SMOKY_SAUVEGARDE_CMD=str(self.d / "lente"))
+        self.assertIn("Aujourd'hui", s["titre"])
 
     def test_clavier_et_lecteur_d_ecran(self):
         self.cle()
