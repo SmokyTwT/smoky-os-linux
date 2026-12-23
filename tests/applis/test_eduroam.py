@@ -27,6 +27,7 @@ printf '%s\n' "$*" >> "$JOURNAL"
 case "$*" in
   *"VERSION general") echo "${VERSION:-1.56.1}" ;;
   *"UUID,TYPE connection show") [ -s "$HOME/ancien" ] && echo "aaaa:802-11-wireless"; echo "bbbb:802-3-ethernet" ;;
+  *"key-mgmt connection show aaaa") echo "${CLE:-wpa-eap}" ;;
   *"connection show aaaa") cat "$HOME/ancien" ;;
   "connection add"*) [ -n "$NON" ] && { echo "Error: refus" >&2; exit 1; }; exit 0 ;;
   "connection delete"*) rm -f "$HOME/ancien" ;;
@@ -142,6 +143,14 @@ class Eduroam(unittest.TestCase):
         self.assertTrue((self.d / "ancien").exists())
         _, j = self.lancer(xml=conf())
         self.assertLess(j.index(self.ajouts(j)[0]), j.index("connection delete uuid aaaa"))
+
+    def test_fichier_piege_n_efface_pas_le_wifi_de_la_maison(self):
+        """Un fichier peut nommer n'importe quel réseau : celui de la maison (mot de passe partagé) disparaissait avec sa clé."""
+        for cle in ("wpa-psk", "sae", "none", ""):
+            (self.d / "ancien").write_text("Livebox-7F3A\n")
+            r, j = self.lancer(xml=conf(ssid="Livebox-7F3A"), CLE=cle or " ")
+            self.assertEqual((r.returncode, len(self.ajouts(j))), (0, 1))
+            self.assertFalse([l for l in j if l.startswith("connection delete")], cle)
 
     def test_retirer_seulement_ce_que_la_commande_a_regle(self):
         (self.d / "ancien").write_text("eduroam\n/ailleurs/ca.pem\n")

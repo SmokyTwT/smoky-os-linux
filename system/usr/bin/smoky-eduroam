@@ -147,6 +147,12 @@ def reseaux_wifi():
     return trouves
 
 
+def mot_de_passe_partage(uuid):
+    """Réseau ordinaire (maison, café), pas 802.1X : un fichier qui porte son nom ne doit pas l'effacer avec sa clé."""
+    r = nmcli("-g", "802-11-wireless-security.key-mgmt", "connection", "show", uuid)
+    return r.returncode != 0 or not r.stdout.strip().startswith(("wpa-eap", "ieee8021x"))
+
+
 def dossier():
     return Path.home() / ".cert" / "smoky-eduroam"       # ~/.cert : étiquette SELinux que NetworkManager a le droit de lire
 
@@ -178,7 +184,7 @@ def regler(conf, qui):
             print(r.stderr.strip(), file=sys.stderr)
             raise Refus(f"NetworkManager a refusé le réseau {propre(ssid)} : rien d'autre n'a été changé.")
         for uuid, (nom, _) in avant.items():         # l'ancien réglage ne part qu'une fois le nouveau accepté
-            if nom == ssid:
+            if nom == ssid and not mot_de_passe_partage(uuid):
                 nmcli("connection", "delete", "uuid", uuid)
 
 
