@@ -76,6 +76,41 @@ rapport() {
   echo "disque chiffré (LUKS) : $([ "${chiffre:-0}" -gt 0 ] && echo "oui ($chiffre volume(s))" || echo 'non')"
   echo "trousseau ouvert à la connexion : $(grep -qs pam_kwallet /etc/pam.d/sddm && echo 'oui (pam_kwallet dans sddm)' || echo 'non')"
   echo "pare-feu : $(systemctl is-active firewalld 2>/dev/null) · zone par défaut : $(firewall-cmd --get-default-zone 2>/dev/null || echo '?')"
+  # v1.18 : ce qui peut entrer, zone par zone (« Smoky-public » : posée sur 802.1X, Wi-Fi ouvert ou portail)
+  timeout 10 firewall-cmd --get-active-zones 2>/dev/null | awk '/^[^ ]/ {z = $1} /^ +interfaces:/ {sub(/^ +interfaces: */, ""); print z "\t" $0}' \
+    | while IFS=$'\t' read -r zone cartes; do
+        echo "  $zone ($cartes) laisse entrer : $(timeout 10 firewall-cmd --zone="$zone" --list-services 2>/dev/null) $(timeout 10 firewall-cmd --zone="$zone" --list-ports 2>/dev/null)"
+      done
+  perso=$(for f in /etc/firewalld/zones/*.xml /etc/firewalld/policies/*.xml; do [ -f "$f" ] && basename "$f" .xml; done | xargs)
+  echo "zones modifiées à la main (/etc/firewalld) : ${perso:-aucune}"
+  echo "-- réseaux 802.1X (université) : le serveur est-il vérifié avant d'envoyer le mot de passe ? --"
+  # jamais l'identifiant ni le mot de passe ; le nom de la connexion seulement si c'est « eduroam »
+  if command -v nmcli >/dev/null 2>&1; then
+    n=0
+    while IFS=: read -r uuid _; do
+      profil=$(LC_ALL=C timeout 5 nmcli -t -f connection.id,802-1x.eap,802-1x.ca-cert,802-1x.ca-path,802-1x.system-ca-certs,802-1x.domain-suffix-match,802-1x.domain-match,802-1x.altsubject-matches,802-1x.subject-match connection show uuid "$uuid" 2>/dev/null)
+      grep -q '^802-1x\.eap:.' <<<"$profil" || continue
+      n=$((n + 1)); nom="connexion n° $n"; grep -qix 'connection.id:eduroam' <<<"$profil" && nom=eduroam
+      autorite=$(grep -cE '^802-1x\.(ca-cert|ca-path):.|^802-1x\.system-ca-certs:yes' <<<"$profil")
+      serveur=$(grep -cE '^802-1x\.(domain-suffix-match|domain-match|altsubject-matches|subject-match):.' <<<"$profil")
+      if grep -qx '802-1x.eap:pwd' <<<"$profil"; then echo "  $nom : OK (EAP-PWD, sans certificat : le serveur prouve qu'il connaît le mot de passe)"
+      elif [ "$autorite" = 0 ]; then echo "  $nom : ATTENTION, aucun certificat d'autorité : un faux point d'accès peut récupérer le mot de passe   ← à refaire avec l'outil de l'université (cat.eduroam.org)"
+      elif [ "$serveur" = 0 ]; then echo "  $nom : certificat vérifié, mais pas le nom du serveur   ← ajouter le « domaine » donné par l'université"
+      else echo "  $nom : OK (autorité et nom du serveur vérifiés)"; fi
+    done < <(LC_ALL=C timeout 5 nmcli -t -f UUID,TYPE connection show 2>/dev/null | grep -E ':802-(11-wireless|3-ethernet)$' | head -60)
+    [ "$n" -gt 0 ] || echo "  aucun"
+  else echo "  (nmcli absent)"; fi
+  reglage_nm() {   # un fichier de /etc remplace celui de /usr/lib qui a le même nom
+    local f
+    for f in /usr/lib/NetworkManager/conf.d/*.conf /etc/NetworkManager/conf.d/*.conf; do
+      case "$f" in /usr/*) [ ! -e "/etc/NetworkManager/conf.d/${f##*/}" ] || continue ;; esac
+      sed -n "s/^$1=//p" "$f" 2>/dev/null
+    done | tail -n 1
+  }
+  mac=$(reglage_nm wifi.cloned-mac-address); [ "$(reglage_nm ipv4.dhcp-send-hostname)" = 0 ] && nom=non || nom=oui
+  echo "adresse MAC en Wi-Fi : ${mac:-réglage de NetworkManager} · nom du PC donné aux réseaux (DHCP) : $nom"
+  visible=$(timeout 5 bluetoothctl show 2>/dev/null | sed -n 's/^[[:space:]]*Discoverable: //p' | head -n 1)
+  echo "Bluetooth visible par les appareils autour : $(case "$visible" in yes) echo 'OUI   ← normal seulement pendant un appairage' ;; no) echo non ;; *) echo '?' ;; esac)"
   echo "-- mises à jour : la signature de l'image est-elle exigée ? (lecture seule) --"
   # skopeo (appelé par « bootc upgrade ») applique toujours policy.json : c'est la règle la plus précise pour cette adresse
   # qui compte. L'origine « ostree-image-signed » ajoute un refus si la règle par défaut accepte tout, rien de plus.

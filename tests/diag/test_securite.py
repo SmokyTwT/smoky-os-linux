@@ -85,5 +85,70 @@ class Rapport(unittest.TestCase):
             self.assertNotIn("192.168", secu)
 
 
+NMCLI = """#!/bin/bash
+# sorties de nmcli 1.46 (relues avec le vrai NetworkManager le 23 déc. 2026) : un réglage absent n'a pas de ligne
+[[ "$*" == *show-secrets* ]] && exit 9
+case "$*" in
+  "-t -f UUID,TYPE connection show") printf 'u%s:802-11-wireless\\n' 1 2 3 4 5 6; echo 'u7:802-3-ethernet'; echo 'lo:loopback' ;;
+  *"show uuid u1") printf 'connection.id:eduroam\\n802-1x.eap:peap\\n802-1x.ca-cert:\\n802-1x.ca-path:\\n802-1x.system-ca-certs:no\\n802-1x.domain-suffix-match:\\n' ;;
+  *"show uuid u2") printf 'connection.id:Fac de Machin\\n802-1x.eap:ttls\\n802-1x.ca-cert:file:///home/x/ca.pem\\n802-1x.system-ca-certs:no\\n802-1x.domain-suffix-match:radius.univ.fr\\n' ;;
+  *"show uuid u3") printf 'connection.id:Labo\\n802-1x.eap:peap\\n802-1x.ca-cert:\\n802-1x.system-ca-certs:yes\\n802-1x.domain-suffix-match:\\n' ;;
+  *"show uuid u4") printf 'connection.id:Pwd\\n802-1x.eap:pwd\\n802-1x.system-ca-certs:no\\n' ;;
+  *"show uuid u"[567]) echo 'connection.id:Maison' ;;
+esac
+"""
+
+
+class Reseau(unittest.TestCase):
+    """Pare-feu par zone, 802.1X sans certificat, Bluetooth visible : jamais de nom de réseau, d'identifiant ni de secret."""
+
+    def rubrique(self, nmcli=NMCLI, bluetooth="\tDiscoverable: no\n\tDiscoverableTimeout: 0x000000b4 (180)\n"):
+        with tempfile.TemporaryDirectory() as t:
+            t = Path(t)
+            (t / "bin").mkdir()
+            for nom, texte in {
+                "nmcli": nmcli,
+                "bluetoothctl": f"#!/bin/sh\nprintf '{bluetooth}'\n",
+                "firewall-cmd": "#!/bin/sh\ncase \"$*\" in\n --get-active-zones) printf 'Smoky (default)\\n  interfaces: enp0s1 wlo1\\npublic\\n  interfaces: tun0\\n';;\n"
+                                " '--zone=Smoky --list-services') echo dhcpv6-client kdeconnect mdns;;\n '--zone=Smoky --list-ports') echo 27036/tcp;;\n"
+                                " --get-default-zone) echo Smoky;;\nesac\n",
+            }.items():
+                (t / "bin" / nom).write_text(texte)
+                (t / "bin" / nom).chmod(0o755)
+            # seulement la rubrique : le rapport entier est déjà lancé par Rapport
+            source = Path(SCRIPT).read_text()
+            code = source[source.index('  echo "pare-feu :'):source.index('  echo "-- mises à jour : la signature')]
+            r = subprocess.run(["bash", "-uc", code], env=dict(os.environ, PATH=f"{t}/bin:/usr/bin:/bin"),
+                               capture_output=True, text=True, timeout=60)
+            self.assertEqual(r.stderr, "")
+            return r.stdout
+
+    def test_zones(self):
+        s = self.rubrique()
+        self.assertIn("zone par défaut : Smoky", s)
+        self.assertIn("  Smoky (enp0s1 wlo1) laisse entrer : dhcpv6-client kdeconnect mdns 27036/tcp\n", s)
+        self.assertIn("  public (tun0) laisse entrer :", s)
+
+    def test_802_1x(self):
+        s = self.rubrique()
+        self.assertIn("  eduroam : ATTENTION, aucun certificat d'autorité", s)
+        self.assertIn("  connexion n° 2 : OK (autorité et nom du serveur vérifiés)", s)
+        self.assertIn("  connexion n° 3 : certificat vérifié, mais pas le nom du serveur", s)
+        self.assertIn("  connexion n° 4 : OK (EAP-PWD", s)
+        self.assertNotIn("n° 5", s)
+        for prive in ("Machin", "Labo", "Maison", "univ.fr", "ca.pem"):
+            self.assertNotIn(prive, s)
+        for demande in ("identity", "password"):              # jamais même demandés à NetworkManager
+            self.assertNotIn(f"802-1x.{demande}", Path(SCRIPT).read_text())
+
+    def test_aucun_reseau_802_1x(self):
+        self.assertIn("mot de passe ? --\n  aucun\n", self.rubrique(nmcli="#!/bin/sh\nexit 8\n"))
+
+    def test_bluetooth(self):
+        self.assertIn("appareils autour : non\n", self.rubrique())
+        self.assertIn("appareils autour : OUI", self.rubrique(bluetooth="\tDiscoverable: yes\n"))
+        self.assertIn("appareils autour : ?", self.rubrique(bluetooth="No default controller available\n"))
+
+
 if __name__ == "__main__":
     unittest.main()
