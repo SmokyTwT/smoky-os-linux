@@ -14,7 +14,11 @@
       "Campus : deux fichiers du même nom dans un cours sont maintenant téléchargés tous les deux (« sujet.pdf », « sujet (2).pdf »).",
       "Campus : un téléchargement coupé reprend où il s'était arrêté, si la Moodle le permet.",
       "Campus : un fichier remplacé par l'enseignant est signalé « nouvelle version » ; ta version annotée est gardée à côté.",
-      "Recherche : une échéance de la Moodle reportée dans Planner ne s'affiche plus deux fois."
+      "Recherche : une échéance de la Moodle reportée dans Planner ne s'affiche plus deux fois.",
+      "Après une restauration, Helper dit ce qu'il reste à faire : reconnecter Campus et le NAS, redonner l'adresse de ton emploi du temps.",
+      "Sauvegarde automatique : une archive est relue chaque semaine, sur secteur. Si elle est abîmée, SMOKY te prévient.",
+      "Planner : redonner l'adresse d'un emploi du temps restauré ne met plus les cours en double.",
+      "Restaurer Planner seul ne fait plus disparaître les échéances Moodle arrivées depuis."
     ]
   },
   {
