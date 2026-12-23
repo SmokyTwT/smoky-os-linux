@@ -582,12 +582,25 @@ check "v1.18 : rappels, sauvegarde et synchro NAS sans droits inutiles" bash -c 
 check "v1.18 : redirections ICMP ignorées" grep -qF "net.ipv4.conf.*.accept_redirects = 0" /usr/lib/sysctl.d/60-smoky-reseau.conf
 check "v1.18 : diag dit si la signature des mises à jour est exigée" grep -q "signature exigée" /usr/libexec/smoky/diag
 
+check "v1.18 : noyau et pilote NVIDIA signés par la clé du Z13 (trace de build/signatures.py)" bash -c 'k=$(ls /usr/lib/modules); grep -q "\"noyau\": \"$k\"" /usr/share/smoky/noyau-signe.json && grep -q 4e5c68474cb133fd8984d9599762cece9100c3e6cd8a9709aeaabd85dd9e70d1 /usr/share/smoky/noyau-signe.json && test "$(modinfo -k "$k" -F signer nvidia)" = "ublue kernel"'
+check "v1.18 : Éco → Standard à chaud sur demande seulement (unité jamais activée, autres modes refusés)" bash -c 'u=/usr/lib/systemd/system/smoky-gpu-chaud.service; test -f $u && ! grep -q "^\[Install\]" $u && ! ls /etc/systemd/system/*.wants/smoky-gpu-chaud.service 2>/dev/null && smokyctl --help | grep -q -- "--maintenant" && { smokyd gpu-chaud xg 2>/dev/null; test $? -eq 2; }'
+check "v1.18 : réglage « jeu » automatique, publié pour la session" bash -c 'grep -q "^jeu_auto=1" /etc/smoky/smokyd.conf && grep -q "^pl1_jeu=35" /etc/smoky/smokyd.conf && d=$(mktemp -d) && SMOKY_SYSFS_ROOT=$d SMOKY_RUN_DIR=$d/run SMOKY_SETTINGS=$d/h.conf smokyd --once | grep -q "\"game\":{\"active\":false,\"name\":null}"'
+check "v1.18 : allègement : maliit absent, clavier tactile de Plasma présent" bash -c '! rpm -q maliit-keyboard >/dev/null 2>&1 && rpm -q plasma-keyboard >/dev/null && test -s /usr/share/applications/org.kde.plasma.keyboard.desktop'
+check "v1.18 : langues français et anglais utilisables" bash -c 'for l in fr_FR en_US; do LC_ALL=$l.UTF-8 python3 -c "import locale; locale.setlocale(locale.LC_ALL, \"\")" || exit 1; done'
+check "v1.18 : ModemManager et pont vidéo X11 sur demande, journal et plantages bornés" bash -c 'grep -q "^ConditionPathExists=/etc/smoky/modem" /usr/lib/systemd/system/ModemManager.service.d/10-smoky.conf && grep -q pont-video-x11 "/usr/lib/systemd/user/app-org.kde.xwaylandvideobridge@autostart.service.d/10-smoky.conf" && systemd-analyze cat-config systemd/journald.conf | grep "^SystemMaxUse=" | tail -1 | grep -q "=1G" && systemd-analyze cat-config systemd/coredump.conf | grep "^MaxUse=" | tail -1 | grep -q "=1G"'
+if PYTHONDONTWRITEBYTECODE=1 timeout 60 python3 -m unittest discover -s /tests/allegement >"${TMPDIR:-/tmp}/allegement.log" 2>&1; then
+  ok "v1.18 : allègement : $(grep -o 'Ran [0-9]* tests' "${TMPDIR:-/tmp}/allegement.log")"
+else
+  ko "v1.18 : allègement : tests"; tail -30 "${TMPDIR:-/tmp}/allegement.log"
+fi
+
 # Informations (ne bloquent pas) : l'unité de bootupd existe-t-elle dans la base, et qui signe le shim de l'image ?
 echo "  info  bootloader-update.service dans la base : $([ -e /usr/lib/systemd/system/bootloader-update.service ] && echo oui || echo 'non (drop-in sans effet)')"
 SMOKY_EFIVARS=/nulle-part /usr/libexec/smoky/unites-connues etat 2>/dev/null | grep "^shim de l'image" | sed 's/^/  info  /'
 # Avertissements systemd-tmpfiles « /usr/local/* : Read-only file system » vus sur le Z13 : /usr/local est-il un lien ?
 echo "  info  /usr/local : $(ls -ld /usr/local 2>&1 | awk '{print $1, $NF}') ; /var/usrlocal : $(ls -ld /var/usrlocal 2>&1 | awk '{print $1}')"
 echo "  info  politique des images : $(python3 -c 'import json; p = json.load(open("/etc/containers/policy.json")); d = p.get("transports", {}).get("docker", {}); print("défaut", p["default"][0]["type"], "; docker", {k or "*": v[0]["type"] for k, v in d.items()})' 2>&1 | tail -1) ; cosign : $(command -v cosign || echo absent) ; sshd : $(systemctl is-enabled sshd.service 2>/dev/null || true)"
+echo "  info  langues : $(rpm -q glibc-all-langpacks glibc-langpack-fr glibc-langpack-en | tr '\n' ' ') ; archive : $(du -h /usr/lib/locale/locale-archive 2>/dev/null | cut -f1)"
 # Clavier tactile de l'écran de verrouillage = celui de la session (kwinrc, [Wayland] InputMethod, posé par Fedora)
 echo "  info  clavier tactile de la session : $(HOME=$(mktemp -d) XDG_CONFIG_DIRS=/etc/xdg:/usr/share/kde-settings/kde-profile/default/xdg kreadconfig6 --file kwinrc --group Wayland --key InputMethod --default 'aucun réglage' 2>&1 | tail -1)"
 if [[ $echec -eq 0 ]]; then echo "RÉSULTAT : image valide"; else echo "RÉSULTAT : image REFUSÉE"; fi
