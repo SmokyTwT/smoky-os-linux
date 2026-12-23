@@ -26,7 +26,8 @@ def build_backend():
         changed = Signal()
         actifChanged = Signal()
         processusVusChanged = Signal()
-        TOURS_PROCESSUS = 3        # liste des programmes cachée : relue une période sur 3 (v1.16)
+        TOURS_VUE = 2              # liste des programmes montrée : relue toutes les 2 s (v1.21 ; 85 % d'un relevé à elle seule)
+        TOURS_PROCESSUS = 3        # … cachée : une période sur 3 (v1.16)
 
         def __init__(self, periode_ms=1000, coeur=None):
             super().__init__()
@@ -42,8 +43,12 @@ def build_backend():
             self._timer.start(periode_ms)
 
         def actualiser(self):
-            self._tour = (self._tour + 1) % self.TOURS_PROCESSUS
-            self._d = self._m.releve() if self._vus or self._tour == 0 else self._m.releve(processus=False)
+            self._tour += 1
+            if self._tour >= (self.TOURS_VUE if self._vus else self.TOURS_PROCESSUS):
+                self._tour = 0
+                self._d = self._m.releve()
+            else:
+                self._d = self._m.releve(processus=False)
             self.changed.emit()
 
         def _get_vus(self):

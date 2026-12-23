@@ -136,9 +136,9 @@ class PauseFenetreCachee(FauxNvidia):
         compte = {"releves": 0, "repartir": 0}
         vrai_releve, vrai_repartir = moniteur.releve, moniteur.repartir
 
-        def releve():
+        def releve(processus=True):
             compte["releves"] += 1
-            return vrai_releve()
+            return vrai_releve(processus)
 
         def repartir():
             compte["repartir"] += 1
