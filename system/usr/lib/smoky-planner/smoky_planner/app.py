@@ -32,6 +32,7 @@ class Backend(QObject):
     changed = Signal()
     messageChanged = Signal()
     montrer = Signal(str, str)              # --ouvrir : (« seance » ou « devoir », identifiant ou « » s'il n'existe plus)
+    _reseauLa = Signal()                     # actualisation à l'ouverture : le réseau est là et n'est pas limité
     _telecharge = Signal(object)            # résultat d'un téléchargement .ics, émis depuis le fil de fond
 
     def __init__(self, planner: m.Planner):
@@ -55,6 +56,7 @@ class Backend(QObject):
         self._fil = None
         self._arret = threading.Event()
         self._telecharge.connect(self._appliquer)
+        self._reseauLa.connect(self.refreshSources)
 
     def _external_change(self, *_):
         st = self.p.stamp()
@@ -259,7 +261,14 @@ class Backend(QObject):
         return [{"id": s.id, "name": s.name, "url": s.url, "last": s.last_import.replace("T", " à ")}
                 for s in self.p.sources]
 
-    @Property("QVariantList", notify=changed)
+    @Property(str, notify=changed)
+    def campusLast(self):
+        """Date des échéances de SMOKY CAMPUS reportées dans les devoirs ; « » : Campus n'a jamais servi."""
+        from . import campus
+        t = campus.derniere()
+        return f"{datetime.fromtimestamp(t):%Y-%m-%d à %H:%M}" if t else ""
+
+    @Property("QVariantList", constant=True)
     def kinds(self):
         return [{"key": k, "color": m.KIND_COLORS[k]} for k in m.KINDS]
 
@@ -538,6 +547,18 @@ class Backend(QObject):
     def refreshSources(self):
         self._telecharger([(s.url, s.name) for s in self.p.sources if s.url])
 
+    def refreshAuto(self):
+        """À l'ouverture : hors ligne ou sur une connexion limitée, les derniers cours connus restent, sans message
+        d'erreur. NetworkManager est interrogé hors du fil graphique."""
+        if not any(s.url for s in self.p.sources):
+            return
+
+        def fond():
+            from .reseau import Reseau
+            if Reseau()() and not self._arret.is_set():
+                self._reseauLa.emit()
+        threading.Thread(target=fond, name="smoky-planner-reseau", daemon=True).start()
+
     def _telecharger(self, demandes):
         """Ajoute des adresses à la file ; lance le fil de fond s'il ne tourne pas déjà (une seule actualisation à
         la fois : une adresse déjà en attente, ou en cours de téléchargement, n'est pas redemandée)."""
@@ -588,8 +609,17 @@ class Backend(QObject):
         if not res["events"] and any(s.source == f"ics:{src.id}" for s in self.p.sessions):
             self.say(f"« {src.name} » est vide en ligne : les cours déjà là sont gardés.")
             return
-        n = self.p.import_events(src, res["events"])
+        from . import changements            # tire subprocess : seulement quand un emploi du temps arrive
+        n, messages = len(res["events"]), changements.messages(changements.poser(self.p, src, res["events"]) or [])
         self._commit(f"{n} séance{'s' if n > 1 else ''} importée{'s' if n > 1 else ''} depuis « {src.name} »")
+        if messages:                         # vus ici, les rappels ne les verront plus : c'est à la fenêtre de le dire
+            threading.Thread(target=self._annoncer, args=(messages,), daemon=True).start()
+
+    @staticmethod
+    def _annoncer(messages):
+        from . import reminders
+        for message in messages:
+            reminders.notify(*message)
 
     @Slot()
     def arreter(self, attente=1.0):
@@ -695,7 +725,7 @@ def main():
         QTimer.singleShot(0, lambda: backend.montrerElement(element))
     # Met à jour les emplois du temps en ligne au démarrage (sans bloquer l'ouverture)
     if os.environ.get("SMOKY_PLANNER_NO_SYNC") is None:
-        QTimer.singleShot(1500, backend.refreshSources)
+        QTimer.singleShot(1500, backend.refreshAuto)
     shot = os.environ.get("SMOKY_PLANNER_SCREENSHOT")
     if shot:
         from PySide6.QtQuick import QQuickItem

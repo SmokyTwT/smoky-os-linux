@@ -23,6 +23,12 @@ TAILLE_MAX = 10_000_000                     # caractères
 SEANCES_MAX = 20_000                        # après dépliage des répétitions
 REPETITION_MAX = timedelta(days=3660)       # une répétition s'arrête au plus tard dix ans après son début
 TEXTES = {"SUMMARY": 500, "LOCATION": 500, "UID": 1000, "DESCRIPTION": 20_000}       # longueur gardée
+
+
+class Refus(ValueError):
+    """Calendrier refusé : message écrit ici, sans l'adresse (celle d'un agenda privé vaut un mot de passe)."""
+
+
 CONTROLE = re.compile(r"[\x00-\x08\x0b-\x1f\x7f]")       # illisibles ; un caractère nul arrêtait les rappels
 
 
@@ -60,7 +66,7 @@ def parse_dt(value: str, params: dict):
 def parse(text: str):
     """Liste de séances prêtes pour Planner.import_events (dict par séance)."""
     if len(text) > TAILLE_MAX:
-        raise ValueError("calendrier trop gros")
+        raise Refus("calendrier trop gros")
     events, cur = [], None
     for line in unfold(text):
         if line == "BEGIN:VEVENT":
@@ -86,8 +92,20 @@ def parse(text: str):
         elif name == "EXDATE":
             for v in value.split(","):
                 cur["exdates"].append(parse_dt(v, params)[0].date().isoformat())
+        elif name == "RECURRENCE-ID":
+            cur["RECURRENCE-ID"] = parse_dt(value, params)[0].date().isoformat()
         elif name == "STATUS":
             cur["STATUS"] = value.upper()
+
+    # Une date d'une série déplacée ou annulée (Google Agenda, Outlook) arrive en plus de la série : sans la retirer de
+    # celle-ci, le cours s'affichait à l'ancienne heure ET à la nouvelle, ou restait alors qu'il est annulé.
+    series = {}
+    for ev in events:
+        if "RRULE" in ev and "RECURRENCE-ID" not in ev and ev.get("UID"):
+            series.setdefault(ev["UID"], ev)
+    for ev in events:
+        if "RECURRENCE-ID" in ev and ev.get("UID") in series:
+            series[ev["UID"]]["exdates"].append(ev["RECURRENCE-ID"])
 
     out = []
     for ev in events:
@@ -124,7 +142,7 @@ def parse(text: str):
         else:
             out.append({**base, "start": start.isoformat(timespec="minutes"), "end": end.isoformat(timespec="minutes")})
         if len(out) > SEANCES_MAX:
-            raise ValueError(f"calendrier trop gros (plus de {SEANCES_MAX} séances)")
+            raise Refus(f"calendrier trop gros (plus de {SEANCES_MAX} séances)")
     return out
 
 
@@ -179,17 +197,28 @@ def fetch(url: str, timeout=20, total=60) -> str:
     if url.startswith("webcal://"):
         url = "https://" + url[len("webcal://"):]
     if not url.startswith(("https://", "http://")):
-        raise ValueError("adresse attendue en https://")
+        raise Refus("adresse attendue en https://")
     req = urllib.request.Request(url, headers={"User-Agent": "SMOKY-PLANNER/0.6"})
     with urllib.request.urlopen(req, timeout=timeout) as r:
         data, fin = bytearray(), time.monotonic() + total
         while len(data) <= TAILLE_MAX and (bloc := r.read1(65536)):
             data += bloc
             if time.monotonic() > fin:
-                raise ValueError("le serveur répond trop lentement")
+                raise Refus("le serveur répond trop lentement")
     text = data.decode("utf-8", errors="replace")
     if "BEGIN:VCALENDAR" not in text:
-        raise ValueError("ce lien ne renvoie pas un calendrier .ics")
+        raise Refus("ce lien ne renvoie pas un calendrier .ics")
     if "END:VCALENDAR" not in text:              # connexion coupée : http.client ne lève rien
-        raise ValueError("calendrier reçu incomplet")
+        raise Refus("calendrier reçu incomplet")
     return text
+
+
+def raison(e: Exception) -> str:
+    """Pourquoi un emploi du temps n'a pas été relu, pour le journal. Le texte d'une erreur d'urllib ou de http.client
+    peut contenir l'adresse entière : seuls nos propres messages et le code du serveur sont repris."""
+    import urllib.error
+    if isinstance(e, Refus):
+        return str(e)
+    if isinstance(e, urllib.error.HTTPError):
+        return f"le serveur a répondu {e.code}"
+    return "serveur injoignable" if isinstance(e, OSError) else f"calendrier illisible ({type(e).__name__})"

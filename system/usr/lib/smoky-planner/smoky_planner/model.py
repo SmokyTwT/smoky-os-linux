@@ -11,6 +11,7 @@ import json
 from contextlib import contextmanager
 import os
 import re
+import time as horloge
 import uuid
 from dataclasses import asdict, dataclass, field, fields
 from datetime import date, datetime, time, timedelta
@@ -35,7 +36,9 @@ def data_path() -> Path:
 
 
 def now() -> datetime:
-    """Heure actuelle (remplaçable pour les tests : SMOKY_PLANNER_NOW=2026-12-07T07:50)."""
+    """Heure actuelle (remplaçable pour les tests : SMOKY_PLANNER_NOW=2026-12-07T07:50).
+    tzset : un programme déjà lancé garde sinon le fuseau de son démarrage (rappels décalés jusqu'à la reconnexion)."""
+    horloge.tzset()
     fake = os.environ.get("SMOKY_PLANNER_NOW")
     return datetime.fromisoformat(fake) if fake else datetime.now().replace(microsecond=0)
 
@@ -246,16 +249,22 @@ class Planner:
     # -- import ICS
     def import_events(self, source: IcsSource, events: list[dict]):
         """Remplace les séances d'une source par celles d'un import (les séances manuelles restent). Une séance déjà là
-        (même UID, même heure) garde son identifiant : sa fiche, ouverte pendant l'actualisation, la désigne encore."""
+        (même UID, même heure) garde son identifiant : sa fiche, ouverte pendant l'actualisation, la désigne encore.
+        Déplacée (même UID, autre heure), elle le garde aussi : ses rappels d'examen déjà envoyés ne sont pas répétés."""
         tag = f"ics:{source.id}"
         ids: dict[tuple, list[str]] = {}
         for s in self.sessions:
             if s.source == tag:
                 ids.setdefault((s.uid or s.title, s.start), []).append(s.id)
         self.sessions = [s for s in self.sessions if s.source != tag]
-        for ev in events:
-            connus = ids.get((ev.get("uid") or ev["title"], ev["start"]))
-            self.sessions.append(Session(id=connus.pop(0) if connus else uuid.uuid4().hex[:10], source=tag, **ev))
+        gardes = [ids[c].pop(0) if ids.get(c := (ev.get("uid") or ev["title"], ev["start"])) else "" for ev in events]
+        libres: dict[str, list[str]] = {}
+        for (cle, _), restants in ids.items():
+            libres.setdefault(cle, []).extend(restants)
+        for ev, sid in zip(events, gardes):
+            if not sid and ev.get("uid") and libres.get(ev["uid"]):
+                sid = libres[ev["uid"]].pop(0)
+            self.sessions.append(Session(id=sid or uuid.uuid4().hex[:10], source=tag, **ev))
         source.last_import = now().isoformat(timespec="minutes")
         if source not in self.sources:
             self.sources.append(source)
