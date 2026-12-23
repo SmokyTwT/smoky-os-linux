@@ -617,7 +617,8 @@ class NotesWindow(QMainWindow):
         self.zoom = 1.0
         self.fit_width = True
 
-        self.save_timer = QTimer(self, singleShot=True, interval=1200, timeout=self.save)
+        self.save_timer = QTimer(self, singleShot=True, interval=1200, timeout=self._sauver_bientot)
+        self._non_ecrit = None              # moment du premier changement pas encore sur le disque
         # où on en est dans chaque cahier : retenu à part, au changement de cahier, à la fermeture, ou quand la page n'a
         # plus bougé depuis 3 s (~/.local/state/smoky, jamais dans le cahier)
         positions = _smoky_ui("positions")
@@ -1793,8 +1794,23 @@ class NotesWindow(QMainWindow):
         return super().eventFilter(obj, ev)
 
     # ------------------------------------------------------------ sauvegarde automatique
+    ATTENTE_MAX = 4.0             # secondes : écrire sans s'arrêter ne repousse pas l'enregistrement plus loin
+
     def schedule_save(self):
+        """Enregistre à la première pause, ou au lever du stylet quand le premier changement a ATTENTE_MAX secondes."""
+        if self._non_ecrit is None:
+            self._non_ecrit = time.monotonic()
         self.save_timer.start()
+        if time.monotonic() - self._non_ecrit >= self.ATTENTE_MAX:
+            self._sauver_bientot()
+
+    def _sauver_bientot(self):
+        trait_en_cours = any(w._live for w in self.pages)
+        if trait_en_cours and self._non_ecrit is not None and time.monotonic() - self._non_ecrit < self.ATTENTE_MAX:
+            self.save_timer.start()                 # pas d'à-coup sous le stylet : au lever, ou à la limite
+            return
+        self.save_timer.stop()
+        self.save()
 
     def save(self) -> bool:
         """Enregistre ce qui a changé ; faux si le disque a refusé (rien n'est alors effacé)."""
@@ -1803,6 +1819,7 @@ class NotesWindow(QMainWindow):
                 changed = any(p.dirty for p in self.nb.pages)
                 n_before = getattr(self, "_listed_pages", None)
                 self.nb.save()
+                self._non_ecrit = None
                 pages = [p.id for p in self.nb.pages]            # l'ordre aussi : la recherche donne des numéros de page
                 if changed or n_before != pages:
                     self._listed_pages = pages

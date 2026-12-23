@@ -274,6 +274,7 @@ class Notebook:
         nb.add_page(infinite=infinite)
         try:
             nb.save()
+            _noms_sur_le_disque(root)
         except OSError:                           # disque plein : pas de répertoire à moitié fait
             shutil.rmtree(path, ignore_errors=True)
             raise
@@ -453,10 +454,14 @@ class Notebook:
         if pdfs != (self._pdfs_ecrits or {"format": FORMAT, "sources": {}, "pages": {}}):
             self._write(self.path / PDFS, pdfs)
             self._pdfs_ecrits = json.loads(json.dumps(pdfs))
+        # Un renommage peut attendre des dizaines de secondes avant d'être sur le disque (btrfs) : les pages y sont avant
+        # d'être listées, et tout y est quand save() rend la main.
+        _noms_sur_le_disque(self.path)
         self._write(self.path / "notebook.json", {
             "format": FORMAT, "name": self.name, "paper": self.paper,
             "pages": [{"id": p.id, "bg": p.background} for p in self.pages],
         })
+        _noms_sur_le_disque(self.path)
         self.modified = time.time()
 
     def import_pdf_file(self, pdf: Path, page_count: int, replace_blank=True, tailles=None) -> list[Page]:
@@ -473,6 +478,18 @@ class Notebook:
         for page, taille in zip(new, tailles or []):
             page.proportions(*taille)
         return new
+
+
+def _noms_sur_le_disque(dossier: Path):
+    """Rend durables les créations et renommages faits dans `dossier` (fsync d'un fichier ne garde que son contenu)."""
+    fd = os.open(dossier, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        os.fsync(fd)
+    except OSError as e:
+        if e.errno in (errno.EIO, errno.ENOSPC, errno.EDQUOT):
+            raise                                 # sinon : partage réseau qui ne sait pas le faire
+    finally:
+        os.close(fd)
 
 
 def copier(source: Path, dest: Path):
@@ -583,6 +600,7 @@ class Folders:
             "format": FORMAT, "dossiers": self.folders,
             "rangement": {k: v for k, v in sorted(self.places.items())
                           if v in ids and est_cahier(self.root / k)}})
+        _noms_sur_le_disque(self.root)
 
     def get(self, folder_id):
         return next((d for d in self.folders if d["id"] == folder_id), None)
