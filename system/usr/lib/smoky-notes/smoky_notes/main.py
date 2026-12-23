@@ -25,6 +25,7 @@ from PySide6.QtWidgets import (QApplication, QButtonGroup, QFileDialog, QFrame, 
                                QMenu, QMessageBox, QPinchGesture, QProgressBar, QScrollArea, QScroller,
                                QSizePolicy, QSpacerItem, QToolButton, QVBoxLayout, QWidget)
 
+from . import devant
 from . import export_fond
 from . import formule as fm
 from . import model as m
@@ -1994,6 +1995,8 @@ def wake_on(server, window, montrer, annoter=None):
         ouvrir.devant(window() if callable(window) else window, jeton)   # fenêtre cherchée au dernier moment
         if element:
             montrer(element)
+        if pdf and not jeton:                             # « Annoter dans Notes » de Fichiers, qui ne peut pas en donner
+            devant.bientot()
         if pdf and annoter:
             # hors du signal : une fenêtre d'avertissement ne doit pas retenir la prise locale
             QTimer.singleShot(0, lambda: annoter(pdf))

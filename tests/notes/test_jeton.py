@@ -14,7 +14,7 @@ from PySide6.QtTest import QTest  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
 app = QApplication.instance() or QApplication([])
-from smoky_notes import main as principal  # noqa: E402
+from smoky_notes import devant, main as principal  # noqa: E402
 
 # Le second lancement de Notes, jusqu'à l'envoi : il s'arrête là puisqu'une fenêtre est déjà ouverte.
 SECOND = """
@@ -47,7 +47,7 @@ class Jeton(unittest.TestCase):
         """Lance le second processus avec ce jeton ; renvoie (jetons donnés à Qt, PDF reçus)."""
         fenetre, pdf, cle = Fenetre(), [], f"notes-essai-{os.getpid()}"
         env = {k: v for k, v in os.environ.items() if k not in ("SMOKY_MULTI_INSTANCE", "XDG_ACTIVATION_TOKEN")}
-        with mock.patch.dict(os.environ, env, clear=True):
+        with mock.patch.dict(os.environ, env, clear=True), mock.patch.object(devant, "bientot") as self.kwin:
             serveur = principal.single_instance(cle)
             self.addCleanup(serveur.close)
             principal.wake_on(serveur, fenetre, lambda e: self.fail(e), pdf.append)
@@ -67,12 +67,14 @@ class Jeton(unittest.TestCase):
         jeton = "kwin-4b1f-7"
         with mock.patch("builtins.print") as dit, mock.patch("os.write") as ecrit:
             self.assertEqual(self.ouvrir(jeton), ([jeton], ["/cours/Été 1.pdf"]))
+        self.assertFalse(self.kwin.called)                  # le jeton suffit
         self.assertNotIn(jeton, repr(dit.mock_calls) + repr(ecrit.mock_calls))
 
     def test_jeton_douteux_ignore_le_pdf_s_ouvre(self):
-        for jeton in ("x" * 257, "deux mots", "ligne\nde plus", "é"):
+        for jeton in ("", "x" * 257, "deux mots", "ligne\nde plus", "é"):
             with self.subTest(jeton=jeton[:12]):
                 self.assertEqual(self.ouvrir(jeton), ([None], ["/cours/Été 1.pdf"]))
+                self.assertEqual(self.kwin.call_count, 1)
 
     def test_fichiers_ne_donne_pas_son_propre_jeton(self):
         """Celui qui a lancé Fichiers est déjà utilisé : le transmettre fait demander l'attention au lieu de passer devant."""
@@ -83,6 +85,48 @@ class Jeton(unittest.TestCase):
                             "e = applis.environnement(); print('XDG_ACTIVATION_TOKEN' in e, e['TEMOIN'])", str(lib)],
                            capture_output=True, text=True, env={**os.environ, "XDG_ACTIVATION_TOKEN": "vieux", "TEMOIN": "1"})
         self.assertEqual(r.stdout.split(), ["False", "1"], r.stderr[-500:])
+
+
+# Faux KWin : ses réponses sont celles d'un vrai (5.27.11, écran virtuel), relues par « busctl --json=short ».
+BUSCTL = """#!/bin/sh
+echo "$@" >> "$JOURNAL"
+case "$*" in
+  *" Match s smoky-notes") cat "$REPONSE" ;;
+  *"getWindowInfo s {n}") echo '{"type":"a{sv}","data":[{"caption":{"type":"s","data":"SMOKY NOTES"},"desktopFile":{"type":"s","data":"smoky-notes"}}]}' ;;
+  *"getWindowInfo s {k}") echo '{"type":"a{sv}","data":[{"caption":{"type":"s","data":"smoky-notes"},"desktopFile":{"type":"s","data":"org.kde.konsole"}}]}' ;;
+  *" Run ss "*) echo '{"type":"","data":[]}' ;;
+  *) exit 1 ;;
+esac
+"""
+
+
+class KWin(unittest.TestCase):
+    def activer(self, *trouves, reponse=None):
+        import json, tempfile
+        with tempfile.TemporaryDirectory() as t:
+            d = Path(t)
+            (d / "busctl").write_text(BUSCTL)
+            (d / "busctl").chmod(0o755)
+            (d / "journal").touch()
+            (d / "reponse").write_text(reponse if reponse is not None else json.dumps({"type": "a(sssida{sv})", "data": [
+                [[i, "SMOKY NOTES", "smoky-notes", 100, 0.8, {"subtext": {"type": "s", "data": "…"}}] for i in trouves]]}))
+            with mock.patch.dict(os.environ, PATH=f"{t}:{os.environ['PATH']}", JOURNAL=str(d / "journal"), REPONSE=str(d / "reponse")):
+                fait = devant.activer()
+            return fait, [l.split("Run ss ")[1].strip() for l in (d / "journal").read_text().splitlines() if "Run ss" in l]
+
+    def test_seule_la_fenetre_de_notes_est_activee(self):
+        """Un terminal nommé « smoky-notes », l'action « fermer » (1_) et un bureau (8_) ne sont jamais touchés."""
+        self.assertEqual(self.activer("8_bureau", "1_{n}", "0_{k}", "0_{n}", "0_{n}"), (True, ["0_{n}"]))
+        self.assertEqual(self.activer("0_{k}"), (False, []))
+        self.assertEqual(self.activer(), (False, []))
+
+    def test_reponse_inattendue(self):
+        for r in ("", "{", "[]", "null", '{"data": 3}', '{"data": [3]}', '{"data": [[[]]]}', '{"data": [[[5]]]}'):
+            self.assertEqual(self.activer(reponse=r), (False, []), r)
+
+    def test_sans_kwin_ni_busctl(self):
+        with mock.patch.dict(os.environ, PATH="/nulle-part"):
+            self.assertFalse(devant.activer())
 
 
 if __name__ == "__main__":
