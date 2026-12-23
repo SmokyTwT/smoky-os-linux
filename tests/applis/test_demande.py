@@ -147,7 +147,7 @@ class Lanceur(unittest.TestCase):
         self.assertFalse(Path("/proc", (self.d / "fenetre").read_text().strip()).exists())
         p = self.lancer("pdf", LENT="41.7", attendre=False)
         fin = time.monotonic() + 10
-        while time.monotonic() < fin and "install" not in (self.journal.read_text() if self.journal.exists() else ""):
+        while time.monotonic() < fin and "install --system" not in (self.journal.read_text() if self.journal.exists() else ""):
             time.sleep(.1)
         p.terminate()
         self.assertEqual(p.wait(10), 143)
