@@ -105,6 +105,34 @@ class ActionsGitHub(unittest.TestCase):
                     self.assertRegex(ligne, r"#\s*v\d", "l'étiquette lisible en commentaire : " + ligne.strip())
         self.assertGreater(vues, 0)
 
+    def test_droits_minimaux_du_jeton(self):
+        build = (DEPOT / ".github/workflows/build.yml").read_text()
+        entete, jobs = build.split("\njobs:\n", 1)
+        self.assertRegex(entete, r"(?m)^permissions:\n  contents: read\n(?! )")     # rien d'autre par défaut
+        tests, construction = jobs.split("\n  build:\n", 1)
+        self.assertNotIn("permissions:", tests)        # paquets pip et apt : lecture seule
+        for droit in ("contents: read", "packages: write", "id-token: write"):
+            self.assertIn(f"\n      {droit}", construction.split("steps:", 1)[0])
+
+    def test_jeton_jamais_colle_dans_un_script(self):
+        # « ${{ secrets.X }} » dans un « run: » écrit le secret dans le script exécuté : il passe par l'environnement
+        for wf in (DEPOT / ".github" / "workflows").glob("*.yml"):
+            texte = wf.read_text()
+            for ligne in texte.splitlines():
+                if "secrets." in ligne:
+                    self.assertRegex(ligne, r"^\s+[A-Z_]+: \$\{\{ secrets\.\w+ \}\}$", wf.name)
+            self.assertEqual(texte.count("actions/checkout@"), texte.count("persist-credentials: false"), wf.name)
+
+    def test_signature_de_la_base_controlee_avant_la_construction(self):
+        build = (DEPOT / ".github/workflows/build.yml").read_text()
+        ordre = [build.index(x) for x in ("- name: Choisir la base", "cosign-installer@", "- name: Signature de la base",
+                                          "- name: Construire l'image", "- name: Publier sur ghcr.io", "- name: Signer l'image")]
+        self.assertEqual(ordre, sorted(ordre))
+        bases = re.search(r"for base in (.*?); do", build).group(1).split()
+        for base in bases:                             # chaque base possible a sa clé
+            motif, cle = next(m for m in re.findall(r"(ghcr\.io/\S+/)\*\)\s+cle=(\S+)", build) if base.startswith(m[0]))
+            self.assertIn("BEGIN PUBLIC KEY", (DEPOT / cle).read_text(), motif)
+
 
 if __name__ == "__main__":
     unittest.main()

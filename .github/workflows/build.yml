@@ -16,10 +16,10 @@ concurrency:
   group: build-${{ github.ref }}
   cancel-in-progress: true
 
+# Lecture seule par défaut : seul le job « build » peut publier et signer (le job « tests » installe des paquets pip et
+# apt : il n'a aucune raison d'avoir ces droits).
 permissions:
   contents: read
-  packages: write
-  id-token: write   # signature de l'image sans clé (Sigstore, identité de ce dépôt GitHub)
 
 jobs:
   # Tests de toutes les applis et de smokyd sur la machine de construction, sans l'image : une erreur
@@ -30,6 +30,8 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4 (commit vu dans la CI le 20 déc. 2026)
+        with:
+          persist-credentials: false   # le jeton ne reste pas dans .git/config pour les étapes suivantes
 
       - name: Tests de smokyd (Rust)
         run: cd smokyd && cargo test
@@ -37,6 +39,12 @@ jobs:
       - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065  # v5 (commit vu dans la CI le 20 déc. 2026)
         with:
           python-version: '3.13'
+
+      - name: smokyd.service sous un vrai systemd (informatif)
+        continue-on-error: true
+        run: |
+          sudo env "PATH=$PATH" PYTHONDONTWRITEBYTECODE=1 python3 -m unittest -v \
+            tests/securite/test_smokyd_confine.py tests/securite/test_reseau.py
 
       - name: Qt sans écran
         run: |
@@ -78,8 +86,14 @@ jobs:
     needs: tests
     runs-on: ubuntu-24.04
     timeout-minutes: 90
+    permissions:
+      contents: read
+      packages: write   # publier l'image sur ghcr.io
+      id-token: write   # signature de l'image sans clé (Sigstore, identité de ce dépôt GitHub)
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4 (commit vu dans la CI le 20 déc. 2026)
+        with:
+          persist-credentials: false   # le jeton ne reste pas dans .git/config pour les étapes suivantes
 
       - name: Libérer de l'espace disque
         run: |
@@ -101,6 +115,26 @@ jobs:
             echo "::warning::Base indisponible : $base"
           done
           echo "::error::Aucune base Kinoite + NVIDIA disponible"; exit 1
+
+      # Avant la construction : une image qu'on ne pourrait pas signer n'est pas publiée
+      - uses: sigstore/cosign-installer@398d4b0eeef1380460a10c8013a76f728fb906ac  # v3 (commit vu dans la CI le 20 déc. 2026)
+
+      # La base entre telle quelle dans l'image signée par SMOKY : sa propre signature est contrôlée ici, sur l'empreinte
+      # exacte qui vient d'être téléchargée, avec la clé publique de son projet (build/cles).
+      - name: Signature de la base (informatif)
+        continue-on-error: true
+        run: |
+          case "$BASE" in
+            ghcr.io/ublue-os/*)   cle=build/cles/ublue-os.pub ;;
+            ghcr.io/blue-build/*) cle=build/cles/blue-build.pub ;;
+            *) echo "::warning::Base sans clé connue : $BASE"; exit 1 ;;
+          esac
+          for ref in $(sudo podman image inspect --format '{{range .RepoDigests}}{{.}} {{end}}' "$BASE"); do
+            if cosign verify --key "$cle" "$ref" >/dev/null; then
+              echo "Base signée par son projet : $ref" | tee -a "$GITHUB_STEP_SUMMARY"; exit 0
+            fi
+          done
+          echo "::warning::Signature de la base non vérifiée : $BASE"; exit 1
 
       - name: Construire l'image
         run: |
@@ -157,16 +191,16 @@ jobs:
           { echo '### Applications du menu'; echo '```'; cat /tmp/apps.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Publier sur ghcr.io
+        env:
+          JETON: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          echo "${{ secrets.GITHUB_TOKEN }}" | sudo podman login ghcr.io -u "${{ github.actor }}" --password-stdin
+          printf '%s' "$JETON" | sudo podman login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
           sudo podman push --digestfile /tmp/digest localhost/smoky-os:build "docker://$IMAGE:$TAG"
           echo "DIGEST=$(cat /tmp/digest)" >> "$GITHUB_ENV"
           if [[ "$TAG" == latest ]]; then
             sudo podman push localhost/smoky-os:build "docker://$IMAGE:$(date -u +%Y%m%d)"
           fi
           echo "Publiée : $IMAGE:$TAG" >> "$GITHUB_STEP_SUMMARY"
-
-      - uses: sigstore/cosign-installer@398d4b0eeef1380460a10c8013a76f728fb906ac  # v3 (commit vu dans la CI le 20 déc. 2026)
 
       # Signature sans clé : Sigstore atteste que l'image a été construite par CE dépôt (workflow build).
       # Vérifiable par tous : cosign verify ghcr.io/smokytwt/smoky-os-linux:latest \
@@ -175,8 +209,10 @@ jobs:
       # Le PC ne l'exige pas encore pour se mettre à jour (étape suivante, avec retour possible).
       - name: Signer l'image
         continue-on-error: true
+        env:
+          JETON: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          echo "${{ secrets.GITHUB_TOKEN }}" | cosign login ghcr.io -u "${{ github.actor }}" --password-stdin
+          printf '%s' "$JETON" | cosign login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
           cosign sign --yes "$IMAGE@$DIGEST"
           cosign verify "$IMAGE@$DIGEST" \
             --certificate-identity-regexp "^https://github.com/${GITHUB_REPOSITORY}/" \
