@@ -52,7 +52,10 @@ masquer() {
     -e 's/(bearer|basic)[[:space:]]+[^[:space:]"]+/\1 <masqué>/Ig' \
     -e 's/(eg1~|eyJ)[A-Za-z0-9._~+\/=-]{8,}/<jeton>/g' \
     -e 's#(https?://[^[:space:]?"]*)\?[^[:space:]"]*#\1?<masqué>#Ig' \
-    -e 's/(auth_password|auth_login|exchange_?code|auth(orization)?_?code|access_?token|refresh_?token|id_?token|[a-z_]*token|password|passwd|pwd|secret|authorization|session_?id|api_?key|epicusername|epicuserid|display_?name|user_?name|account_?id)([[:space:]]*[:=][[:space:]]*)("[^"]*"|[^[:space:]&;,"]+)/\1\3<masqué>/Ig' \
+    -e 's/(auth_password|auth_login|exchange_?code|auth(orization)?_?code|access_?token|refresh_?token|id_?token|[a-z_]*token|password|passwd|pwd|mot de passe|mdp|secret|authorization|session_?id|api[_-]?key|epicusername|epicuserid|display_?name|user_?name|account_?id)(["\x27]?[[:space:]]*[:=][[:space:]]*)("([^"\\]|\\.)*"|\x27[^\x27]*\x27|[^[:space:]&;,"]+)/\1\3<masqué>/Ig' \
+    -e 's/(--[a-z-]*(token|password|passwd|pwd|secret|api-?key)[[:space:]]+)("[^"]*"|\x27[^\x27]*\x27|[^-[:space:]][^[:space:]]*)/\1<masqué>/Ig' \
+    -e 's#([a-z][a-z0-9+.-]*://)[^/[:space:]"]*@#\1<masqué>@#Ig' -e 's#(tokenpluginfile\.php/)[^/[:space:]]+#\1<masqué>#Ig' \
+    -e 's/\b(sk-ant-|gh[a-z]_|github_pat_)[A-Za-z0-9_-]{8,}/<jeton>/g' \
     -e 's/@([^[:space:]@]*\.(service|socket|timer|target|mount|slice|scope|path|device))\b/\x01\1/g' \
     -e 's/[A-Za-z0-9._%+-]+(@|%40)[A-Za-z0-9.-]+\.[A-Za-z]{2,}/<courriel>/g' -e 's/\x01/@/g' \
     -e 's/\b[0-9a-fA-F]{32}\b/<id>/g'
@@ -686,7 +689,8 @@ nettoyer() {
   while IFS= read -r n; do
     n=$(sed -E 's/:[^:]*$//; s/\\(.)/\1/g' <<<"$n")
     case "${n,,}" in ?|??|???|smoky*|eduroam|fedora|wifi|wi-fi|asus|linux|intel|nvidia|steam) ;;
-      *) e+=(-e "s#(^|[^[:alnum:]])$(litteral "$n")([^[:alnum:]]|\$)#\\1<réseau>\\2#g") ;; esac
+      *) n="s#(^|[^[:alnum:]])$(litteral "$n")([^[:alnum:]]|\$)#\\1<réseau>\\2#g"
+         e+=(-e "$n" -e "$n") ;; esac      # deux fois : le même nom répété partage son séparateur
   done < <(timeout 5 nmcli -t -f NAME,TYPE connection show 2>/dev/null | grep -E ':(802-11-wireless|vpn|wireguard)$' | head -100)
   h=$(uname -n); h=$(litteral "${h%%.*}")
   sed -E "${e[@]}" \

@@ -201,16 +201,27 @@ class DiagPrive(unittest.TestCase):
             ("SECRET123456", "SECRETJETON", "prenom.nom", "univ-ville"),
         "kernel: usb 1-2: SerialNumber: S4NX0R123456 ; vu par PC-DE-TEST.local": ("S4NX0R123456",),
         "Le Wi-Fi du voisin.": ("du voisin",),
+        "supplicant: du voisin du voisin perdu": ("du voisin",),
+        'epic: {"access_token": "JSONSECRET1", "Password":"JSON SECRET 2", \'refresh_token\': \'JSON SECRET 3\'}':
+            ("JSONSECRET1", "JSON SECRET 2", "JSON SECRET 3", "SECRET 2", "SECRET 3"),
+        "mount: smb://paul:MOTSMB1@10.0.0.12/part https://MOTHTTP2@10.0.0.13:5000/x sftp://paul:MOTFTP3@nas/y":
+            ("MOTSMB1", "MOTHTTP2", "MOTFTP3"),
+        "sudo: COMMAND=/usr/bin/outil --password MOTARG1 --api-key=MOTARG2 --token 'MOT ARG3' -v": ("MOTARG1", "MOTARG2", "MOT ARG3"),
+        "claude: clé sk-ant-api03-CLESECRETE1 ghp_CLESECRETE2abcdefghijklmnop github_pat_CLESECRETE3_abcdefghij":
+            ("CLESECRETE1", "CLESECRETE2", "CLESECRETE3"),
+        "campus: https://moodle.fr/tokenpluginfile.php/JETONCHEMIN123/9/cours": ("JETONCHEMIN123",),
     }
     GARDE = ("Permission denied", "app-org.kde.xembedsniproxy@autostart.service: Failed", "illisible", "steam-1.0.0.87-4",
-             "0000:01:00.0: AER", "asus::kbd_backlight: -5", "[   12.500000] kernel: ")
+             "0000:01:00.0: AER", "asus::kbd_backlight: -5", "[   12.500000] kernel: ", "smb://<masqué>@<ip>/part", "secret-tool absent",
+             "password-flags: 1", "keyring: no password set")
 
     @classmethod
     def setUpClass(cls):
         cls.home = h = Path(tempfile.mkdtemp(prefix="diagtest"))
         (h / "bin").mkdir()
         lignes = list(cls.PRIVE) + ["systemd: app-org.kde.xembedsniproxy@autostart.service: Failed", "x steam-1.0.0.87-4",
-                                    "pcieport 0000:01:00.0: AER", "leds asus::kbd_backlight: -5"]
+                                    "pcieport 0000:01:00.0: AER", "leds asus::kbd_backlight: -5", "secret-tool absent", "password-flags: 1",
+                                    "keyring: no password set"]
         moi = subprocess.run(["id", "-un"], capture_output=True, text=True).stdout.strip()
         pc = os.uname().nodename.split(".")[0]
         (h / "journal").write_text("".join(f"[   12.500000] {pc} kernel: {l}\n" for l in lignes)
