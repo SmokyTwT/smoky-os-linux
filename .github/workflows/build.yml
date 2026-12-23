@@ -27,7 +27,7 @@ jobs:
   # ensuite dans l'image (tests/verifier-image.sh), avec les vrais outils du système.
   tests:
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4 (commit vu dans la CI le 20 déc. 2026)
         with:
@@ -56,18 +56,7 @@ jobs:
       - name: Tests des applis
         env:
           QT_QPA_PLATFORM: offscreen
-        run: |
-          echc=0
-          for d in tests/*/; do
-            ls "$d"test_*.py >/dev/null 2>&1 || continue
-            debut=$(date +%s)
-            if timeout 300 python3 -m unittest discover -s "$d" >"/tmp/log-$(basename "$d")" 2>&1; then
-              echo "ok    $(basename "$d") : $(grep -o 'Ran [0-9]* tests*' "/tmp/log-$(basename "$d")") en $(( $(date +%s) - debut )) s"
-            else
-              echo "::error::tests $(basename "$d") en échec"; tail -40 "/tmp/log-$(basename "$d")"; echc=1
-            fi
-          done
-          exit $echc
+        run: tools/tests.sh        # 3 suites à la fois : une par une, elles dépassaient la limite ci-dessus
 
       - name: Captures de chaque appli
         if: always()
