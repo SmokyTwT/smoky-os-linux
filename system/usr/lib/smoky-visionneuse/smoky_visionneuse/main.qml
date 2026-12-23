@@ -46,8 +46,8 @@ ApplicationWindow {
     property int photosRestantes: 0
     property bool pleinEcranAvant: false
     onLectureChanged: { viewer.garderEcranEveille(lecture); diapoArmer() }
-    onIsPdfChanged: if (isPdf) diapoArreter()
-    onClosing: diapoArreter()
+    onIsPdfChanged: if (isPdf) { diapoArreter(); chrome = true }      // un PDF n'a pas de toucher pour rappeler la barre
+    onClosing: { diapoArreter(); pages.retenir(); viewer.enregistrerPositions() }
 
     function diapoDemarrer() {
         if (isPdf || viewer.photoCount < 2) return
@@ -93,15 +93,14 @@ ApplicationWindow {
     function fleche(dx, dy) {
         if (isPdf) {
             if (dy !== 0) defilerPdf(dy * 80)
-            else if (pages.contentWidth > pages.width + 1)
-                pages.contentX = Math.max(0, Math.min(pages.contentWidth - pages.width, pages.contentX + dx * 80))
+            else if (pages.contentWidth > pages.width + 1) pages.deplacer(dx * 80, 0)
             else if (dx > 0) viewer.next(); else viewer.prev()
         } else if (photo.agrandie) photo.deplacer(dx * photo.width * 0.15, dy * photo.height * 0.15)
         else if (dx > 0) viewer.next()
         else if (dx < 0) viewer.prev()
     }
     function voisine(pas) { if (isPdf) defilerPdf(pas * pages.height * 0.9); else if (pas > 0) viewer.next(); else viewer.prev() }
-    function defilerPdf(dy) { pages.cancelFlick(); pages.contentY += dy; pages.returnToBounds() }
+    function defilerPdf(dy) { pages.figer(); pages.deplacer(0, dy) }
     function pivoter(quarts) { photo.animerRotation = true; viewer.rotateBy(quarts); photo.animerRotation = false }
 
     Shortcut { sequence: "Right"; onActivated: win.fleche(1, 0) }
@@ -118,7 +117,7 @@ ApplicationWindow {
     Shortcut { sequence: "End"; enabled: win.isPdf; onActivated: pages.positionViewAtEnd() }
     Shortcut { sequences: [StandardKey.ZoomIn, "+", "="]; onActivated: win.isPdf ? win.zoomPdf(1.2) : photo.zoomBy(1.4) }
     Shortcut { sequences: [StandardKey.ZoomOut, "-"]; onActivated: win.isPdf ? win.zoomPdf(1 / 1.2) : photo.zoomBy(1 / 1.4) }
-    Shortcut { sequences: ["0", "Ctrl+0"]; onActivated: if (win.isPdf) win.pdfZoom = 1; else photo.animerVers(1, photo.width / 2, photo.height / 2) }
+    Shortcut { sequences: ["0", "Ctrl+0"]; onActivated: { const v = win.isPdf ? pages : photo; v.animerVers(1, v.width / 2, v.height / 2) } }
     Shortcut { sequence: "R"; enabled: !win.isPdf; onActivated: win.pivoter(1) }
     Shortcut { sequence: "Shift+R"; enabled: !win.isPdf; onActivated: win.pivoter(-1) }
     Shortcut { sequence: "F5"; enabled: !win.isPdf; onActivated: win.diaporama === "" ? win.diapoDemarrer() : win.diapoArreter() }
@@ -133,7 +132,7 @@ ApplicationWindow {
         }
     }
 
-    function zoomPdf(f) { pdfZoom = Math.max(0.5, Math.min(4, pdfZoom * f)) }
+    function zoomPdf(f) { pages.zoomAu(f, pages.width / 2, pages.height / 2) }
 
     // ================================================================ photo
     Flickable {
@@ -338,6 +337,7 @@ ApplicationWindow {
     // ================================================================ PDF
     ListView {
         id: pages
+        objectName: "pagesPdf"
         visible: win.isPdf
         anchors.fill: parent
         anchors.topMargin: win.chrome ? bar.height + 8 : 0
@@ -348,38 +348,221 @@ ApplicationWindow {
         cacheBuffer: Math.max(0, height * 2)
         contentWidth: Math.max(width, pageW + 32)
         flickableDirection: Flickable.AutoFlickIfNeeded
+        interactive: !contact.active     // au doigt, Flickable garderait le contact : impossible de pincer après avoir glissé
         readonly property real pageW: Math.min(width - 32, 1100) * win.pdfZoom
         readonly property int current: Math.min(viewer.pageCount, Math.max(1, indexAt(width / 2, contentY + height / 3) + 1))
         header: Item { height: 16 }
         footer: Item { height: 40 }
+
+        // ---- repère : { i: page, x, y: fractions de cette page } sous le point (px, py) de la vue. « placer » le
+        //      ramène à cet endroit. En fraction de page, il reste juste quand le zoom ou la fenêtre change.
+        function repere(px, py) {
+            let i = -1
+            for (const d of [0, spacing, -spacing]) if (i < 0) i = indexAt(width / 2, contentY + py + d)
+            if (i < 0) i = contentY + py < height ? 0 : count - 1          // au-dessus de la première page, sous la dernière
+            const p = itemAtIndex(i)
+            if (!p) return null
+            return { i: i, x: (contentX + px - p.marge) / pageW, y: (contentY + py - p.y) / p.height }
+        }
+        function placer(r, px, py) {
+            if (!r || count === 0) return
+            forceLayout()
+            if (!itemAtIndex(r.i)) positionViewAtIndex(r.i, ListView.Beginning)
+            const p = itemAtIndex(r.i)
+            if (!p) return
+            contentX = borneX(p.marge + r.x * pageW - px)
+            contentY = borneY(p.y + r.y * p.height - py)
+        }
+        function borneX(x) { return Math.max(0, Math.min(contentWidth - width, x)) }
+        function borneY(y) { return Math.max(originY, Math.min(originY + contentHeight - height, y)) }
+        function figer() { cancelFlick(); animZoomPdf.stop() }
+        function deplacer(dx, dy) { contentX = borneX(contentX + dx); contentY = borneY(contentY + dy) }
+
+        // ---- zoom ancré, comme pour les photos
+        function zoomer(echelle, r, px, py) {
+            enPlace = true
+            win.pdfZoom = Math.max(0.5, Math.min(4, echelle))
+            placer(r, px, py)
+            enPlace = false
+            haut = repere(0, 0)
+        }
+        function zoomAu(f, px, py) { figer(); zoomer(win.pdfZoom * f, repere(px, py), px, py) }
+        property real echelleAnimee: 1
+        property var ancreAnimee: null
+        property point doigtAnime
+        onEchelleAnimeeChanged: if (animZoomPdf.running) zoomer(echelleAnimee, ancreAnimee, doigtAnime.x, doigtAnime.y)
+        NumberAnimation {
+            id: animZoomPdf
+            target: pages; property: "echelleAnimee"; duration: Theme.base; easing.type: Easing.OutCubic
+        }
+        function animerVers(echelle, px, py) {
+            figer()
+            ancreAnimee = repere(px, py); doigtAnime = Qt.point(px, py)
+            animZoomPdf.from = win.pdfZoom; animZoomPdf.to = echelle
+            animZoomPdf.start()
+        }
+
+        // ---- fenêtre redimensionnée, tablette pivotée : la même ligne reste en haut
+        property var haut: null                   // repère du haut de la vue
+        property bool enPlace: false              // la mise en page change : les défilements de la liste ne comptent pas
+        onPageWChanged: {
+            netteTimer.restart()
+            if (enPlace || !win.isPdf) return
+            enPlace = true
+            Qt.callLater(replacer)                // une fois toutes les pages à leur nouvelle taille
+        }
+        function replacer() { placer(haut, 0, 0); enPlace = false }
+        onContentYChanged: if (!enPlace && win.isPdf) { haut = repere(0, 0); positionTimer.restart() }
+
+        // ---- reprise : page et hauteur dans la page, notées après 3 s sans mouvement, au changement de fichier et
+        //      à la fermeture (~/.local/state/smoky, jamais dans le PDF)
+        property int doc: 0
+        function ouvrir() {
+            if (doc === viewer.docId) return      // photo pivotée : même document
+            doc = viewer.docId
+            figer()
+            if (!win.isPdf || count === 0) return
+            const p = viewer.positionPdf()
+            win.pdfZoom = 1
+            enPlace = true
+            forceLayout()
+            positionViewAtBeginning()
+            contentX = 0
+            if (p.length === 2) {
+                placer({ i: p[0], x: 0, y: p[1] }, 0, 0)
+                if (p[0] > 0) viewer.say("Reprise à la page " + (p[0] + 1))
+            }
+            enPlace = false
+            haut = repere(0, 0)
+        }
+        function retenir() { if (win.isPdf && doc === viewer.docId && haut) viewer.noterPositionPdf(haut.i, haut.y) }
+        Timer { id: positionTimer; objectName: "positionTimer"; interval: 3000; onTriggered: { pages.retenir(); viewer.enregistrerPositions() } }
+        Connections {
+            target: viewer
+            function onAvantChangement() { if (win.isPdf) { pages.retenir(); positionTimer.restart() } }
+            function onChanged() { Qt.callLater(pages.ouvrir) }
+        }
+        Component.onCompleted: { largeurNette = pageW; ouvrir() }
+
+        // ---- netteté : les pages s'étirent pendant le geste et sont redessinées à la taille de l'écran une fois
+        //      qu'il est fini. Jusqu'à PAGE_MAX pixels de large, la page entière ; au-delà, des carreaux de CARREAU
+        //      pixels, seulement là où on regarde (page entière à 400 % sur le Z13 : 171 Mo ; carreaux visibles : 50 Mo).
+        readonly property int pageMax: 1600
+        readonly property int carreau: 1024
+        property real largeurNette: 0             // largeur (logique) pour laquelle les pages sont dessinées
+        readonly property int pixels: Math.round(largeurNette * Screen.devicePixelRatio)
+        readonly property bool nette: largeurNette === pageW
+        Timer {
+            id: netteTimer; interval: 200
+            onTriggered: if (pincement.active || animZoomPdf.running) restart(); else pages.largeurNette = pages.pageW
+        }
         delegate: Item {
+            id: feuille
             required property int index
+            readonly property real marge: Math.max(16, (width - pages.pageW) / 2)
             width: pages.width
             height: pages.pageW * (viewer.pageRatios[index] || 1.414)
             Rectangle {
-                x: Math.max(16, (parent.width - width) / 2)
+                x: feuille.marge
                 width: pages.pageW
                 height: parent.height
                 color: "white"
                 radius: 4
                 Image {
+                    id: entiere
                     anchors.fill: parent
-                    // rendu à la taille réelle de l'écran (net), refait quand le zoom change
-                    source: "image://pdf/" + index + "/" + Math.round(pages.pageW * Screen.devicePixelRatio) + "?" + viewer.docId
+                    source: pages.pixels > 0 ? "image://pdf/" + feuille.index + "/" + Math.min(pages.pixels, pages.pageMax) + "?" + pages.doc : ""
                     asynchronous: true
+                    retainWhileLoading: true       // l'ancien dessin reste jusqu'au nouveau : pas d'éclair blanc
                     cache: false
-                    fillMode: Image.PreserveAspectFit
-                    BusyIndicator { anchors.centerIn: parent; running: parent.status === Image.Loading; visible: running }
+                    BusyIndicator { anchors.centerIn: parent; running: parent.status === Image.Loading && parent.implicitWidth === 0; visible: running }
+                }
+                Repeater {
+                    id: carreaux
+                    readonly property int hauteur: Math.round(pages.pixels * feuille.height / pages.pageW)
+                    readonly property int colonnes: Math.ceil(pages.pixels / pages.carreau)
+                    model: pages.pixels > pages.pageMax ? colonnes * Math.ceil(hauteur / pages.carreau) : 0
+                    Image {
+                        required property int index
+                        readonly property int px: index % carreaux.colonnes * pages.carreau
+                        readonly property int py: Math.floor(index / carreaux.colonnes) * pages.carreau
+                        readonly property int pl: Math.min(pages.carreau, pages.pixels - px)
+                        readonly property int ph: Math.min(pages.carreau, carreaux.hauteur - py)
+                        readonly property real k: pages.pageW / pages.pixels      // suit le geste
+                        readonly property real vx: feuille.marge + x - pages.contentX
+                        readonly property real vy: feuille.y + y - pages.contentY
+                        readonly property bool proche: vx < pages.width + 100 && vx + width > -100
+                                                       && vy < pages.height + 200 && vy + height > -200
+                        property bool charge: false
+                        x: px * k; y: py * k; width: pl * k; height: ph * k
+                        // pendant un geste, rien de nouveau n'est dessiné : ce serait à refaire à la fin
+                        source: proche && (pages.nette || charge)
+                                ? "image://pdf/" + feuille.index + "/" + pages.pixels + "/" + [px, py, pl, ph].join(",") + "?" + pages.doc : ""
+                        onStatusChanged: charge = status === Image.Ready
+                        asynchronous: true
+                        cache: false
+                    }
                 }
             }
         }
+
+        // ---- gestes. Positions lues dans la scène, ramenées à la vue (qui commence sous la barre).
+        PointHandler { id: contact; acceptedDevices: PointerDevice.TouchScreen }
         PinchHandler {
+            id: pincement
             target: null
-            property real start: 1
-            onActiveChanged: if (active) start = win.pdfZoom
-            onActiveScaleChanged: win.pdfZoom = Math.max(0.5, Math.min(4, start * activeScale))
+            property real depart: 1
+            property var prise: null              // point de la page tenu entre les deux doigts
+            function centre() { return pages.mapFromItem(null, centroid.scenePosition) }
+            function suivre() {
+                if (!active) return
+                const c = centre()
+                pages.zoomer(depart * activeScale, prise, c.x, c.y)
+            }
+            onActiveChanged: if (active) {
+                pages.figer()
+                const c = centre()
+                depart = win.pdfZoom
+                prise = pages.repere(c.x, c.y)
+            }
+            onActiveScaleChanged: suivre()
+            onCentroidChanged: suivre()           // deux doigts qui se déplacent ensemble : la page suit
         }
-        TapHandler { onDoubleTapped: win.pdfZoom = win.pdfZoom > 1.05 ? 1 : 1.8 }
+        TapHandler {
+            onDoubleTapped: (p) => {
+                const c = pages.mapFromItem(null, p.scenePosition)
+                pages.animerVers(win.pdfZoom > 1.05 ? 1 : 1.8, c.x, c.y)
+            }
+        }
+        DragHandler {
+            id: glisser
+            acceptedDevices: PointerDevice.TouchScreen      // souris, stylet et pavé tactile : la liste s'en charge
+            target: null
+            xAxis.enabled: pages.contentWidth > pages.width + 1
+            property point dernier                // translation précédente ; prise au seuil du geste : pas de saut
+            property point vitesse
+            property double instant: 0
+            onActiveChanged: if (active) dernier = Qt.point(activeTranslation.x, activeTranslation.y)
+            onActiveTranslationChanged: {
+                if (!active) return
+                const t = activeTranslation
+                pages.deplacer(dernier.x - t.x, dernier.y - t.y)
+                dernier = Qt.point(t.x, t.y)
+                vitesse = Qt.point(centroid.velocity.x, centroid.velocity.y)
+                instant = Date.now()
+            }
+            onGrabChanged: (transition, point) => {       // doigt levé en plein mouvement : élan de la liste
+                if (transition === PointerDevice.UngrabExclusive && point.state === EventPoint.Released && Date.now() - instant < 60)
+                    pages.flick(xAxis.enabled ? vitesse.x : 0, vitesse.y)
+            }
+        }
+        WheelHandler {
+            acceptedModifiers: Qt.ControlModifier
+            onWheel: (ev) => {
+                const c = pages.mapFromItem(null, point.scenePosition)
+                pages.zoomAu(Math.pow(1.15, ev.angleDelta.y / 120), c.x, c.y)
+            }
+        }
         ScrollBar.vertical: ScrollBar {}
     }
 
@@ -435,7 +618,7 @@ ApplicationWindow {
                     width: 110
                     placeholderText: "Aller p."
                     inputMethodHints: Qt.ImhDigitsOnly
-                    onAccepted: { var n = parseInt(text); if (n >= 1 && n <= viewer.pageCount) pages.positionViewAtIndex(n - 1, ListView.Beginning); text = "" }
+                    onAccepted: { var n = parseInt(text); if (n >= 1 && n <= viewer.pageCount) { pages.figer(); pages.positionViewAtIndex(n - 1, ListView.Beginning) }; text = "" }
                 }
                 // photo
                 Chip { visible: !win.isPdf; text: "Pivoter"; onClicked: win.pivoter(1) }

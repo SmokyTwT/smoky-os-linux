@@ -4,10 +4,13 @@ Images : zoom à deux doigts / double toucher, glisser pour la suivante, rotatio
          fichier n'est jamais réécrit), diaporama, corbeille.
          Décodées en fond, orientées selon l'EXIF et réduites à ce que l'écran montre (v1.13) : une photo de
          50 Mpx n'occupe plus 200 Mo, un scan au-delà de la limite de Qt (256 Mo) ne donne plus un écran noir.
-PDF    : pages rendues par QtPdf (sinon par pdftoppm de poppler), défilement vertical, zoom, aller à une page.
+PDF    : pages rendues par QtPdf (sinon par pdftoppm de poppler), défilement vertical, zoom ancré sous les doigts,
+         aller à une page. Au zoom, seuls les carreaux visibles sont dessinés à pleine résolution. Rouvert, un PDF
+         revient où on en était (~/.local/state/smoky/visionneuse-positions.json, jamais dans le PDF).
 """
 from __future__ import annotations
 
+import importlib
 import math
 import os
 import shutil
@@ -16,7 +19,7 @@ import sys
 import tempfile
 from pathlib import Path
 
-from PySide6.QtCore import Property, QObject, QSize, QTimer, QUrl, Signal, Slot, Qt
+from PySide6.QtCore import Property, QObject, QRect, QSize, QTimer, QUrl, Signal, Slot, Qt
 from PySide6.QtGui import (QFont, QFontDatabase, QGuiApplication, QIcon, QImage, QImageIOHandler,
                            QImageReader)
 from PySide6.QtQml import QQmlApplicationEngine
@@ -33,7 +36,7 @@ BUDGET_DECODAGE_MO = 1024      # PNG, TIFF, GIF… se décodent en entier avant 
 VECTORIELS = {"svg", "svgz"}   # se dessinent nets à toute taille
 
 try:                                   # QtPdf (Qt WebEngine) : rendu natif et rapide
-    from PySide6.QtPdf import QPdfDocument
+    from PySide6.QtPdf import QPdfDocument, QPdfDocumentRenderOptions
 except ImportError:                    # pragma: no cover - dépend de l'installation
     QPdfDocument = None
 
@@ -155,13 +158,26 @@ class PdfFile:
     def ok(self) -> bool:
         return bool(self.sizes)
 
-    def render(self, page: int, width: int) -> QImage:
+    def render(self, page: int, width: int, zone: QRect | None = None) -> QImage:
+        """La page dessinée à « width » pixels de large, ou seulement « zone » (en pixels de cette page-là)."""
         if not (0 <= page < len(self.sizes)):
             return QImage()
         w, h = self.sizes[page]
-        size = QSize(width, max(1, int(width * h / w)))
+        size = QSize(width, max(1, round(width * h / w)))
+        if zone is not None:
+            zone = zone.intersected(QRect(0, 0, size.width(), size.height()))
+            if zone.isEmpty():
+                return QImage()
         if self.doc is not None:
-            img = self.doc.render(page, size)
+            if zone is None:
+                img = self.doc.render(page, size)
+            else:
+                options = QPdfDocumentRenderOptions()
+                options.setScaledSize(size)
+                # Qt mesure ce cadre de sa première à sa dernière colonne : sans ce pixel de plus, l'échelle est fausse
+                # de 1/largeur et le carreau se décale (4 px au bord d'une page à 400 %, plus pour un carreau étroit)
+                options.setScaledClipRect(zone.adjusted(0, 0, 1, 1))
+                img = self.doc.render(page, zone.size(), options)
             if not img.isNull():
                 bg = QImage(img.size(), QImage.Format_RGB32)
                 bg.fill(Qt.white)                        # pages transparentes → fond blanc
@@ -169,16 +185,22 @@ class PdfFile:
                 p = QPainter(bg); p.drawImage(0, 0, img); p.end()
                 return bg
         if self._tmp and shutil.which("pdftoppm"):
-            out = Path(self._tmp, f"p{page}-{width}")
-            if not out.with_suffix(".png").exists():
-                subprocess.run(["pdftoppm", "-f", str(page + 1), "-l", str(page + 1), "-png", "-singlefile",
-                                "-scale-to-x", str(width), "-scale-to-y", "-1", self.path, str(out)], capture_output=True)
-            return QImage(str(out.with_suffix(".png")))
+            z = zone or QRect(0, 0, size.width(), size.height())
+            out = Path(self._tmp, f"p{page}-{width}-{z.x()}-{z.y()}")
+            subprocess.run(["pdftoppm", "-f", str(page + 1), "-l", str(page + 1), "-png", "-singlefile",
+                            "-scale-to-x", str(size.width()), "-scale-to-y", str(size.height()),
+                            "-x", str(z.x()), "-y", str(z.y()), "-W", str(z.width()), "-H", str(z.height()),
+                            self.path, str(out)], capture_output=True)
+            img = QImage(str(out.with_suffix(".png")))
+            out.with_suffix(".png").unlink(missing_ok=True)      # /tmp est en mémoire : rien ne s'y accumule
+            return img
         return QImage()
 
 
 class PdfProvider(QQuickImageProvider):
-    """image://pdf/<page>/<largeur>?<n° de document> : rendu d'une page."""
+    """image://pdf/<page>/<largeur>[/<x>,<y>,<l>,<h>]?<n° de document> : une page entière, ou un carreau de cette page."""
+    LARGEUR_MAX = 10_000           # page à 400 % sur un écran à 200 % ; un carreau ne dépasse jamais COTE_CARREAU
+    COTE_CARREAU = 2048
 
     def __init__(self, viewer):
         super().__init__(QQuickImageProvider.Image)
@@ -186,8 +208,13 @@ class PdfProvider(QQuickImageProvider):
 
     def requestImage(self, ident, size, requested):
         try:
-            page, width = ident.split("?")[0].split("/")[:2]
-            img = self.viewer.pdf.render(int(page), max(64, min(4000, int(float(width))))) if self.viewer.pdf else QImage()
+            page, width, *carreau = ident.split("?")[0].split("/")
+            zone = None
+            if carreau:
+                x, y, w, h = (int(n) for n in carreau[0].split(","))
+                zone = QRect(x, y, min(w, self.COTE_CARREAU), min(h, self.COTE_CARREAU))
+            width = max(64, min(self.LARGEUR_MAX if zone else 4000, int(float(width))))
+            img = self.viewer.pdf.render(int(page), width, zone) if self.viewer.pdf else QImage()
         except (ValueError, AttributeError):
             img = QImage()
         return img
@@ -250,6 +277,7 @@ class EcranEveille:
 
 class Viewer(QObject):
     changed = Signal()
+    avantChangement = Signal()                     # un autre fichier va s'ouvrir : la page lue est encore à l'écran
     messageChanged = Signal()
 
     def __init__(self, path: str | None):
@@ -264,6 +292,8 @@ class Viewer(QObject):
         self._documents: dict[int, str] = {}       # n° de document → chemin (lu par le fil de décodage)
         self._taille = (0, 0)                      # taille orientée de la photo
         self.pdf: PdfFile | None = None
+        positions = _smoky_ui("positions")
+        self._positions = positions.Positions(positions.dossier_etat() / "visionneuse-positions.json")
         if path:
             self.load(path)
 
@@ -284,6 +314,7 @@ class Viewer(QObject):
         if not p.is_file() or not self.kind_of(str(p)):
             self.say("Fichier introuvable ou format non pris en charge")
             return
+        self.avantChangement.emit()
         self._path = str(p)
         self._rotation = self._rotations.get(self._path, 0)
         self._siblings = sorted((str(x) for x in p.parent.iterdir() if x.is_file() and self.kind_of(str(x))),
@@ -308,6 +339,27 @@ class Viewer(QObject):
 
     def chemin_du_document(self, doc_id: int) -> str:
         return self._documents.get(doc_id, "")
+
+    # ------------------------------------------------------------------ reprise d'un PDF
+    @Slot(result="QVariantList")
+    def positionPdf(self):
+        """[page (depuis 0), hauteur dans la page] où ce PDF avait été laissé, ou [] : début. PDF remplacé par un plus
+        court : le haut de sa dernière page."""
+        d = self._positions.lire(self._path) or {}
+        page, y = d.get("page"), d.get("y")
+        if type(page) is not int or page < 0 or type(y) not in (int, float) or not -1 <= y <= 1 or not self.pageCount:
+            return []
+        return [page, float(y)] if page < self.pageCount else [self.pageCount - 1, 0.0]
+
+    @Slot(int, float)
+    def noterPositionPdf(self, page, y):
+        """En mémoire. Un PDF seulement ouvert, resté au début, n'est pas retenu."""
+        if page > 0 or y > 0.01 or self._positions.lire(self._path):
+            self._positions.noter(self._path, {"page": page, "y": round(max(-1.0, min(1.0, y)), 4)})
+
+    @Slot()
+    def enregistrerPositions(self):
+        self._positions.enregistrer()
 
     @Slot(float, float, result=str)
     def sourcePhoto(self, cote, zoom):
@@ -466,16 +518,15 @@ class Viewer(QObject):
             QGuiApplication.quit()
 
 
-def _smoky_ui():
-    """Module partagé smoky_ui.capture (mode capture des tests) : dossier smoky-ui voisin, comme le module QML."""
+def _smoky_ui(module="capture"):
+    """Module partagé de smoky_ui (« capture » des tests, « positions ») : dossier smoky-ui voisin, comme le module QML."""
     ici = Path(__file__).resolve().parents[2]
     for d in (os.environ.get("SMOKY_UI_DIR"), ici / "smoky-ui", ici / "lib/smoky-ui", "/usr/lib/smoky-ui"):
         if d and Path(d, "smoky_ui/capture.py").is_file():
             if str(d) not in sys.path:
                 sys.path.insert(0, str(d))
             break
-    from smoky_ui import capture
-    return capture
+    return importlib.import_module(f"smoky_ui.{module}")
 
 
 def moteur(viewer: Viewer) -> QQmlApplicationEngine:

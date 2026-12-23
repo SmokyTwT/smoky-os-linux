@@ -7,8 +7,9 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 ROOT = Path(__file__).resolve().parents[2]
 LIB = os.environ.get("SMOKY_VISIONNEUSE_LIB", str(ROOT / "system/usr/lib/smoky-visionneuse"))
 sys.path.insert(0, LIB)
-from PySide6.QtCore import QObject, QPoint, QPointF, QRectF  # noqa: E402
+from PySide6.QtCore import QEventLoop, QObject, QPoint, QPointF, QRectF, QTimer, QUrl, Signal  # noqa: E402
 from PySide6.QtGui import QColor, QFontDatabase, QGuiApplication, QImage, QPainter, QPdfWriter  # noqa: E402
+from PySide6.QtQml import QQmlComponent, QQmlEngine  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
 
 app = QGuiApplication.instance() or QGuiApplication([])
@@ -20,6 +21,38 @@ for _d in (ROOT / "system/usr/share/fonts/smoky", Path("/usr/share/fonts/smoky")
             QFontDatabase.addApplicationFont(str(_f))
         break
 ecran = QTest.createTouchDevice()
+
+
+# Qt Quick tient un verrou à lui pendant que son fil de lecture demande une image à notre fournisseur Python. Si le fil
+# principal charge alors une autre image SANS avoir rendu le verrou de Python, les deux s'attendent pour toujours. Dans
+# l'appli, exec(), load() et emit() le rendent (mesuré) ; QTest.qWait() et setProperty() non : ces tests s'en passent.
+def attente(ms=0):
+    boucle = QEventLoop()
+    QTimer.singleShot(int(ms), boucle.quit)
+    boucle.exec()
+
+
+QTest.qWait = attente
+
+
+class _Regleur(QObject):
+    demande = Signal(QObject, str, float)
+
+    def __init__(self):
+        super().__init__()
+        self.moteur = QQmlEngine()
+        self.moteur.rootContext().setContextProperty("regleur", self)
+        c = QQmlComponent(self.moteur)
+        c.setData(b"import QtQml\nConnections { target: regleur; function onDemande(o, n, v) { o[n] = v } }", QUrl())
+        self.objet = c.create()
+
+
+_regleur = _Regleur()
+
+
+def regler(objet, nom, valeur):
+    """objet.nom = valeur, comme le ferait le QML."""
+    _regleur.demande.emit(objet, nom, valeur)
 
 
 class FauxEcran:
@@ -39,6 +72,10 @@ class Fenetre(unittest.TestCase):
 
     def setUp(self):
         self.d = Path(tempfile.mkdtemp())
+        self.dossier_etat = Path(tempfile.mkdtemp())                      # positions des PDF : jamais le vrai dossier
+        avant = os.environ.get("XDG_STATE_HOME")
+        self.addCleanup(lambda: os.environ.pop("XDG_STATE_HOME") if avant is None else os.environ.update(XDG_STATE_HOME=avant))
+        os.environ["XDG_STATE_HOME"] = str(self.dossier_etat)
         for i, (nom, (w, h)) in enumerate(self.PHOTOS.items()):
             im = QImage(w, h, QImage.Format_RGB32); im.fill(QColor(("#FF6A45", "#9FB8FF", "#6FD3A0")[i % 3]))
             im.save(str(self.d / nom), quality=80)
@@ -92,6 +129,7 @@ class Fenetre(unittest.TestCase):
 
     # ---- un doigt
     def _ev(self):
+        """Jamais .stationary() : QTest place alors ce doigt en (-2, -2). Un doigt immobile est « bougé » sur place."""
         return QTest.touchEvent(self.w, ecran)
 
     def poser(self, x, y):
