@@ -38,7 +38,10 @@ class Aide(unittest.TestCase):
             env.pop("SMOKY_QML_DIR", None)
             composants.poser(copie, env)
             with self.subTest(copie=nom):
-                self.assertEqual(composants.charge("VISIONNEUSE", appli, env, PYTHONPATH=lib), copie.resolve())
+                lu = composants.charge("VISIONNEUSE", appli, env, PYTHONPATH=lib)
+                if lu is None:
+                    self.skipTest("ce Qt ne donne pas la trace des imports")
+                self.assertEqual(lu, copie.resolve())
 
 
 if __name__ == "__main__":
