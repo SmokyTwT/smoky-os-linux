@@ -1,5 +1,23 @@
 [
   {
+    "version": "1.21",
+    "points": [
+      "Visionneuse : F5 ou « Présenter » montre un PDF page par page, au clavier, au doigt ou à la télécommande. B : écran noir.",
+      "Avec un vidéoprojecteur : la page s'affiche dessus, le PC garde la page suivante et le temps écoulé.",
+      "Un PDF lu en plein écran garde l'écran allumé ; après une heure sans bouger, il s'éteint comme d'habitude.",
+      "Vidéoprojecteur : si les notifications devaient s'afficher dessus, elles passent en silence jusqu'au débranchement. Réglable dans Helper, carte « Automatique ».",
+      "Écran du PC : après une projection sur batterie, il revient bien à 60 Hz dès que le vidéoprojecteur est débranché.",
+      "Notes : même en écrivant sans pause, tout est enregistré au plus tard toutes les 4 secondes environ.",
+      "Notes : la gomme, le surligneur et les longs traits demandent moins de calcul sur les pages chargées.",
+      "Notes : l'export PDF se fait en arrière-plan. Tu continues d'écrire, tu vois l'avancement et tu peux annuler.",
+      "Annoter dans Notes : si Notes est déjà ouvert, sa fenêtre passe devant au lieu de clignoter.",
+      "Campus : deux fichiers du même nom dans un cours sont maintenant téléchargés tous les deux (« sujet.pdf », « sujet (2).pdf »).",
+      "Campus : un téléchargement coupé reprend où il s'était arrêté, si la Moodle le permet.",
+      "Campus : un fichier remplacé par l'enseignant est signalé « nouvelle version » ; ta version annotée est gardée à côté.",
+      "Recherche : une échéance de la Moodle reportée dans Planner ne s'affiche plus deux fois."
+    ]
+  },
+  {
     "version": "1.20",
     "points": [
       "Fichiers : choisis un PDF puis « Annoter » : il s'ouvre dans Notes, prêt pour le stylet. Le même PDF retrouve toujours son cahier.",

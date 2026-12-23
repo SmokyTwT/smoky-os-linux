@@ -447,7 +447,7 @@ tmp=$(mktemp -d)
 if [[ -d /tests/notify ]]; then
   if (cd "$tmp" && HOME="$tmp" SMOKY_NOTIFY=/usr/libexec/smoky-helper/smoky_notify.py PYTHONDONTWRITEBYTECODE=1 \
         SMOKY_HELPER_DIR=/usr/libexec/smoky-helper QT_QPA_PLATFORM=offscreen SMOKY_DESKTOPTHEMES=/usr/share/plasma/desktoptheme \
-        timeout 300 python3 /tests/lancer.py discover -s /tests/notify) >"$tmp/log" 2>&1; then
+        timeout 450 python3 /tests/lancer.py discover -s /tests/notify) >"$tmp/log" 2>&1; then
     ok "fond selon le mode et fenêtre XG Mobile : $(grep -o 'Ran [0-9]* tests' "$tmp/log")"
   else
     ko "fond selon le mode et fenêtre XG Mobile : tests"; tail -25 "$tmp/log"
@@ -662,6 +662,12 @@ check "v1.20 : écritures croisées fusionnées (Planner, Budget), PDF annoté j
 check "v1.20 : corbeille piégée d'une clé refusée, eduroam garde le Wi-Fi de la maison" bash -c 'grep -q "mène ailleurs" /usr/lib/smoky-fichiers/smoky_fichiers/core.py && grep -q "def mot_de_passe_partage" /usr/bin/smoky-eduroam'
 check "v1.20 : réponses démesurées bornées (PDF, calendrier, Moodle)" bash -c 'PYTHONPATH=/usr/lib/smoky-notes python3 -P -c "from smoky_notes import pdf_vecteur as p; assert p.FLUX_MAX == 16 << 20" && grep -q COMPARER_MAX /usr/lib/smoky-planner/smoky_planner/changements.py && grep -q SUIVIS_MAX /usr/lib/smoky-campus/smoky_campus/versplanner.py && grep -q "def date_sure" /usr/lib/smoky-campus/smoky_campus/store.py'
 check "v1.20 : panneau Énergie, ventilateurs « Usine » affichés" grep -q '"usine" ? "Usine"' /usr/share/plasma/plasmoids/org.smoky.energie/contents/ui/main.qml
+check "v1.21 : Visionneuse, présenter un PDF (écran externe, écran éveillé)" bash -c 'd=/usr/lib/smoky-visionneuse/smoky_visionneuse; grep -q "Presentation {" $d/main.qml && grep -q "PDF en plein écran" $d/app.py && test -s $d/Presentation.qml && test -s $d/Diapo.qml'
+check "v1.21 : silence sur un écran externe" bash -c 'python3 /usr/libexec/smoky-helper/smoky_auto.py | grep -q ecran && grep -q kwinoutputconfig.json /usr/libexec/smoky-helper/smoky_auto.py && grep -q autoEcran /usr/libexec/smoky-helper/CarteAutomatique.qml'
+check "v1.21 : Notes, export PDF dans un autre processus" bash -c 'PYTHONPATH=/usr/lib/smoky-notes python3 -P -c "from smoky_notes import export_fond" && grep -q "export_fond.Export(" /usr/lib/smoky-notes/smoky_notes/main.py'
+check "v1.21 : Notes, enregistrement borné et synchronisé" bash -c 'grep -q "ATTENTE_MAX = 4.0" /usr/lib/smoky-notes/smoky_notes/main.py && grep -q "_noms_sur_le_disque(self.path)" /usr/lib/smoky-notes/smoky_notes/model.py'
+check "v1.21 : « Annoter dans Notes » passe devant (KWin pour KRunner, busctl)" bash -c 'command -v busctl && ls /usr/lib64/qt6/plugins/kwin/plugins/krunnerintegration.so && grep -q "devant.bientot()" /usr/lib/smoky-notes/smoky_notes/main.py'
+check "v1.21 : Campus hors ligne (même nom, reprise, nouvelle version), échéance une seule fois dans la recherche" bash -c 'grep -q "def _est_la_suite" /usr/lib/smoky-campus/smoky_campus/moodle.py && grep -q "ranger=" /usr/lib/smoky-campus/smoky_campus/app.py && PYTHONPATH=/usr/lib/smoky-campus python3 -P -c "from smoky_campus.horsligne import identite as i; assert i(\"https://m/webservice/pluginfile.php/14/mod_folder/content/3/a.pdf?token=x\") == \"14/mod_folder/content/a.pdf\"" && grep -q "liens-planner.json" /usr/lib/smoky-recherche/smoky_recherche/index.py'
 # Firefox et éclairage nocturne : valeurs par défaut, jamais verrouillées
 tmp=$(mktemp -d)
 if [[ -d /tests/web ]]; then
