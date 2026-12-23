@@ -435,7 +435,7 @@ class Notebook:
         self._abimes = []
         for page in self.pages:
             f, ff = self.path / f"page-{page.id}.json", self.path / f"formules-{page.id}.json"
-            if page.pdf_source and page.empty and not f.exists() and not ff.exists():
+            if only_dirty and page.pdf_source and page.empty and not f.exists() and not ff.exists():
                 page.dirty = False                # PDF jamais annoté ici : 200 pages = 200 fichiers vides de moins
                 continue
             if page.dirty or not only_dirty or not f.exists():
