@@ -649,6 +649,8 @@ check "v1.20 : son coupé en cours, commande et outil présents" bash -c 'comman
 check "v1.20 : smokyd garde un profil d'énergie choisi à la main" grep -aq "choisi à la main : gardé" /usr/bin/smokyd
 check "v1.20 : diag ne réveille pas la RTX, python3 isolé, durée bornée" bash -c 'd=/usr/libexec/smoky/diag; ! grep -qE "cmd [0-9]+ lspci|python3 (-c|- )" $d && grep -q SMOKY_DIAG_DELAI $d && grep -q "mesure-jeu" $d'
 check "v1.20 : sauvegarde sans reste après une coupure" grep -q "_sans_restes" /usr/lib/smoky-sauvegarde/smoky_sauvegarde/restauration.py
+check "v1.20 : ménage sans casse (vi, podman, skopeo, bootc, flatpak, git, accélération vidéo)" bash -c 'for c in vi podman skopeo bootc flatpak git; do command -v $c >/dev/null || exit 1; done; rpm -q intel-vpl-gpu-rt google-noto-sans-cjk-vf-fonts >/dev/null'
+echo "  info  ménage v1.20, encore présents : $(rpm -qa cosign python3-botocore vim-common google-noto-sans-cjk-fonts ibus-typing-booster cldr-emoji-annotation unicode-ucd python3-rapidfuzz libpinyin-data anthy-unicode intel-mediasdk buildah git-core-doc | xargs)"
 # Firefox et éclairage nocturne : valeurs par défaut, jamais verrouillées
 tmp=$(mktemp -d)
 if [[ -d /tests/web ]]; then
