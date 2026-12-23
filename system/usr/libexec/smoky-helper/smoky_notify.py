@@ -12,6 +12,7 @@
 - Indexation des fichiers (Baloo) en pause sur batterie, reprise sur secteur.
 - En jeu et en cours : notifications en silence, sauvegarde, synchro et indexation reportées (smoky_auto.py ;
   interrupteur : ~/.config/smoky/auto.json).
+- Ventilateur du processeur arrêté depuis une minute alors qu'il est à 85 °C ou plus : alerte (classe Chaleur).
 - Barre et dock qui suivent le mode : liseré chrome, ou braise en BEAST (thème Plasma « smoky-braise »).
 - Fond d'écran qui suit le mode : chrome « Smoky » en SILENT, « Smoky Braise » en BEAST,
   seulement si tu as gardé un des deux fonds SMOKY (un fond choisi par toi n'est jamais touché).
@@ -590,6 +591,77 @@ def avis_beast(st):
     return "Mode BEAST", "Profil performances, sans le XG Mobile"
 
 
+SYS = os.environ.get("SMOKY_SYSFS_ROOT", "")
+
+
+def ventilateur_cpu():
+    """Vitesse du ventilateur du processeur (tr/min), ou None si le Z13 ne la donne pas. L'autre, « gpu_fan », reste
+    à 0 quand la RTX 3050 Ti est coupée, même à 96 °C (mesuré le 19 déc.) : il ne dit rien ici."""
+    for d in Path(f"{SYS}/sys/class/hwmon").glob("hwmon*"):
+        try:
+            if (d / "name").read_text().strip() == "asus" and (d / "fan1_label").read_text().strip() == "cpu_fan":
+                return int((d / "fan1_input").read_text())
+        except (OSError, ValueError):
+            continue
+    return None
+
+
+class Chaleur:
+    """Ventilateur du processeur à l'arrêt, processeur très chaud, pendant une minute. Mesures du Z13 (v0.87 à v0.90) :
+      - 94 à 96 °C pendant ≈ 1 min est la pointe normale d'Intel, ventilateur lancé : la température seule n'alerte jamais ;
+      - toutes les courbes SMOKY demandent au moins 45 % dès 80 °C, et le ventilateur atteint son maximum en 12 à 31 s :
+        encore à 0 tr/min après 60 s à 85 °C, il ne répond pas (courbe perdue après une veille, panne, blocage) ;
+      - « Usine » : 0 tr/min à 90 °C est la courbe d'ASUS, choisie par Smoky, donc pas d'alerte.
+    Aucun réveil en plus : smokyd écrit son état toutes les 3 s dès qu'il fait chaud. Le ventilateur n'est lu qu'au-dessus
+    du seuil et, une fois vu en marche, pas avant 30 s."""
+    CHAUD, TIEDE, FROID = 85, 80, 60    # °C : début du compte, fin du compte, fin de l'épisode
+    DUREE, REVOIR, TROU = 60.0, 30.0, 15.0
+
+    def __init__(self, avis):
+        self.avis = avis
+        self.depuis = None
+        self.vu = 0.0           # dernier relevé (horloge monotone)
+        self.date = None        # et sa date chez smokyd : le même état relu ne compte pas
+        self.revoir = 0.0
+
+    def passer(self, st):
+        """True quand il faut prévenir : une fois par épisode (jusqu'à ce que le ventilateur tourne, ou sous 60 °C)."""
+        t, temp, h = time.monotonic(), st.get("cpu_temp_c"), st.get("helper")
+        if not isinstance(temp, (int, float)) or st.get("time") == self.date:
+            return False
+        if t - self.vu > self.TROU:
+            self.depuis = None          # veille, ou smokyd arrêté : on ne sait rien de l'intervalle
+        self.vu, self.date = t, st.get("time")
+        if temp < self.FROID:
+            self.avis.oublier("ventilateur")
+        regle = isinstance(h, dict) and h.get("fan_curves") is True and h.get("fans") != "usine"
+        if not regle or temp < (self.CHAUD if self.depuis is None else self.TIEDE):
+            self.depuis = None
+            return False
+        if t < self.revoir:
+            return False
+        tours = ventilateur_cpu()
+        if tours != 0:
+            self.depuis = None
+            self.revoir = t + self.REVOIR
+            if tours:
+                self.avis.oublier("ventilateur")
+            return False
+        if self.depuis is None:
+            self.depuis = t
+        return t - self.depuis >= self.DUREE and self.avis.nouveau("ventilateur", True)
+
+
+def alerte_ventilateur(temp):
+    if notify(
+        "Le ventilateur ne tourne pas",
+        f"Le processeur est à {temp:.0f} °C et son ventilateur est arrêté depuis une minute. Enregistre ton travail, puis "
+        "choisis « Perf » dans SMOKY Helper, carte Ventilateurs. S'il ne démarre pas, éteins le PC.",
+        actions=[("helper", "Ouvrir les ventilateurs")], urgency="critical", essais=6,
+    ) == "helper":
+        subprocess.Popen(["smoky-helper", "--ouvrir", "ventilateurs"])
+
+
 def main():
     last_hint = None
     last_mode = None
@@ -598,6 +670,7 @@ def main():
     last_jeu = False
     hz = None           # dernier taux posé par l'automatique (None : échec, ou choix de Smoky)
     auto = smoky_auto.Auto(inhibe)
+    chaleur = Chaleur(avis)
     guetteur = Guetteur(RUN_DIR / "state.json", auto.dossiers())
     asking = threading.Event()
     while True:
@@ -635,6 +708,9 @@ def main():
         # au démarrage de la session, un BEAST choisi à la main est déjà connu : seul le XG Mobile est annoncé
         if st and avis.debut("beast", mode == "BEAST") and (last_mode is not None or st.get("egpu_enabled")):
             notify(*avis_beast(st))
+
+        if chaleur.passer(st):
+            threading.Thread(target=alerte_ventilateur, args=(st["cpu_temp_c"],), daemon=True).start()
 
         if mode and mode != last_mode:
             sync_wallpaper(mode)
