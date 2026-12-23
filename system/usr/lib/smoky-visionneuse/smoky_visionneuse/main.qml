@@ -628,6 +628,7 @@ ApplicationWindow {
     // ================================================================ barre du haut
     Rectangle {
         id: bar
+        Regard { id: regard }
         anchors.left: parent.left; anchors.right: parent.right
         height: Math.max(64, grille.implicitHeight + 20)
         y: win.chrome ? 0 : -height
@@ -699,6 +700,7 @@ ApplicationWindow {
                 Chip { objectName: "boutonArreter"; visible: win.diaporama === "pause"; text: "Arrêter"; onClicked: win.diapoArreter() }
                 // commun
                 Chip { text: "Dossier"; onClicked: viewer.showInFolder() }
+                Chip { objectName: "boutonClaude"; visible: regard.branche; text: "✦ Claude"; onClicked: regard.ouvrir(); Accessible.name: "Demander à Claude" }
                 ConfirmButton {
                     id: corbeille
                     text: "Corbeille"

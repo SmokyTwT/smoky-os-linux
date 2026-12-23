@@ -672,6 +672,20 @@ check "v1.21 : restauration, ce qui reste à reconnecter et relecture hebdomadai
 check "v1.21 : réveils des programmes Python séparés, coût des capteurs" bash -c '/usr/libexec/smoky/reveils 1 | grep "réveillent le plus" && grep -q "def cout_capteurs" /usr/libexec/smoky/reveils && grep -q "def nom_python" /usr/libexec/smoky/reveils'
 check "v1.21 : Helper ne relit rien quand il est caché" grep -q "helper.suivre(engine.rootObjects()\[0\])" /usr/libexec/smoky-helper/smoky_helper.py
 check "v1.21 : le diag explique chaque veille non mesurée" grep -q "le crochet a-t-il été lancé à chaque veille" /usr/libexec/smoky/diag
+check "v1.22 : régulateur thermique réglé et publié" bash -c 'grep -q "^temp_max=90" /etc/smoky/smokyd.conf && d=$(mktemp -d) && SMOKY_SYSFS_ROOT=$d SMOKY_RUN_DIR=$d/run SMOKY_SETTINGS=$d/h.conf smokyd --once | grep -q "\"thermal_limit_w\":null"'
+check "v1.22 : préréglage de jeu enregistré et donné au jeu" bash -c 'export HOME=$(mktemp -d) XDG_CONFIG_HOME=; smoky-jeu | grep -q "^jeu" && ! smoky-jeu env | grep -q VKD3D && smoky-jeu regler qualite && smoky-jeu env | grep -qx VKD3D_FRAME_RATE=60 && smoky-jeu regler perf && smoky-jeu env | grep -q "maxFrameLatency = 1"'
+if [[ -e /usr/share/applications/steam.desktop ]]; then
+  check "v1.22 : Steam s'ouvre par smoky-jeu" bash -c 'grep -q "^Exec=/usr/bin/smoky-jeu steam" /usr/share/applications/steam.desktop && ! grep -qE "^Exec=(/usr/bin/)?steam( |$)" /usr/share/applications/steam.desktop'
+fi
+check "v1.22 : Claude dans chaque appli" bash -c 'for a in campus budget moniteur planner nas fichiers visionneuse; do grep -q "_smoky_ui(\"assistant\").brancher" /usr/lib/smoky-$a/smoky_$a/app.py || exit 1; done; grep -q "ouvrir_claude" /usr/lib/smoky-notes/smoky_notes/main.py && test -s /usr/lib/smoky-ui/qml/Smoky/PanneauClaude.qml'
+if [[ -d /tests/assistant ]]; then
+  if (cd /tmp && SMOKY_UI_DIR=/usr/lib/smoky-ui SMOKY_LIB=/usr/lib QT_QPA_PLATFORM=offscreen PYTHONDONTWRITEBYTECODE=1 timeout 180 \
+        python3 /tests/lancer.py discover -s /tests/assistant) >/tmp/assistant.log 2>&1; then
+    ok "v1.22 : panneau Claude : $(grep -o 'Ran [0-9]* tests' /tmp/assistant.log)"
+  else
+    ko "v1.22 : panneau Claude : tests"; tail -30 /tmp/assistant.log
+  fi
+fi
 # Firefox et éclairage nocturne : valeurs par défaut, jamais verrouillées
 tmp=$(mktemp -d)
 if [[ -d /tests/web ]]; then

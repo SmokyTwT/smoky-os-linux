@@ -285,7 +285,7 @@ class RappelsFiables(Base):
         f = self.d / "semaine.json"
         self.assertEqual(stat.S_IMODE(f.stat().st_mode), 0o600)
         self.assertTrue(f.with_name("semaine.json.bak").exists())
-        self.assertNotIn("ade", f.read_text())               # jamais l'adresse
+        self.assertNotIn("://", f.read_text())               # jamais l'adresse (« ade » seul : un identifiant au hasard peut le contenir)
 
     def test_heure_d_ete_meme_fuseau(self):
         from smoky_planner import changements as c

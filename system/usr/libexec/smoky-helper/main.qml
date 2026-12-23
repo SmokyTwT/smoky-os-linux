@@ -544,6 +544,30 @@ ApplicationWindow {
                 // En jeu et en cours : ce que la session fait seule (v1.18)
                 CarteAPart { source: "CarteAutomatique.qml"; cle: "automatique" }
 
+                // Préréglage de jeu (v1.22) : image, plafond d'images par seconde et latence, au lancement de chaque jeu
+                Card {
+                    cle: "jeux"
+                    title: "Réglage des jeux"
+                    Segmented {
+                        titre: "Réglage des jeux"
+                        objectName: "choixPrereglage"
+                        needsDaemon: false
+                        current: helper.prereglage
+                        options: [
+                            { key: "jeu", label: "Le jeu décide", sub: "rien n'est changé" },
+                            { key: "qualite", label: "Qualité", sub: "60 images/s, belle image" },
+                            { key: "equilibre", label: "Équilibré", sub: "120 images/s" },
+                            { key: "perf", label: "Perf max", sub: "latence minimale" }
+                        ]
+                        onPicked: (k) => helper.reglerPrereglage(k)
+                    }
+                    Text {
+                        Layout.fillWidth: true; wrapMode: Text.WordWrap
+                        text: "Pour les jeux Windows de Steam et d'Epic, au prochain lancement. Les jeux Unreal (Fortnite) changent aussi de niveau de détail. 60 et 120 sont des plafonds : un jeu lourd peut rester en dessous."
+                        color: win.dim; font.pixelSize: 12
+                    }
+                }
+
                 Card {
                     cle: "ventilateurs"
                     title: "Ventilateurs"

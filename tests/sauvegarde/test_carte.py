@@ -36,7 +36,7 @@ engine.rootContext().setContextProperty("helper", helper)
 engine.rootContext().setContextProperty("logoUrl", "")
 engine.load(QUrl.fromLocalFile(helper_dir + "/main.qml"))
 w = capture.fenetre(engine.rootObjects()[0])
-w.setWidth(int(largeur)); w.setHeight(int(os.environ.get("HAUTEUR", "2400")))
+w.setWidth(int(largeur)); w.setHeight(int(os.environ.get("HAUTEUR", "2800")))
 w.requestActivate()
 QTest.qWaitForWindowExposed(w)
 s = {"defauts": []}

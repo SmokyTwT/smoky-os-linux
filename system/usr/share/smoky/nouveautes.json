@@ -1,5 +1,18 @@
 [
   {
+    "version": "1.22",
+    "points": [
+      "Claude est dans chaque appli : touche le nom de l'appli (✦), ou le bouton ✦ dans Notes et la Visionneuse. Il répond sur ce que montre la fenêtre.",
+      "Claude utilise ton compte Claude, sans clé d'API. La fenêtre n'est envoyée qu'au moment où tu poses une question, et tu peux ne pas la joindre.",
+      "Processeur : sur secteur et en jeu, SMOKY ajuste sa puissance chaque seconde pour rester vers 90 °C au lieu de monter à 96 °C et de se brider.",
+      "À froid, rien n'est limité. Sur batterie, rien ne change : l'autonomie est la même.",
+      "Helper, carte « Réglage des jeux » : Qualité (60 images/s), Équilibré (120 images/s) ou Perf max (sans plafond, textures allégées, latence minimale).",
+      "Le réglage s'applique aux jeux Windows de Steam et d'Epic au lancement suivant. Ferme puis rouvre Steam ou Epic après un changement.",
+      "Jeux Unreal comme Fortnite : le niveau de détail change aussi. « Le jeu décide » remet tes réglages d'avant.",
+      "Steam : un jeu qui a déjà une option de lancement choisie par toi n'est pas modifié."
+    ]
+  },
+  {
     "version": "1.21",
     "points": [
       "Visionneuse : F5 ou « Présenter » montre un PDF page par page, au clavier, au doigt ou à la télécommande. B : écran noir.",

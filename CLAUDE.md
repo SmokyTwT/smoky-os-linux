@@ -314,6 +314,18 @@ Source de vérité : `system/usr/lib/smoky-ui/qml/Smoky/Theme.qml` (Notes la rel
   autre processus, Campus hors ligne (`telechargements.json` : places et versions), restauration complète avec rappels et
   relecture hebdomadaire, diag des veilles non mesurées et `reveils` par script Python. **À mesurer** : 554 réveils/s de python3
   (rapport du 23 déc., cause non prouvée) avec `/usr/libexec/smoky/reveils 10`, Moniteur ouvert puis fermé.
+- v1.22 (pas encore vue sur le Z13) :
+  - **Régulateur thermique** (`smokyd/src/regul.rs`) : en SECTEUR et BEAST, la PL2 descend juste assez au-dessus de `temp_max`
+    (90 °C dans `smokyd.conf`, 0 = coupé), jamais sous 28 W, la PL1 la suit, puis l'usine est rendue ; jamais en SILENT. La limite MMIO du
+    micrologiciel (35 W / 56 s) n'est pas touchée. **À mesurer** : `smoky-chaleur` en SECTEUR puis BEAST, `journalctl -u smokyd`,
+    clé `thermal_limit_w` de state.json. Un premier pic au-dessus de 90 °C reste possible (pas de 1 s).
+  - **Réglage des jeux** (`smoky-jeu`, Rust ; `~/.config/smoky/jeu.conf`) : jeu / qualite (60) / equilibre (120) / perf. Agit par
+    DXVK, VKD3D-Proton et les fichiers Unreal, jamais dans un jeu ouvert. Défaut `jeu` = rien changé. L'option Steam
+    `$(command -v smoky-jeu) %command%` reste valable après un retour arrière. **Limite** : un jeu Vulkan natif n'est pas plafonné.
+    **À vérifier** : effet réel dans Fortnite (lanceur Epic) et un jeu Steam.
+  - **Claude dans les 9 applis** (`smoky_ui/assistant.py`, `Regard.qml`, `PanneauClaude.qml`) : Claude Code en `-p`, compte de
+    l'utilisateur, jamais de clé d'API (retirée de l'environnement), aucun outil. La fenêtre (texte et image, en mémoire, sans les
+    mots de passe) ne part qu'à l'envoi. Essayé avec le vrai Claude Code dans le conteneur, pas sur le Z13.
 - `/boot` en lecture seule : ne jamais lire `findmnt -no OPTIONS` (une ligne par montage empilé), demander au noyau (`statvfs`).
 - **`sudo tools/simuler-image.sh [suites]`** (et `--controles v1.N`, ou `v` pour tous) : lance ici les suites de `verifier-image.sh` comme dans
   l'image. À passer avant de pousser. La CI n'a que DejaVu : un test qui mesure du texte charge les polices du dépôt.

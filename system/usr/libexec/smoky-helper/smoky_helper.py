@@ -311,6 +311,29 @@ class Helper(QObject):
             }
         self.displayChanged.emit()
 
+    # Préréglage de jeu (v1.22) : /usr/bin/smoky-jeu enregistre et applique, Helper ne fait que montrer et transmettre
+    prereglageChange = Signal()
+
+    def _get_prereglage(self):
+        f = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "smoky/jeu.conf"
+        try:
+            lus = [l.strip()[11:] for l in f.read_text().splitlines() if l.strip().startswith("prereglage=")]
+        except (OSError, UnicodeDecodeError):
+            lus = []
+        return lus[0] if lus and lus[0] in ("qualite", "equilibre", "perf") else "jeu"
+
+    prereglage = Property(str, _get_prereglage, notify=prereglageChange)
+
+    @Slot(str)
+    def reglerPrereglage(self, nom):
+        try:
+            r = subprocess.run([os.environ.get("SMOKY_JEU", "smoky-jeu"), "regler", nom], capture_output=True, text=True, timeout=5)
+            ok = r.returncode == 0
+        except (OSError, subprocess.SubprocessError):
+            ok = False
+        self._set_message("préréglage enregistré : ferme puis rouvre Steam ou Epic" if ok else "préréglage non enregistré")
+        self.prereglageChange.emit()
+
     @Slot(int)
     def setRefresh(self, hz):
         self._write_hz_auto(False)          # un choix à la main garde l'écran à cette fréquence
@@ -531,6 +554,7 @@ def main():
             break
     engine.rootContext().setContextProperty("helper", helper)
     engine.rootContext().setContextProperty("logoUrl", QUrl.fromLocalFile(str(LOGO)) if LOGO.exists() else "")
+    _smoky_ui("assistant").brancher(engine, "Helper")
     engine.load(QUrl.fromLocalFile(str(HERE / "main.qml")))
     if not engine.rootObjects():
         return 1

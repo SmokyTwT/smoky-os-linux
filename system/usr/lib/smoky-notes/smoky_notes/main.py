@@ -58,6 +58,7 @@ _ICONS = {
     "papier": '<path d="M5 4h14v16H5zM5 9h14M5 14h14"/>',
     "doigt": '<path d="M9 11V5a1.5 1.5 0 0 1 3 0v5M12 10V4a1.5 1.5 0 0 1 3 0v6M15 10V6a1.5 1.5 0 0 1 3 0v7c0 4-2.5 7-6 7-2.5 0-4-1-5.5-3L4 13c-.8-1 .5-2.5 1.7-1.7L9 14"/>',
     "export": '<path d="M12 3v12M7 10l5 5 5-5M5 20h14"/>',
+    "claude": '<path d="M12 3l2 7 7 2-7 2-2 7-2-7-7-2 7-2z"/>',
     "pdf": '<path d="M6 3h9l4 4v14H6zM9 13h6M9 17h4"/>',
     "plus": '<path d="M12 5v14M5 12h14"/>',
     "zoomin": '<path d="M10 4a6 6 0 1 1 0 12 6 6 0 0 1 0-12zM15 15l5 5M7.5 10h5M10 7.5v5"/>',
@@ -884,11 +885,22 @@ class NotesWindow(QMainWindow):
         self.finger_btn.toggled.connect(lambda on: setattr(self.tools, "finger_draws", on))
         lay.addWidget(self.finger_btn)
         lay.addWidget(self._btn("export", "Exporter en PDF (Ctrl+E)", self.export))
+        self._claude = None                                  # créé au premier appui : rien de chargé avant
+        lay.addWidget(self._btn("claude", "Demander à Claude (voit la page affichée)", self.ouvrir_claude))
         self._paint_colors()
         self._lignes = None
         self._espace = QSpacerItem(12, 0, QSizePolicy.Fixed, QSizePolicy.Minimum)   # entre outils et actions
         self._ranger_barre(1)
         return bar
+
+    def ouvrir_claude(self):
+        """Panneau Claude commun aux applis (v1.22). L'écriture au stylet part en image, à l'envoi d'une question."""
+        if self._claude is None:
+            self._claude = _smoky_ui("assistant").Assistant("Notes", self._regard, self)
+        self._claude.ouvrir()
+
+    def _regard(self):
+        return "Cahier : " + self.title._full, _smoky_ui("assistant").png(self.grab().toImage())
 
     # ------------------------------------------------------------ fenêtre étroite (demi-écran, tablette)
     VOLET = 250              # largeur du volet des cahiers
@@ -1923,6 +1935,8 @@ class NotesWindow(QMainWindow):
         self.position_timer.stop()
         self._noter_position()
         self.positions.enregistrer()
+        if self._claude is not None:
+            self._claude.fermer()
         super().closeEvent(e)
 
 

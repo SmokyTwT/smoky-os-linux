@@ -52,7 +52,9 @@ class Fichiers(app.Files):
         self.demandes.append((os.path.basename(path), ident))
 
 
-def ui():
+def ui(module="capture"):
+    if module != "capture":
+        return _ui(module)
     capture = _ui()
 
     class Capture:

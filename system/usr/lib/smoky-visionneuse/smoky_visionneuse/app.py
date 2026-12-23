@@ -587,6 +587,7 @@ def moteur(viewer: Viewer) -> QQmlApplicationEngine:
     engine.addImageProvider("pdf", PdfProvider(viewer))
     engine.addImageProvider("photo", PhotoProvider(viewer))
     engine.rootContext().setContextProperty("viewer", viewer)
+    _smoky_ui("assistant").brancher(engine, "Visionneuse")
     engine.load(QUrl.fromLocalFile(str(HERE / "main.qml")))
     return engine
 

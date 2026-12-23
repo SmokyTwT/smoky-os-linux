@@ -46,6 +46,8 @@ if dnf5 -y install "https://mirrors.rpmfusion.org/free/fedora/rpmfusion-free-rel
                    "https://mirrors.rpmfusion.org/nonfree/fedora/rpmfusion-nonfree-release-${FEDORA}.noarch.rpm" \
    && dnf5 -y install steam steam-devices; then
   echo "SMOKY : Steam (RPM Fusion) inclus"
+  # Steam s'ouvre par smoky-jeu, qui prépare les jeux pour le préréglage choisi dans Helper (v1.22), puis lance /usr/bin/steam
+  sed -i -E 's#^Exec=(/usr/bin/)?steam( |$)#Exec=/usr/bin/smoky-jeu steam\2#' /usr/share/applications/steam.desktop
 else
   echo "SMOKY : Steam RPM indisponible ici → installé depuis Flathub au premier démarrage"
 fi
@@ -140,7 +142,7 @@ sed -i 's/^DefaultZone=.*/DefaultZone=Smoky/' /etc/firewalld/firewalld.conf
 #    ID=fedora est gardé exprès : les outils de Fedora en dépendent.
 sed -i \
   -e 's/^NAME=.*/NAME="SMOKY OS"/' \
-  -e "s/^PRETTY_NAME=.*/PRETTY_NAME=\"SMOKY OS 1.21 (Fedora ${FEDORA})\"/" \
+  -e "s/^PRETTY_NAME=.*/PRETTY_NAME=\"SMOKY OS 1.22 (Fedora ${FEDORA})\"/" \
   -e '/^VARIANT=/d' -e '/^VARIANT_ID=/d' \
   /usr/lib/os-release
 {
