@@ -1,7 +1,7 @@
 """/usr/libexec/smoky/reveils : réglages d'économie et réveils par processus, lus dans un faux /proc et /sys.
     python3 -m unittest discover -s tests/diag
 """
-import importlib.machinery, importlib.util, os, subprocess, sys, tempfile, types, unittest
+import time, importlib.machinery, importlib.util, os, subprocess, sys, tempfile, types, unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -107,6 +107,7 @@ class Reveils(unittest.TestCase):
             self.tache("200", "200", "plasmashell", 41, 1)     # +1
             put(self.proc, "stat", "ctxt 5300\n")
             put(self.proc, "interrupts", INTERRUPTS.replace("1000       3000", "1100       3100"))
+        self.m.cout_smokyd = self.m.cout_capteurs = lambda: []      # mesurés à part, avec la vraie horloge
         mono = iter([0.0, 2.0])
         self.m.time = types.SimpleNamespace(sleep=pendant, monotonic=lambda: next(mono))   # sans toucher au vrai module
         txt = "\n".join(self.m.mesure(2))
@@ -116,6 +117,56 @@ class Reveils(unittest.TestCase):
         self.assertEqual(lignes[i + 1].split(), ["5.0", "smokyd"])
         self.assertEqual(lignes[i + 2].split(), ["0.5", "plasmashell"])
         self.assertIn("100.0  LOC (Local timer interrupts)", txt)
+
+    def test_programmes_python_separes(self):
+        """23 déc. 2026 : « python3 553,9 réveils/s » mélangeait Helper et Moniteur."""
+        for pid, args in (("301", ["/usr/bin/python3", "/usr/libexec/smoky-helper/smoky_helper.py", "--ouvrir", "secret"]),
+                          ("302", ["/usr/bin/python3", "-P", "-m", "smoky_moniteur.app"]),
+                          ("303", ["python3", "-X", "dev", "/home/moi/journal-intime.py"]),
+                          ("304", ["python3", "-m", "monprojet"]), ("305", ["python3", "-I", "-c", "mdp = 1"]), ("306", ["python3"])):
+            self.tache(pid, pid, "python3", 1, 0)
+            put(self.proc, f"{pid}/cmdline", "\0".join(args) + "\0")
+        t = self.m.taches()
+        self.assertEqual([t[str(p)][0] for p in range(301, 307)],
+                         ["python3 smoky_helper.py", "python3 -m smoky_moniteur.app", "python3 (script personnel)",
+                          "python3 (commande)", "python3 (commande)", "python3"])
+
+    def test_cout_des_capteurs(self):
+        arm = "class/firmware-attributes/asus-armoury/attributes"
+        put(self.sys, f"{arm}/egpu_enable/current_value", "0")
+        put(self.sys, f"{arm}/dgpu_disable/current_value", "0")
+        put(self.sys, "class/power_supply/BAT0/status", "Full")
+        for i, (nom, vendeur) in enumerate((("asus", None), ("nouveau", "0x10de"))):
+            put(self.sys, f"class/hwmon/hwmon{i}/name", nom)
+            put(self.sys, f"class/hwmon/hwmon{i}/fan1_input", "0")
+            if vendeur:
+                put(self.sys, f"class/hwmon/hwmon{i}/device/vendor", vendeur)
+        put(self.sys, "class/thermal/thermal_zone0/type", "INT3400 Thermal")
+        put(self.sys, "class/thermal/thermal_zone0/temp", "20000")
+        vrai, lus = self.m.lire, []
+
+        def lire(p, defaut="?"):
+            lus.append(str(p))
+            if "egpu_enable" in str(p):
+                for _ in range(5):
+                    time.sleep(0.004)                 # contrôleur ASUS lent : cinq attentes
+            return vrai(p, defaut)
+        self.m.lire = lire
+        l = self.m.cout_capteurs()
+        self.assertIn("réglages ASUS (2 fichiers)", l[1])
+        self.assertGreaterEqual(float(l[1].split()[0]), 20)
+        self.assertGreaterEqual(int(l[1].split()[4]), 5)
+        self.assertIn("capteurs asus (ventilateurs) (1 fichier)", "\n".join(l))
+        self.assertIn("en tout", l[-1])
+        self.assertFalse([p for p in lus if p.endswith(("hwmon1/fan1_input", "thermal_zone0/temp"))], "carte NVIDIA ou zone lue")
+
+    def test_cout_de_smokyd(self):
+        hz = os.sysconf("SC_CLK_TCK")
+        put(self.proc, "uptime", "7285.0 1.0\n")
+        put(self.proc, "100/comm", "smokyd\n")
+        put(self.proc, "100/stat", f"100 (smokyd) S 1 1 1 0 -1 0 0 0 0 0 {4 * hz} {55 * hz} 0 0 20 0 2 0 {10 * hz} 0 0")
+        self.assertEqual(self.m.cout_smokyd(),
+                         ["smokyd : 4.0 s dans son code + 55.0 s dans le noyau en 7275 s = 24.3 ms par relevé de 3 s"])
 
     def test_script_lecture_seule_sans_droits(self):
         env = dict(os.environ, SMOKY_PROC=str(self.proc), SMOKY_SYS=str(self.sys))
