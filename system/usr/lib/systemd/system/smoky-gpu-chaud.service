@@ -1,0 +1,14 @@
+[Unit]
+Description=SMOKY OS : RTX 3050 Ti disponible sans redémarrer (Éco vers Standard, sur demande)
+Documentation=https://github.com/SmokyTwT/smoky-os-linux/blob/main/docs/gpu-sans-redemarrer.md
+# Jamais activée au démarrage : lancée par « smokyctl gpu standard --maintenant ». Le chemin normal reste smoky-boot.
+# À part de smokyd : une écriture bloquée dans le noyau ne se tue pas et figerait ventilateurs et modes.
+
+[Service]
+Type=oneshot
+# Pas de mise en veille au milieu. Seulement « sleep » : bloquer aussi l'arrêt empêcherait de redémarrer après un gel.
+ExecStart=/usr/bin/systemd-inhibit --what=sleep --who=SMOKY --why="Changement de carte graphique" /usr/bin/smokyd gpu-chaud standard
+Environment=PATH=/usr/bin:/usr/sbin
+# Au-delà de la somme des attentes de gpu_chaud.rs (3 × 40 s + 27 s) ; ensuite l'arrêt du PC ne l'attend pas
+TimeoutStartSec=155
+TimeoutStopSec=5

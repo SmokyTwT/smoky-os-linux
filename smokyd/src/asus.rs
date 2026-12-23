@@ -6,9 +6,10 @@
 //! - ventilateurs : capteur hwmon « asus_custom_fan_curve » (pwm1 = CPU, pwm2 = GPU, 8 points)
 //! - limite de charge : /sys/class/power_supply/BAT*/charge_control_end_threshold
 //!
-//! Règle de sécurité : on ne change JAMAIS le mode de la carte graphique pendant une session.
+//! Règle de sécurité : ce module ne change JAMAIS le mode de la carte graphique pendant une session.
 //! Le choix est enregistré, puis appliqué au démarrage suivant, avant l'affichage graphique,
 //! après avoir détaché la carte NVIDIA du pilote (comme le faisait supergfxd).
+//! Seule exception, sur demande explicite : Éco → Standard (gpu_chaud.rs), qui ajoute une carte sans en retirer.
 
 use crate::Mode;
 use std::fs;
