@@ -8,6 +8,7 @@ from unittest import mock
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 import etat_a_part  # noqa: E402,F401
+from exporter import attendre  # noqa: E402
 LIB = Path(os.environ.get("SMOKY_NOTES_LIB", str(Path(__file__).resolve().parents[2] / "system/usr/lib/smoky-notes")))
 sys.path.insert(0, str(LIB))
 from PySide6.QtCore import QPointF, QRectF, Qt  # noqa: E402
@@ -463,6 +464,7 @@ class Export(Base):
         self.assertEqual(propose[0], str(self.cours / "cours (annoté).pdf"))
         with mock.patch.object(QFileDialog, "getSaveFileName", lambda *a: (a[2], "")):
             w.export()
+        attendre(w)
         self.assertEqual((f.read_bytes(), (w.nb.path / "source-1.pdf").read_bytes()), (avant, avant))
         self.assertEqual(ouvrir(self.cours / "cours (annoté).pdf").pageCount(), 7)
 

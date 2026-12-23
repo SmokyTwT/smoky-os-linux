@@ -22,9 +22,10 @@ from PySide6.QtGui import (QAction, QColor, QIcon, QImage, QKeySequence, QPageSi
 from PySide6.QtGui import Qt as QtTexte
 from PySide6.QtWidgets import (QApplication, QButtonGroup, QFileDialog, QFrame, QHBoxLayout,
                                QInputDialog, QLabel, QLineEdit, QListWidget, QListWidgetItem, QMainWindow,
-                               QMenu, QMessageBox, QPinchGesture, QScrollArea, QScroller,
+                               QMenu, QMessageBox, QPinchGesture, QProgressBar, QScrollArea, QScroller,
                                QSizePolicy, QSpacerItem, QToolButton, QVBoxLayout, QWidget)
 
+from . import export_fond
 from . import formule as fm
 from . import model as m
 from . import pdf_vecteur
@@ -229,6 +230,9 @@ QListWidget::item:selected {{ background: rgba(255,255,255,0.08); color: {t['ink
 QListWidget::item:hover {{ background: rgba(255,255,255,0.04); }}
 QListWidget::item:disabled {{ color: {t['dim']}; }}
 QListView#grillePages {{ background: transparent; border: none; outline: none; }}
+QFrame#export {{ background: {t['bar']}; border-top: 1px solid {t['stroke']}; }}
+QProgressBar {{ background: {t['hover']}; border: none; border-radius: 3px; }}
+QProgressBar::chunk {{ background: {t['glacier']}; border-radius: 3px; }}
 QFrame#message {{ background: {t['raised']}; border: 1px solid {t['strokeStrong']}; border-radius: 16px; }}
 QScrollArea {{ background: {t['bg']}; border: none; }}
 QScrollBar:vertical {{ background: transparent; width: 10px; margin: 4px; }}
@@ -401,7 +405,7 @@ def _dessiner_contenu(p, page, scale, zone=None):
             draw_stroke(p, s, scale, light=True)
 
 
-def export_pdf(nb: m.Notebook, out: Path, pdf_cache: PdfCache, dark_theme=True) -> bool:
+def export_pdf(nb: m.Notebook, out: Path, pdf_cache: PdfCache, dark_theme=True, suivi=lambda _part: None) -> bool:
     """Export vectoriel : papier clair, encre foncée (lisible et imprimable).
     Page de PDF : la page d'origine telle quelle (texte net et sélectionnable, format, liens), l'écriture par-dessus.
     PDF que `pdf_vecteur` ne sait pas recopier (chiffré, abîmé) : son fond devient une image à 240 points par pouce.
@@ -409,7 +413,8 @@ def export_pdf(nb: m.Notebook, out: Path, pdf_cache: PdfCache, dark_theme=True) 
     de haut en bas comme à l'écran), coupée entre deux lignes d'écriture ; plus large que l'A4, elle est réduite à
     la largeur de l'A4 (aucune ligne coupée en largeur).
     Écrit à côté puis renommé : lève OSError si le disque refuse, et l'ancien PDF du même nom reste intact.
-    Renvoie faux si un fond a dû être mis en image."""
+    Renvoie faux si un fond a dû être mis en image. `suivi` reçoit l'avancement, de 0 à 1 (il peut repartir de 0 : fond
+    refait en image)."""
     part = out.with_name(f".{out.name[:60]}.export-{os.getpid()}")
     calque = part.with_name(part.name + ".calque")
     sources, net = {}, True
@@ -421,15 +426,16 @@ def export_pdf(nb: m.Notebook, out: Path, pdf_cache: PdfCache, dark_theme=True) 
                 net = False
         if sources:
             try:
-                plan = _ecrire_pdf(nb, calque, pdf_cache, sources)
+                plan = _ecrire_pdf(nb, calque, pdf_cache, sources, lambda x: suivi(.6 * x))
                 _verifier_ecriture(calque)
                 pdf_vecteur.assembler(calque, plan, part, nb.name, APP_NAME)
-                _controler(nb, part, plan, pdf_cache)
+                suivi(.75)
+                _controler(nb, part, plan, pdf_cache, lambda x: suivi(.75 + .25 * x))
             except pdf_vecteur.NonPris:
                 net = False
-                _ecrire_pdf(nb, part, pdf_cache, {})
+                _ecrire_pdf(nb, part, pdf_cache, {}, suivi)
         else:
-            _ecrire_pdf(nb, part, pdf_cache, {})
+            _ecrire_pdf(nb, part, pdf_cache, {}, suivi)
         _verifier_ecriture(part)
         os.replace(part, out)
         return net
@@ -476,7 +482,7 @@ CONTROLES = 16            # pages relues après un export, réparties : les anno
 ECART_MAX = 30            # mesuré sur des exports justes : 0 à 5 ; un mot absent : plus de 60
 
 
-def _controler(nb, f: Path, plan, pdf_cache):
+def _controler(nb, f: Path, plan, pdf_cache, suivi):
     """Relit le PDF écrit et compare des pages, en petit, à ce que l'écran montre : un document que Notes aurait mal
     recopié (contenu inattendu) est refait avec un fond en image plutôt que donné faux."""
     d = QPdfDocument(None)
@@ -488,7 +494,8 @@ def _controler(nb, f: Path, plan, pdf_cache):
     repartis = lambda l, n: [l[i * len(l) // min(n, len(l))] for i in range(min(n, len(l)))]
     annotees = repartis([x for x in rangs if not x[1].empty], CONTROLES)
     rangs = annotees + repartis([x for x in rangs if x[1].empty], max(4, CONTROLES - len(annotees)))
-    for k, page in rangs:
+    for fait, (k, page) in enumerate(rangs):
+        suivi(fait / len(rangs))
         l, src = 500, page.pdf_source                 # à cette taille un trait fin a déjà sa vraie épaisseur
         h = max(8, min(4 * l, round(l * page.height / page.width)))
         voulue, lue = (QImage(l, h, QImage.Format_RGB32) for _ in range(2))
@@ -514,7 +521,7 @@ def _ecart(a: QImage, b: QImage) -> float:
     return max((abs(u - v) for k, (u, v) in enumerate(zip(x, y)) if k % 4 != 3), default=0)
 
 
-def _ecrire_pdf(nb: m.Notebook, out: Path, pdf_cache: PdfCache, sources):
+def _ecrire_pdf(nb: m.Notebook, out: Path, pdf_cache: PdfCache, sources, suivi):
     w = QPdfWriter(str(out))
     w.setPageSize(QPageSize(QPageSize.A4))
     w.setPageMargins(QMarginsF(0, 0, 0, 0))
@@ -527,7 +534,7 @@ def _ecrire_pdf(nb: m.Notebook, out: Path, pdf_cache: PdfCache, sources):
     if not p.begin(w):
         raise OSError(errno.EACCES, "ce dossier refuse l'écriture")
     try:
-        return _dessiner_pdf(nb, w, p, pdf_cache, sources)
+        return _dessiner_pdf(nb, w, p, pdf_cache, sources, suivi)
     finally:
         p.end()
 
@@ -540,13 +547,14 @@ def _format(w: QPdfWriter, page):
     w.setPageMargins(QMarginsF(0, 0, 0, 0))
 
 
-def _dessiner_pdf(nb: m.Notebook, w: QPdfWriter, p: QPainter, pdf_cache: PdfCache, sources):
+def _dessiner_pdf(nb: m.Notebook, w: QPdfWriter, p: QPainter, pdf_cache: PdfCache, sources, suivi):
     """Dessine toutes les pages ; `sources` : PDF dont le fond sera recopié ensuite (rien n'en est dessiné ici).
     Renvoie le plan pour `pdf_vecteur.assembler` : une entrée par page écrite."""
     p.setRenderHint(QPainter.Antialiasing)
     scale = min(w.width() / m.PAGE_W, w.height() / m.PAGE_H) if not nb.pages[0].mesuree else w.width() / m.PAGE_W
     premiere, plan = True, []
-    for page in nb.pages:
+    for fait, page in enumerate(nb.pages):
+        suivi(fait / len(nb.pages))
         if not premiere:
             _format(w, page)
         if page.infinite:
@@ -612,6 +620,7 @@ class NotesWindow(QMainWindow):
         self._pincement_ignore = False       # pincement commencé avec le stylet sur la page : c'était la paume
         self._touche_ignoree = False         # suite de contacts commencée par la paume : rien n'en est transmis
         self.nb = None
+        self._export = None                  # export en cours, dans un autre processus (export_fond)
         self.pages = []
         self._pdf_attendu = None             # PDF demandé pendant une saisie
         self.zoom = 1.0
@@ -725,6 +734,7 @@ class NotesWindow(QMainWindow):
         self.vue.annuler.connect(self.undo)
         self.vue.fermer.connect(self.fermer_vue)
         main.addWidget(self.vue, 1)
+        main.addWidget(self._bandeau_export())
         # Doigt : défilement « à l'inertie » et pincement pour zoomer
         QScroller.grabGesture(self.scroll.viewport(), QScroller.TouchGesture)
         self.scroll.viewport().grabGesture(Qt.PinchGesture)
@@ -1636,6 +1646,9 @@ class NotesWindow(QMainWindow):
     def export(self):
         if not self.nb:
             return
+        if self._export is not None:
+            self.statusBar().showMessage("Un export est déjà en cours", 4000)
+            return
         self.save()
         f, _ = QFileDialog.getSaveFileName(self, "Exporter en PDF", str(self._export_propose()), "PDF (*.pdf)")
         if f:
@@ -1644,15 +1657,68 @@ class NotesWindow(QMainWindow):
             if self._est_un_original(Path(f)):
                 self._avertir("Ce fichier est le PDF d'origine : Notes ne l'écrase jamais.\nChoisis un autre nom.")
                 return
-            QApplication.setOverrideCursor(Qt.WaitCursor)
             try:
-                net = export_pdf(self.nb, Path(f), self.pdf_cache)
+                self._export = export_fond.Export(self.nb, Path(f), self)
             except OSError as e:
-                QApplication.restoreOverrideCursor()
                 self._avis_disque("Ce cahier n'a pas pu être exporté", e)
                 return
-            QApplication.restoreOverrideCursor()
-            self.statusBar().showMessage(f"Exporté : {f}" + ("" if net else " (fond du PDF en image)"), 6000)
+            self._export.avance.connect(self.export_avance.setValue)
+            self._export.fini.connect(lambda net: self._export_fini(
+                f"Exporté : {f}" + ("" if net else " (fond du PDF en image)")))
+            self._export.annule.connect(lambda: self._export_fini("Export annulé"))
+            self._export.echec.connect(self._export_rate)
+            self.export_nom.setFullText(f"Export de « {Path(f).name} »")
+            self.export_avance.setValue(0)
+            self.export_bandeau.show()
+
+    def _bandeau_export(self):
+        """Sous les pages, le temps de l'export seulement : son avancement et « Annuler »."""
+        self.export_bandeau = QFrame(objectName="export")
+        lay = QHBoxLayout(self.export_bandeau)
+        lay.setContentsMargins(16, 6, 8, 6)
+        lay.setSpacing(12)
+        self.export_nom = ElidedLabel()
+        self.export_nom.setProperty("libre", True)          # nom du fichier : peut s'élider
+        self.export_nom.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Fixed)
+        lay.addWidget(self.export_nom)
+        self.export_avance = QProgressBar(textVisible=False)
+        self.export_avance.setFixedHeight(6)
+        self.export_avance.setAccessibleName("Avancement de l'export")
+        lay.addWidget(self.export_avance, 1)
+        b = QToolButton(text="Annuler", objectName="confirmer", toolTip="Annuler l'export ; aucun fichier n'est créé ni changé")
+        b.setMinimumHeight(44)
+        b.clicked.connect(lambda: self._export and self._export.annuler())
+        self.export_annuler = b
+        lay.addWidget(b)
+        self.export_bandeau.hide()
+        return self.export_bandeau
+
+    def _export_fini(self, message):
+        self.export_bandeau.hide()
+        self._export.deleteLater()
+        self._export = None
+        if message:
+            self.statusBar().showMessage(message, 6000)
+
+    def _export_rate(self, e: OSError):
+        self._export_fini("")
+        self._avis_disque("Ce cahier n'a pas pu être exporté", e)
+
+    def _abandonner_l_export(self) -> bool:
+        """Fermeture pendant un export : vrai s'il n'y en a pas, ou s'il est abandonné."""
+        if self._export is None:
+            return True
+        q = QMessageBox(QMessageBox.Question, APP_NAME, "Un export est en cours.", QMessageBox.NoButton, self)
+        fermer = q.addButton("Fermer sans exporter", QMessageBox.DestructiveRole)
+        attendre = q.addButton("Continuer l'export", QMessageBox.RejectRole)
+        q.setDefaultButton(attendre)
+        q.setEscapeButton(attendre)
+        q.exec()
+        if q.clickedButton() is not fermer:
+            return False
+        if self._export is not None:                         # il a pu finir pendant la question
+            self._export.annuler(attendre=True)
+        return True
 
     # ------------------------------------------------------------ formules
     def ask_formula(self, source, size, editing):
@@ -1844,6 +1910,9 @@ class NotesWindow(QMainWindow):
         return q.clickedButton() is fermer
 
     def closeEvent(self, e):
+        if not self._abandonner_l_export():
+            e.ignore()
+            return
         if self.save():
             if self.nb is not None:
                 self.nb.purger()
