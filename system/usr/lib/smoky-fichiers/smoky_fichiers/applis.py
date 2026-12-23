@@ -299,6 +299,7 @@ def nature(chemin: str) -> str:
 def environnement() -> dict[str, str]:
     """Celui de l'appli, sans le PYTHONPATH posé par /usr/bin/smoky-fichiers : il ne regarde pas les autres."""
     env = dict(os.environ)
+    env.pop("XDG_ACTIVATION_TOKEN", None)              # celui qui a ouvert Fichiers : déjà utilisé, refusé par KWin
     ici = str(Path(__file__).resolve().parents[1])
     reste = [p for p in env.get("PYTHONPATH", "").split(":") if p and os.path.realpath(p) != ici]
     if reste:
