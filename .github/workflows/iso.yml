@@ -1,18 +1,21 @@
 name: iso
 # ISO d'installation (clé USB), faite à partir de l'image publiée (latest).
-# Lancement : Actions → iso → Run workflow. Résultat : l'artefact « smoky-os-iso » (≈ 5 Go,
-# gardé 14 jours) à télécharger depuis la page de l'exécution.
+# Lancement : Actions → iso → Run workflow. Résultat : la Release « iso » (≈ 5 Go, en morceaux).
 on:
   workflow_dispatch:
 
 permissions:
-  contents: write     # publier l'ISO dans la Release « iso »
-  packages: read
+  contents: read
 
 jobs:
+  # Ce job lance des outils tiers en « --privileged » : ils peuvent tout lire sur la machine, jeton compris. Son jeton ne
+  # peut donc rien écrire ; la Release est publiée par l'autre job, sur une autre machine.
   iso:
     runs-on: ubuntu-24.04
     timeout-minutes: 120
+    permissions:
+      contents: read
+      packages: read
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4 (commit vu dans la CI le 20 déc. 2026)
         with:
@@ -26,6 +29,8 @@ jobs:
           sudo mkdir -p /mnt/smoky/output /mnt/smoky/store && sudo chmod 777 /mnt/smoky
           df -h / /mnt
 
+      - uses: sigstore/cosign-installer@398d4b0eeef1380460a10c8013a76f728fb906ac  # v3 (commit vu dans la CI le 20 déc. 2026)
+
       - name: Construire l'ISO
         env:
           JETON: ${{ secrets.GITHUB_TOKEN }}
@@ -33,12 +38,20 @@ jobs:
           IMAGE="ghcr.io/${GITHUB_REPOSITORY,,}:latest"
           sed -i "s|@IMAGE@|$IMAGE|" iso.toml
           printf '%s' "$JETON" | sudo podman login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
-          sudo podman pull "$IMAGE"
+          # Seule une image signée par « build » sur main entre dans l'ISO : l'empreinte vérifiée est celle téléchargée.
+          printf '%s' "$JETON" | cosign login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          SIGNEE=$(IDENTITE="https://github.com/$GITHUB_REPOSITORY/.github/workflows/build.yml@refs/heads/main" \
+            build/publier.sh verifiee "$IMAGE")
+          sudo podman pull "$SIGNEE"
+          sudo podman tag "$SIGNEE" "$IMAGE"
+          echo "Image de l'ISO, signature vérifiée : $SIGNEE" | tee -a "$GITHUB_STEP_SUMMARY"
           # 1. L'installateur : Anaconda de Fedora 44 (voir build/installer/Containerfile)
           sudo podman build -t localhost/smoky-installer:latest build/installer
           # 2. L'image à installer, « rechunkée » (couches normalisées) : sans ça, Anaconda de Fedora 44
           #    peut échouer avec « malformed pax extension ». En cas d'échec du rechunk : image telle quelle.
           PAYLOAD=localhost/smoky-payload:latest
+          # fedora-bootc n'est pas figée : quay.io était injoignable le 23 déc. 2026, l'empreinte est affichée pour le faire
+          sudo podman image inspect --format 'À figer (@sha256) : {{index .RepoDigests 0}}' quay.io/fedora/fedora-bootc:44 || true
           if ! sudo podman run --rm --privileged --security-opt label=type:unconfined_t \
                 -v /var/lib/containers:/var/lib/containers quay.io/fedora/fedora-bootc:44 \
                 /usr/libexec/bootc-base-imagectl rechunk "$IMAGE" "$PAYLOAD"; then
@@ -46,13 +59,14 @@ jobs:
           fi
           # 3. L'ISO. Le %post de iso.toml rebranche le PC installé sur l'image GitHub (mises à jour).
           #    bootc-image-builder ne connaît pas ce type : c'est son successeur, image-builder, qui le fait.
-          sudo podman run --rm --privileged --pull=newer \
+          #    Figé : c'est « latest » du 23 déc. 2026 (ghcr.io). Pour le renouveler : skopeo inspect --raw … | sha256sum.
+          sudo podman run --rm --privileged --pull=missing \
             --security-opt label=type:unconfined_t \
             -v ./iso.toml:/config.toml:ro \
             -v /mnt/smoky/output:/output \
             -v /mnt/smoky/store:/store \
             -v /var/lib/containers/storage:/var/lib/containers/storage \
-            ghcr.io/osbuild/image-builder-cli:latest \
+            ghcr.io/osbuild/image-builder-cli@sha256:15c947c598ce1f4a58d051692c666958ba8a7362d9c562e53e1f69e8d7473c89 \
             build --bootc-ref localhost/smoky-installer:latest \
             --bootc-installer-payload-ref "$PAYLOAD" --bootc-default-fs btrfs \
             --blueprint /config.toml --output-dir /output --cache /store \
@@ -115,12 +129,34 @@ jobs:
           } | sed 's/$/\r/' > assembler-iso.bat
           ls -lh
 
+      - name: Passer les morceaux au job qui publie
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4 (commit vu dans la CI le 20 déc. 2026)
+        with:
+          name: smoky-os-iso
+          path: /mnt/smoky/iso
+          if-no-files-found: error
+          compression-level: 0      # déjà compressés
+          retention-days: 1
+
+  publier:
+    needs: iso
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    permissions:
+      contents: write     # publier l'ISO dans la Release « iso »
+      actions: read       # relire l'artefact de cette exécution
+    steps:
       - name: Publier dans la Release « iso »
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
+          sudo install -d -o "$USER" /mnt/smoky /mnt/smoky/tmp
+          # gh garde l'archive entière dans TMPDIR avant de l'ouvrir : sur /mnt, comme l'ISO
+          TMPDIR=/mnt/smoky/tmp gh run download "$GITHUB_RUN_ID" -R "$GITHUB_REPOSITORY" -n smoky-os-iso -D /mnt/smoky/iso
           cd /mnt/smoky/iso
-          notes="ISO de SMOKY OS du $(date -u +%d/%m/%Y), image $(git -C "$GITHUB_WORKSPACE" rev-parse --short=7 HEAD).
+          [[ "$(cat smoky-os.iso.[0-9][0-9][0-9] | sha256sum | cut -d' ' -f1)" == "$(cut -d' ' -f1 smoky-os.iso.sha256)" ]] \
+            || { echo "::error::ISO abîmée pendant le passage : Release inchangée"; exit 1; }
+          notes="ISO de SMOKY OS du $(date -u +%d/%m/%Y), image ${GITHUB_SHA::7}.
           1. Télécharge TOUS les fichiers ci-dessous dans un même dossier.
           2. Double-clique sur assembler-iso.bat : il recolle smoky-os.iso et vérifie qu'il est intact.
           3. Écris smoky-os.iso sur la clé avec Fedora Media Writer."
