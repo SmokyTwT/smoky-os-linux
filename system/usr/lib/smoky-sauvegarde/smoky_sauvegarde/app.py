@@ -92,12 +92,13 @@ def _faire(args) -> tuple[dict, list[str]]:
         if auto:                         # personne ne regarde : on le note pour Helper et on le dit
             with contextlib.suppress(OSError):               # disque plein : la note échoue aussi, l'avis doit partir
                 archive.noter_echec(str(e))
-            try:
-                subprocess.run(["notify-send", "-a", "SMOKY OS", "-i", "smoky-helper", "Sauvegarde automatique échouée",
-                                html.escape(str(e), quote=False)], timeout=10, check=False)
-            except (OSError, subprocess.SubprocessError):
-                pass
+            _prevenir("Sauvegarde automatique échouée", str(e))
         raise
+    if m := r.get("mauvaise"):
+        _prevenir("Une sauvegarde ne se relit plus", f"Celle du {date(m['quand'])} : {m['raison']}. "
+                  + ("Tes données vont bien, les autres sauvegardes sont gardées." if "saute" in r else
+                     "Tes données vont bien, une nouvelle sauvegarde vient d'être faite.")
+                  + " Si ça se répète, change de clé ou de disque.")
     if "saute" in r:
         return r, [f"Rien à faire : {r['saute']}."]
     t = [f"Sauvegarde faite et relue : {r['dossier']}/{r['nom']}",
@@ -114,6 +115,16 @@ def _faire(args) -> tuple[dict, list[str]]:
         t.append(f"Ancienne{s(len(r['effacees']))} sauvegarde{s(len(r['effacees']))} effacée{s(len(r['effacees']))} : "
                  + ", ".join(r["effacees"]))
     return r, t
+
+
+def _a_faire(r: dict) -> list[str]:
+    return ["À faire ensuite :"] + ["  - " + x for x in r["rappels"]] if r["rappels"] else []
+
+
+def _prevenir(titre: str, texte: str):
+    with contextlib.suppress(OSError, subprocess.SubprocessError):
+        subprocess.run(["notify-send", "-a", "SMOKY OS", "-i", "smoky-helper", titre, html.escape(texte, quote=False)],
+                       timeout=10, check=False)
 
 
 def _restaurer(args) -> tuple[dict, list[str]]:
@@ -134,8 +145,7 @@ def _restaurer(args) -> tuple[dict, list[str]]:
         p = restauration.apercu(chemin, applis)
         t = [f"Sauvegarde du {date(p['quand'])}"] + ["  " + l for l in resume_applis(p["applis"])]
         p["lignes"] = resume_applis(p["applis"])
-        if p["sans_adresse"]:
-            t.append("Adresse à redonner dans Planner : " + ", ".join(map(sources._lisible, p["sans_adresse"])))
+        t += _a_faire(p)
         if p["ouvertes"]:
             t.append("À fermer d'abord : " + ", ".join(p["ouvertes"]))
         if not p["change"]:
@@ -150,8 +160,7 @@ def _restaurer(args) -> tuple[dict, list[str]]:
     if not r["change"]:
         return r, ["Tout était déjà identique : rien n'a changé."]
     t = [f"Restauré depuis la sauvegarde du {date(r['quand'])}."] + ["  " + l for l in r["lignes"]]
-    if r["sans_adresse"]:
-        t.append("Adresse à redonner dans Planner : " + ", ".join(map(sources._lisible, r["sans_adresse"])))
+    t += _a_faire(r)
     return r, t + ["Pour revenir en arrière : smoky-sauvegarde annuler"]
 
 
@@ -175,6 +184,7 @@ def executer(args: list[str]) -> tuple[dict, list[str]]:
         return _liste()
     if cmd == "verifier" and len(libres) == 1:
         m = archive.verifier(archive.retrouver(libres[0]))
+        archive.oublier_mauvaise(libres[0])
         return ({"nom": libres[0], "quand": m["quand"], "fichiers": len(m["fichiers"])},
                 [f"Bonne sauvegarde du {date(m['quand'])} : {len(m['fichiers'])} fichiers, toutes les sommes sont justes."])
     if cmd == "restaurer":

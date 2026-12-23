@@ -2,7 +2,7 @@
 passe mal : disque plein, clé retirée, coupure, archive abîmée ou piégée, appli ouverte, restauration interrompue.
     python3 -m unittest discover -s tests/sauvegarde
 """
-import errno, hashlib, json, os, random, re, shutil, signal, subprocess, sys, threading, unittest, warnings, zipfile
+import errno, hashlib, json, os, random, re, shutil, signal, subprocess, sys, threading, time, unittest, warnings, zipfile
 from datetime import datetime, timedelta
 from pathlib import Path
 from unittest import mock
@@ -608,6 +608,83 @@ class Restaurer(Bac):
         restauration.annuler()
         self.assertEqual(self.photo(), avant)
 
+    # ------------------------------------------------------------ v1.21 : ce qui reste à faire, et ce qui se perdait
+    def echeances(self, *numeros):
+        """Campus relit la Moodle et reporte ses échéances dans Planner."""
+        from smoky_campus import echeances, versplanner
+        t, site = time.time(), "https://moodle.fac.fr"
+        with mock.patch.dict(os.environ, SMOKY_PLANNER_LIB=str(LIBS / "smoky-planner")):
+            versplanner.reporter(site, echeances.liste([{"id": i, "name": f"DM {i}", "course": "Analyse", "due": int(t + 86400 * i)}
+                                                        for i in numeros], {}, site, set(), t), t)
+
+    def devoirs(self):
+        from smoky_planner.model import Planner
+        return sorted(h.title for h in Planner().homework)
+
+    def test_pc_neuf_dit_quoi_reconnecter(self):
+        """Depuis la clé, sur un compte vide : tout revient (fichiers à part compris), et ce qui n'est pas dans l'archive
+        est dit en clair, sans jamais montrer un secret ; Helper le redit tant que la restauration est annulable."""
+        from smoky_budget.model import Budget
+        self.echeances(5, 6)
+        planner = self.home / ".local/share/smoky-planner"
+        (planner / "semaine.json").write_text('{"fuseaux": {}}')
+        (Budget.load().path.with_name("fixes.json")).write_text('{"format": 1, "sautees": []}')
+        cle = self.cle()
+        self.cli("dossier", str(cle))
+        self.cli("faire")
+        avant = self.photo()
+        for x in ("Documents", ".local", ".config"):
+            shutil.rmtree(self.home / x)
+        self.cli("dossier", str(cle))
+        nom = json.loads(self.cli("liste", "--json"))["sauvegardes"][0]["nom"]
+        for args in ((), ("--oui",)):
+            t = self.cli("restaurer", nom, *args)
+            for attendu in ("À faire ensuite :", "Campus : reconnecte-toi à la Moodle", "NAS : redonne ton mot de passe",
+                            "Planner › Importer : redonne l'adresse de Fac", "Sauvegarde automatique : désactivée sur ce PC"):
+                self.assertIn(attendu, t)
+            self.assertEqual([x for x in SECRETS if x in t], [])
+        self.assertEqual({k for k in avant if k not in self.photo()}, {      # exclus exprès, et dits par « Ce qui n'y est pas »
+            ".config/smoky/police", ".local/share/smoky-campus/sso.json", "Documents/SMOKY Campus/Analyse/TD1.pdf"})
+        self.assertEqual(len(json.loads(self.cli("etat", "--json"))["annulable"]["rappels"]), 4)
+        self.assertEqual(self.devoirs(), ["DM 3", "DM 5", "DM 6"])
+
+    def test_meme_pc_ne_demande_pas_de_se_reconnecter(self):
+        """Fausse manœuvre sur le même PC : comptes et adresses sont toujours là, rien n'est à redonner."""
+        self.modifier()
+        self.assertEqual(restauration.apercu(self.a)["rappels"], [])
+        r = restauration.restaurer(self.a)
+        self.assertEqual((r["rappels"], restauration.annulable()["rappels"]), ([], []))
+
+    def test_planner_seul_ne_perd_pas_les_echeances_de_campus(self):
+        """Planner seul remis à avant : les échéances Moodle arrivées depuis reviennent à la mise à jour suivante. Campus les
+        prenait pour des devoirs supprimés par Smoky. Un devoir vraiment supprimé avant ne revient pas."""
+        from smoky_planner.model import Planner
+        self.echeances(5, 6, 7)
+        p = Planner()
+        p.homework = [h for h in p.homework if h.title != "DM 7"]            # supprimé par Smoky
+        p.save()
+        avant = self.photo()
+        restauration.restaurer(self.a, ["planner"])
+        self.assertEqual(self.devoirs(), ["DM 3"])
+        self.echeances(5, 6, 7)
+        self.assertEqual(self.devoirs(), ["DM 3", "DM 5", "DM 6"])
+        restauration.annuler()
+        self.assertEqual({k: v for k, v in self.photo().items() if not k.endswith(".bak")},
+                         {k: v for k, v in avant.items() if not k.endswith(".bak")})
+
+    def test_refuse_pendant_la_mise_a_jour_des_echeances(self):
+        """Programme sans fenêtre lancé par les rappels : il réécrirait Campus et Planner juste après la restauration."""
+        self.modifier()
+        for f in (".local/share/smoky-campus/cache.json", ".local/share/smoky-planner/planner.json"):
+            (self.home / f).unlink()
+        self.appli_ouverte("/usr/bin/python3", "-P", "-m", "smoky_campus.auto")
+        avant = self.photo()
+        for appli in ("campus", "planner"):
+            with self.assertRaisesRegex(Erreur, "mise à jour des échéances"):
+                restauration.restaurer(self.a, [appli])
+        self.assertEqual(self.photo(), avant)
+        restauration.restaurer(self.a, ["budget"])               # sans rapport : pas retenu
+
     def test_archive_piegee(self):
         x = b'{"name": "x"}'
         self.assertEqual(restauration.apercu(self.pieger([("notes", "Bien/notebook.json", x)]))["change"], 1)     # témoin
@@ -773,6 +850,95 @@ class Automatique(Bac):
             self.cli("faire", code=1)                            # demandée à la main : dit clairement
         self.assertFalse((self.d / "notify-send.log").exists())
         self.assertIsNone(json.loads(self.cli("etat", "--json"))["echec"])
+
+    # ------------------------------------------------------------ v1.21 : relecture hebdomadaire, au passage du minuteur
+    def abimer(self, p):
+        """Un octet change au milieu d'un PDF, comme sur une clé usée : même taille, même date."""
+        with zipfile.ZipFile(p) as z:
+            i = next(i for i in z.infolist() if i.filename.endswith("source-1.pdf"))
+        s, b = p.stat(), bytearray(p.read_bytes())
+        b[i.header_offset + 30 + len(i.filename.encode()) + i.compress_size // 2] ^= 0xff
+        p.write_bytes(b)
+        os.utime(p, ns=(s.st_atime_ns, s.st_mtime_ns))
+
+    def avis(self):
+        f = self.d / "notify-send.log"
+        return f.read_text() if f.exists() else ""
+
+    def passage(self, jours):
+        """Le minuteur passe dans `jours` jours."""
+        with decalee(86400 * jours):
+            return archive.faire(auto=True)
+
+    def test_relecture_trouve_une_sauvegarde_abimee(self):
+        """Rien n'a changé et la dernière sauvegarde est morte : c'était « rien à faire » pour toujours."""
+        archive.regler_auto(True)
+        self.batterie(80, True)
+        nom = self.passage(0)["nom"]
+        d = archive.dossier_defaut()
+        self.abimer(d / nom)
+        self.assertIn("rien n'a changé", self.passage(1)["saute"])           # une relecture par semaine, pas par jour
+        with decalee(86400 * 8):
+            from smoky_sauvegarde import app
+            r = app._faire(["--auto"])[0]
+        self.assertEqual(r["mauvaise"]["nom"], nom)
+        self.assertNotEqual(r["nom"], nom)                       # une bonne est refaite aussitôt
+        archive.verifier(d / r["nom"])
+        self.assertTrue((d / nom).exists())                      # jamais effacée d'office
+        self.assertEqual({a["nom"]: a["bonne"] for a in archive.liste(d)}, {nom: False, r["nom"]: True})
+        self.assertIn("ne se relit plus", self.avis())
+        self.assertIn("vient d'être faite", self.avis())
+        self.assertNotIn("mauvaise", self.passage(9))            # dit une fois
+
+    def test_relecture_sobre(self):
+        """Jamais sur batterie, au plus une archive par semaine, chacune son tour ; une bonne archive ne dit rien."""
+        archive.regler_auto(True)
+        self.batterie(80, True)
+        noms = []
+        for j in (0, 1):
+            (self.home / ".config/smoky/hz-auto").write_text(f"{j}\n")
+            noms.append(self.passage(j)["nom"])
+        lues, vrai = [], archive._relire
+        with mock.patch.object(archive, "_relire", lambda p: lues.append(p.name) or vrai(p)):
+            self.batterie(80, False)
+            self.passage(9)
+            self.assertEqual(lues, [])
+            self.batterie(80, True)
+            for j, attendu in ((9, noms[:1]), (10, noms[:1]), (15, noms[:1]), (16, noms), (23, noms + noms[:1])):
+                self.assertIn("saute", self.passage(j))
+                self.assertEqual(lues, attendu, j)
+            archive.faire()                                      # demandée à la main : pas plus lente
+        self.assertEqual((len(lues), self.avis()), (3, ""))
+
+    def test_relecture_faux_contact_et_cle_retiree(self):
+        """Une erreur de lecture passagère ou une clé retirée n'accuse pas l'archive ; « verifier » lève une accusation."""
+        archive.regler_auto(True)
+        archive.choisir(str(self.cle()))
+        self.batterie(80, True)
+        r = self.passage(0)
+        vrai, essais = archive.verifier, []
+
+        def faux_contact(p):
+            essais.append(p)
+            if len(essais) == 1:
+                raise Erreur("lecture impossible")
+            return vrai(p)
+        with mock.patch.object(archive, "verifier", faux_contact):
+            self.assertNotIn("mauvaise", self.passage(8))
+        self.assertEqual(len(essais), 2)
+
+        def retiree(p):
+            self.montages()
+            raise Erreur("clé retirée")
+        with mock.patch.object(archive, "verifier", retiree):
+            self.assertNotIn("mauvaise", self.passage(16))
+        self.assertNotIn("mauvaises", archive.lire_json(archive.chemin_etat()))
+        self.montages(Path(archive.reglages()["montage"]))
+        with mock.patch.object(archive, "_relire", return_value="illisible"), mock.patch.object(archive, "_faire", return_value={}):
+            self.assertEqual(self.passage(24)["mauvaise"]["raison"], "illisible")
+        self.assertFalse(archive.liste(Path(r["dossier"]))[0]["bonne"])
+        self.cli("verifier", r["nom"])
+        self.assertTrue(archive.liste(Path(r["dossier"]))[0]["bonne"])
 
     def test_minuteur_refuse(self):
         with mock.patch.dict(os.environ, FAUX_CODE="1"), self.assertRaisesRegex(Erreur, "n'a pas pu être activé"):

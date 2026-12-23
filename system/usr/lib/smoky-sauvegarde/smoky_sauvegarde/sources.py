@@ -46,7 +46,8 @@ EXCLUS = (
     "reconnecte-toi dans Campus et NAS.",
     "Adresses d'emploi du temps contenant une clé personnelle : les cours sont gardés, l'adresse est à redonner "
     "sur un autre PC.",
-    "Fichiers téléchargés par Campus (Documents/SMOKY Campus) : à retélécharger.",
+    "Fichiers téléchargés par Campus (Documents/SMOKY Campus) : à retélécharger. Ceux que tu as modifiés avec une autre "
+    "appli ne sont pas copiés ; un PDF annoté dans Notes l'est, avec son cahier.",
     "Caches, fichiers temporaires, rappels déjà envoyés, état des synchros du NAS.",
     "Police et réglages de KDE, jeux, et tes autres documents.",
 )
@@ -259,9 +260,13 @@ def applis_ouvertes(chemins) -> list[str]:
             module, nom = MODULES_REGLAGES[rel]
             voulus[module] = nom
     trouves = set()
+    # v1.21 : lancées sans fenêtre par les rappels (smoky_campus.auto), elles écrivent les fichiers de Campus et de Planner
+    fond = {"smoky_campus.auto"} if {"smoky_campus", "smoky_planner"} & set(voulus) else set()
     for argv in _commandes():
         for avant, arg in zip(argv, argv[1:]):
             module, _, partie = arg.partition(".")
+            if avant == "-m" and arg in fond:
+                trouves.add("la mise à jour des échéances (une minute)")
             if avant != "-m" or partie not in ("app", "main"):
                 continue
             if module in voulus:

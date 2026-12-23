@@ -7,8 +7,9 @@ Une archive est un .zip ordinaire (elle s'ouvre partout, même sans SMOKY OS), N
 Le commentaire du zip est le SHA-256 du manifeste.
 
 Une copie n'est « bonne » que relue : écrite sous un nom provisoire (caché, en .tmp), fsync, cache du noyau vidé, relue en
-entier avec ses sommes, et seulement alors renommée. Une coupure ne laisse qu'un .tmp, jamais listé, effacé au passage
-suivant. Ne sont effacés que les fichiers faits par ce compte (identifiant dans le manifeste ou dans le nom provisoire).
+entier avec ses sommes, et seulement alors renommée. Une clé s'use : une fois par semaine, sur secteur, le passage du
+minuteur relit en plus la sauvegarde relue il y a le plus longtemps (relire_une). Une coupure ne laisse qu'un .tmp,
+jamais listé, effacé au passage suivant. Ne sont effacés que les fichiers faits par ce compte (identifiant dans le manifeste ou dans le nom provisoire).
 """
 from __future__ import annotations
 
@@ -20,6 +21,7 @@ import json
 import os
 import re
 import secrets
+import stat
 import struct
 import time
 import zipfile
@@ -41,6 +43,7 @@ MAX_PETIT = 256 << 20          # tout sauf les PDF se lit d'un bloc, en mémoire
 MAX_TOTAL = 256 << 30          # au-delà, une archive ment sur son contenu
 BATTERIE_BASSE = 40            # % : en dessous et débranché, la sauvegarde automatique attend le lendemain
 GARDER = 10
+RELIRE = 7                     # jours entre deux relectures d'une sauvegarde déjà faite, au passage du minuteur
 ABIMEE = (zipfile.BadZipFile, zlib.error, EOFError, NotImplementedError, RuntimeError, ValueError, KeyError, TypeError,
           AttributeError, struct.error, RecursionError)
 
@@ -421,16 +424,35 @@ def _decider(auto: bool) -> dict:
             if auto:
                 return {"saute": str(e)}
             raise
-        fichiers = tout_lister()
-        if not fichiers:
-            if auto:
-                return {"saute": "rien à sauvegarder"}
-            raise Erreur("rien à sauvegarder pour l'instant : les applis n'ont encore rien enregistré")
-        derniere = lire_json(chemin_etat()).get("reussie") or {}
-        if (auto and derniere.get("dossier") == str(d) and derniere.get("empreinte") == empreinte(fichiers)
-                and NOM.fullmatch(str(derniere.get("nom"))) and (d / derniere["nom"]).is_file()):
-            return {"saute": "rien n'a changé depuis la dernière sauvegarde"}
-        return _faire(c, d)
+        r = _faire_ou_sauter(c, d, auto)
+        if auto and (mauvaise := relire_une(c, d)):
+            if "saute" in r and mauvaise["nom"] == (lire_json(chemin_etat()).get("reussie") or {}).get("nom"):
+                r = _faire(c, d)         # la seule copie de l'état actuel était perdue
+            r["mauvaise"] = mauvaise
+        return r
+
+
+def _faire_ou_sauter(c: dict, d: Path, auto: bool) -> dict:
+    fichiers = tout_lister()
+    if not fichiers:
+        if auto:
+            return {"saute": "rien à sauvegarder"}
+        raise Erreur("rien à sauvegarder pour l'instant : les applis n'ont encore rien enregistré")
+    derniere = lire_json(chemin_etat()).get("reussie") or {}
+    if (auto and derniere.get("dossier") == str(d) and derniere.get("empreinte") == empreinte(fichiers)
+            and NOM.fullmatch(str(derniere.get("nom"))) and _taille(d / derniere["nom"]) == derniere.get("taille")
+            and derniere["nom"] not in _mauvaises(d)):
+        return {"saute": "rien n'a changé depuis la dernière sauvegarde"}
+    return _faire(c, d)
+
+
+def _taille(p: Path) -> int | None:
+    """None : absent, lien ou fichier spécial."""
+    try:
+        s = os.lstat(p)
+    except OSError:
+        return None
+    return s.st_size if stat.S_ISREG(s.st_mode) else None
 
 
 def _faire(c: dict, d: Path) -> dict:
@@ -544,7 +566,8 @@ def manifeste(z: zipfile.ZipFile) -> dict:
         attendus = {LISEZMOI: None, MANIFESTE: None}
         for x in m["fichiers"]:
             if not sources.accepte(x["appli"], x["rel"]):
-                raise Erreur(f"archive refusée : chemin interdit ({sources._lisible(str(x['rel']))})")
+                raise Erreur(f"archive refusée : chemin interdit ({sources._lisible(str(x['rel']))}). Si elle "
+                             "vient d'une version plus récente de SMOKY OS, mets-le à jour d'abord")
             if (not re.fullmatch(r"[0-9a-f]{64}", x["sha256"]) or type(x["taille"]) is not int or x["taille"] < 0
                     or type(x["mtime"]) is not int or not 0 <= x["mtime"] < 1 << 34):
                 raise ValueError("fiche illisible")
@@ -607,7 +630,7 @@ def verifier(chemin: Path) -> dict:
 
 def liste(d: Path) -> list[dict]:
     """Archives du dossier, la plus récente en tête. « bonne » : sommaire correct (contenu relu par « verifier »)."""
-    sortie = []
+    sortie, mauvaises = [], _mauvaises(d)
     try:
         entrees = [e for e in os.scandir(d) if NOM.fullmatch(e.name) and e.is_file(follow_symlinks=False)]
     except OSError as e:
@@ -622,6 +645,8 @@ def liste(d: Path) -> list[dict]:
             presentes = {x["appli"] for x in m["fichiers"]}
             a.update(quand=m["quand"], identifiant=m.get("identifiant", ""), bonne=True,
                      applis=[NOMS[k] for k in NOMS if k in presentes])
+            if e.name in mauvaises:      # sommaire juste, mais contenu trouvé abîmé par la relecture
+                a.update(bonne=False, erreur=mauvaises[e.name])
         except (Erreur, OSError) as err:
             a["erreur"] = str(err) if isinstance(err, Erreur) else en_clair(err)
         sortie.append(a)
@@ -635,10 +660,102 @@ def retrouver(nom: str) -> Path:
     return destination(reglages()) / nom
 
 
+# ---------------------------------------------------------------- relecture périodique
+
+def _marque(p: Path) -> list[int]:
+    s = os.lstat(p)
+    return [s.st_size, int(s.st_mtime)]
+
+
+def _mauvaises(d: Path) -> dict[str, str]:
+    """{nom: raison} des sauvegardes de ce dossier trouvées illisibles, tant que c'est le même fichier."""
+    sortie = {}
+    notees = lire_json(chemin_etat()).get("mauvaises")
+    for nom, x in (notees if isinstance(notees, dict) else {}).items():
+        with contextlib.suppress(OSError, KeyError, TypeError, IndexError):
+            if x["dossier"] == str(d) and NOM.fullmatch(nom) and _marque(d / nom) == x["marque"]:
+                sortie[nom] = str(x["raison"])
+    return sortie
+
+
+def _age(iso) -> float:
+    """Jours depuis cette date ; infini si elle est illisible ou à venir (horloge corrigée depuis)."""
+    try:
+        j = (datetime.now().astimezone() - datetime.fromisoformat(iso)).total_seconds() / 86400
+    except (TypeError, ValueError):
+        return float("inf")
+    return j if j >= -1 else float("inf")
+
+
+def _relire(p: Path) -> str:
+    """« » si l'archive est bonne, sinon ce qui ne va pas. Relit le disque, pas la mémoire ; un faux contact n'arrive pas
+    deux fois de suite, alors qu'un fichier abîmé le reste."""
+    for _ in range(2):
+        with contextlib.suppress(OSError):
+            fd = os.open(p, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+            try:
+                os.posix_fadvise(fd, 0, 0, os.POSIX_FADV_DONTNEED)
+            finally:
+                os.close(fd)
+        try:
+            verifier(p)
+            return ""
+        except (Erreur, OSError) as e:
+            raison = str(e) if isinstance(e, Erreur) else en_clair(e)
+    return raison
+
+
+def oublier_mauvaise(nom: str) -> None:
+    """Relue en entier à la demande et bonne : elle est de nouveau proposée."""
+    e = lire_json(chemin_etat())
+    if isinstance(e.get("mauvaises"), dict) and e["mauvaises"].pop(nom, None):
+        with contextlib.suppress(OSError):
+            ecrire_json(chemin_etat(), e)
+
+
+def relire_une(c: dict, d: Path) -> dict | None:
+    """Relit la sauvegarde de ce PC relue il y a le plus longtemps, au plus une par semaine et jamais sur batterie.
+    Renvoie {nom, quand, raison} si elle ne vaut plus rien : elle n'est pas effacée, mais ne compte plus parmi les bonnes."""
+    if sur_batterie():
+        return None
+    e = lire_json(chemin_etat())
+    relues = e.get("relues") if isinstance(e.get("relues"), dict) else {}
+    if e.get("relecture") and _age(e["relecture"]) < RELIRE:
+        return None
+    try:
+        miennes = [a for a in liste(d) if a["bonne"] and a["identifiant"] == c["identifiant"]]
+    except Erreur:
+        return None
+    # une sauvegarde est relue en entier le jour où elle est faite
+    age = {a["nom"]: min(_age(relues.get(a["nom"])), _age(a["quand"])) for a in miennes}
+    a = max(miennes, key=lambda a: age[a["nom"]], default=None)
+    if a is None or age[a["nom"]] < RELIRE:
+        return None
+    maintenant = datetime.now().astimezone().isoformat(timespec="seconds")
+    try:
+        marque, raison = _marque(d / a["nom"]), _relire(d / a["nom"])
+    except OSError:
+        return None
+    if raison and (_taille(d / a["nom"]) is None or (c["montage"] and not monte(c["montage"]))):
+        return None                      # clé retirée pendant la relecture : rien à lui reprocher
+    e = lire_json(chemin_etat())
+    e["relecture"] = maintenant
+    e["relues"] = {n: v for n, v in relues.items() if n in age}
+    if raison:
+        notees = e.get("mauvaises") if isinstance(e.get("mauvaises"), dict) else {}
+        e["mauvaises"] = {**{n: x for n, x in notees.items() if n in _mauvaises(d)},
+                          a["nom"]: {"dossier": str(d), "marque": marque, "raison": raison}}
+    else:
+        e["relues"][a["nom"]] = maintenant
+    with contextlib.suppress(OSError):
+        ecrire_json(chemin_etat(), e)
+    return {"nom": a["nom"], "quand": a["quand"], "raison": raison} if raison else None
+
+
 # ---------------------------------------------------------------- automatique
 
-def batterie_basse() -> bool:
-    """Sur batterie et sous BATTERIE_BASSE %. La batterie du stylet (scope = Device) ne compte pas."""
+def _alimentation() -> tuple[list[int], bool]:
+    """(niveaux des batteries du PC, chargeur branché). La batterie du stylet (scope = Device) ne compte pas."""
     def lire_(d, n):
         try:
             return (d / n).read_text().strip()
@@ -652,7 +769,17 @@ def batterie_basse() -> bool:
             niveaux.append(int(lire_(d, "capacity")))
         elif lire_(d, "type") in ("Mains", "USB") and lire_(d, "online") == "1":
             secteur = True
-    return bool(niveaux) and not secteur and min(niveaux) < BATTERIE_BASSE
+    return niveaux, secteur
+
+
+def sur_batterie() -> bool:
+    niveaux, secteur = _alimentation()
+    return bool(niveaux) and not secteur
+
+
+def batterie_basse() -> bool:
+    """Sur batterie et sous BATTERIE_BASSE %."""
+    return sur_batterie() and min(_alimentation()[0]) < BATTERIE_BASSE
 
 
 def regler_auto(actif: bool) -> dict:
