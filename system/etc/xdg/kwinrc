@@ -16,3 +16,7 @@ Size=14
 InactiveCornerRadius=14
 OutlineThickness=1
 InactiveOutlineThickness=1
+
+# v1.20 : éclairage nocturne le soir, aux heures de knighttimerc (jamais de position demandée) ; le choix du compte l'emporte
+[NightColor]
+Active=true

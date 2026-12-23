@@ -640,6 +640,25 @@ check "v1.18 : applis à la demande installées" bash -c 'test -x /usr/bin/smoky
 check "v1.18 : flatpak, kdialog, flock et Ark présents" bash -c 'command -v flatpak && command -v kdialog && command -v flock && test -f /usr/share/applications/org.kde.ark.desktop'
 check "v1.18 : rclone connaît les options de reprise de bisync" bash -c 'h=$(rclone bisync --help) && for o in --recover --max-lock --resync-mode; do grep -q -- "$o" <<<"$h" || exit 1; done'
 
+check "v1.20 : outils de fac à la demande" bash -c 'cd /usr/share/applications && for x in "numeriser org.kde.skanpage" "camera org.kde.kamoso" "calculatrice org.kde.kcalc" "enregistrer com.obsproject.Studio" "dictaphone org.kde.krecorder"; do set -- $x; grep -qx "Exec=smoky-appli $1" $2.desktop || exit 1; done'
+check "v1.20 : Wi-Fi eduroam" bash -c 'test -x /usr/bin/smoky-eduroam && grep -q "application/eap-config:\*.eap-config" /usr/share/mime/globs2'
+check "v1.20 : VPN openconnect et OpenVPN" rpm -q plasma-nm-openconnect plasma-nm-openvpn
+check "v1.20 : lanceurs sans code du dossier courant" bash -c '! grep -lE "^exec /usr/bin/python3 -m" /usr/bin/smoky-* && grep -q "python3 -P -m" /usr/lib/systemd/user/smoky-planner-rappels.service'
+check "v1.20 : lanceurs essayés dans un dossier piégé" python3 -m unittest /tests/securite/test_lanceurs.py
+check "v1.20 : son coupé en cours, commande et outil présents" bash -c 'command -v wpctl >/dev/null && HOME=$(mktemp -d) XDG_CONFIG_HOME= python3 -B -S /usr/libexec/smoky-helper/smoky_auto.py | grep -qx "son : oui"'
+check "v1.20 : smokyd garde un profil d'énergie choisi à la main" grep -aq "choisi à la main : gardé" /usr/bin/smokyd
+# Firefox et éclairage nocturne : valeurs par défaut, jamais verrouillées
+tmp=$(mktemp -d)
+if [[ -d /tests/web ]]; then
+  if (cd "$tmp" && HOME="$tmp" SMOKY_FIREFOX=/usr/lib64/firefox SMOKY_XDG=/etc/xdg PYTHONDONTWRITEBYTECODE=1 \
+        timeout 120 python3 -m unittest discover -v -s /tests/web) >"$tmp/log" 2>&1; then
+    ok "v1.20 : Firefox et éclairage nocturne : $(grep -o 'Ran [0-9]* tests' "$tmp/log")"; grep skipped "$tmp/log" || true
+  else
+    ko "v1.20 : Firefox et éclairage nocturne : tests"; tail -20 "$tmp/log"
+  fi
+fi
+rm -rf "$tmp"
+
 # Informations (ne bloquent pas) : l'unité de bootupd existe-t-elle dans la base, et qui signe le shim de l'image ?
 echo "  info  bootloader-update.service dans la base : $([ -e /usr/lib/systemd/system/bootloader-update.service ] && echo oui || echo 'non (drop-in sans effet)')"
 SMOKY_EFIVARS=/nulle-part /usr/libexec/smoky/unites-connues etat 2>/dev/null | grep "^shim de l'image" | sed 's/^/  info  /'
