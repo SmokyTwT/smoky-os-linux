@@ -88,6 +88,8 @@ def build_backend():
                     res = fn()
                 except core.NasError as e:
                     res = e
+                except Exception as e:       # jamais « occupé » pour toujours (disque plein, réponse inattendue…)
+                    res = core.NasError(f"échec : {e}")
                 self._done.emit(kind, res)
             threading.Thread(target=work, daemon=True).start()
 

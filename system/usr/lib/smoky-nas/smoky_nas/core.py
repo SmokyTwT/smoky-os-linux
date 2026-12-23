@@ -15,6 +15,7 @@ fichiers standard d'UGOS Pro) avec rclone.
 """
 from __future__ import annotations
 
+import fcntl
 import html
 import json
 import os
@@ -27,6 +28,7 @@ RCLONE = os.environ.get("SMOKY_RCLONE", "rclone")
 SECRET_TOOL = os.environ.get("SMOKY_SECRET_TOOL", "secret-tool")
 SENS = ("sauvegarde", "deux sens")
 ALERTE_JOURS = 7
+LISTES_PERDUES = ("cannot find prior Path1 or Path2 listings", "Must run --resync")     # messages de rclone bisync
 BATTERIE_INTERVALLE = 2 * 3600      # sur batterie, une synchro automatique toutes les 2 h au plus
 
 
@@ -48,7 +50,7 @@ def attendre_sur_batterie(state: dict, maintenant: float | None = None) -> bool:
     maintenant = time.time() if maintenant is None else maintenant
     derniere = max((v.get("quand", 0) for k, v in state.items() if not k.startswith("_") and isinstance(v, dict)),
                    default=0)
-    return bool(derniere) and maintenant - derniere < BATTERIE_INTERVALLE
+    return bool(derniere) and 0 <= maintenant - derniere < BATTERIE_INTERVALLE       # date future : horloge fausse
 
 
 class NasError(Exception):
@@ -65,15 +67,19 @@ def state_path() -> Path:
 
 def _read(p: Path, default):
     try:
-        return json.loads(p.read_text())
+        d = json.loads(p.read_text())
     except (OSError, ValueError):
         return default
+    return d if isinstance(d, type(default)) else default
 
 
 def _write(p: Path, data):
     p.parent.mkdir(parents=True, exist_ok=True)
     tmp = p.with_suffix(".tmp")
-    tmp.write_text(json.dumps(data, indent=2, ensure_ascii=False))
+    with open(tmp, "w") as f:
+        f.write(json.dumps(data, indent=2, ensure_ascii=False))
+        f.flush()
+        os.fsync(f.fileno())
     tmp.replace(p)
 
 
@@ -82,7 +88,8 @@ def load_config() -> dict:
     c.setdefault("adresse", "")
     c.setdefault("utilisateur", "")
     c.setdefault("web", "")
-    c.setdefault("paires", [])
+    if not isinstance(c.get("paires"), list):
+        c["paires"] = []
     c.pop("mot_de_passe", None)          # jamais de secret dans le fichier, même ancien
     return c
 
@@ -93,7 +100,7 @@ def save_config(c: dict):
 
 
 def load_state() -> dict:
-    return _read(state_path(), {})
+    return {k: v for k, v in _read(state_path(), {}).items() if k.startswith("_") or isinstance(v, dict)}
 
 
 def save_state(s: dict):
@@ -101,25 +108,33 @@ def save_state(s: dict):
 
 
 # ---------------------------------------------------------------- trousseau
+def _secret(*args, **options):
+    """secret-tool ; un trousseau verrouillé (il attend le mot de passe de KWallet) est une erreur ordinaire."""
+    try:
+        return subprocess.run([SECRET_TOOL, *args], text=True, capture_output=True, timeout=20, **options)
+    except (OSError, subprocess.SubprocessError) as e:
+        raise NasError("le trousseau ne répond pas : déverrouille-le puis réessaie") from e
+
+
 def secret_set(user: str, adresse: str, password: str):
-    r = subprocess.run([SECRET_TOOL, "store", "--label", f"SMOKY NAS ({user}@{adresse})",
-                        "service", "smoky-nas", "user", user, "server", adresse],
-                       input=password, text=True, capture_output=True, timeout=20)
+    r = _secret("store", "--label", f"SMOKY NAS ({user}@{adresse})",
+                "service", "smoky-nas", "user", user, "server", adresse, input=password)
     if r.returncode != 0:
         raise NasError("trousseau indisponible : mot de passe non enregistré")
 
 
 def secret_get(user: str, adresse: str) -> str:
-    r = subprocess.run([SECRET_TOOL, "lookup", "service", "smoky-nas", "user", user, "server", adresse],
-                       text=True, capture_output=True, timeout=20)
+    r = _secret("lookup", "service", "smoky-nas", "user", user, "server", adresse)
     if r.returncode != 0 or not r.stdout:
         raise NasError("mot de passe introuvable dans le trousseau : reconnecte-toi")
     return r.stdout.rstrip("\n")
 
 
 def secret_clear(user: str, adresse: str):
-    subprocess.run([SECRET_TOOL, "clear", "service", "smoky-nas", "user", user, "server", adresse],
-                   capture_output=True, timeout=20)
+    try:
+        _secret("clear", "service", "smoky-nas", "user", user, "server", adresse)
+    except NasError:
+        pass
 
 
 # ---------------------------------------------------------------- rclone (SMB à la volée, sans fichier de config)
@@ -206,18 +221,34 @@ def pair_command(c: dict, p: dict, state: dict) -> list[str]:
     common = ["--contimeout", "10s", "--exclude", ".~lock.*", "--exclude", "*.tmp"]
     if p["sens"] == "sauvegarde":
         return ["copy", p["local"], dest, "--create-empty-src-dirs", *common]
-    args = ["bisync", p["local"], dest, "--create-empty-src-dirs", "--resilient", *common]
+    # --max-lock : une synchro coupée net (PC éteint, délai dépassé) laisse son verrou ; sans lui, toutes les suivantes
+    # échouent (vérifié avec rclone 1.71). 2 min est le minimum ; rclone le renouvelle tant qu'il travaille. --recover
+    # repart de l'avant-dernière liste ; s'il n'y en a pas : voir _sync_all.
+    args = ["bisync", p["local"], dest, "--create-empty-src-dirs", "--resilient", "--recover", "--max-lock", "2m", *common]
     if not state.get(p["id"], {}).get("initialise"):
-        args.append("--resync")             # 1re synchro deux sens : état de départ
+        # état de départ, ou état perdu : la version la plus récente gagne (« --resync » seul : toujours celle du PC)
+        args += ["--resync", "--resync-mode", "newer"]
     return args
 
 
 def sync_all(c: dict | None = None, password: str | None = None, only: str | None = None) -> dict:
-    """Synchronise les paires ; renvoie l'état mis à jour. Ne lève pas pour une paire en échec."""
+    """Synchronise les paires ; renvoie l'état mis à jour. Ne lève pas pour une paire en échec. Une seule synchro à la
+    fois : le minuteur et « Synchroniser maintenant » se gênaient, et l'état de l'une effaçait celui de l'autre."""
     c = c or load_config()
-    state = load_state()
     if not c["paires"]:
-        return state
+        return load_state()
+    f = state_path().with_suffix(".lock")
+    f.parent.mkdir(parents=True, exist_ok=True)
+    with open(f, "w") as verrou:
+        try:
+            fcntl.flock(verrou, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError as e:
+            raise NasError("une synchronisation est déjà en cours") from e
+        return _sync_all(c, password, only)
+
+
+def _sync_all(c: dict, password: str | None, only: str | None) -> dict:
+    state = load_state()
     if password is None:
         password = secret_get(c["utilisateur"], c["adresse"])
     for p in c["paires"]:
@@ -227,14 +258,24 @@ def sync_all(c: dict | None = None, password: str | None = None, only: str | Non
         if not Path(p["local"]).is_dir():
             st.update(ok=False, quand=int(time.time()), message="dossier du PC introuvable")
             continue
-        r = _rclone(pair_command(c, p, state), password)
-        ok = r.returncode == 0
-        st.update(ok=ok, quand=int(time.time()),
-                  message="à jour" if ok else (r.stderr.strip().splitlines() or ["erreur"])[-1][:160])
+        try:
+            r = _rclone(pair_command(c, p, state), password)
+            if r.returncode == 7 and st.get("initialise") and any(x in r.stderr for x in LISTES_PERDUES):
+                # Sans ses listes, rclone ne repartira qu'avec --resync. Rien n'est supprimé d'un côté ni de l'autre, le
+                # plus récent gagne ; un fichier supprimé depuis peut revenir. Une panne de réseau (code 7 aussi) attend.
+                st["initialise"] = False
+                r = _rclone(pair_command(c, p, state), password)
+            ok, message = r.returncode == 0, (r.stderr.strip().splitlines() or ["erreur"])[-1][:160]
+        except NasError as e:               # délai dépassé : les autres paires passent quand même
+            ok, message = False, str(e)
+        if "deletefile" in message:         # verrou d'une synchro coupée il y a moins de 2 min (conseil de rclone)
+            message = "synchro précédente coupée, reprise au prochain passage"
+        st.update(ok=ok, quand=int(time.time()), message="à jour" if ok else message)
         if ok:
             st["reussi"] = st["quand"]          # dernière synchro réussie (pour l'alerte des 7 jours)
         if ok and p["sens"] == "deux sens":
             st["initialise"] = True
+        save_state(state)                   # après chaque paire : une coupure ne fait pas oublier les synchros finies
     save_state(state)
     return state
 
