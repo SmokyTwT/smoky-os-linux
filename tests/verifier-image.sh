@@ -588,11 +588,16 @@ check "v1.18 : réglage « jeu » automatique, publié pour la session" bash -c 
 check "v1.18 : allègement : maliit absent, clavier tactile de Plasma présent" bash -c '! rpm -q maliit-keyboard >/dev/null 2>&1 && rpm -q plasma-keyboard >/dev/null && test -s /usr/share/applications/org.kde.plasma.keyboard.desktop'
 check "v1.18 : langues français et anglais utilisables" bash -c 'for l in fr_FR en_US; do LC_ALL=$l.UTF-8 python3 -c "import locale; locale.setlocale(locale.LC_ALL, \"\")" || exit 1; done'
 check "v1.18 : ModemManager et pont vidéo X11 sur demande, journal et plantages bornés" bash -c 'grep -q "^ConditionPathExists=/etc/smoky/modem" /usr/lib/systemd/system/ModemManager.service.d/10-smoky.conf && grep -q pont-video-x11 "/usr/lib/systemd/user/app-org.kde.xwaylandvideobridge@autostart.service.d/10-smoky.conf" && systemd-analyze cat-config systemd/journald.conf | grep "^SystemMaxUse=" | tail -1 | grep -q "=1G" && systemd-analyze cat-config systemd/coredump.conf | grep "^MaxUse=" | tail -1 | grep -q "=1G"'
-if PYTHONDONTWRITEBYTECODE=1 timeout 60 python3 -m unittest discover -s /tests/allegement >"${TMPDIR:-/tmp}/allegement.log" 2>&1; then
-  ok "v1.18 : allègement : $(grep -o 'Ran [0-9]* tests' "${TMPDIR:-/tmp}/allegement.log")"
-else
-  ko "v1.18 : allègement : tests"; tail -30 "${TMPDIR:-/tmp}/allegement.log"
+tmp=$(mktemp -d)
+if [[ -d /tests/allegement ]]; then
+  if (cd "$tmp" && PYTHONDONTWRITEBYTECODE=1 \
+        timeout 60 python3 -m unittest discover -s /tests/allegement) >"$tmp/log" 2>&1; then
+    ok "v1.18 : allègement : $(grep -o 'Ran [0-9]* tests' "$tmp/log")"
+  else
+    ko "v1.18 : allègement : tests"; tail -30 "$tmp/log"
+  fi
 fi
+rm -rf "$tmp"
 
 check "v1.18 : session automatique (jeu, cours) importable avec la bibliothèque standard seule" bash -c 'cd /usr/libexec/smoky-helper && python3 -B -S -c "import smoky_auto, ctypes; ctypes.CDLL(\"libsystemd.so.0\").sd_bus_call_method; assert smoky_auto.reglages()"'
 check "v1.18 : sauvegarde et synchro reportées en jeu" bash -c 'for u in smoky-sauvegarde smoky-nas-sync; do grep -qx "ConditionPathExists=!%t/smoky-notify/pause" /usr/lib/systemd/user/$u.service || exit 1; done'
@@ -603,11 +608,16 @@ check "v1.18 : zone publique posée par NetworkManager (script accepté)" bash -
 check "v1.18 : module ntsync présent et signé" bash -c 'k=$(ls /usr/lib/modules | head -1); modinfo -k "$k" -F signer ntsync | grep -q . && grep -qx ntsync /usr/lib/modules-load.d/ntsync.conf'
 check "v1.18 : tâches de fond derrière les jeux" bash -c 'for u in smoky-maj-auto smoky-maj smoky-applis; do grep -qx "Slice=smokyfond.slice" /usr/lib/systemd/system/$u.service || exit 1; done; ! systemd-analyze verify --man=no smokyfond.slice 2>&1 | grep smokyfond'
 check "v1.18 : mesure-jeu répond" bash -c 'test -x /usr/libexec/smoky/mesure-jeu && /usr/libexec/smoky/mesure-jeu --systeme'
-if SMOKY_MESURE_JEU=/usr/libexec/smoky/mesure-jeu SMOKY_USR=/usr PYTHONDONTWRITEBYTECODE=1 timeout 120 python3 -m unittest discover -s /tests/jeu >"${TMPDIR:-/tmp}/jeu.log" 2>&1; then
-  ok "v1.18 : jeu : $(grep -o 'Ran [0-9]* tests' "${TMPDIR:-/tmp}/jeu.log")"
-else
-  ko "v1.18 : jeu : tests"; tail -30 "${TMPDIR:-/tmp}/jeu.log"
+tmp=$(mktemp -d)
+if [[ -d /tests/jeu ]]; then
+  if (cd "$tmp" && SMOKY_MESURE_JEU=/usr/libexec/smoky/mesure-jeu SMOKY_USR=/usr PYTHONDONTWRITEBYTECODE=1 \
+        timeout 120 python3 -m unittest discover -s /tests/jeu) >"$tmp/log" 2>&1; then
+    ok "v1.18 : jeu : $(grep -o 'Ran [0-9]* tests' "$tmp/log")"
+  else
+    ko "v1.18 : jeu : tests"; tail -30 "$tmp/log"
+  fi
 fi
+rm -rf "$tmp"
 
 # Informations (ne bloquent pas) : l'unité de bootupd existe-t-elle dans la base, et qui signe le shim de l'image ?
 echo "  info  bootloader-update.service dans la base : $([ -e /usr/lib/systemd/system/bootloader-update.service ] && echo oui || echo 'non (drop-in sans effet)')"

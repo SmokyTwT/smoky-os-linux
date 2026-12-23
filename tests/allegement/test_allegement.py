@@ -20,7 +20,7 @@ PONT = "app-org.kde.xwaylandvideobridge@autostart.service"
 CONDITIONS = {      # drop-in → (condition, ce que le commentaire doit dire pour revenir en arrière)
     "system/ModemManager.service": ({"ConditionPathExists": "/etc/smoky/modem"}, "créer /etc/smoky/modem"),
     f"user/{PONT}": ({"ConditionPathExists": "%E/smoky/pont-video-x11"}, "créer ~/.config/smoky/pont-video-x11"),
-    "user/flatpak-user-update.service": ({"ConditionACPower": "true"}, "Sur secteur, rien ne change"),
+    "user/flatpak-user-update.service": ({"ConditionACPower": "true", "ConditionPathExists": "!%t/smoky-notify/pause"}, "Sur secteur, rien ne change"),
 }
 
 
