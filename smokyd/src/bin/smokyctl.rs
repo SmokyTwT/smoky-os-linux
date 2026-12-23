@@ -156,6 +156,19 @@ fn status() {
     };
     println!("  XG Mobile    : {}", xg);
     println!("  Ventilateurs : {}", get("FANS"));
+    if get("GAME") == "1" {
+        // nom déjà réduit par smokyd à des caractères sûrs (jeu.rs) : ni guillemet ni barre oblique à décoder
+        let json = fs::read_to_string(run_dir().join("state.json")).unwrap_or_default();
+        let nom = json.split_once("\"game\":{\"active\":true,\"name\":\"").and_then(|(_, r)| r.split('"').next()).unwrap_or("en cours");
+        let effet = if get("GAME_BOOST") == "1" {
+            "profil performance, ventilateurs en courbe BEAST si « auto »"
+        } else if get("ON_AC") == "0" {
+            "sur batterie : aucun réglage augmenté"
+        } else {
+            "réglages du mode gardés"
+        };
+        println!("  Jeu          : {} ({})", nom, effet);
+    }
     let kbd = get("KBD_BACKLIGHT");
     if !kbd.is_empty() {
         let nom = match kbd.as_str() {

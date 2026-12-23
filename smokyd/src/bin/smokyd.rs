@@ -231,7 +231,7 @@ fn helper_env(hw: &HelperHw, s: &Settings) -> String {
 struct Shared {
     settings: Settings,
     state_json: String,
-    /// dernier mode appliqué (pour « ventilos auto » : la courbe dépend du mode)
+    /// mode appliqué au matériel (pour « ventilos auto ») : BEAST aussi pendant un jeu sur secteur
     mode: Mode,
 }
 
@@ -551,6 +551,10 @@ fn main() {
     // None : premier relevé de ce smokyd.
     let mut clavier_present: Option<bool> = None;
     let mut publie = smokyd::repos::Publie::default();
+    let mut detecteur = smokyd::jeu::Detecteur::nouveau(&root);
+    let mut partie = smokyd::jeu::Partie::default();
+    let mut nom_prec: Option<String> = None;
+    let mut mat_prec: Option<Mode> = None;
 
     loop {
         let mut snap = sys.snapshot();
@@ -592,7 +596,27 @@ fn main() {
             autre => autre,
         };
 
+        // Jeu (v1.18). `mode` ne change pas : BEAST ferait changer le fond, le thème de la barre et la notification en plein
+        // lancement. Seul le matériel suit : profil d'énergie et ventilateurs de BEAST, PL1 propre au jeu.
+        let vu = if conf.jeu_auto { detecteur.voir() } else { None };
+        let jeu_vu = vu.is_some();
+        let nom_jeu = if once { vu } else { partie.suivre(vu, Instant::now()).map(str::to_string) };
+        let en_jeu = smokyd::reglage_jeu(nom_jeu.is_some(), settings.profile, mode, &conf);
+        let materiel = if en_jeu { Mode::Beast } else { mode };
+        if nom_jeu != nom_prec {
+            match &nom_jeu {
+                Some(n) => log(&format!("jeu : {} ({})", n, if en_jeu {
+                    "performances et ventilateurs de BEAST"
+                } else {
+                    "réglages du mode gardés"
+                })),
+                None => log("jeu terminé"),
+            }
+            nom_prec = nom_jeu.clone();
+        }
+
         let mode_changed = last_mode != Some(mode);
+        let materiel_change = mat_prec != Some(materiel);
         if mode_changed {
             log(&format!(
                 "mode {} → {}{}",
@@ -600,21 +624,24 @@ fn main() {
                 mode.name(),
                 if forced { " (choisi dans SMOKY Helper)" } else { "" }
             ));
-            if conf.apply_profiles && !once {
-                apply_profile(mode);
-            }
-            shared.lock().unwrap().mode = mode;
             last_mode = Some(mode);
+        }
+        if materiel_change {
+            if conf.apply_profiles && !once {
+                apply_profile(materiel);
+            }
+            shared.lock().unwrap().mode = materiel;
+            mat_prec = Some(materiel);
         }
         // Le noyau remet la courbe d'usine à chaque changement de profil : on réapplique la nôtre.
         // « auto » = courbes SMOKY du mode (v0.87) ; « usine » laisse celle d'ASUS.
-        if !once && (mode_changed || last_fans != Some(settings.fans)) {
+        if !once && (materiel_change || last_fans != Some(settings.fans)) {
             let was_custom = last_fans.is_some_and(|f| f != FanPreset::Usine);
             if settings.fans != FanPreset::Usine || was_custom {
-                if mode_changed {
+                if materiel_change {
                     sleep(Duration::from_millis(500));
                 }
-                fans_echec = !apply_fans(&root, settings.fans, mode, false);
+                fans_echec = !apply_fans(&root, settings.fans, materiel, false);
             }
             last_fans = Some(settings.fans);
         } else if !once {
@@ -627,7 +654,7 @@ fn main() {
                 if !muet {
                     log("ventilateurs : courbe d'usine trouvée (profil d'énergie changé hors de SMOKY ?), courbe SMOKY remise");
                 }
-                fans_echec = !apply_fans(&root, g.settings.fans, mode, muet);
+                fans_echec = !apply_fans(&root, g.settings.fans, materiel, muet);
             }
             fans_perdue_prec = perdue;
         }
@@ -662,8 +689,9 @@ fn main() {
         }
 
         // Limite longue du processeur selon le mode (réaffirmée : le micrologiciel la remet parfois)
+        let pl1_voulue = if en_jeu { conf.pl1_jeu } else { conf.pl1(mode) };
         if conf.apply_profiles && !once && snap.cpu_pl1_w.is_some() {
-            let (cible, rendre) = match (conf.pl1(mode), pl1_avant) {
+            let (cible, rendre) = match (pl1_voulue, pl1_avant) {
                 (Some(w), _) => (Some(w), false),
                 (None, Some(w)) => (Some(w), true),
                 (None, None) => (None, false),
@@ -678,7 +706,7 @@ fn main() {
                         log(&format!(
                             "limite processeur (PL1) : {} W en {}{} (trouvée à {} W)",
                             cible,
-                            mode.name(),
+                            if en_jeu { "jeu" } else { mode.name() },
                             if rendre { ", valeur d'avant SMOKY rendue" } else { "" },
                             snap.cpu_pl1_w.unwrap_or(0)
                         ));
@@ -756,7 +784,8 @@ fn main() {
             || fans_perdue_prec
             || pl1_avant.is_some()
             || rtx_relevee
-            || (conf.apply_profiles && conf.pl1(mode).is_some())
+            || (conf.apply_profiles && pl1_voulue.is_some())
+            || partie.en_attente()
             || settings.charge.is_some_and(|c| charge_lue.is_some_and(|l| l != c))
             || h != Hint::Rien;
         let repos = !once && smokyd::repos::au_repos(&snap, mode, en_attente);
@@ -764,12 +793,15 @@ fn main() {
         let mut json = state_json(&snap, mode, forced, h, now());
         let hw = HelperHw::read(&root, charge_lue, clavier_lu);
         let helper = helper_json(&hw, &settings);
-        let exact = state_json(&smokyd::repos::Publie::sans_mesures(&snap), mode, forced, h, 0) + &helper;
+        let jeu_json = smokyd::jeu::json(nom_jeu.as_deref());
+        let exact = state_json(&smokyd::repos::Publie::sans_mesures(&snap), mode, forced, h, 0) + &helper + &jeu_json;
         if json.ends_with("}\n") {
             json.truncate(json.len() - 2);
-            json.push_str(&format!(",\"helper\":{}}}\n", helper));
+            json.push_str(&format!(",\"game\":{},\"helper\":{}}}\n", jeu_json, helper));
         }
-        let env = state_env(&snap, mode, forced, h) + &helper_env(&hw, &settings);
+        let env = state_env(&snap, mode, forced, h)
+            + &helper_env(&hw, &settings)
+            + &format!("GAME={}\nGAME_BOOST={}\n", nom_jeu.is_some() as u8, en_jeu as u8);
         shared.lock().unwrap().state_json = json.clone();
         if publie.a_ecrire(&snap, exact, repos) {
             if let Err(e) = write_atomic(&dir.join("state.json"), &json).and_then(|_| write_atomic(&dir.join("state.env"), &env)) {
@@ -786,7 +818,7 @@ fn main() {
         // de suite) ; aucun réveil du processeur entre les deux (avant v0.95 : un toutes les 200 ms).
         let pas = Duration::from_secs(conf.poll_secs);
         if repos {
-            smokyd::repos::attendre(&sys, &wake, settings.fans, pas);
+            smokyd::repos::attendre(&sys, &wake, settings.fans, pas, || conf.jeu_auto && detecteur.voir().is_some() != jeu_vu);
         } else {
             wake.attendre(pas);
         }

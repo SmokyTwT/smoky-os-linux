@@ -16,6 +16,7 @@ pub mod asus;
 pub mod clavier;
 pub mod gpu;
 pub mod gpu_chaud;
+pub mod jeu;
 pub mod repos;
 pub mod settings;
 pub mod socket;
@@ -442,16 +443,24 @@ pub struct Config {
     pub pl1_beast: Option<u32>,
     /// BEAST : limite maximale de la RTX 3050 Ti interne (40 W au lieu de 35 W, v1.04).
     pub rtx_max_beast: bool,
+    /// Reconnaître un jeu et, en mode automatique sur secteur, passer le matériel en réglage « jeu » (v1.18).
+    pub jeu_auto: bool,
+    /// PL1 pendant un jeu, sur secteur et en automatique.
+    pub pl1_jeu: Option<u32>,
 }
 
 /// PL1 par défaut en SECTEUR. Mesure du 17 déc. (smoky-chaleur, 30 s à fond, SECTEUR) avec la limite du
 /// micrologiciel (60 W) : 49,4 W, 96 °C, 2 497 MHz et 2 028 bridages thermiques en 10 s → le processeur
 /// tape sa température maximale et se bride. 35 W : premier palier à mesurer avec le même essai.
 pub const PL1_SECTEUR_DEFAUT: u32 = 35;
+/// PL1 par défaut pendant un jeu : la seule valeur mesurée stable (19 déc. : 85–89 °C, 0 bridage). À 60 W (usine) le
+/// processeur atteint 96 °C et se bride ; le ventilateur du processeur refroidit aussi la RTX 3050 Ti, qui paierait.
+pub const PL1_JEU_DEFAUT: u32 = 35;
 
 impl Default for Config {
     fn default() -> Self {
-        Config { poll_secs: 3, apply_profiles: true, pl1_silent: None, pl1_secteur: Some(PL1_SECTEUR_DEFAUT), pl1_beast: None, rtx_max_beast: true }
+        Config { poll_secs: 3, apply_profiles: true, pl1_silent: None, pl1_secteur: Some(PL1_SECTEUR_DEFAUT), pl1_beast: None, rtx_max_beast: true,
+                 jeu_auto: true, pl1_jeu: Some(PL1_JEU_DEFAUT) }
     }
 }
 
@@ -483,6 +492,8 @@ impl Config {
                     ("pl1_secteur", v) => c.pl1_secteur = parse_pl1(v).unwrap_or(c.pl1_secteur),
                     ("pl1_beast", v) => c.pl1_beast = parse_pl1(v).unwrap_or(c.pl1_beast),
                     ("rtx_max_beast", v) => c.rtx_max_beast = !matches!(v, "0" | "false" | "non" | "no"),
+                    ("jeu_auto", v) => c.jeu_auto = !matches!(v, "0" | "false" | "non" | "no"),
+                    ("pl1_jeu", v) => c.pl1_jeu = parse_pl1(v).unwrap_or(c.pl1_jeu),
                     _ => {}
                 }
             }
@@ -502,6 +513,12 @@ impl Config {
     pub fn load(path: &str) -> Config {
         fs::read_to_string(path).map(|t| Config::parse(&t)).unwrap_or_default()
     }
+}
+
+/// Réglage « jeu » du matériel : seulement en automatique (un mode choisi dans Helper passe avant) et en SECTEUR. Sur
+/// batterie, rien n'augmente ; avec le XG Mobile, BEAST fait déjà mieux.
+pub fn reglage_jeu(en_jeu: bool, profil: Option<Mode>, mode: Mode, conf: &Config) -> bool {
+    en_jeu && conf.jeu_auto && conf.apply_profiles && profil.is_none() && mode == Mode::Secteur
 }
 
 /// Réveil de la boucle principale par une commande de SMOKY Helper (profil changé, etc.).
@@ -613,6 +630,23 @@ mod tests {
         assert_eq!((c.pl1(Mode::Silent), c.pl1(Mode::Secteur), c.pl1(Mode::Beast)), (Some(10), None, Some(45)));
         let c = Config::parse("pl1_secteur=n'importe\npl1_beast=200\n");
         assert_eq!((c.pl1(Mode::Secteur), c.pl1(Mode::Beast)), (Some(PL1_SECTEUR_DEFAUT), Some(90)));
+    }
+
+    #[test]
+    fn reglages_du_jeu() {
+        let d = Config::default();
+        assert_eq!((d.jeu_auto, d.pl1_jeu), (true, Some(35)));
+        let c = Config::parse("jeu_auto=0\npl1_jeu=usine\n");
+        assert_eq!((c.jeu_auto, c.pl1_jeu), (false, None));
+        assert_eq!(Config::parse("jeu_auto=1\npl1_jeu=n'importe\n"), d);
+        assert_eq!(Config::parse("pl1_jeu=45\n").pl1_jeu, Some(45));
+        assert!(reglage_jeu(true, None, Mode::Secteur, &d));
+        assert!(!reglage_jeu(false, None, Mode::Secteur, &d));
+        assert!(!reglage_jeu(true, None, Mode::Silent, &d)); // batterie
+        assert!(!reglage_jeu(true, None, Mode::Beast, &d)); // XG Mobile
+        assert!(!reglage_jeu(true, Some(Mode::Secteur), Mode::Secteur, &d)); // choisi dans Helper
+        assert!(!reglage_jeu(true, None, Mode::Secteur, &c));
+        assert!(!reglage_jeu(true, None, Mode::Secteur, &Config::parse("apply_profiles=0\n")));
     }
 
     #[test]

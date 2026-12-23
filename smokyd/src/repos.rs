@@ -3,7 +3,7 @@
 //! Un relevé complet lit une soixantaine de fichiers (20 fréquences de cœurs, RAPL, carte PCI, réglages ASUS par
 //! ACPI/WMI…), puis réveille tous ceux qui suivent state.json. Au repos sur batterie, rien de tout cela ne bouge.
 //! Entre deux relevés complets (15 s), un relevé LÉGER garde la cadence de 3 s pour ce qui ne peut pas attendre :
-//! chargeur, XG Mobile, température, courbe des ventilateurs. Un écart → relevé complet tout de suite, donc aucune
+//! chargeur, XG Mobile, température, courbe des ventilateurs, début ou fin d'un jeu. Un écart → relevé complet tout de suite, donc aucune
 //! réaction n'est plus lente qu'avant. Hors de SILENT au repos (secteur, BEAST, processeur chaud, réglage à
 //! reprendre), rien ne change : un relevé complet toutes les 3 s.
 
@@ -100,15 +100,18 @@ pub fn au_repos(s: &Snapshot, mode: Mode, en_attente: bool) -> bool {
 }
 
 /// Attente au repos : relevé léger toutes les `pas`, jusqu'à un écart, une commande de Helper, un retour de veille ou
-/// `COMPLET`. Un mode de veille se voit à l'horloge : celle du mur avance, `Instant` non.
-pub fn attendre(sys: &Sys, wake: &Reveil, preset: FanPreset, pas: Duration) {
+/// `COMPLET`. Un mode de veille se voit à l'horloge : celle du mur avance, `Instant` non. `jeu_change` : un jeu a-t-il
+/// commencé ou fini depuis le relevé complet ?
+pub fn attendre(sys: &Sys, wake: &Reveil, preset: FanPreset, pas: Duration, mut jeu_change: impl FnMut() -> bool) {
     let v = Veilleur::nouveau(sys, preset);
     let depart = v.lire(sys);
     let (t0, mur0) = (Instant::now(), SystemTime::now());
     while !wake.attendre(pas) {
         let ecoule = t0.elapsed();
         let mur = mur0.elapsed().unwrap_or(ecoule);
-        if ecoule + pas / 2 > COMPLET || mur > ecoule + Duration::from_secs(2) || v.lire(sys).ecart(&depart) {
+        if ecoule + pas / 2 > COMPLET || mur > ecoule + Duration::from_secs(2) || v.lire(sys).ecart(&depart)
+            || jeu_change()
+        {
             return;
         }
     }
