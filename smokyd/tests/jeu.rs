@@ -5,7 +5,7 @@ use std::io::{BufRead, BufReader, Write};
 use std::os::unix::fs::PermissionsExt;
 use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command, Stdio};
+use std::process::{Child, Command};
 use std::thread::sleep;
 use std::time::{Duration, Instant};
 
@@ -48,20 +48,32 @@ impl Banc {
         put(&root, UNITE, "100\n101\n");
         put(&root, "proc/200/cmdline", "/x/reaper\0SteamLaunch\0AppId=7\0--\0/x/steamapps/common/Hades II/h.exe\0");
         put(&base, "smokyd.conf", &format!("poll_secs=1\npl1_secteur=30\npl1_jeu=40\n{}", conf));
-        put(&bin, "powerprofilesctl", &format!("#!/bin/sh\necho \"$2\" >> '{}'\n", base.join("profils").display()));
+        put(&bin, "powerprofilesctl", &format!("#!/bin/sh\n[ \"$1\" = set ] || {{ tail -n1 '{0}'; exit; }}\necho \"$2\" >> '{0}'\n", base.join("profils").display()));
         fs::set_permissions(bin.join("powerprofilesctl"), fs::Permissions::from_mode(0o755)).unwrap();
-        let d = Command::new(env!("CARGO_BIN_EXE_smokyd"))
-            .env("SMOKY_SYSFS_ROOT", &root)
-            .env("SMOKY_RUN_DIR", &run)
-            .env("SMOKY_CONF", base.join("smokyd.conf"))
-            .env("SMOKY_SETTINGS", base.join("settings.txt"))
-            .env("PATH", &bin)
-            .stderr(Stdio::null())
-            .spawn()
-            .expect("smokyd");
+        let d = Banc::lancer(&base);
         let b = Banc { base, root, run, d };
         assert!(b.dans(10, || b.etat().contains("\"game\"")).is_some(), "smokyd muet");
         b
+    }
+    fn lancer(base: &Path) -> Child {
+        Command::new(env!("CARGO_BIN_EXE_smokyd"))
+            .env("SMOKY_SYSFS_ROOT", base.join("root"))
+            .env("SMOKY_RUN_DIR", base.join("run"))
+            .env("SMOKY_CONF", base.join("smokyd.conf"))
+            .env("SMOKY_SETTINGS", base.join("settings.txt"))
+            .env("PATH", format!("{}:/usr/bin:/bin", base.join("bin").display()))
+            .stderr(fs::File::create(base.join("journal")).unwrap())
+            .spawn()
+            .expect("smokyd")
+    }
+    /// Smoky change le profil d'énergie lui-même (icône batterie de Plasma, Fn+F5)
+    fn profil_a_la_main(&self, p: &str) {
+        let f = self.base.join("profils");
+        let t = fs::read_to_string(&f).unwrap();
+        fs::write(&f, format!("{}{}\n", t, p)).unwrap();
+    }
+    fn journal(&self) -> String {
+        fs::read_to_string(self.base.join("journal")).unwrap_or_default()
     }
     fn dans(&self, s: u64, ok: impl Fn() -> bool) -> Option<Duration> {
         let t = Instant::now();
@@ -181,4 +193,54 @@ fn interrupteur_coupe() {
     sleep(Duration::from_secs(6));
     assert!(b.etat().contains(SANS_JEU) && b.env("GAME=0"), "{}", b.etat());
     assert_eq!((b.profils().as_str(), b.materiel()), ("balanced ", (30, "40".into())));
+}
+
+#[test]
+fn smokyd_relance_en_pleine_partie_rien_ne_clignote() {
+    let mut b = Banc::nouveau("relance", true, "");
+    b.jouer(true);
+    assert!(b.dans(10, || b.env("GAME_BOOST=1")).is_some());
+    let _ = b.d.kill();
+    let _ = b.d.wait();
+    let avant = fs::metadata(b.run.join("state.env")).unwrap().modified().unwrap();
+    let date = |b: &Banc| fs::metadata(b.run.join("state.env")).and_then(|m| m.modified()).ok();
+    b.d = Banc::lancer(&b.base);
+    assert!(b.dans(10, || date(&b).is_some_and(|d| d != avant)).is_some());
+    assert!(b.env("GAME=1") && b.env("GAME_BOOST=1"), "{}", b.etat()); // dès le premier état publié
+    assert_eq!(b.materiel(), (40, "35".into()));
+    assert_eq!(b.profils(), "balanced performance performance ");
+}
+
+#[test]
+fn profil_choisi_a_la_main_garde_pendant_et_apres_le_jeu() {
+    // avant la partie : tout le réglage « jeu » s'efface devant le choix de Smoky, et rien n'est « rendu » à la fin
+    let b = Banc::nouveau("main", true, "");
+    b.profil_a_la_main("power-saver");
+    b.jouer(true);
+    assert!(b.dans(10, || b.env("GAME=1")).is_some());
+    sleep(Duration::from_millis(1500));
+    assert!(b.env("GAME_BOOST=0"), "{}", b.journal());
+    assert_eq!((b.profils().as_str(), b.materiel()), ("balanced power-saver ", (30, "40".into())));
+    assert_eq!(b.journal().matches("choisi à la main").count(), 1, "{}", b.journal()); // dit une fois
+    // un choix dans SMOKY Helper est plus récent : il s'applique, et « auto » redonne la main à SMOKY
+    assert!(b.commande("profil beast").starts_with("ok"));
+    assert!(b.dans(4, || b.profils().ends_with("performance ")).is_some());
+    assert!(b.commande("profil auto").starts_with("ok"));
+    assert!(b.dans(4, || b.env("GAME_BOOST=1")).is_some());
+    // pendant la partie : gardé à la fin
+    b.profil_a_la_main("balanced");
+    b.profil_a_la_main("power-saver");
+    let n = b.profils();
+    b.jouer(false);
+    assert!(b.dans(30, || b.env("GAME=0") && b.materiel() == (30, "40".into())).is_some());
+    assert_eq!(b.profils(), n);
+}
+
+#[test]
+fn commande_hostile_ne_salit_pas_le_journal() {
+    let b = Banc::nouveau("hostile", true, "");
+    assert!(b.commande("charge 80 \x1b[2J\rjeu : faux").starts_with("err")); // pas de limite de charge ici
+    assert!(b.commande("profil silent \x1b[2J\rlimite de charge remise").starts_with("ok"));
+    assert!(b.dans(3, || b.journal().contains("commande : profil silent")).is_some());
+    assert!(!b.journal().contains(['\x1b', '\r']), "{:?}", b.journal());
 }

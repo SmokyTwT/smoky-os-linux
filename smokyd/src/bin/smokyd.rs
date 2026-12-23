@@ -124,20 +124,37 @@ fn regler_rtx(slot: &str, mode: Mode, actif: bool, relevee: bool) -> Reglage {
     Reglage::Refuse(format!("limite {:.0} W refusée par le pilote (relue : {}) : {}", w, relue, msg))
 }
 
-/// Profil d'énergie par power-profiles-daemon ou tuned-ppd (même interface D-Bus).
-fn apply_profile(mode: Mode) {
+/// Les deux noms D-Bus des profils d'énergie (power-profiles-daemon ou tuned-ppd : même interface).
+const PROFILS: [(&str, &str); 2] = [("org.freedesktop.UPower.PowerProfiles", "/org/freedesktop/UPower/PowerProfiles"),
+                                    ("net.hadess.PowerProfiles", "/net/hadess/PowerProfiles")];
+
+/// Profil d'énergie actif s'il n'est plus celui que SMOKY a mis : choisi à la main (icône batterie de Plasma, Fn+F5).
+/// Lu seulement au début et à la fin d'un jeu. None aussi quand on ne sait pas.
+fn profil_a_la_main(mis: Option<&str>) -> Option<String> {
+    let mis = mis?;
+    let lu = |cmd: &str, args: &[&str]| {
+        let o = sortie(cmd, args).ok().filter(|o| o.status.success())?;
+        let t = String::from_utf8_lossy(&o.stdout).into_owned();
+        ["power-saver", "balanced", "performance"].into_iter().find(|p| t.contains(p))
+    };
+    let actif = lu("powerprofilesctl", &["get"]).or_else(|| {
+        PROFILS.iter().find_map(|(service, chemin)| lu("busctl", &["get-property", service, chemin, service, "ActiveProfile"]))
+    })?;
+    (actif != mis).then(|| actif.to_string())
+}
+
+/// Profil d'énergie du mode ; rend celui qui a été mis, None si aucun service ne répond.
+fn apply_profile(mode: Mode) -> Option<&'static str> {
     let p = mode.power_profile();
     let dbus = |service: &str, path: &str| {
         run("busctl", &["set-property", service, path, service, "ActiveProfile", "s", p])
     };
-    if run("powerprofilesctl", &["set", p])
-        || dbus("org.freedesktop.UPower.PowerProfiles", "/org/freedesktop/UPower/PowerProfiles")
-        || dbus("net.hadess.PowerProfiles", "/net/hadess/PowerProfiles")
-    {
+    if run("powerprofilesctl", &["set", p]) || PROFILS.iter().any(|(service, chemin)| dbus(service, chemin)) {
         log(&format!("profil d'énergie : {}", p));
-    } else {
-        log("aucun service de profils d'énergie joignable");
+        return Some(p);
     }
+    log("aucun service de profils d'énergie joignable");
+    None
 }
 
 /// Règle les ventilateurs ; renvoie faux s'il faut réessayer au prochain relevé. `muet` : déjà dit au relevé d'avant.
@@ -373,10 +390,10 @@ fn handle(cmd: &str, root: &Path, shared: &Mutex<Shared>, wake: &Reveil) -> Stri
     };
 
     if let Err(e) = g.settings.save(&path) {
-        log(&format!("commande : {} ; enregistrement de {} impossible : {}", cmd.trim(), path.display(), e));
+        log(&format!("commande : {} {} ; enregistrement de {} impossible : {}", verb, arg, path.display(), e));
         return format!("err choix non enregistré, il sera perdu au redémarrage : {}", e);
     }
-    log(&format!("commande : {} → {}", cmd.trim(), reply));
+    log(&format!("commande : {} {} → {}", verb, arg, reply)); // jamais le texte reçu entier (caractères de contrôle)
     wake.sonner(); // tout réglage est publié tout de suite, même quand smokyd espace ses relevés (SILENT au repos)
     reply
 }
@@ -555,6 +572,9 @@ fn main() {
     let mut partie = smokyd::jeu::Partie::default();
     let mut nom_prec: Option<String> = None;
     let mut mat_prec: Option<Mode> = None;
+    let mut profil_mis: Option<&str> = None;
+    // Réglage « jeu » permis au relevé d'avant ; laissé de côté pour cette partie (profil d'énergie choisi à la main)
+    let (mut permis_prec, mut jeu_refuse) = (false, false);
 
     loop {
         let mut snap = sys.snapshot();
@@ -601,7 +621,17 @@ fn main() {
         let vu = if conf.jeu_auto { detecteur.voir() } else { None };
         let jeu_vu = vu.is_some();
         let nom_jeu = if once { vu } else { partie.suivre(vu, Instant::now()).map(str::to_string) };
-        let en_jeu = smokyd::reglage_jeu(nom_jeu.is_some(), settings.profile, mode, &conf);
+        let permis = smokyd::reglage_jeu(nom_jeu.is_some(), settings.profile, mode, &conf);
+        if permis && !permis_prec {
+            // un changement de mode au même moment est plus récent que ce choix-là
+            let choisi = if last_mode == Some(mode) && !once { profil_a_la_main(profil_mis) } else { None };
+            if let Some(p) = &choisi {
+                log(&format!("profil d'énergie {} choisi à la main : gardé, pas de réglage « jeu » pour cette partie", p));
+            }
+            jeu_refuse = choisi.is_some();
+        }
+        permis_prec = permis;
+        let en_jeu = permis && !jeu_refuse;
         let materiel = if en_jeu { Mode::Beast } else { mode };
         if nom_jeu != nom_prec {
             match &nom_jeu {
@@ -628,7 +658,11 @@ fn main() {
         }
         if materiel_change {
             if conf.apply_profiles && !once {
-                apply_profile(materiel);
+                // fin du réglage « jeu », même mode : un profil choisi à la main pendant la partie reste
+                match if mode_changed { None } else { profil_a_la_main(profil_mis) } {
+                    Some(p) => log(&format!("profil d'énergie {} choisi à la main : gardé", p)),
+                    None => profil_mis = apply_profile(materiel),
+                }
             }
             shared.lock().unwrap().mode = materiel;
             mat_prec = Some(materiel);
