@@ -135,7 +135,8 @@ class Handler(BaseHTTPRequestHandler):
             self.send_header("Content-Length", str(len(PDF)))
             self.end_headers()
             try:
-                self.wfile.write(PDF)
+                # connexion coupée en route : moins d'octets que le Content-Length annoncé
+                self.wfile.write(PDF[:len(PDF) // 2] if nom in getattr(self.server, "coupes", ()) else PDF)
             except (BrokenPipeError, ConnectionResetError):
                 pass                       # téléchargement annulé, ou appli fermée pendant l'envoi
             return

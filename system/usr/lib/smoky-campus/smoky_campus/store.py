@@ -47,6 +47,8 @@ def safe_name(name: str) -> str:
 # ---------------------------------------------------------------- trousseau
 
 class Keyring:
+    """Un trousseau verrouillé (KWallet attend son mot de passe) ou en panne vaut un trousseau vide : Campus s'ouvre."""
+
     def __init__(self):
         self.tool = shutil.which(os.environ.get("SMOKY_SECRET_TOOL", "secret-tool"))
 
@@ -57,20 +59,24 @@ class Keyring:
     def store(self, site, token) -> bool:
         if not self.tool:
             return False
-        r = subprocess.run([self.tool, "store", "--label=SMOKY CAMPUS (Moodle)", "service", "smoky-campus", "site", site],
-                           input=token, text=True, capture_output=True, timeout=15)
-        return r.returncode == 0
+        r = self._lancer("store", "--label=SMOKY CAMPUS (Moodle)", "service", "smoky-campus", "site", site, entree=token)
+        return r is not None and r.returncode == 0
 
     def lookup(self, site):
         if not self.tool:
             return None
-        r = subprocess.run([self.tool, "lookup", "service", "smoky-campus", "site", site],
-                           capture_output=True, text=True, timeout=15)
-        return r.stdout.strip() or None if r.returncode == 0 else None
+        r = self._lancer("lookup", "service", "smoky-campus", "site", site)
+        return r.stdout.strip() or None if r is not None and r.returncode == 0 else None
 
     def clear(self, site):
         if self.tool:
-            subprocess.run([self.tool, "clear", "service", "smoky-campus", "site", site], capture_output=True, timeout=15)
+            self._lancer("clear", "service", "smoky-campus", "site", site)
+
+    def _lancer(self, *args, entree=None):
+        try:
+            return subprocess.run([self.tool, *args], input=entree, text=True, capture_output=True, timeout=15)
+        except (OSError, subprocess.SubprocessError):
+            return None
 
 
 # ---------------------------------------------------------------- écriture sûre (cache.json, echeances.json)

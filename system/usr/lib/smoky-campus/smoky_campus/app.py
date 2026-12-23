@@ -594,9 +594,11 @@ class Backend(QObject):
             pm = self._planner()
             p = pm.Planner()
             due = datetime.fromtimestamp(a["due"]).strftime("%Y-%m-%dT%H:%M") if a.get("due") else ""
-            if not any(h.title == a["name"] for h in p.homework):
-                p.add_homework(a["name"], a.get("course", ""), due)
-                p.save()
+            with p.locked():                 # Planner et ses rappels écrivent sous ce verrou
+                p.load()
+                if not any(h.title == a["name"] for h in p.homework):
+                    p.add_homework(a["name"], a.get("course", ""), due)
+                    p.save()
             self.say(f"« {a['name']} » ajouté aux devoirs de SMOKY PLANNER")
         except Exception as e:
             self.say(f"SMOKY PLANNER indisponible : {e}")

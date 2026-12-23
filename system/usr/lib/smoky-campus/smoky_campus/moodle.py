@@ -73,6 +73,7 @@ class Moodle:
 
     # ------------------------------------------------------------ requêtes
     def _post(self, path, data, raw=False):
+        import http.client
         import urllib.error
         import urllib.request
         body = urllib.parse.urlencode(data).encode() if not isinstance(data, bytes) else data
@@ -84,7 +85,7 @@ class Moodle:
                 payload = r.read()
         except urllib.error.HTTPError as e:
             raise MoodleError(f"la Moodle a répondu {e.code}") from e
-        except (urllib.error.URLError, OSError) as e:
+        except (urllib.error.URLError, http.client.HTTPException, OSError) as e:       # HTTPException : réponse coupée
             raise MoodleError(f"Moodle injoignable ({getattr(e, 'reason', e)})") from e
         if raw:
             return payload
@@ -182,6 +183,7 @@ class Moodle:
     def download(self, fileurl: str, dest: Path, stop=None) -> Path:
         """Télécharge un fichier de cours (jeton ajouté à l'adresse), écrit à côté puis renommé.
         `stop` (threading.Event, facultatif) : annulation entre deux morceaux ; le .part est alors effacé."""
+        import http.client
         import urllib.error
         import urllib.request
         if not self.meme_site(fileurl):
@@ -196,15 +198,18 @@ class Moodle:
                 head = r.read(4096)
                 if head.lstrip().startswith(b"{") and b"errorcode" in head:
                     raise MoodleError(json.loads(head + r.read()).get("error", "téléchargement refusé"))
-                f.write(head)
+                recu = f.write(head)
                 while chunk := r.read(1 << 16):
                     if stop is not None and stop.is_set():
                         raise MoodleError("téléchargement annulé")
-                    f.write(chunk)
+                    recu += f.write(chunk)
+                attendu = r.headers.get("Content-Length", "")
+                if attendu.isdecimal() and recu != int(attendu):      # coupé en route : http.client ne lève rien
+                    raise MoodleError("fichier reçu incomplet, réessaie")
         except MoodleError:
             tmp.unlink(missing_ok=True)
             raise
-        except (urllib.error.URLError, OSError) as e:
+        except (urllib.error.URLError, http.client.HTTPException, OSError) as e:       # HTTPException : réponse coupée
             tmp.unlink(missing_ok=True)
             raise MoodleError(f"téléchargement impossible ({getattr(e, 'reason', e)})") from e
         os.replace(tmp, dest)
