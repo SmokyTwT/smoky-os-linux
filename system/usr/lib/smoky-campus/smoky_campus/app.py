@@ -286,7 +286,7 @@ class Backend(QObject):
         stop = threading.Event()
         self._dl = d = {"course": self._course, "name": cname, "total": len(todo), "faits": 0, "erreurs": 0,
                         "stop": stop, "premiere": "", "dests": {f["dest"] for f in todo}}
-        m = self._moodle()
+        m = d["moodle"] = self._moodle()
 
         def un(f):
             if stop.is_set():
@@ -341,13 +341,15 @@ class Backend(QObject):
 
     def _dl_fin(self, d):
         self._dl = None
+        garde = " ; ta version modifiée est gardée à côté" if d["moodle"].gardes else ""
         if d["stop"].is_set():
             self.say(f"Téléchargement annulé : {d['faits']} / {d['total']} fichiers")
         elif d["erreurs"]:
-            self.say(f"{d['faits']} / {d['total']} fichiers téléchargés, {d['erreurs']} en erreur ({d['premiere']})")
+            self.say(f"{d['faits']} / {d['total']} fichiers téléchargés, {d['erreurs']} en erreur ({d['premiere']})" + garde)
         else:
             self.say(f"Cours disponible hors ligne : {d['total']} fichier{'s' if d['total'] > 1 else ''} téléchargé"
-                     f"{'s' if d['total'] > 1 else ''}")
+                     f"{'s' if d['total'] > 1 else ''}"
+                     + garde)
         self.changed.emit()
 
     @Slot()

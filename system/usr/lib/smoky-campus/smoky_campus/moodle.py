@@ -10,10 +10,12 @@ Dans les deux cas, on ne garde que le jeton ; le mot de passe n'est jamais enreg
 from __future__ import annotations
 
 import base64
+import filecmp
 import hashlib
 import json
 import os
 import re
+import time
 import urllib.parse
 from pathlib import Path
 
@@ -71,6 +73,7 @@ class Moodle:
         self.site = normalize_site(site)
         self.token = token
         self.timeout = timeout
+        self.gardes = 0                  # anciens fichiers gardés à côté (voir garder_ancien)
 
     # ------------------------------------------------------------ requêtes
     def _ouvrir(self, req):
@@ -226,11 +229,29 @@ class Moodle:
                 attendu = r.headers.get("Content-Length", "")
                 if attendu.isdecimal() and recu != int(attendu):      # coupé en route : http.client ne lève rien
                     raise MoodleError("fichier reçu incomplet, réessaie")
+                f.flush()
+                os.fsync(f.fileno())      # sinon une coupure laisse un fichier vide sous le bon nom, « déjà hors ligne »
         except MoodleError:
             tmp.unlink(missing_ok=True)
             raise
         except (urllib.error.URLError, http.client.HTTPException, OSError) as e:       # HTTPException : réponse coupée
             tmp.unlink(missing_ok=True)
             raise MoodleError(f"téléchargement impossible ({getattr(e, 'reason', e)})") from e
+        self.gardes += garder_ancien(dest, tmp)
         os.replace(tmp, dest)
         return dest
+
+
+def garder_ancien(dest: Path, nouveau: Path) -> bool:
+    """Un fichier déjà là et différent (sujet annoté, puis « Tout télécharger ») est renommé à côté, jamais remplacé :
+    « td1.pdf » devient « td1 (gardé du 23-12-2026).pdf »."""
+    if not dest.exists() or filecmp.cmp(dest, nouveau, shallow=False):
+        return False
+    jour = time.strftime("%d-%m-%Y", time.localtime(dest.stat().st_mtime))
+    n = 1
+    while True:
+        libre = dest.with_name(f"{dest.stem} (gardé du {jour}{f', {n}' if n > 1 else ''}){dest.suffix}")
+        if not libre.exists():
+            os.rename(dest, libre)
+            return True
+        n += 1
