@@ -18,7 +18,9 @@ dnf5 -y install python3-pyside6 plymouth-plugin-script
 # v1.17 : recherche SMOKY (greffon KRunner) : PyGObject, la bibliothèque D-Bus la plus légère. PySide6 ne sait pas
 # renvoyer a(sssida{sv})
 dnf5 -y install python3-gobject-base
-dnf5 -y install --skip-unavailable maliit-keyboard powertop grub2-tools-extra efibootmgr usbutils pciutils qt6-qtvirtualkeyboard poppler-utils qt6-qtpdf
+# Pas de maliit-keyboard : KWin lance plasma-keyboard (kwinrc, InputMethod), SDDM Qt Virtual Keyboard ; il amenait
+# environ 85 autres paquets Qt5/KF5 (≈ 186 Mio) dans la couche SMOKY, téléchargés à chaque version pour rien.
+dnf5 -y install --skip-unavailable powertop grub2-tools-extra efibootmgr usbutils pciutils qt6-qtvirtualkeyboard poppler-utils qt6-qtpdf
 # v1.01 : dictionnaire français du clavier tactile de Plasma (plasma-keyboard : « Hunspell dictionary is missing
 # for fr_FR » mesuré sur le Z13 le 20 déc.) → suggestions de mots en français en mode tablette
 dnf5 -y install --skip-unavailable hunspell-fr
@@ -41,6 +43,9 @@ if dnf5 -y install "https://mirrors.rpmfusion.org/free/fedora/rpmfusion-free-rel
 else
   echo "SMOKY : Steam RPM indisponible ici → installé depuis Flathub au premier démarrage"
 fi
+# Langues de glibc : français et anglais suffisent (C.UTF-8 est dans glibc-common). « glibc-all-langpacks »
+# (227 Mio, toutes les langues du monde) est ensuite retiré par apps.py, seulement si ces deux paquets sont bien là.
+dnf5 -y install glibc-langpack-fr glibc-langpack-en || echo "AVERTISSEMENT : langues fr/en absentes → toutes les langues gardées"
 command -v rclone >/dev/null   # SMOKY NAS n'a pas de sens sans rclone
 # OmniRCM (github.com/DefenderOfHyrule/OmniRCM, GPL-3.0) : injecteur de payloads pour Nintendo Switch en mode RCM.
 # Binaire Linux x64 autonome publié par l'auteur ; la règle udev et le groupe sont fournis par SMOKY (le bouton

@@ -36,6 +36,8 @@ MENAGE = [
     (("qemu-guest-agent",), "agent QEMU : le Z13 n'est pas une machine virtuelle"),
     (("spice-vdagent", "spice-webdavd"), "agents SPICE : le Z13 n'est pas une machine virtuelle"),
     (("plasma-workspace-wallpapers",), "fonds d'écran KDE (≈ 300 Mo) : SMOKY a les siens"),
+    (("glibc-all-langpacks",), "toutes les langues de glibc (227 Mio, recopiées dans la couche SMOKY à chaque version) :"
+     " français et anglais installés à part"),
     (("kf5-kio-doc", "kf6-kio-doc", "git-core-doc"), "documentation de développeur (≈ 47 Mo)"),
     (("qemu-user-static-aarch64",), "émulation de processeurs ARM : inutile sur ce PC"),
     (("NetworkManager-wwan", "ModemManager"), "modem 4G/5G : le Z13 n'en a pas (service lancé pour rien)"),
@@ -43,6 +45,11 @@ MENAGE = [
       "mariadb", "mariadb-errmsg", "mariadb-common", "mariadb-cracklib-password-check"),
      "serveur MariaDB (≈ 135 Mo) d'Akonadi, la base du courrier KDE : aucune appli SMOKY ne s'en sert"),
 ]
+
+# Paquet du MENAGE → paquets qui doivent être installés avant de le retirer (rpm se contenterait d'une seule langue).
+PREALABLES = {
+    "glibc-all-langpacks": ("glibc-langpack-fr", "glibc-langpack-en"),
+}
 
 # .desktop → raison. Installés mais hors du menu.
 CACHER = {
@@ -111,6 +118,10 @@ def menage(groupe, why) -> bool:
     if not presents:
         print(f"  absent   {' + '.join(groupe)}")
         return True
+    absents = [q for p in presents for q in PREALABLES.get(p, ()) if run(["rpm", "-q", q]).returncode != 0]
+    if absents:
+        print(f"  gardé    {' + '.join(presents)} (il manque : {' '.join(absents)})")
+        return False
     test = run(["rpm", "-e", "--test", *presents])
     if test.returncode != 0:
         need = sorted({l.split()[-1] for l in test.stderr.splitlines() if "needed by" in l})

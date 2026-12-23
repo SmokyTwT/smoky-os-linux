@@ -89,6 +89,22 @@ class Menage(unittest.TestCase):
         self.assertTrue(ok, out)
         self.assertEqual(self.installes(), set())
 
+    def test_langues_gardees_si_le_francais_manque(self):
+        # rpm accepterait l'anglais seul (glibc demande « une » langue) : le français doit être là aussi
+        self.etat(["glibc", "glibc-all-langpacks", "glibc-langpack-en"])
+        ok, out = self.appel(("glibc-all-langpacks",))
+        self.assertFalse(ok)
+        self.assertIn("il manque : glibc-langpack-fr", out)
+        self.assertIn("glibc-all-langpacks", self.installes())
+        self.assertFalse((self.d / "rpm.log").read_text().count("-e "))
+
+    def test_langues_retirees_avec_francais_et_anglais(self):
+        self.etat(["glibc", "glibc-all-langpacks", "glibc-langpack-en", "glibc-langpack-fr"])
+        ok, out = self.appel(("glibc-all-langpacks",))
+        self.assertTrue(ok, out)
+        self.assertEqual(self.installes(), {"glibc", "glibc-langpack-en", "glibc-langpack-fr"})
+        self.assertIn(("glibc-all-langpacks",), [g for g, _ in self.m.MENAGE])
+
     def test_rien_d_installe(self):
         self.etat(["kwin"])
         ok, out = self.appel(("qemu-guest-agent",))
@@ -97,7 +113,7 @@ class Menage(unittest.TestCase):
         self.assertEqual(self.installes(), {"kwin"})
 
     def test_liste_ne_touche_pas_au_vital(self):
-        vital = {"kernel", "kernel-core", "shim-x64", "grub2-efi-x64", "bootc", "rpm-ostree", "ostree", "systemd",
+        vital = {"kernel", "kernel-core", "glibc", "glibc-langpack-fr", "ibus", "shim-x64", "grub2-efi-x64", "bootc", "rpm-ostree", "ostree", "systemd",
                  "NetworkManager", "pipewire", "cups", "firefox", "nvidia-driver", "mesa-dri-drivers", "kwin",
                  "plasma-workspace", "sddm", "linux-firmware", "flatpak", "podman", "skopeo", "fwupd"}
         tous = {p for groupe, _ in self.m.MENAGE for p in groupe}
