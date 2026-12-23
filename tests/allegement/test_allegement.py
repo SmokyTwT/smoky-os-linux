@@ -3,9 +3,12 @@
 Dans l'image (sans system/ à côté), les fichiers installés dans /usr/lib/systemd sont lus.
 """
 import configparser
+import importlib.util
 import os
+import py_compile
 import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -89,6 +92,54 @@ class Construction(unittest.TestCase):
     def test_langues_installees_avant_le_menage(self):
         s = BUILD.read_text()
         self.assertLess(s.index("install glibc-langpack-fr glibc-langpack-en"), s.index("python3 /tmp/apps.py"))
+
+    def precompiles(self, *dossiers):
+        """Le morceau de build.sh lui-même (entre <<'PYC' et PYC), lancé sur un faux /usr."""
+        code = BUILD.read_text().split("<<'PYC'\n")[1].split("\nPYC\n")[0]
+        r = subprocess.run([sys.executable, "-I", "-", *map(str, dossiers)], input=code, capture_output=True, text=True, timeout=30)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        return r.stdout
+
+    @staticmethod
+    def refuses(racine, module):
+        """Le .pyc est-il refusé au lancement ? (python3 -v dit « bytecode is stale »)"""
+        r = subprocess.run([sys.executable, "-v", "-B", "-c", f"import {module}"], capture_output=True, text=True, timeout=30,
+                           env=dict(os.environ, PYTHONPATH=str(racine)))
+        assert r.returncode == 0, r.stderr[-800:]
+        return f"bytecode is stale for '{module}'" in r.stderr
+
+    def test_bibliotheques_precompilees_malgre_ostree(self):
+        with tempfile.TemporaryDirectory() as t:
+            t = Path(t)
+            for n in ("paquet", "base", "change", "reecrit", "ostree"):
+                (t / f"{n}.py").write_text(f"NOM = '{n}'\n")
+                os.utime(t / f"{n}.py", (1_700_000_000,) * 2)
+                py_compile.compile(str(t / f"{n}.py"), invalidation_mode=py_compile.PycInvalidationMode.TIMESTAMP)
+            def pyc(n):
+                return Path(importlib.util.cache_from_source(str(t / f"{n}.py")))
+            b = bytearray(pyc("base").read_bytes()); b[8:12] = bytes(4); pyc("base").write_bytes(b)   # base d'origine : date zéro
+            (t / "change.py").write_text("NOM = 'autre chose'\n")                                    # .pyc d'une autre source
+            (t / "reecrit.py").write_text("NOM = 'REECRIT'\n")
+            os.utime(t / "reecrit.py", (1_700_000_500,) * 2)                                         # même taille, autre date
+            os.utime(t / "ostree.py", (0, 0))                                                        # déjà passé par ostree
+            avant = {n: pyc(n).read_bytes() for n in ("base", "change", "reecrit")}
+            zero = lambda: [os.utime(f, (0, 0)) for f in t.glob("*.py")]
+            sortie = self.precompiles(t)
+            self.assertIn("2 convertis, 1 déjà bons, 2 périmés", sortie)
+            self.assertEqual({n: pyc(n).read_bytes() for n in avant}, avant)
+            self.assertIn("0 convertis, 3 déjà bons", self.precompiles(t))        # relancé : plus rien à faire
+            self.assertFalse(self.refuses(t, "paquet"))                           # dans l'image, dates intactes
+            zero()                                                                # sur le Z13, après ostree
+            self.assertEqual([n for n in ("paquet", "base", "ostree") if self.refuses(t, n)], [])
+            self.assertTrue(self.refuses(t, "change"))                            # jamais un .pyc d'une autre source
+
+    def test_sans_la_conversion_ostree_fait_tout_recompiler(self):
+        with tempfile.TemporaryDirectory() as t:
+            f = Path(t) / "paquet.py"
+            f.write_text("NOM = 1\n")
+            py_compile.compile(str(f), invalidation_mode=py_compile.PycInvalidationMode.TIMESTAMP)
+            os.utime(f, (0, 0))
+            self.assertTrue(self.refuses(t, "paquet"))
 
 
 if __name__ == "__main__":

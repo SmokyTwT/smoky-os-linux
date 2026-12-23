@@ -13,6 +13,10 @@ check() { local nom=$1 sortie; shift; if sortie=$("$@" 2>&1); then ok "$nom"; el
 export QT_FORCE_STDERR_LOGGING=1
 
 echo "== Vérification de l'image SMOKY OS =="
+# En premier, avant que Python (root ici) ne réécrive lui-même les .pyc refusés : sur le Z13, /usr est en lecture seule et les
+# dates sont à zéro (ostree). Un .pyc refusé = bibliothèque recompilée à chaque ouverture d'appli.
+check "v1.19 : bibliothèques Python précompilées acceptées malgré ostree" bash -c 'm=$(python3 -B -v -c "import PySide6.QtQuick, urllib.request, argparse, json" 2>&1); grep -q "import .argparse" <<<"$m" || { tail -5 <<<"$m"; exit 1; }; ! grep "bytecode is stale" <<<"$m"'
+echo "  info  dates des bibliothèques Python : $(stat -c %Y /usr/lib64/python3.*/argparse.py /usr/lib/python3.*/argparse.py 2>/dev/null | xargs)"
 check "smokyd présent et exécutable"        test -x /usr/bin/smokyd
 check "smokyctl répond"                      /usr/bin/smokyctl --help
 check "service smokyd activé"                test -L /etc/systemd/system/multi-user.target.wants/smokyd.service

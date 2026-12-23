@@ -3,7 +3,7 @@
     "version": "1.19",
     "points": [
       "Firefox, openssl et le reste du système reçoivent à nouveau les correctifs de sécurité de Fedora ; noyau et pilote NVIDIA inchangés.",
-      "Cette mise à jour est un gros téléchargement, environ 5 Go : fais-la sur secteur et en Wi-Fi. Les suivantes ne reprennent que ce qui a changé.",
+      "Cette mise à jour est un gros téléchargement, environ 4,3 Go : fais-la sur secteur et en Wi-Fi. Les suivantes ne reprennent que ce qui a changé.",
       "Les correctifs forment une base à part, renouvelée environ une fois par mois."
     ]
   },

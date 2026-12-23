@@ -217,6 +217,41 @@ update-desktop-database /usr/share/applications 2>/dev/null || true
 # 6 quater. Python des applis SMOKY précompilé : /usr est en lecture seule, donc Python ne peut pas garder ses .pyc et
 # recompilait tout à chaque ouverture. « unchecked-hash » : ostree remet les dates à zéro, un .pyc daté serait refusé.
 python3 -m compileall -q -f --invalidation-mode unchecked-hash /usr/lib/smoky-* /usr/libexec/smoky-helper
+# Même chose pour les paquets ajoutés ou mis à jour par dnf (PySide6, et tout Python quand la base le met à jour) : leur
+# .pyc porte la date du .py, qu'ostree remet à zéro ; Python recompilait donc ses bibliothèques à chaque lancement (≈ 0,3 s
+# pour importer PySide6, mesuré). Seul le drapeau « sans contrôle de date » change (un octet), et seulement si le .pyc
+# correspond bien à son .py (même taille ; même date, ou date déjà mise à zéro par ostree). Déjà à la date zéro : rien à faire.
+python3 -I - /usr/lib /usr/lib64 /usr/libexec /usr/share <<'PYC'
+import importlib.util, os, sys
+n = dict.fromkeys(("convertis", "déjà bons", "périmés", "autres"), 0)
+for racine in sys.argv[1:]:
+    for dossier, _, noms in os.walk(racine):
+        if os.path.basename(dossier) != "__pycache__":
+            continue
+        for nom in noms:
+            if not nom.endswith(".pyc"):
+                continue
+            pyc = os.path.join(dossier, nom)
+            source = os.path.join(os.path.dirname(dossier), nom.split(".")[0] + ".py")
+            try:
+                with open(pyc, "rb") as f:
+                    tete = f.read(16)
+                st = os.stat(source)
+            except OSError:
+                n["autres"] += 1; continue
+            if len(tete) < 16 or tete[:4] != importlib.util.MAGIC_NUMBER:
+                n["autres"] += 1; continue
+            drapeaux, date, taille = (int.from_bytes(tete[i:i + 4], "little") for i in (4, 8, 12))
+            if drapeaux or date == 0:
+                n["déjà bons"] += 1
+            elif taille != st.st_size & 0xFFFFFFFF or int(st.st_mtime) & 0xFFFFFFFF not in (0, date):
+                n["périmés"] += 1
+            else:
+                with open(pyc, "r+b") as f:
+                    f.seek(4); f.write(b"\x01")
+                n["convertis"] += 1
+print("SMOKY : bibliothèques Python précompilées :", ", ".join(f"{v} {k}" for k, v in n.items()))
+PYC
 
 # Les paquets ajoutés ci-dessus viennent des dépôts du jour : Qt, PySide6 et Plasma doivent rester d'une même version
 bash /tmp/maj-paquets.sh verifier
