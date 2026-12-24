@@ -8,7 +8,7 @@ import composants  # noqa: E402  (pose SMOKY_QML_DIR pour toute la suite)
 
 class DossierQml(unittest.TestCase):
     def test_composants_de_cette_copie(self):
-        composants.verifier(self, "PLANNER", "planner", SMOKY_PLANNER_NO_SYNC="1")
+        composants.verifier(self, "CAMPUS", "campus", SMOKY_CAMPUS_NO_SYNC="1")
 
 
 if __name__ == "__main__":

@@ -462,7 +462,8 @@ impl Interface {
     fn decaler(&self, n: i64) {
         if self.vue_jour.get() {
             let j = self.semaine.get() + self.jour_montre() + n;
-            (self.semaine.set(lundi(j)), self.jour.set(j - lundi(j)));
+            self.semaine.set(lundi(j));
+            self.jour.set(j - lundi(j));
         } else {
             self.semaine.set(self.semaine.get() + 7 * n);
         }
