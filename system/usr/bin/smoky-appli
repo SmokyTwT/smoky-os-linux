@@ -3,7 +3,7 @@
 # Flathub, installée au premier besoin, après une question qui donne la taille. Rien n'est ajouté à l'image, rien ne
 # tourne en fond ; les mises à jour sont celles des autres Flatpak. Une autre appli déjà installée pour le même usage est
 # prise telle quelle. Hors ligne ou sur une connexion limitée (partage du téléphone), rien n'est téléchargé.
-#   smoky-appli <usage> [fichiers…]     usages : bureautique lecteur pdf numeriser camera calculatrice enregistrer dictaphone
+#   smoky-appli <usage> [fichiers…]     usages : bureautique lecteur pdf numeriser camera calculatrice enregistrer dictaphone motsdepasse
 #   smoky-appli retirer <usage>         désinstalle l'appli proposée (les documents et les réglages restent)
 #   smoky-appli liste                   ce qui est installé (lecture seule)
 # Pas d'usage « archives » : Ark est dans l'image. Écran seul : Spectacle est dans l'image (Impr. écran).
@@ -11,7 +11,7 @@
 # Les fiches du menu de numeriser, camera, calculatrice, enregistrer et dictaphone portent l'identifiant de l'appli : une
 # fois installée, sa propre fiche (dossiers Flatpak lus en premier) prend la place, jamais deux icônes.
 set -u
-USAGES="bureautique lecteur pdf numeriser camera calculatrice enregistrer dictaphone"
+USAGES="bureautique lecteur pdf numeriser camera calculatrice enregistrer dictaphone motsdepasse"
 
 # Première de la liste : celle qu'on propose. Tailles : pages Flathub, déc. 2026 (téléchargement) ; elles ne servent que si
 # Flathub ne donne pas la taille du jour. Identifiants vérifiés dans les dépôts officiels (github.com/flathub ; OBS : obs-studio).
@@ -41,6 +41,9 @@ case "$1" in
   dictaphone)
     nom="KRecorder" taille="environ 1 Mo" usage="Enregistrer la voix se fait avec KRecorder, le dictaphone de KDE"
     applis=(org.kde.krecorder org.gnome.SoundRecorder) ;;
+  motsdepasse)
+    nom="KeePassXC" taille="quelques dizaines de Mo" usage="Garder tes mots de passe dans un coffre chiffré, sur ce PC, se fait avec KeePassXC"
+    applis=(org.keepassxc.KeePassXC org.gnome.World.Secrets) ;;
   *) echo "usage : smoky-appli ${USAGES// /|} [fichiers…] | retirer <usage> | liste" >&2; exit 2 ;;
 esac
 }
