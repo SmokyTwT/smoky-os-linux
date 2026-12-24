@@ -13,6 +13,8 @@
 - En jeu et en cours : notifications en silence, sauvegarde, synchro et indexation reportées (smoky_auto.py ;
   interrupteur : ~/.config/smoky/auto.json).
 - Ventilateur du processeur arrêté depuis une minute alors qu'il est à 85 °C ou plus : alerte (classe Chaleur).
+- Contrôle mensuel du disque : une notification seulement s'il a trouvé des erreurs, une fois par contrôle.
+- Sauvegarde vieille de plus de 14 jours : rappel discret, au plus un par semaine (classe RappelSauvegarde).
 - Barre et dock qui suivent le mode : liseré chrome, ou braise en BEAST (thème Plasma « smoky-braise »).
 - Fond d'écran qui suit le mode : chrome « Smoky » en SILENT, « Smoky Braise » en BEAST,
   seulement si tu as gardé un des deux fonds SMOKY (un fond choisi par toi n'est jamais touché).
@@ -46,6 +48,7 @@ REPOS = float(os.environ.get("SMOKY_NOTIFY_REPOS", "30"))   # s sans la cause av
 ENCORE = float(os.environ.get("SMOKY_NOTIFY_ENCORE", "20"))  # s avant de renvoyer un avis que Plasma n'a pas pris
 ECRAN = float(os.environ.get("SMOKY_NOTIFY_ECRAN", "10"))   # s avant de retenter un écran qui n'a pas pu être réglé, 5 fois au plus
 SECOURS = 90.0      # s : relecture de sûreté si aucune écriture n'est vue ; smokyd écrit au moins toutes les 60 s
+SCRUB = Path(os.environ.get("SMOKY_SCRUB_ETAT", "/var/lib/smoky/scrub.json"))
 APP = ["-a", "SMOKY OS", "-i", "smoky-helper"]
 
 
@@ -684,6 +687,98 @@ def alerte_ventilateur(temp):
         subprocess.Popen(["smoky-helper", "--ouvrir", "ventilateurs"])
 
 
+class RappelSauvegarde:
+    """Sauvegarde trop vieille : un avis discret, au plus un par semaine (retenu sur le disque, donc aussi après un
+    redémarrage), jamais en silence, en jeu ou en cours. Rien si aucune sauvegarde n'a jamais été faite : la carte de
+    SMOKY Helper le dit déjà. Regardé une fois par heure, seulement quand le service est déjà réveillé."""
+    VIEILLE, ENCORE = 14, 7                 # jours
+
+    def __init__(self):
+        etat = Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local/state") / "smoky"
+        conf = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "smoky"
+        self.applis, self.documents = etat / "sauvegarde.json", etat / "sauvegarde-documents.json"
+        self.choix, self.dit = conf / "sauvegarde-documents.json", etat / "sauvegarde-rappel.json"
+        self.apres = time.monotonic() + 300     # pas dans la bousculade de l'ouverture de session
+
+    @staticmethod
+    def _lire(p):
+        try:
+            d = json.loads(p.read_text())
+            return d if isinstance(d, dict) else {}
+        except (OSError, ValueError):
+            return {}
+
+    @classmethod
+    def _jours(cls, p, cle="reussie"):
+        """Jours depuis la date de ce fichier, ou None."""
+        d = cls._lire(p).get(cle)
+        try:
+            return (datetime.now().astimezone().date() - datetime.fromisoformat(d["quand"]).astimezone().date()).days
+        except (KeyError, TypeError, ValueError):
+            return None
+
+    def age(self):
+        """(jours, « tes documents » ou « tes applis ») de la plus vieille des copies voulues, ou None."""
+        ages = [(self._jours(self.applis), "tes applis")]
+        if self._lire(self.choix).get("dossiers"):
+            ages.append((self._jours(self.documents), "tes documents"))
+        return max((a for a in ages if a[0] is not None), default=None)
+
+    def passer(self, occupe):
+        """L'âge à annoncer maintenant, ou None. `occupe` n'est demandé (à Plasma) que s'il y a quelque chose à dire."""
+        if time.monotonic() < self.apres:
+            return None
+        self.apres = time.monotonic() + 3600
+        age, dernier = self.age(), self._jours(self.dit, "rappel")
+        if age is None or age[0] <= self.VIEILLE or (dernier is not None and 0 <= dernier < self.ENCORE) or occupe():
+            return None
+        try:                                    # noté d'abord : sans place pour l'écrire, il reviendrait chaque heure
+            self.dit.parent.mkdir(parents=True, exist_ok=True)
+            t = self.dit.with_suffix(".tmp")
+            t.write_text(json.dumps({"rappel": {"quand": datetime.now().astimezone().isoformat(timespec="seconds")}}))
+            os.replace(t, self.dit)
+        except OSError:
+            return None
+        return age
+
+
+def rappeler_sauvegarde(age):
+    if notify(f"Dernière sauvegarde : il y a {age[0]} jours",
+              f"Une copie de {age[1]} date un peu. Branche ta clé si tu en utilises une, puis « Sauvegarder maintenant » "
+              "dans SMOKY Helper.", [("ouvrir", "Ouvrir Helper")], urgency="low") == "ouvrir":
+        subprocess.Popen(["smoky-helper", "--ouvrir", "sauvegarde"])
+
+
+def erreurs_disque():
+    """Contrôle mensuel du disque (/usr/libexec/smoky/scrub) : (abîmés, réparés) s'il a trouvé des erreurs pas encore dites,
+    sinon None. Retenu sur le disque : une fois par contrôle, pas à chaque ouverture de session."""
+    fini = RappelSauvegarde._lire(SCRUB).get("fini")
+    if not isinstance(fini, dict) or not fini.get("erreurs") and not fini.get("perdus"):
+        return None
+    dit = Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local/state") / "smoky/disque-dit"
+    try:
+        if dit.exists() and dit.read_text() == str(fini.get("quand")):
+            return None
+        dit.parent.mkdir(parents=True, exist_ok=True)
+        dit.write_text(str(fini.get("quand")))
+    except OSError:
+        return None
+    return fini.get("perdus") or 0, fini.get("erreurs") or 0
+
+
+def alerte_disque(perdus, erreurs):
+    if not perdus:
+        notify("Contrôle du disque : erreurs réparées", f"{erreurs} trouvées et réparées, rien n'est perdu. Si ce message "
+               "revient, pense à sauvegarder tes fichiers.", urgency="low")
+    elif notify("Contrôle du disque : des données abîmées",
+                f"{perdus} endroit{'s' if perdus > 1 else ''} du disque ne se relit pas correctement. Le PC peut continuer à "
+                "servir, mais un fichier peut être abîmé et SMOKY OS ne peut pas le réparer. Sauvegarde tes fichiers sur une "
+                "clé, puis crée un rapport dans SMOKY Helper.".replace(
+                    "ne se relit pas", "ne se relisent pas" if perdus > 1 else "ne se relit pas"),
+                [("ouvrir", "Ouvrir Helper")]) == "ouvrir":
+        subprocess.Popen(["smoky-helper", "--ouvrir", "sauvegarde"])
+
+
 def main():
     last_hint = None
     last_mode = None
@@ -695,6 +790,7 @@ def main():
     auto = smoky_auto.Auto(inhibe, sorties)
     interne = True      # écran du PC allumé
     chaleur = Chaleur(avis)
+    rappel = RappelSauvegarde()
     guetteur = Guetteur(RUN_DIR / "state.json", auto.dossiers(), auto.fichiers())
     asking = threading.Event()
     while True:
@@ -736,6 +832,13 @@ def main():
 
         if chaleur.passer(st):
             threading.Thread(target=alerte_ventilateur, args=(st["cpu_temp_c"],), daemon=True).start()
+
+        age = rappel.passer(lambda: auto.jeu or ne_pas_deranger())
+        if age:
+            threading.Thread(target=rappeler_sauvegarde, args=(age,), daemon=True).start()
+
+        if (d := erreurs_disque()):
+            threading.Thread(target=alerte_disque, args=d, daemon=True).start()
 
         if mode and mode != last_mode:
             sync_wallpaper(mode)

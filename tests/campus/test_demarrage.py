@@ -37,6 +37,47 @@ class Demarrage(unittest.TestCase):
             lignes = [l for l in r.stderr.splitlines() if l.startswith("LOURDS :")]
             self.assertEqual(lignes, ["LOURDS : "], r.stderr[-1500:])
 
+    def test_trousseau_verrouille_ne_retient_pas_la_fenetre(self):
+        """KWallet attend son mot de passe : la fenêtre est prête avant la réponse (elle attendait jusqu'à 15 s), dit « En
+        ligne », et le jeton arrive ensuite. Le trousseau du test ne répond qu'une fois la fenêtre prête."""
+        code = """
+import os, pathlib, sys, time
+from PySide6.QtCore import QCoreApplication
+q = QCoreApplication([])
+from smoky_campus import app
+b = app.Backend()
+vu = []
+b.changed.connect(lambda: vu.append(1))
+avant = (b.page, b.online)                      # le trousseau n'a pas répondu : sinon ce programme resterait bloqué
+def attendre(quoi):
+    fin = time.monotonic() + 20
+    while quoi() and time.monotonic() < fin:
+        q.processEvents(); time.sleep(.01)
+pathlib.Path(sys.argv[1]).touch()
+attendre(lambda: b._lecture is not None)
+print("RESULTAT", avant, b.online, b.token, len(vu), flush=True)
+c = app.Backend()                               # une action qui a besoin du jeton l'attend
+print("RESULTAT", c.token, flush=True)
+d = app.Backend(); d.token = "neuf"             # connexion pendant la lecture : l'ancien jeton ne revient pas
+fil = [t for t in __import__("threading").enumerate() if t.daemon]
+[t.join(20) for t in fil]; q.processEvents()
+print("RESULTAT", d.token, flush=True)
+os._exit(0)
+"""
+        for reponse, attendu in (("echo jeton", ["('main', True) True jeton 0", "jeton", "neuf"]),
+                                 ("exit 1", ["('main', True) False None 1", "None", "neuf"])):
+            with self.subTest(reponse), tempfile.TemporaryDirectory() as d:
+                d = Path(d)
+                (d / "campus").mkdir()
+                (d / "campus/cache.json").write_text('{"site": "https://moodle.exemple.fr", "courses": []}')
+                outil = d / "secret-tool"
+                outil.write_text(f"#!/bin/sh\nwhile [ ! -e {d}/pret ]; do sleep 0.02; done\n{reponse}\n")
+                outil.chmod(0o755)
+                env = dict(os.environ, HOME=str(d), SMOKY_CAMPUS_DIR=str(d / "campus"), SMOKY_CAMPUS_FILES=str(d / "docs"),
+                           SMOKY_CAMPUS_NO_SYNC="1", SMOKY_SECRET_TOOL=str(outil), PYTHONPATH=os.pathsep.join([LIB, PLANNER]))
+                r = subprocess.run([sys.executable, "-c", code, str(d / "pret")], env=env, capture_output=True, text=True, timeout=60)
+                self.assertEqual([l[9:] for l in r.stdout.splitlines() if l.startswith("RESULTAT ")], attendu, r.stderr[-1500:])
+
 
 if __name__ == "__main__":
     unittest.main()

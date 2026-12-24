@@ -7,7 +7,7 @@ import json, os, shutil, subprocess, sys, unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from bac import LIBS, SYSTEME, Bac, executable          # noqa: E402
+from bac import LIBS, PDF, SYSTEME, Bac, executable          # noqa: E402
 
 HELPER = Path(os.environ.get("SMOKY_HELPER_DIR", SYSTEME / "usr/libexec/smoky-helper"))
 CAPTURES = os.environ.get("SMOKY_CAPTURES", "")
@@ -143,7 +143,7 @@ s["cle"] = [sv.etat["cle"], tous("sauvegardeCle")[0].property("active"), tous("s
 clic("sauvegarderMaintenant")
 s["en_cours"] = [sv.occupe, texte("sauvegarderMaintenant"), tous("sauvegarderMaintenant")[0].isEnabled()]
 attendre(lambda: libre() and sv.etat["sauvegardes"])
-s["faite"] = [texte("sauvegardeTitre")[:14], sv.avis[:26], tous("sauvegarderMaintenant")[0].isEnabled()]
+s["faite"] = [texte("sauvegardeTitre")[:36], sv.avis[:26], tous("sauvegarderMaintenant")[0].isEnabled()]
 image("faite")
 # quelque chose change, puis on restaure : aperçu, premier toucher (arme), second (fait)
 budget = Path(os.environ["HOME"], ".local/share/smoky-budget/budget.json")
@@ -180,7 +180,7 @@ s["non_chiffree"] = texte("sauvegardeNonChiffree")
         self.assertEqual(s["vide"], ["Aucune sauvegarde", 0])
         self.assertEqual(s["cle"], ["CLÉ <b>USB", True, False, "Dossier de sauvegarde changé"])
         self.assertEqual(s["en_cours"], ["faire", "Sauvegarde en cours…", False])
-        self.assertEqual(s["faite"], ["Aujourd'hui à ", "Sauvegarde faite et relue ", True])
+        self.assertEqual(s["faite"], ["Dernière sauvegarde : aujourd'hui à ", "Sauvegarde faite et relue ", True])
         self.assertEqual(s["liste"], 1)
         self.assertTrue(any(l.startswith("•  Budget : 1 fichier remplacé") for l in s["apercu"]), s["apercu"])
         self.assertEqual(s["arme"], ['{"operations": []}', "Toucher encore : remplacer les fichiers"])
@@ -218,12 +218,12 @@ image("appli-ouverte")
 Path(os.environ["SMOKY_MOUNTS"]).write_text("")
 clic("sauvegarderMaintenant")
 attendre(libre)
-s["retiree"] = [texte("sauvegardeProbleme"), texte("sauvegardeTitre")[:12]]
+s["retiree"] = [texte("sauvegardeProbleme"), texte("sauvegardeTitre")[:34]]
 image("cle-retiree")
 """, POLICE="Nunito")
         self.assertEqual(s["ouverte"], [["Ferme d'abord : Notes"], 0])
         self.assertIn("« MA CLÉ » n'est pas branché", s["retiree"][0])
-        self.assertEqual(s["retiree"][1], "Aujourd'hui ")          # la dernière sauvegarde reste connue sans la clé
+        self.assertEqual(s["retiree"][1], "Dernière sauvegarde : aujourd'hui ")          # la dernière sauvegarde reste connue sans la clé
         self.assertEqual(s["defauts"], [])
 
     def test_pc_neuf_ce_qu_il_reste_a_faire(self):
@@ -331,7 +331,7 @@ attendre(lambda: not sv.occupe)
 attendre(libre)
 s["titre"] = texte("sauvegardeTitre")
 """, SMOKY_SAUVEGARDE_CMD=str(self.d / "lente"))
-        self.assertIn("Aujourd'hui", s["titre"])
+        self.assertIn("aujourd'hui", s["titre"])
 
     def test_clavier_et_lecteur_d_ecran(self):
         self.cle()
@@ -361,6 +361,62 @@ s["auto"] = [i is not None and i.objectName(), bool(QAccessible.queryAccessibleI
             self.assertIn(n, s["noms"])
         self.assertEqual(s["auto"], ["sauvegardeAuto", True])      # Entrée l'a basculée, le focus est resté
         self.assertIn("enable --now smoky-sauvegarde.timer", self.journal.read_text())
+
+    def test_mes_documents(self):
+        """v1.25 : taille montrée avant de choisir, refus clair sans clé, copie, fichier retrouvé et remis à côté du sien."""
+        img = self.home / "Images"
+        img.mkdir()
+        (img / ("vacances à la mer avec un nom vraiment très long " * 3 + ".jpg")).write_bytes(PDF)
+        (img / "plage.jpg").write_bytes(PDF)
+        (img / "mot de passe.txt").write_text("x")
+        cle = self.cle("CLÉ <b>USB")
+        for largeur, env in ((400, {"POLICE": "Nunito", "HAUTEUR": "600"}), (460, {}), (770, {})):
+            self.cli("dossier", "defaut")
+            self.cli("documents", "choisir", "aucun")
+            shutil.rmtree(cle / "SMOKY Sauvegardes", ignore_errors=True)
+            (img / "plage.jpg").write_bytes(PDF)
+            for f in img.glob("*(copie du*"):
+                f.unlink()
+            (self.home / ".local/state/smoky/sauvegarde-documents.json").unlink(missing_ok=True)
+            s = self.piloter(r"""
+if float(w.height()) < 1000:
+    QTest.qWait(600); page()[0].setProperty("contentY", page()[1])
+attendre(libre)
+clic("documentsChoisir")
+attendre(lambda: libre() and sv.mesure)
+s["sans_cle"] = [texte("documentsPlace"), [i.property("text") for i in tous("documentsTaille")]]
+image("docs-sans-cle")
+clic("sauvegardeCle"); attendre(lambda: libre() and sv.etat["cle"])
+clic("documentsDossier", 1); attendre(lambda: libre() and sv.etat["documents"]["choix"])
+s["choisi"] = [sv.etat["documents"]["choix"], sv.avis, texte("documentsTitre")]
+sv.mesurer(); attendre(libre)
+s["place"] = [texte("documentsPlace")[:26], sv.mesure["laisses"]]
+clic("sauvegarderMaintenant"); attendre(lambda: libre() and sv.etat["documents"]["faits"])
+s["faite"] = [texte("documentsTitre")[:23], sv.avis[-20:]]
+image("docs-faite")
+clic("documentsChoisir")
+(Path(os.environ["HOME"]) / "Images/plage.jpg").write_text("ma version")
+clic("documentsRetrouver")
+champ = tous("documentsMot")[0]; champ.forceActiveFocus()
+for c in "jpg": QTest.keyClick(w, c)
+clic("documentsChercher"); attendre(lambda: libre() and sv.trouves)
+s["trouves"] = len(tous("documentsTrouve"))
+image("docs-trouves")
+i = [t.property("text") for t in tous("documentsTrouve")].index("plage.jpg")
+clic("documentsTrouve", i); attendre(lambda: libre() and "à côté" in sv.avis)
+s["remis"] = [(Path(os.environ["HOME"]) / "Images/plage.jpg").read_text(), len(list((Path(os.environ["HOME"]) / "Images").glob("plage (copie du*")))]
+clic("documentsTout"); clic("documentsTout"); attendre(lambda: libre() and "remis" in sv.avis)
+s["tout"] = sv.avis
+""", largeur, **env)
+            self.assertIn("choisis-en un d'abord", s["sans_cle"][0])
+            self.assertIn("2 fichiers", s["sans_cle"][1][1])
+            self.assertEqual(s["choisi"], [["images"], "Sauvegardés avec le reste : Images",
+                                           "Images : pas encore copiés, touche « Sauvegarder maintenant »"])
+            self.assertTrue(s["place"][0].startswith("Place libre sur la clé : "), s["place"])
+            self.assertTrue(any("mot de passe.txt" in x for x in s["place"][1]))
+            self.assertEqual(s["faite"], ["Images : aujourd'hui à ", ", 2 documents copiés"])
+            self.assertEqual((s["trouves"], s["remis"], s["tout"]), (2, ["ma version", 1], "0 fichier remis, 1 différent gardé"))
+            self.assertEqual(s["defauts"], [])
 
     def test_autre_dossier(self):
         """Le sélecteur de dossier (chargé au premier usage) s'ouvre, et son choix devient le dossier de sauvegarde."""

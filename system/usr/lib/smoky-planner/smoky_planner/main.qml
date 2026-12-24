@@ -15,6 +15,12 @@ ApplicationWindow {
     title: "SMOKY PLANNER"
     color: Theme.bg
 
+    // Lus une seule fois par changement, puis gardés : chaque « planner.xxx » reparcourt tout l'emploi du temps
+    readonly property var partiel: planner.nextExam
+    readonly property var prochain: planner.nextClass
+    readonly property var conflits: planner.conflicts
+    readonly property var heures: planner.hours
+
     readonly property color ink: Theme.ink
     readonly property color dim: Theme.dim
     readonly property color line: Theme.track
@@ -128,17 +134,17 @@ ApplicationWindow {
             Flickable {
                 id: grid
                 anchors { left: parent.left; right: parent.right; top: parent.top; bottom: parent.bottom; topMargin: 53 }
-                contentHeight: planner.hours.length * win.hourH
+                contentHeight: win.heures.length * win.hourH
                 clip: true
                 boundsBehavior: Flickable.StopAtBounds
                 ScrollBar.vertical: ScrollBar { width: 8 }
-                readonly property int firstHour: planner.hours.length ? planner.hours[0] : 8
+                readonly property int firstHour: win.heures.length ? win.heures[0] : 8
                 readonly property real colW: (width - 56) / Math.max(1, parent.shownDays.length)
                 Component.onCompleted: contentY = Math.max(0, (planner.scrollMinutes / 60 - firstHour) * win.hourH)
 
                 // Lignes des heures
                 Repeater {
-                    model: planner.hours
+                    model: win.heures
                     delegate: Item {
                         required property int modelData
                         required property int index
@@ -312,30 +318,30 @@ ApplicationWindow {
             // Prochain partiel : bandeau braise avec compte à rebours (rappels J-7, J-3, veille, matin)
             Rectangle {
                 objectName: "prochainPartiel"
-                visible: planner.nextExam.valid === true
+                visible: win.partiel.valid === true
                 Layout.fillWidth: true
                 implicitHeight: examCol.implicitHeight + 28
                 radius: Theme.radiusLg
                 color: Theme.dangerFill
-                border.color: planner.nextExam.days <= 3 ? Theme.ember : Theme.alpha(Theme.ember, 0.35)
-                border.width: planner.nextExam.days <= 3 ? 1.5 : 1
+                border.color: win.partiel.days <= 3 ? Theme.ember : Theme.alpha(Theme.ember, 0.35)
+                border.width: win.partiel.days <= 3 ? 1.5 : 1
                 RowLayout {
                     id: examCol
                     x: 16; y: 14; width: parent.width - 32
                     spacing: 14
                     Text {
-                        text: planner.nextExam.count || ""
+                        text: win.partiel.count || ""
                         color: Theme.emberSoft; font.family: Theme.display; font.weight: Font.DemiBold
-                        font.pixelSize: (planner.nextExam.days || 0) <= 1 ? 20 : 28
+                        font.pixelSize: (win.partiel.days || 0) <= 1 ? 20 : 28
                         Layout.alignment: Qt.AlignVCenter
                     }
                     ColumnLayout {
                         Layout.fillWidth: true
                         spacing: 2
                         Text { text: "PROCHAIN PARTIEL"; color: Theme.emberSoft; font.pixelSize: 12; font.family: Theme.display; font.letterSpacing: 2; font.weight: Font.DemiBold }
-                        Text { textFormat: Text.PlainText; Layout.fillWidth: true; wrapMode: Text.WordWrap; text: planner.nextExam.title || ""; color: win.ink; font.pixelSize: 15; font.weight: Font.DemiBold }
+                        Text { textFormat: Text.PlainText; Layout.fillWidth: true; wrapMode: Text.WordWrap; text: win.partiel.title || ""; color: win.ink; font.pixelSize: 15; font.weight: Font.DemiBold }
                         Text { textFormat: Text.PlainText; Layout.fillWidth: true; wrapMode: Text.WordWrap; color: Theme.emberSoft; font.pixelSize: 12
-                               text: (planner.nextExam.when || "") + (planner.nextExam.room ? " · " + planner.nextExam.room : "") }
+                               text: (win.partiel.when || "") + (win.partiel.room ? " · " + win.partiel.room : "") }
                     }
                 }
             }
@@ -344,8 +350,8 @@ ApplicationWindow {
             Glass {
                 id: carteConflits
                 objectName: "conflits"
-                readonly property var premier: planner.conflicts.length > 0 ? planner.conflicts[0] : ({})
-                visible: planner.conflicts.length > 0
+                readonly property var premier: win.conflits.length > 0 ? win.conflits[0] : ({})
+                visible: win.conflits.length > 0
                 Layout.fillWidth: true
                 implicitHeight: conflitCol.implicitHeight + 32
                 border.color: Theme.alpha(Theme.ember, 0.5)
@@ -374,10 +380,10 @@ ApplicationWindow {
                         text: (carteConflits.premier.titles || []).join(" · "); color: win.dim; font.pixelSize: 13
                     }
                     Text {
-                        visible: planner.conflicts.length > 1
+                        visible: win.conflits.length > 1
                         Layout.fillWidth: true; wrapMode: Text.WordWrap; color: win.dim; font.pixelSize: 12
-                        text: planner.conflicts.length === 2 ? "et 1 autre chevauchement dans les 14 jours"
-                              : "et " + (planner.conflicts.length - 1) + " autres chevauchements dans les 14 jours"
+                        text: win.conflits.length === 2 ? "et 1 autre chevauchement dans les 14 jours"
+                              : "et " + (win.conflits.length - 1) + " autres chevauchements dans les 14 jours"
                     }
                 }
                 TapHandler { enabled: !win.fiche; onTapped: { win.panelOpen = false; planner.goTo(carteConflits.premier.date) } }
@@ -406,19 +412,19 @@ ApplicationWindow {
                     }
                     Text {
                         textFormat: Text.PlainText
-                        visible: planner.nextClass.valid === true
+                        visible: win.prochain.valid === true
                         Layout.fillWidth: true; wrapMode: Text.WordWrap
-                        text: planner.nextClass.title || ""; color: win.ink; font.pixelSize: 18; font.weight: Font.DemiBold
+                        text: win.prochain.title || ""; color: win.ink; font.pixelSize: 18; font.weight: Font.DemiBold
                     }
                     Text {
                         textFormat: Text.PlainText
-                        visible: planner.nextClass.valid === true
+                        visible: win.prochain.valid === true
                         Layout.fillWidth: true; wrapMode: Text.WordWrap
-                        text: (planner.nextClass.when || "") + (planner.nextClass.room ? " · " + planner.nextClass.room : "")
-                        color: planner.nextClass.color || win.glacier; font.pixelSize: 13
+                        text: (win.prochain.when || "") + (win.prochain.room ? " · " + win.prochain.room : "")
+                        color: win.prochain.color || win.glacier; font.pixelSize: 13
                     }
                     Text {
-                        visible: planner.nextClass.valid !== true
+                        visible: win.prochain.valid !== true
                         text: "Rien de prévu dans les 7 prochains jours"; color: win.dim; font.pixelSize: 13
                         Layout.fillWidth: true; wrapMode: Text.WordWrap
                     }
@@ -446,7 +452,9 @@ ApplicationWindow {
                         boundsBehavior: Flickable.StopAtBounds
                         // planner.homework est relu chaque minute : lignes gardées s'il n'a pas changé, et sinon même
                         // position (la liste remontait en haut)
-                        property string devoirs: JSON.stringify(planner.homework)
+                        // lus : passés à JSON.stringify, « planner.homework » serait recalculé en entier à chaque valeur (226 fois)
+                        readonly property var lus: planner.homework
+                        property string devoirs: JSON.stringify(lus)
                         onDevoirsChanged: {
                             const y = contentY
                             model = JSON.parse(devoirs)

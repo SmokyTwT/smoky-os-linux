@@ -10,6 +10,12 @@
     smoky-sauvegarde auto oui|non              sauvegarde quotidienne (désactivée par défaut)
     smoky-sauvegarde etat                      résumé (celui de la carte de SMOKY Helper)
 
+Documents, Images et Bureau, sur une clé ou un autre disque seulement (copie en clair, dossier « Mes dossiers ») :
+    smoky-sauvegarde documents                 taille de chaque dossier, ce qui reste à copier, place libre (lecture seule)
+    smoky-sauvegarde documents choisir <documents images bureau | aucun>    pris ensuite à chaque « faire »
+    smoky-sauvegarde documents chercher <mots>                   dans la copie et ses anciennes versions
+    smoky-sauvegarde documents remettre <fichier trouvé>|--tout  jamais par-dessus un fichier du PC
+
 <archive> : un nom de « liste », ou un chemin. L'archive n'est PAS chiffrée ; aucun mot de passe ni jeton n'y entre.
 « --json » : réponse sur une ligne, pour SMOKY Helper.
 """
@@ -23,7 +29,7 @@ import sys
 from datetime import datetime
 from pathlib import Path
 
-from . import archive, restauration, sources
+from . import archive, documents, restauration, sources
 from .sources import NOMS, Erreur
 
 
@@ -70,7 +76,8 @@ def etat() -> dict:
     d = Path(c["dossier"]) if c["dossier"] else archive.dossier_defaut()
     r = {"dossier": str(d), "defaut": not c["dossier"], "auto": c["auto"], "garder": c["garder"], "absent": "",
          "sauvegardes": [], "cles": archive.cles(), "exclus": list(sources.EXCLUS), "echec": e.get("echec"),
-         "annulable": restauration.annulable(), "cle": Path(c["montage"]).name if c["montage"] else ""}
+         "annulable": restauration.annulable(), "cle": Path(c["montage"]).name if c["montage"] else "",
+         "documents": documents.etat()}
     # clé absente : sa dernière sauvegarde reste connue
     derniere = e.get("reussie") or {}
     r["derniere"] = {k: derniere.get(k) for k in ("nom", "quand", "taille")} if derniere.get("dossier") == str(d) else None
@@ -85,6 +92,78 @@ def etat() -> dict:
 
 
 def _faire(args) -> tuple[dict, list[str]]:
+    """Les applis, puis les dossiers choisis : l'un peut échouer sans empêcher l'autre."""
+    if not documents.choix():
+        return _faire_applis(args)
+    try:
+        (r, t), erreur = _faire_applis(args), None
+    except Erreur as e:
+        (r, t), erreur = ({}, []), e
+    r["documents"], td = _faire_documents("--auto" in args)
+    if erreur:
+        raise Erreur(str(erreur) + ("" if "erreur" in r["documents"] or "saute" in r["documents"] else
+                                    ". Tes documents, eux, sont copiés")) from erreur
+    return r, t + td
+
+
+def _faire_documents(auto: bool) -> tuple[dict, list[str]]:
+    try:
+        d = documents.faire(auto)
+    except Erreur as e:
+        with contextlib.suppress(OSError):
+            documents.noter_echec(str(e))
+        if auto:
+            _prevenir("Copie de tes documents échouée", str(e))
+        return {"erreur": str(e)}, [f"Tes documents : échec, {e}."]
+    if "saute" in d:
+        return d, [f"Tes documents : rien à faire, {d['saute']}."]
+    t = [f"Tes documents : {d['copies']} fichier{s(d['copies'])} copié{s(d['copies'])} et relu{s(d['copies'])} ({taille(d['octets'])}), "
+         f"{d['fichiers']} en tout dans {d['dossier']}. La copie n'est pas chiffrée."]
+    if d["arret"]:
+        t.append("Copie " + d["arret"])
+    if d["laisses"]:
+        t += ["Laissé de côté :"] + ["  - " + x for x in d["laisses"][:20]]
+        if d["nb_laisses"] > 20:
+            t.append(f"  - et {d['nb_laisses'] - 20} autres")
+    return d, t
+
+
+def _documents(args) -> tuple[dict, list[str]]:
+    libres = [a for a in args if not a.startswith("--")]
+    cmd, reste = (libres[0], libres[1:]) if libres else ("", [])
+    if not cmd:
+        r = documents.mesurer()
+        t = []
+        for x in r["dossiers"]:
+            t.append(f"{'[x]' if x['choisi'] else '[ ]'} {x['nom']} : " + (f"{x['texte']}, {taille(x['a_copier'])} à copier"
+                                                                          if x["present"] else "absent de ce PC"))
+            t += ["      laissé de côté : " + y for y in x["laisses"][:10]]
+        if r["libre"] is not None:
+            t.append(f"Place libre sur la clé : {taille(r['libre'])}")
+        if r["raison"]:
+            t.append("Pour l'instant, rien ne peut être copié : " + r["raison"])
+        return r, t + ["Jamais copiés :"] + ["  - " + x for x in r["exclus"]]
+    if cmd == "choisir" and reste:
+        c = documents.choisir([] if reste == ["aucun"] else reste)
+        return {"choix": c}, ["Dossiers copiés à chaque sauvegarde : " + (", ".join(documents.DOSSIERS[k][0] for k in c) or "aucun")]
+    if cmd == "chercher" and reste:
+        l = documents.chercher(" ".join(reste))
+        return {"trouves": l}, [f"{x['ref']}  ({taille(x['taille'])}, {date(x['quand'])})" for x in l] or ["Rien trouvé dans la copie."]
+    copie = next((a.partition("=")[2] for a in args if a.startswith("--copie=")), "")
+    if cmd == "remettre" and "--tout" in args and not reste:
+        r = documents.tout_remettre(copie)
+        t = [f"{r['remis']} fichier{s(r['remis'])} remis, {r['identiques']} déjà là."]
+        if r["gardes"]:
+            t.append(f"{r['gardes']} différent{s(r['gardes'])} : ta version est gardée (cherche-les pour les remettre à côté).")
+        return r, t + ["Pas remis : " + x for x in r["rates"]]
+    if cmd == "remettre" and len(reste) == 1:
+        r = documents.remettre(reste[0], copie)
+        return r, [{"remis": f"Remis : {r['chemin']}", "identique": f"Déjà identique : {r['chemin']}"}.get(
+            r["resultat"], f"Ta version est gardée ; la copie est à côté : {r['chemin']}")]
+    raise Erreur("commande inconnue : smoky-sauvegarde --aide")
+
+
+def _faire_applis(args) -> tuple[dict, list[str]]:
     auto = "--auto" in args
     try:
         r = archive.faire(auto)
@@ -196,6 +275,8 @@ def executer(args: list[str]) -> tuple[dict, list[str]]:
         c = archive.choisir("" if libres == ["defaut"] else libres[0]) if libres else archive.reglages()
         d = c["dossier"] or str(archive.dossier_defaut())
         return {"dossier": d}, [f"Dossier de sauvegarde : {d}"]
+    if cmd == "documents":
+        return _documents(libres)
     if cmd == "auto" and libres in (["oui"], ["non"]):
         c = archive.regler_auto(libres == ["oui"])
         return {"auto": c["auto"]}, ["Sauvegarde automatique : " + ("chaque jour" if c["auto"] else "désactivée")]
@@ -206,6 +287,10 @@ def executer(args: list[str]) -> tuple[dict, list[str]]:
              "Automatique : " + ("chaque jour" if r["auto"] else "non")]
         if r["echec"]:
             t.append(f"Dernier essai automatique, échec : {r['echec'].get('message')}")
+        if (dd := r["documents"])["choix"]:
+            t.append("Mes dossiers : " + ", ".join(documents.DOSSIERS[k][0] for k in dd["choix"]) + ", "
+                     + (f"copiés le {date(dd['derniere']['quand'])}" if dd["derniere"] else "pas encore copiés")
+                     + (f" ; dernier essai, échec : {dd['echec']['message']}" if dd["echec"] else ""))
         if r["annulable"]:
             t.append(f"Restauration du {date(r['annulable']['quand'])} "
                      + ("INTERROMPUE : lance « smoky-sauvegarde annuler »" if r["annulable"]["interrompue"] else "annulable"))

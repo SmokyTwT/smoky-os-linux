@@ -164,12 +164,19 @@ Glass {
                   + "Les " + (carte.e.garder || 10) + " dernières sauvegardes sont gardées."
         }
 
+        MesDocuments {
+            Layout.fillWidth: true
+            visible: carte.e.pret === true
+            sauvegarde: carte.sauvegarde
+            libre: carte.libre
+        }
+
         // Restaurer : choisir une sauvegarde, voir ce qui changerait, puis confirmer
         Chip {
             objectName: "ouvrirRestauration"
             Layout.fillWidth: true
             visible: carte.archives.length > 0
-            text: carte.choix ? "Fermer la restauration" : "Restaurer…"
+            text: carte.choix ? "Fermer la restauration" : "Restaurer les applis…"
             enabled: carte.occupe === ""
             Accessible.name: carte.choix ? "Fermer la restauration" : "Restaurer une sauvegarde"
             onClicked: { carte.choix = !carte.choix; if (!carte.choix) carte.sauvegarde.fermerApercu() }

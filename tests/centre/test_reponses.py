@@ -2,20 +2,22 @@
 d'attente sans fin, et la raison quand un appareil n'existe pas.
     python3 -m unittest discover -s tests/centre
 """
-import json, os, subprocess, tempfile, time, unittest
+import json, os, shutil, subprocess, tempfile, time, unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-_REPO = ROOT / "system/usr/libexec/smoky/centre"
-SCRIPT = os.environ.get("SMOKY_CENTRE_SCRIPT") or (str(_REPO) if _REPO.exists() else "/usr/libexec/smoky/centre")
+_construits = [ROOT / "smokyd/target" / p / "smokyctl" for p in ("debug", "release")]
+SMOKYCTL = os.environ.get("SMOKY_CTL") or max((str(p) for p in _construits if p.is_file()), default=None,
+                                              key=os.path.getmtime) or shutil.which("smokyctl")
 
 
+@unittest.skipUnless(SMOKYCTL, "smokyctl pas construit (cd smokyd && cargo build)")
 class Reponses(unittest.TestCase):
     def setUp(self):
         self.d = Path(tempfile.mkdtemp())
 
     def faux(self, **corps):
-        """Seules ces commandes existent (python3 est appelé par son chemin complet)."""
+        """Seules ces commandes existent (smokyctl est appelé par son chemin complet)."""
         for nom, c in corps.items():
             f = self.d / nom.replace("_", "-")
             f.write_text(f'#!/bin/sh\necho "{nom} $*" >> {self.d}/log\n{c}\n')
@@ -23,7 +25,7 @@ class Reponses(unittest.TestCase):
 
     def lancer(self, *args, delai="0.5"):
         t = time.time()
-        r = subprocess.run(["/usr/bin/python3", SCRIPT, *args], capture_output=True, text=True, timeout=30,
+        r = subprocess.run([SMOKYCTL, "centre", *args], capture_output=True, text=True, timeout=30,
                            env={"PATH": str(self.d), "SMOKY_CENTRE_DELAI": delai, "SMOKY_SYSFS_ROOT": str(self.d), "LANG": "C.UTF-8"})
         self.duree = time.time() - t
         return r.returncode, r.stdout.strip()

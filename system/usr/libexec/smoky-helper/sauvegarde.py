@@ -59,10 +59,65 @@ def _rappels(ann, auto) -> list:
     return [str(x) for x in ann.get("rappels") or [] if not (auto and str(x).startswith("Sauvegarde automatique"))]
 
 
+def _nom_dossiers(cles) -> str:
+    return ", ".join({"documents": "Documents", "images": "Images", "bureau": "Bureau"}.get(c, "") for c in cles)
+
+
+def presenter_documents(d) -> dict:
+    """« Mes documents » : ce qui est choisi, et l'âge de la dernière copie."""
+    d = d if isinstance(d, dict) else {}
+    choix, der, ech = d.get("choix") or [], d.get("derniere"), d.get("echec")
+    titre = ""
+    if choix:
+        titre = f"{_nom_dossiers(choix)} : " + (
+            f"{_min(depuis(der['quand']))}, {_n(der.get('fichiers', 0), 'fichier', 'fichiers')}, {taille(der.get('taille'))}" if der
+            else "pas encore copiés, touche « Sauvegarder maintenant »")
+    return {"choix": choix, "titre": titre, "faits": bool(der), "retard": bool(choix) and (not der or jours(der["quand"]) > RETARD),
+            "probleme": "Tes documents n'ont pas été copiés : " + str(ech["message"]) if choix and ech else ""}
+
+
+def presenter_mesure(m: dict) -> dict:
+    """Tailles à montrer avant de choisir."""
+    dossiers, laisses, a_copier = [], [], 0
+    for x in m.get("dossiers", []):
+        detail = x["texte"] if x["present"] else "absent de ce PC"
+        if x["present"] and m.get("libre") is not None and 0 < x["a_copier"] < x["taille"]:
+            detail += f", dont {taille(x['a_copier'])} à copier"
+        dossiers.append({"cle": x["cle"], "nom": x["nom"], "present": x["present"], "detail": detail})
+        laisses += x["laisses"]
+        a_copier += x["a_copier"]
+    libre = m.get("libre")
+    place = m.get("raison") or ""
+    if not place and libre is not None:
+        place = f"Place libre sur la clé : {taille(libre)}"
+        if a_copier > libre:
+            place += ". Tout ne tiendra pas : choisis un seul dossier, ou une clé plus grande"
+    if len(laisses) > 8:
+        laisses = laisses[:8] + [f"et {len(laisses) - 8} autres (« smoky-sauvegarde documents » les montre)"]
+    return {"dossiers": dossiers, "laisses": laisses, "exclus": m.get("exclus", []), "place": place[:1].upper() + place[1:],
+            "manque": bool(m.get("raison")) or (libre is not None and a_copier > libre)}
+
+
+def presenter_trouves(l: list) -> dict:
+    n = len(l)
+    return {"titre": "Rien trouvé dans la copie." if not n else "" if n < 30 else "Les 30 premiers : précise le nom pour en voir d'autres.",
+            "fichiers": [{"ref": x["ref"], "copie": x["copie"], "nom": x["nom"],
+                          "detail": f"{x['ou']} · {date(x['quand'])} · {taille(x['taille'])}" + (" · ancienne version" if x["ancienne"] else "")}
+                         for x in l]}
+
+
+def _n(n: int, un: str, plusieurs: str) -> str:
+    return f"{n} {plusieurs if n > 1 else un}"
+
+
+def _min(t: str) -> str:
+    return t[:1].lower() + t[1:]
+
+
 def presenter(e: dict) -> dict:
     """État de smoky-sauvegarde, avec les textes de la carte."""
     if not isinstance(e.get("dossier"), str):
-        return {"pret": False, "sauvegardes": [], "cles": [], "exclus": []}
+        return {"pret": False, "sauvegardes": [], "cles": [], "exclus": [], "documents": presenter_documents(None)}
     der, ech, ann = e.get("derniere"), e.get("echec"), e.get("annulable")
     probleme = e.get("absent") or ""
     if not probleme and ech:
@@ -76,7 +131,8 @@ def presenter(e: dict) -> dict:
     return {"pret": True, "dossier": dossier, "defaut": e["defaut"],
             "cle": e.get("cle", ""), "cles": e.get("cles", []), "auto": e.get("auto") is True, "garder": e.get("garder", 10),
             "exclus": e.get("exclus", []), "sauvegardes": archives, "probleme": probleme[:1].upper() + probleme[1:],
-            "titre": depuis(der["quand"]) if der else "Aucune sauvegarde",
+            "documents": presenter_documents(e.get("documents")),
+            "titre": "Dernière sauvegarde : " + _min(depuis(der["quand"])) if der else "Aucune sauvegarde",
             "detail": f"{date(der['quand'])} · {taille(der['taille'])}" if der else "Tes cours, ton budget et ton emploi du temps "
                       "n'existent qu'à un seul endroit.",
             "retard": not der or jours(der["quand"]) > RETARD,
@@ -97,12 +153,16 @@ class Sauvegarde(QObject):
         self._erreur = ""
         self._avis = ""
         self._apercu = {}
+        self._mesure = {}                       # tailles de « Mes documents », calculées à la demande
+        self._trouves = {}
         self._lecture = False
         self._relire = False                    # relecture demandée pendant une commande ou une lecture : faite juste après
         self._fini.connect(self._terminer)
 
     etat = Property("QVariantMap", lambda self: self._etat, notify=change)
     apercu = Property("QVariantMap", lambda self: self._apercu, notify=change)
+    mesure = Property("QVariantMap", lambda self: self._mesure, notify=change)
+    trouves = Property("QVariantMap", lambda self: self._trouves, notify=change)
     occupe = Property(str, lambda self: self._occupe, notify=change)
     erreur = Property(str, lambda self: self._erreur, notify=change)
     avis = Property(str, lambda self: self._avis, notify=avisChange)
@@ -152,13 +212,17 @@ class Sauvegarde(QObject):
             self._apercu = {} if erreur else {"nom": r["nom"], "date": date(r["quand"]), "change": r["change"],
                                               "lignes": r["lignes"], "ouvertes": r["ouvertes"],
                                               "rappels": r.get("rappels") or []}
+        elif quoi == "mesure":
+            self._mesure = {} if erreur else presenter_mesure(r)
+        elif quoi == "chercher":
+            self._trouves = {} if erreur else presenter_trouves(r["trouves"])
         elif not erreur:
             if quoi in ("restaurer", "annuler"):
                 self._apercu = {}
                 self.restauree.emit()
             self._dire(self._bilan(quoi, r))
         self.change.emit()
-        if quoi != "apercu" or self._relire:
+        if quoi not in ("apercu", "mesure", "chercher") or self._relire:
             self.lire()
 
     @staticmethod
@@ -170,7 +234,19 @@ class Sauvegarde(QObject):
         if quoi == "faire":
             if r.get("abimes"):
                 return "Sauvegarde faite, mais déjà abîmé : " + ", ".join(r["abimes"][:2])
-            return f"Sauvegarde faite et relue ({taille(r['taille'])})"
+            d = r.get("documents") or {}
+            if d.get("erreur"):
+                return "Applis sauvegardées, mais pas tes documents : la raison est dans la carte"
+            return f"Sauvegarde faite et relue ({taille(r['taille'])})" + (", " + _n(d["copies"], "document copié", "documents copiés") if d.get("copies") else "")
+        if quoi == "dossiers":
+            return "Sauvegardés avec le reste : " + _nom_dossiers(r["choix"]) if r["choix"] else "Plus aucun dossier de documents choisi"
+        if quoi == "remettre":
+            return {"remis": f"Remis à sa place : {r['nom']}", "identique": "Ce fichier est déjà le même sur ce PC"}.get(
+                r["resultat"], f"Ta version est gardée, la copie est à côté : {r['nom']}")
+        if quoi == "tout":
+            return (_n(r["remis"], "fichier remis", "fichiers remis")
+                    + (", " + _n(r["gardes"], "différent gardé", "différents gardés") if r["gardes"] else "")
+                    + (", " + _n(len(r["rates"]), "impossible", "impossibles") if r["rates"] else ""))
         if quoi == "restaurer":
             if r.get("rappels"):
                 return "Restauré. Il reste à faire : c'est écrit dans la carte"
@@ -222,3 +298,28 @@ class Sauvegarde(QObject):
     @Slot()
     def annuler(self):
         self._lancer("annuler", "annuler")
+
+    # ---------------------------------------------------------------- Mes documents
+    @Slot()
+    def mesurer(self):
+        self._lancer("mesure", "documents")
+
+    @Slot(str)
+    def basculer(self, cle):
+        choix = self._etat["documents"]["choix"]
+        nouveau = [c for c in choix if c != cle] if cle in choix else [*choix, cle]
+        self._lancer("dossiers", "documents", "choisir", *(nouveau or ["aucun"]))
+
+    @Slot(str)
+    def chercher(self, mot):
+        mots = [m.lstrip("-") for m in mot.split() if m.strip("-")]      # jamais pris pour une option
+        if mots:
+            self._lancer("chercher", "documents", "chercher", *mots)
+
+    @Slot(str, str)
+    def remettre(self, ref, copie):
+        self._lancer("remettre", "documents", "remettre", ref, "--copie=" + copie)
+
+    @Slot()
+    def toutRemettre(self):
+        self._lancer("tout", "documents", "remettre", "--tout")

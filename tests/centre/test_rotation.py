@@ -1,12 +1,13 @@
 """Bouton Rotation du centre de contrôle : quart de tour à chaque appui (faux kscreen-doctor).
     python3 -m unittest discover -s tests/centre
 """
-import json, os, subprocess, tempfile, unittest
+import json, os, shutil, subprocess, tempfile, unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-_REPO = ROOT / "system/usr/libexec/smoky/centre"
-SCRIPT = os.environ.get("SMOKY_CENTRE_SCRIPT") or (str(_REPO) if _REPO.exists() else "/usr/libexec/smoky/centre")
+_construits = [ROOT / "smokyd/target" / p / "smokyctl" for p in ("debug", "release")]
+SMOKYCTL = os.environ.get("SMOKY_CTL") or max((str(p) for p in _construits if p.is_file()), default=None,
+                                              key=os.path.getmtime) or shutil.which("smokyctl")
 
 
 def externe():
@@ -20,6 +21,7 @@ def ecran(rotation, avec_externe=False):
                                    {"id": "2", "refreshRate": 60.0, "size": {"width": 2560, "height": 1600}}]}]}
 
 
+@unittest.skipUnless(SMOKYCTL, "smokyctl pas construit (cd smokyd && cargo build)")
 class Rotation(unittest.TestCase):
     def lancer(self, rotation, *args, avec_externe=False, volume="Volume: 0.45"):
         d = Path(tempfile.mkdtemp())
@@ -30,7 +32,7 @@ class Rotation(unittest.TestCase):
         k = d / "kscreen-doctor"
         k.write_text(f'#!/bin/sh\nif [ "$1" = -j ]; then cat {d}/ecran.json; else echo "$@" >> {d}/log; fi\n')
         k.chmod(0o755)
-        r = subprocess.run(["python3", SCRIPT, *args], env=dict(os.environ, PATH=f"{d}:/usr/bin:/bin"),
+        r = subprocess.run([SMOKYCTL, "centre", *args], env=dict(os.environ, PATH=f"{d}:/usr/bin:/bin"),
                            capture_output=True, text=True, timeout=30)
         log = (d / "log").read_text().strip() if (d / "log").exists() else ""
         return r, log

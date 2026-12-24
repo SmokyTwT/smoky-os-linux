@@ -1,5 +1,16 @@
 [
   {
+    "version": "1.25",
+    "points": [
+      "Batterie à 5 % : SMOKY te prévient, puis éteint le PC proprement au bout de 60 s, au lieu de le mettre en veille jusqu'à la coupure. « Annuler » arrête tout.",
+      "Helper → Sauvegarde peut aussi copier Documents, Images et Bureau sur une clé ou un disque, et te rappelle si la dernière copie est vieille.",
+      "Le disque est vérifié une fois par mois, chargeur branché et hors jeu. Tu n'es prévenu que s'il y a une erreur.",
+      "Notes ouvre un gros cahier plus vite avec moins de mémoire. Campus n'attend plus le trousseau pour s'ouvrir.",
+      "Le centre de contrôle est écrit en Rust : tuiles et glissières répondent plus vite.",
+      "Un coffre à mots de passe (KeePassXC) s'installe à la première ouverture depuis le menu."
+    ]
+  },
+  {
     "version": "1.24",
     "points": [
       "Limite de chaleur plus sûre : la puissance normale est rendue si le moteur de SMOKY s'arrête, et un capteur en panne ne bride plus le PC.",

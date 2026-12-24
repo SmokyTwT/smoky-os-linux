@@ -109,7 +109,7 @@ if command -v grub2-mkfont >/dev/null && [[ -f "$police" ]]; then
 else
   echo "AVERTISSEMENT : polices du menu de démarrage non générées (menu texte)"
 fi
-chmod 0755 /usr/libexec/smoky/grub-sync /usr/libexec/smoky/animations /usr/libexec/smoky/appliquer-theme /usr/libexec/smoky/police /usr/libexec/smoky/maj /usr/libexec/smoky/sante /usr/libexec/smoky/purger-qmlcache /usr/libexec/smoky/centre /usr/libexec/smoky/thermique /usr/libexec/smoky/retirer-bazzite /usr/libexec/smoky/applis /usr/libexec/smoky/diag /usr/libexec/smoky/reveils /usr/libexec/smoky/unites-connues /usr/libexec/smoky/autonomie
+chmod 0755 /usr/libexec/smoky/grub-sync /usr/libexec/smoky/animations /usr/libexec/smoky/appliquer-theme /usr/libexec/smoky/police /usr/libexec/smoky/maj /usr/libexec/smoky/sante /usr/libexec/smoky/purger-qmlcache /usr/libexec/smoky/thermique /usr/libexec/smoky/retirer-bazzite /usr/libexec/smoky/applis /usr/libexec/smoky/diag /usr/libexec/smoky/reveils /usr/libexec/smoky/unites-connues /usr/libexec/smoky/autonomie
 
 # 2. Droits : la fenêtre et le lanceur sont exécutables
 chmod 0755 /usr/bin/smoky-appli /usr/bin/smoky-eduroam /usr/bin/smoky-sauvegarde /usr/libexec/smoky/recherche
@@ -130,6 +130,8 @@ systemctl enable smoky-boot.service smokyd.service smoky-grub.service
 systemctl enable smoky-maj-auto.timer
 # Démarrage surveillé : retour automatique à la version précédente si une mise à jour ne démarre pas
 systemctl enable smoky-sante.timer
+# Contrôle du disque (btrfs scrub), une fois par mois, chargeur branché et hors jeu
+systemctl enable smoky-scrub.timer
 systemctl mask bootc-fetch-apply-updates.timer 2>/dev/null || true
 # Notifications (XG Mobile détecté → BEAST), lancées dans chaque session graphique
 systemctl --global enable smoky-notify.service smoky-planner-rappels.service smoky-qmlcache.service smoky-nas-sync.timer
@@ -142,7 +144,7 @@ sed -i 's/^DefaultZone=.*/DefaultZone=Smoky/' /etc/firewalld/firewalld.conf
 #    ID=fedora est gardé exprès : les outils de Fedora en dépendent.
 sed -i \
   -e 's/^NAME=.*/NAME="SMOKY OS"/' \
-  -e "s/^PRETTY_NAME=.*/PRETTY_NAME=\"SMOKY OS 1.24 (Fedora ${FEDORA})\"/" \
+  -e "s/^PRETTY_NAME=.*/PRETTY_NAME=\"SMOKY OS 1.25 (Fedora ${FEDORA})\"/" \
   -e '/^VARIANT=/d' -e '/^VARIANT_ID=/d' \
   /usr/lib/os-release
 {

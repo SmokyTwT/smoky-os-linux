@@ -17,7 +17,7 @@ import shutil
 import tempfile
 from pathlib import Path
 
-from PySide6.QtCore import Property, QBuffer, QObject, QProcess, QProcessEnvironment, Qt, QUrl, Signal, Slot
+from PySide6.QtCore import Property, QBuffer, QObject, QProcess, QProcessEnvironment, QUrl, Signal, Slot
 
 QML = Path(__file__).resolve().parents[1] / "qml"
 TEXTE_MAX, IMAGE_MAX, HISTOIRE_MAX = 20_000, 3_700_000, 12_000      # caractères, octets (5 Mo au plus en base64), caractères
@@ -60,6 +60,7 @@ def message(question, echanges, texte="", image=b""):
 
 def png(image):
     """PNG d'une QImage, au plus 1 600 px et IMAGE_MAX octets (une photo détaillée est réduite, pas oubliée)."""
+    from PySide6.QtCore import Qt        # ici seulement : PySide crée alors toutes ses énumérations (≈ 14 ms au lancement)
     if image.isNull():
         return b""
     if max(image.width(), image.height()) > 1600:

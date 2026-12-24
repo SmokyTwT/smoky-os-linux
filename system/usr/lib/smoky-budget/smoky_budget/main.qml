@@ -14,6 +14,12 @@ ApplicationWindow {
     title: "SMOKY BUDGET"
     color: Theme.bg
 
+    // Lus une seule fois par changement, puis gardés : chaque « budget.xxx » refait tout le calcul (le bilan l'était 36 fois
+    // à l'ouverture)
+    readonly property var bilan: budget.summary
+    readonly property var comptes: budget.accounts
+    readonly property var totalComptes: budget.accountsTotal
+
     property string page: "mois"
     // fiche ouverte par-dessus la page : id d'une opération ou d'un virement, « export », ou "" (aucune)
     property string fiche: ""
@@ -62,7 +68,7 @@ ApplicationWindow {
     readonly property bool narrow: width < 1000
     // l'épargne et les comptes ne dépendent pas du mois affiché : ni mois ni flèches sur ces pages
     readonly property bool parMois: page !== "epargne" && page !== "comptes"
-    readonly property bool plusieursComptes: budget.accountsTotal.count > 1
+    readonly property bool plusieursComptes: win.totalComptes.count > 1
 
     // ---------------------------------------------------------------- petites briques
     // Choix de catégorie : pastilles colorées
@@ -85,7 +91,7 @@ ApplicationWindow {
 
     // compte valide : celui demandé s'il existe encore, sinon le premier (le compte principal)
     function compteValide(id) {
-        return budget.accounts.some(a => a.id === id) ? id : (budget.accounts.length ? budget.accounts[0].id : "")
+        return win.comptes.some(a => a.id === id) ? id : (win.comptes.length ? win.comptes[0].id : "")
     }
 
     // Rangée de pastilles qui défile au doigt (fenêtre étroite : une seule ligne de haut) ; bord droit en fondu
@@ -121,7 +127,7 @@ ApplicationWindow {
         property string label: "Compte"
         property string current: budget.lastAccount
         readonly property string effective: win.compteValide(current)
-        model: budget.accounts
+        model: win.comptes
         header: Item {
             width: legende.implicitWidth + 10; height: Theme.touch
             Text { id: legende; anchors.verticalCenter: parent.verticalCenter; text: ap.label; color: win.dim; font.pixelSize: 13 }
@@ -149,7 +155,7 @@ ApplicationWindow {
             Text { id: legendeF; anchors.verticalCenter: parent.verticalCenter; text: af.label; color: win.dim; font.pixelSize: 13 }
         }
         Repeater {
-            model: budget.accounts
+            model: win.comptes
             delegate: Chip {
                 required property var modelData
                 width: Math.min(implicitWidth, af.width)
@@ -314,36 +320,36 @@ ApplicationWindow {
                     id: bilan
                     anchors.fill: parent; anchors.margins: 18
                     spacing: 10
-                    Caption { text: budget.summary.hasBudget ? "RESTE DANS LE BUDGET" : "RESTE CE MOIS" }
+                    Caption { text: win.bilan.hasBudget ? "RESTE DANS LE BUDGET" : "RESTE CE MOIS" }
                     // le chiffre rétrécit pour tenir dans la carte (« −12 345,67 € » à 760 px), jamais d'ellipse
                     TextMetrics {
                         id: mesureReste
                         font.family: grandReste.family; font.weight: grandReste.weight; font.pixelSize: 46; font.features: { "tnum": 1 }
-                        text: budget.summary.remaining
+                        text: win.bilan.remaining
                     }
                     ChromeText {
                         id: grandReste
                         objectName: "reste"
-                        text: budget.summary.remaining
-                        warm: budget.summary.remainingNegative      // dépassement : chrome braise
+                        text: win.bilan.remaining
+                        warm: win.bilan.remainingNegative      // dépassement : chrome braise
                         weight: Font.Light
                         pixelSize: Math.min(46, Math.floor(46 * bilan.width / (mesureReste.advanceWidth + 4)))
                     }
                     Text {
-                        visible: budget.summary.daysLeft > 0
-                        text: budget.summary.remainingNegative ? "Budget dépassé : on lève le pied"
-                              : "≈ " + budget.summary.perDay + " par jour · " + budget.summary.daysLeft + " jour" + (budget.summary.daysLeft > 1 ? "s" : "") + " restant" + (budget.summary.daysLeft > 1 ? "s" : "")
-                        color: budget.summary.remainingNegative ? Theme.emberSoft : win.dim; font.pixelSize: 13
+                        visible: win.bilan.daysLeft > 0
+                        text: win.bilan.remainingNegative ? "Budget dépassé : on lève le pied"
+                              : "≈ " + win.bilan.perDay + " par jour · " + win.bilan.daysLeft + " jour" + (win.bilan.daysLeft > 1 ? "s" : "") + " restant" + (win.bilan.daysLeft > 1 ? "s" : "")
+                        color: win.bilan.remainingNegative ? Theme.emberSoft : win.dim; font.pixelSize: 13
                     }
                     Text {
-                        visible: budget.summary.hasUpcoming
-                        text: "dont " + budget.summary.upcoming + " de dépenses fixes encore à venir"
+                        visible: win.bilan.hasUpcoming
+                        text: "dont " + win.bilan.upcoming + " de dépenses fixes encore à venir"
                         color: win.dim; font.pixelSize: 12
                     }
                     Meter {
-                        visible: budget.summary.hasBudget
+                        visible: win.bilan.hasBudget
                         Layout.fillWidth: true
-                        value: budget.summary.usedRatio          // > 1 : dépassé, teinte braise
+                        value: win.bilan.usedRatio          // > 1 : dépassé, teinte braise
                         Accessible.name: "Part du budget utilisée"
                     }
                     // 2 tuiles par ligne, Solde en pleine largeur : à 3 de front, un montant à 4 chiffres
@@ -353,9 +359,9 @@ ApplicationWindow {
                         columns: 2; columnSpacing: 10; rowSpacing: 10
                         Repeater {
                             model: [
-                                { label: "Revenus", value: budget.summary.income, color: win.mint },
-                                { label: "Dépenses", value: budget.summary.expense, color: win.ink },
-                                { label: "Solde", value: budget.summary.balance, color: budget.summary.balanceNegative ? win.ember : win.ink }
+                                { label: "Revenus", value: win.bilan.income, color: win.mint },
+                                { label: "Dépenses", value: win.bilan.expense, color: win.ink },
+                                { label: "Solde", value: win.bilan.balance, color: win.bilan.balanceNegative ? win.ember : win.ink }
                             ]
                             delegate: StatTile {
                                 required property var modelData
@@ -379,7 +385,7 @@ ApplicationWindow {
                     spacing: 12
                     Caption { text: "PAR CATÉGORIE" }
                     Text {
-                        visible: budget.summary.categories.length === 0
+                        visible: win.bilan.categories.length === 0
                         Layout.fillWidth: true; wrapMode: Text.WordWrap
                         text: "Aucune dépense ce mois-ci. Fixe des budgets dans l'onglet Budgets pour suivre chaque poste."
                         color: win.dim; font.pixelSize: 13
@@ -387,7 +393,7 @@ ApplicationWindow {
                     ListView {
                         Layout.fillWidth: true; Layout.fillHeight: true
                         clip: true; spacing: 12
-                        model: budget.summary.categories
+                        model: win.bilan.categories
                         delegate: ColumnLayout {
                             required property var modelData
                             width: ListView.view.width
@@ -495,7 +501,7 @@ ApplicationWindow {
                             id: filtre
                             visible: win.plusieursComptes
                             Layout.fillWidth: true
-                            model: budget.accounts
+                            model: win.comptes
                             header: Item {
                                 width: tous.width + 8; height: Theme.touch
                                 Chip {
@@ -751,7 +757,7 @@ ApplicationWindow {
             }
             Item { Layout.fillHeight: true }
             Text {
-                text: budget.summary.hasBudget ? "Total : " + budget.summary.budget + " par mois" : ""
+                text: win.bilan.hasBudget ? "Total : " + win.bilan.budget + " par mois" : ""
                 color: win.ink; font.pixelSize: 15; font.weight: Font.DemiBold
             }
         }
@@ -773,9 +779,9 @@ ApplicationWindow {
                     objectName: "tuileTotal"
                     Layout.fillWidth: true
                     large: true
-                    label: win.plusieursComptes ? "Total des " + budget.accountsTotal.count + " comptes, aujourd'hui" : "Solde aujourd'hui"
-                    value: budget.accountsTotal.total
-                    valueColor: budget.accountsTotal.negative ? win.ember : win.ink
+                    label: win.plusieursComptes ? "Total des " + win.totalComptes.count + " comptes, aujourd'hui" : "Solde aujourd'hui"
+                    value: win.totalComptes.total
+                    valueColor: win.totalComptes.negative ? win.ember : win.ink
                 }
                 // les cartes des comptes puis « Nouveau compte », dans une seule zone qui défile : en fenêtre étroite
                 // ou avec beaucoup de comptes, rien ne sort du panneau
@@ -790,7 +796,7 @@ ApplicationWindow {
                         width: comptes.width
                         spacing: 10
                         Repeater {
-                            model: budget.accounts
+                            model: win.comptes
                             delegate: Rectangle {
                                 id: compte
                                 required property var modelData
@@ -939,14 +945,14 @@ ApplicationWindow {
                     visible: win.plusieursComptes
                     Layout.fillWidth: true
                     label: "De"
-                    current: budget.accounts.length ? budget.accounts[0].id : ""
+                    current: win.comptes.length ? win.comptes[0].id : ""
                 }
                 AccountFlow {
                     id: vers
                     visible: win.plusieursComptes
                     Layout.fillWidth: true
                     label: "Vers"
-                    current: budget.accounts.length > 1 ? budget.accounts[1].id : ""
+                    current: win.comptes.length > 1 ? win.comptes[1].id : ""
                 }
                 Field {
                     id: montantVirement

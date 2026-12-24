@@ -14,7 +14,8 @@ SYSTEME = ROOT / "system" if _REPO.exists() else Path("/")
 FICHES = {"bureautique": "smoky-bureautique", "lecteur": "smoky-lecteur", "pdf": "smoky-pdf"}
 # Usages sans document (v1.20) : la fiche porte l'identifiant de l'appli proposée
 OUTILS = {"numeriser": "org.kde.skanpage", "camera": "org.kde.kamoso", "calculatrice": "org.kde.kcalc",
-          "enregistrer": "com.obsproject.Studio", "dictaphone": "org.kde.krecorder"}
+          "enregistrer": "com.obsproject.Studio", "dictaphone": "org.kde.krecorder",
+          "motsdepasse": "org.keepassxc.KeePassXC"}
 
 # remote-info : mise en page de flatpak 1.16 (print_aligned), tailles de g_format_size avec leur espace insécable
 FLATPAK = '''#!/bin/bash

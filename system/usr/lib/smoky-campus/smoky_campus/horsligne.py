@@ -11,6 +11,7 @@ Gardé à la déconnexion, comme les fichiers. Ni jeton, ni adresse complète.
 
 from __future__ import annotations
 
+import functools
 import hashlib
 import os
 import re
@@ -24,6 +25,7 @@ from .moodle import garder_ancien, partiels
 FICHIER = "telechargements.json"
 
 
+@functools.lru_cache(maxsize=4096)              # relue des dizaines de fois par fichier à chaque affichage d'un cours
 def identite(url: str) -> str:
     """Ce qui désigne un fichier sur la Moodle, quels que soient l'ordre, le numéro de révision (il change à chaque
     modification) et le jeton : « 14/mod_folder/content/td1.pdf »."""
@@ -85,12 +87,18 @@ class Emplacements:
             nom = f.get("filename") or "fichier"
             out.setdefault(identite(f["fileurl"]), {
                 "url": f["fileurl"], "name": nom, "size": _entier(f.get("filesize")), "modifie": _entier(f.get("timemodified"))})
+        rep = store.files_dir() / dossier
+        try:
+            presents = set(os.listdir(rep))         # une lecture du dossier, au lieu d'une question par fichier
+        except OSError:
+            presents = set()
         with self._verrou:
             places = self._d["dossiers"].setdefault(dossier, {}) if out else {}
-            self._placer(store.files_dir() / dossier, places, {i: f for i, f in out.items() if i not in places})
+            self._placer(rep, places, {i: f for i, f in out.items() if i not in places})
             for i, f in out.items():
-                f.update(id=i, dossier=dossier, dest=store.files_dir() / dossier / places[i]["nom"])
-                self._adopter(places[i], f)
+                f.update(id=i, dossier=dossier, dest=rep / places[i]["nom"])
+                if places[i]["nom"] in presents:
+                    self._adopter(places[i], f)
         return list(out.values())
 
     def _placer(self, rep: Path, places: dict, neufs: dict):
