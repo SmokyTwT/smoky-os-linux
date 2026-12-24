@@ -1,0 +1,102 @@
+import { Theme, Texte, Titre, Legende, Verre, Puce, Champ, Defilante } from "@smoky";
+
+export component Carte inherits Verre {
+    in property <string> titre;
+    in property <length> ecart: Theme.space3;
+    preferred-height: corps.preferred-height;
+    min-height: corps.min-height;
+    corps := VerticalLayout {
+        padding: 18px;
+        spacing: root.ecart;
+        if root.titre != "" : Legende { text: root.titre; vertical-stretch: 0; }
+        @children
+    }
+}
+
+export component Saisie inherits Champ {
+    vertical-stretch: 0;
+    nom: self.exemple;
+}
+
+// « − valeur + »
+export component Pas inherits HorizontalLayout {
+    in property <string> nom;
+    in property <string> valeur;
+    in property <length> largeur: 72px;
+    in property <length> taille: 20px;
+    callback bouge(int);
+    spacing: 6px;
+    Puce { texte: "−"; nom: root.nom + " : moins"; width: Theme.touch; clique => { root.bouge(-1); } }
+    Texte {
+        text: root.valeur;
+        font-size: root.taille;
+        font-weight: 600;
+        width: root.largeur;
+        horizontal-alignment: center;
+        wrap: word-wrap;
+        overflow: clip;
+        accessible-label: root.nom + " : " + root.valeur;
+    }
+    Puce { texte: "+"; nom: root.nom + " : plus"; width: Theme.touch; clique => { root.bouge(1); } }
+}
+
+// Fenêtre par-dessus la page. Échap, « Fermer » ou le fond assombri ferment sans rien changer ; Tab tourne dedans, jamais dans la page
+// derrière. Le bouton principal, s'il y en a un, est en bas à droite.
+export component Cadre inherits Rectangle {
+    in property <string> titre;
+    in property <string> action;
+    in property <length> largeur: 460px;
+    in property <bool> devant: true;         // rien par-dessus
+    in property <bool> clavier: true;
+    callback ferme();
+    callback valide();
+    public function prendre() { if (clavier) { fermer.focus(); } else { debut.focus(); } }
+    init => { root.prendre(); }
+    changed devant => { if (devant) { root.prendre(); } }
+    background: Theme.bg.with-alpha(0.72);
+    TouchArea { clicked => { root.ferme(); } scroll-event => { return accept; } }
+    FocusScope {
+        focus-on-tab-navigation: false;
+        focus-on-click: false;
+        key-pressed(e) => { if (e.text == Key.Escape) { root.ferme(); return accept; } return reject; }
+        debut := FocusScope {
+            width: 0px; height: 0px;
+            focus-on-click: false;
+            focus-gained(raison) => { if (raison == FocusReason.tab-navigation) { if (root.action != "") { principal.focus(); } else { fermer.focus(); } } }
+        }
+        Verre {
+            width: min(root.largeur, root.width - 32px);
+            height: min(root.height - 32px, corps.preferred-height + 2px);
+            background: Theme.surface;
+            border-color: Theme.strokeStrong;
+            TouchArea { scroll-event => { return accept; } }
+            Defilante {
+                x: 1px; y: 1px;
+                width: parent.width - 2px;
+                height: parent.height - 2px;
+                marge: 0px;
+                corps := VerticalLayout {
+                    padding: 18px;
+                    padding-bottom: root.action != "" ? 18px : 6px;
+                    spacing: Theme.space3;
+                    HorizontalLayout {
+                        spacing: Theme.space2;
+                        Titre { text: root.titre; horizontal-stretch: 1; min-width: 0px; wrap: word-wrap; overflow: clip; }
+                        fermer := Puce { texte: "Fermer"; clique => { root.ferme(); } }
+                    }
+                    @children
+                    HorizontalLayout {
+                        alignment: end;
+                        height: root.action != "" ? Theme.touch : 0px;
+                        principal := Puce { visible: root.action != ""; texte: root.action; active: true; clique => { root.valide(); } }
+                    }
+                }
+            }
+        }
+        FocusScope {
+            width: 0px; height: 0px;
+            focus-on-click: false;
+            focus-gained(raison) => { if (raison == FocusReason.tab-navigation) { fermer.focus(); } }
+        }
+    }
+}

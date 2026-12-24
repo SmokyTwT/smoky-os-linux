@@ -1,0 +1,231 @@
+import { ListView } from "std-widgets.slint";
+import { Theme, Texte, Titre, Paragraphe, Legende, Verre, Puce, Actionnable, Defilante } from "@smoky";
+import { Pont, Devoir } from "pont.slint";
+import { Carte, Saisie, Pas } from "briques.slint";
+
+// Prochain partiel : bandeau braise, compte à rebours
+component BandeauPartiel inherits Rectangle {
+    preferred-height: corps.preferred-height;
+    min-height: corps.min-height;
+    vertical-stretch: 0;
+    border-radius: Theme.radiusLg;
+    background: Theme.dangerFill;
+    border-width: Pont.partiel.proche ? 2px : 1px;
+    border-color: Pont.partiel.proche ? Theme.ember : Theme.ember.with-alpha(0.35);
+    corps := HorizontalLayout {
+        padding: 16px;
+        spacing: 14px;
+        Titre { text: Pont.partiel.compte; color: Theme.emberSoft; font-weight: 600; font-size: Pont.partiel.proche ? 20px : 28px; overflow: clip; horizontal-stretch: 0; }
+        VerticalLayout {
+            alignment: center;
+            spacing: 2px;
+            horizontal-stretch: 1;
+            Legende { text: "PROCHAIN PARTIEL"; color: Theme.emberSoft; }
+            Paragraphe { text: Pont.partiel.titre; color: Theme.ink; font-size: 15px; font-weight: 600; }
+            Paragraphe { text: Pont.partiel.quand; color: Theme.emberSoft; font-size: Theme.sizeCaption; }
+        }
+    }
+}
+
+component CarteEnMemeTemps inherits Actionnable {
+    rayon: Theme.radiusLg;
+    nom: "Voir les cours en même temps : " + Pont.en-meme-temps.quand + ", " + Pont.en-meme-temps.titres;
+    background: self.survol ? Theme.hover : Theme.surface;
+    border-width: 1px;
+    border-color: Theme.ember.with-alpha(0.5);
+    preferred-height: corps.preferred-height;
+    min-height: corps.min-height;
+    vertical-stretch: 0;
+    mesure := Paragraphe { visible: false; text: Pont.en-meme-temps.titres; width: root.width - 32px; accessible-role: none; }
+    corps := VerticalLayout {
+        padding: 16px;
+        spacing: 4px;
+        HorizontalLayout {
+            spacing: Theme.space2;
+            VerticalLayout { alignment: center; Rectangle { width: 8px; height: 8px; border-radius: 4px; background: Theme.ember; } }
+            Legende { text: "EN MÊME TEMPS"; color: Theme.emberSoft; horizontal-stretch: 1; }
+        }
+        Paragraphe { text: Pont.en-meme-temps.quand; color: Theme.ink; font-size: 14px; font-weight: 600; }
+        // intitulés venus de l'emploi du temps : trois lignes au plus
+        Paragraphe { text: Pont.en-meme-temps.titres; overflow: elide; height: min(50px, mesure.preferred-height); }
+        if Pont.en-meme-temps.nombre > 1 : Paragraphe {
+            text: Pont.en-meme-temps.nombre == 2 ? "et 1 autre chevauchement dans les 14 jours" : "et " + (Pont.en-meme-temps.nombre - 1) + " autres chevauchements dans les 14 jours";
+            font-size: Theme.sizeCaption;
+        }
+    }
+}
+
+component LigneDevoir inherits Rectangle {
+    in property <Devoir> d;
+    in property <bool> anneau;
+    callback agit();                         // souris ou doigt
+    property <bool> arme: Pont.arme == d.id;
+    background: Theme.raised;
+    border-radius: Theme.radiusMd;
+    accessible-role: list-item;
+    accessible-label: d.titre + (d.cours == "" ? "" : ", " + d.cours) + (d.pour == "" ? "" : ", " + d.pour) + (d.fait ? ", fait" : "");
+    HorizontalLayout {
+        padding-left: 1px; padding-right: 6px;
+        VerticalLayout {
+            alignment: center;
+            Rectangle {
+                width: Theme.touch; height: Theme.touch;
+                accessible-role: checkbox;
+                accessible-label: "Devoir fait : " + d.titre;
+                accessible-checkable: true;
+                accessible-checked: d.fait;
+                accessible-action-default => { Pont.cocher(d.id); }
+                TouchArea { mouse-cursor: pointer; clicked => { root.agit(); Pont.cocher(d.id); } }
+                Rectangle {
+                    width: 26px; height: 26px;
+                    border-radius: 8px;
+                    background: d.fait ? Theme.glacier : transparent;
+                    border-width: 1.5px;
+                    border-color: d.retard ? Theme.ember : Theme.faint;
+                    if d.fait : Texte { text: "✓"; color: Theme.bg; font-size: 15px; font-weight: 700; overflow: clip; accessible-role: none; }
+                }
+            }
+        }
+        Rectangle {
+            horizontal-stretch: 1;
+            min-width: 0px;
+            accessible-role: button;
+            accessible-label: "Modifier le devoir : " + d.titre;
+            accessible-action-default => { Pont.ouvrir-devoir(d.id); }
+            ouvre := TouchArea { mouse-cursor: pointer; clicked => { root.agit(); Pont.ouvrir-devoir(d.id); } }
+            HorizontalLayout {
+                padding-left: 2px; padding-right: 6px;
+                spacing: 4px;
+                VerticalLayout {
+                    alignment: center;
+                    spacing: 1px;
+                    horizontal-stretch: 1;
+                    Texte { text: d.titre; color: d.fait ? Theme.faint : Theme.ink; min-width: 0px; accessible-role: none; }
+                    // le nom du cours peut finir par « … », jamais l'échéance
+                    HorizontalLayout {
+                        alignment: start;
+                        if d.cours != "" : Texte { text: d.cours; color: d.retard ? Theme.emberSoft : Theme.dim; font-size: Theme.sizeCaption; min-width: 0px; accessible-role: none; }
+                        Texte { text: (d.cours != "" && d.pour != "" ? " · " : "") + d.pour; color: d.retard ? Theme.emberSoft : Theme.dim; font-size: Theme.sizeCaption; overflow: clip; accessible-role: none; }
+                    }
+                }
+                Texte { text: "›"; color: Theme.dim; font-size: 18px; overflow: clip; horizontal-stretch: 0; accessible-role: none; }
+            }
+        }
+        // un toucher arme, un second dans les 4 s supprime
+        VerticalLayout {
+            alignment: center;
+            Rectangle {
+                width: max(Theme.touch, texte.preferred-width + 24px);
+                height: Theme.touch;
+                border-radius: Theme.radiusMd;
+                background: root.arme ? Theme.surface : retire.has-hover ? Theme.hover : transparent;
+                border-width: root.arme ? 1px : 0px;
+                border-color: Theme.ember;
+                accessible-role: button;
+                accessible-label: (root.arme ? "Activer encore pour supprimer : " : "Supprimer le devoir : ") + d.titre;
+                accessible-action-default => { Pont.effacer-devoir(d.id); }
+                retire := TouchArea { mouse-cursor: pointer; clicked => { root.agit(); Pont.effacer-devoir(d.id); } }
+                texte := Texte { text: root.arme ? "Supprimer ?" : "×"; color: root.arme ? Theme.emberSoft : Theme.dim; font-size: root.arme ? 13px : 18px; overflow: clip; accessible-role: none; }
+            }
+        }
+    }
+    if root.anneau : Rectangle {
+        x: 1px; y: 1px;
+        width: root.width - 2px; height: root.height - 2px;
+        border-radius: Theme.radiusMd - 1px;
+        border-width: 2px;
+        border-color: Theme.ink;
+    }
+}
+
+export component Volet inherits Defilante {
+    property <int> choix;
+    out property <bool> au-clavier;
+    property <int> dans: 1;                  // jours
+    marge: 8px;                              // la barre de défilement passe à côté des cartes
+    public function revenir() { liste.focus(); root.au-clavier = true; }
+    function ajouter() {
+        if (Pont.ajouter-devoir(titre.texte, Pont.cours-nouveau, root.dans)) { titre.texte = ""; Pont.cours-nouveau = ""; }
+    }
+    function choisir(i: int) {
+        root.au-clavier = true;
+        root.choix = max(0, min(Pont.devoirs.length - 1, i));
+        // la ligne choisie reste dans la liste
+        l.content-y = min(-(root.choix + 1) * 62px + 6px + l.height, max(-root.choix * 62px, l.content-y)).min(0px);
+    }
+    // le clavier tactile rétrécit la fenêtre pendant qu'on écrit : le champ reste à l'écran
+    changed height => { if (titre.focalise) { root.position = -max(0px, min(root.contenu-hauteur - root.height, root.contenu-hauteur - 180px)); } }
+
+    if Pont.partiel.la : BandeauPartiel { }
+    if Pont.en-meme-temps.nombre > 0 : CarteEnMemeTemps { clique => { Pont.aller(Pont.en-meme-temps.iso); } }
+    Carte {
+        vertical-stretch: 0;
+        ecart: 6px;
+        HorizontalLayout {
+            spacing: 4px;
+            Legende { text: "PROCHAIN COURS"; horizontal-stretch: 1; vertical-alignment: center; }
+            Puce {
+                texte: Pont.rappel > 0 ? "Rappel " + Pont.rappel + " min" : "Sans rappel";
+                nom: "Rappel avant un cours : " + (Pont.rappel > 0 ? Pont.rappel + " minutes" : "aucun");
+                marge: 10px;
+                clique => { Pont.fiche = "rappel"; }
+            }
+        }
+        if Pont.prochain.la : Paragraphe { text: Pont.prochain.titre; color: Theme.ink; font-size: 18px; font-weight: 600; }
+        if Pont.prochain.la : Paragraphe { text: Pont.prochain.quand; color: Pont.prochain.encre; }
+        if !Pont.prochain.la : Paragraphe { text: "Rien de prévu dans les 7 prochains jours"; }
+    }
+    Carte {
+        titre: "DEVOIRS";
+        ecart: 10px;
+        vertical-stretch: 1;
+        // Un seul arrêt de Tab : flèches pour choisir, Entrée modifie, Espace coche, Suppr deux fois supprime
+        liste := FocusScope {
+            vertical-stretch: 1;
+            min-height: 118px;               // deux devoirs
+            preferred-height: 118px;
+            enabled: Pont.devoirs.length > 0 && root.visible;
+            focus-on-click: false;
+            accessible-role: button;
+            accessible-label: root.choix < Pont.devoirs.length ? (Pont.arme == Pont.devoirs[root.choix].id ? "Suppr encore pour supprimer : " : "Modifier le devoir : ") + Pont.devoirs[root.choix].titre + (Pont.devoirs[root.choix].fait ? ", fait" : "") : "";
+            accessible-description: "Entrée modifie, Espace coche, Suppr deux fois supprime";
+            focus-gained(raison) => { if (raison == FocusReason.tab-navigation) { root.choisir(root.choix); } }
+            key-pressed(e) => {
+                if (e.text == Key.DownArrow) { root.choisir(root.choix + 1); return accept; }
+                if (e.text == Key.UpArrow) { root.choisir(root.choix - 1); return accept; }
+                if (e.text == Key.Home) { root.choisir(0); return accept; }
+                if (e.text == Key.End) { root.choisir(Pont.devoirs.length - 1); return accept; }
+                if (e.repeat || root.choix >= Pont.devoirs.length) { return reject; }
+                if (e.text == Key.Return) { Pont.ouvrir-devoir(Pont.devoirs[root.choix].id); return accept; }
+                if (e.text == " ") { Pont.cocher(Pont.devoirs[root.choix].id); return accept; }
+                if (e.text == Key.Delete) { Pont.effacer-devoir(Pont.devoirs[root.choix].id); return accept; }
+                if (e.text == Key.Escape && Pont.arme != "") { Pont.arme = ""; return accept; }
+                return reject;
+            }
+            if Pont.devoirs.length == 0 : Paragraphe { x: 0; y: 0; width: parent.width; height: 118px; text: "Aucun devoir en attente"; horizontal-alignment: center; vertical-alignment: center; }
+            l := ListView {
+                x: 0; y: 0;
+                width: parent.width; height: parent.height;
+                for d[i] in Pont.devoirs : Rectangle {
+                    height: 62px;
+                    LigneDevoir { x: 0; y: 0; width: parent.width; height: 56px; d: d; anneau: liste.has-focus && root.au-clavier && root.choix == i; agit => { root.au-clavier = false; root.choix = i; } }
+                }
+            }
+        }
+        titre := Saisie { exemple: "Nouveau devoir…"; texte <=> Pont.nouveau; valide => { root.ajouter(); } }
+        Puce {
+            texte: Pont.cours-nouveau == "" ? "Cours : aucun (facultatif)" : Pont.cours-nouveau;
+            nom: "Cours du devoir : " + (Pont.cours-nouveau == "" ? "aucun" : Pont.cours-nouveau);
+            active: Pont.cours-nouveau != "";
+            min-width: 0px;
+            clique => { Pont.choix-cours = true; }
+        }
+        HorizontalLayout {
+            spacing: 6px;
+            Puce { texte: "−"; nom: "Un jour plus tôt"; width: Theme.touch; clique => { root.dans = max(0, root.dans - 1); } }
+            Texte { text: "pour " + Pont.pour-dans(root.dans); color: Theme.dim; font-size: 13px; horizontal-alignment: center; horizontal-stretch: 1; min-width: 0px; }
+            Puce { texte: "+"; nom: "Un jour plus tard"; width: Theme.touch; clique => { root.dans += 1; } }
+            Puce { texte: "Ajouter"; nom: "Ajouter le devoir"; active: true; clique => { root.ajouter(); } }
+        }
+    }
+}
