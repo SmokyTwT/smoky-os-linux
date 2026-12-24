@@ -20,6 +20,7 @@ component Voile inherits Rectangle {
             if (e.text == Key.Escape) { root.fermer(); return accept; }
             if (e.text == Key.UpArrow) { root.fleche(-1); return accept; }
             if (e.text == Key.DownArrow) { root.fleche(1); return accept; }
+            if (e.text == Key.Tab || e.text == Key.Backtab) { return reject; }
             return accept;                   // aucun raccourci de la fenêtre derrière
         }
         debut := FocusScope { width: 0px; height: 0px; focus-on-click: false; focus-gained(r) => { if (r == FocusReason.tab-navigation) { root.dernier(); } } }
@@ -129,6 +130,7 @@ component LigneInfo inherits HorizontalLayout {
     in property <string> nom;
     in property <string> valeur;
     in property <string> copie;
+    in property <int> vise;                  // change : « Copier » prend le focus, s'il existe
     property <bool> fait;
     spacing: Theme.space3;
     vertical-stretch: 0;
@@ -136,7 +138,7 @@ component LigneInfo inherits HorizontalLayout {
     Texte { text: root.valeur; font-size: 13px; wrap: char-wrap; vertical-alignment: top; horizontal-stretch: 1; min-width: 0px; accessible-role: text; accessible-label: root.nom + " : " + root.valeur; }
     if root.copie != "" : VerticalLayout {
         alignment: start;
-        Puce { texte: root.fait ? "Copié" : "Copier"; nom: root.fait ? "Copié" : "Copier l'emplacement"; clique => { presse.select-all(); presse.copy(); root.fait = true; } }
+        copier := Puce { property <int> vise: root.vise; changed vise => { copier.focus(); } texte: root.fait ? "Copié" : "Copier"; nom: root.fait ? "Copié" : "Copier l'emplacement"; clique => { presse.select-all(); presse.copy(); root.fait = true; } }
     }
     presse := TextInput { visible: false; width: 0px; text: root.copie; accessible-role: none; }
     Timer { interval: 1500ms; running: root.fait; triggered => { root.fait = false; } }
@@ -144,7 +146,8 @@ component LigneInfo inherits HorizontalLayout {
 
 export component Proprietes inherits Voile {
     fermer => { Pont.boite = ""; }
-    premier => { if (Pont.calcul) { arreter.focus(); } else { ok.focus(); } }
+    property <int> vise;
+    premier => { if (Pont.calcul) { arreter.focus(); } else { ok.focus(); } root.vise += 1; }
     dernier => { ok.focus(); }
     fleche(n) => { d.bouger(-n * 60px); }
     init => { if (Pont.au-clavier) { ok.focus(); } else { root.attendre(); } }
@@ -152,7 +155,7 @@ export component Proprietes inherits Voile {
     d := Ascenseur {
         ecart: Theme.space2;
         haut-max: root.height - 220px;
-        for l in Pont.lignes : LigneInfo { nom: l.nom; valeur: l.valeur; copie: l.copie; }
+        for l in Pont.lignes : LigneInfo { nom: l.nom; valeur: l.valeur; copie: l.copie; vise: root.vise; }
     }
     HorizontalLayout {
         spacing: Theme.space2;

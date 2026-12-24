@@ -58,7 +58,8 @@ impl Doigts<'_> {
     fn attendre(&self, quoi: &str, mut f: impl FnMut() -> bool) {
         let t = Instant::now();
         while !f() {
-            assert!(t.elapsed() < Duration::from_secs(10), "{quoi}");
+            let f = || (self.0.f.borrow().recherche.clone(), self.0.f.borrow().cherche, self.0.pont().get_recherche(), self.focus());
+            assert!(t.elapsed() < Duration::from_secs(10), "{quoi} : {:?}", f());
             self.0.relever();
             self.1.avancer(10);
         }
@@ -85,7 +86,8 @@ impl Doigts<'_> {
 fn ecrans() {
     polices_du_depot();
     let e = sans_ecran(1.25);
-    for nom in ECRANS {
+    let sans = std::env::var_os("SMOKY_GESTES_SEULS").is_some();
+    for nom in ECRANS.into_iter().filter(|_| !sans) {
         let (i, _banc) = installer(nom).unwrap();
         i.fenetre.show().unwrap();
         for classique in [false, true] {
@@ -186,7 +188,7 @@ fn gestes(e: &SansEcran) {
     assert!(d.voit("1 élément collé") && c("mes notes.txt").exists());
     // une seconde fois : « (2) », jamais d'écrasement
     d.avec(Key::Control, "v");
-    d.attendre("collé deux fois", || c("Neuf/mes notes (2).txt").exists());
+    d.attendre("collé deux fois", || c("Neuf/mes notes (2).txt").exists() && i.f.borrow().occupe.is_empty());
     d.touche(Key::Backspace);
     assert_eq!((ici(), courant()), (b.m("Cours L2"), "Neuf".to_string()), "en remontant, le dossier d'où l'on vient");
     d.avec(Key::Alt, Key::LeftArrow);
@@ -205,6 +207,8 @@ fn gestes(e: &SansEcran) {
         stabiliser(e);
     };
     bouton("Couper");
+    e.avancer(80);
+    assert_eq!(d.focus(), "Cours L2", "le bouton a disparu avec sa barre");
     assert!(d.voit("2 éléments à déplacer") && d.choisis().is_empty());
     d.toucher_nom("Neuf", 10);
     assert_eq!(ici(), c("Neuf"));
@@ -226,12 +230,11 @@ fn gestes(e: &SansEcran) {
     d.touche(Key::Return);
     assert!(i.pont().get_boite() == "proprietes" && d.voit("Emplacement"));
     d.attendre("taille comptée", || !i.pont().get_calcul() && regard::texte(i.fenetre.window()).contains("4 fichiers"));
-    // Tab tourne dans la boîte, dans les deux sens
+    // Tab tourne dans la boîte, dans les deux sens, jamais derrière
     for touche in [Key::Tab, Key::Backtab] {
-        for _ in 0..5 {
-            d.touche(touche);
-            assert!(["Fermer", "Copier l'emplacement", ""].contains(&d.focus().as_str()), "{}", d.focus());
-        }
+        let vus: Vec<String> = (0..6).map(|_| (d.touche(touche), d.focus()).1).collect();
+        assert!(vus.iter().any(|v| v == "Fermer") && vus.iter().any(|v| v.starts_with("Copier")), "{vus:?}");
+        assert!(!vus.iter().any(|v| v == "Accueil" || v == "Cours L2"), "{vus:?}");
     }
     d.touche(Key::Escape);
     assert_eq!((i.pont().get_boite().as_str(), d.focus().as_str()), ("", "Cours L2"));
@@ -250,6 +253,11 @@ fn gestes(e: &SansEcran) {
     d.touche(Key::Return);
     assert!(i.pont().get_boite() == "" && !preuve.exists());
     d.touche(Key::Return);
+    stabiliser(e);
+    for _ in 0..4 {
+        d.touche(Key::Tab);
+        assert_ne!(d.focus(), "Lancer", "trop tôt");
+    }
     e.avancer(800);
     d.jusqu_a("Lancer");
     d.touche(Key::Return);
@@ -272,13 +280,9 @@ fn gestes(e: &SansEcran) {
     assert_eq!((i.f.borrow().recherche.as_str(), i.pont().get_recherche().as_str()), ("", ""));
 
     // ---- volet : flèches d'une ligne à l'autre, retirer un favori garde le focus à sa place
-    d.jusqu_a("Accueil");
-    for _ in 0..12 {
-        if d.focus().starts_with("Accueil") && !d.focus().contains("dossier") {
-            break;
-        }
-        d.touche(Key::Tab);
-    }
+    d.jusqu_a("Bureau");
+    d.touche(Key::UpArrow);
+    assert_eq!(d.focus(), "Accueil");
     d.touche(Key::DownArrow);
     assert_eq!(d.focus(), "Bureau");
     d.touche(Key::Return);

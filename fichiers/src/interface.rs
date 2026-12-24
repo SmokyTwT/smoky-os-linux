@@ -10,6 +10,7 @@ use crate::{noms, types};
 use slint::{ComponentHandle, Image, Model, ModelNotify, ModelRc, ModelTracker, SharedString, Timer, TimerMode, VecModel};
 use smoky_socle::assistant::Assistant;
 use smoky_socle::fenetre::{accorder, animations_reduites, demander_attention, police_classique};
+use smoky_socle::regard;
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::os::unix::ffi::OsStrExt;
@@ -69,7 +70,10 @@ pub struct Interface {
     message: Timer,
     dessin: Cell<Instant>,
     cachee: Cell<bool>,
+    /// Recherche montrée au dernier passage
+    recherche: RefCell<String>,
     guet: Timer,
+    focus: Timer,
     claude: Rc<Assistant>,
 }
 
@@ -134,7 +138,9 @@ impl Interface {
             message: Timer::default(),
             dessin: Cell::new(Instant::now()),
             cachee: Cell::new(false),
+            recherche: RefCell::default(),
             guet: Timer::default(),
+            focus: Timer::default(),
             claude,
         });
         let theme = i.fenetre.global::<Theme>();
@@ -329,10 +335,12 @@ impl Interface {
     fn ouvrir_autres(&self) {
         let p = self.pont();
         let un = p.get_choisis() == 1 && !p.get_corbeille();
+        let w = self.fenetre.window();
+        let etroit = w.size().to_logical(w.scale_factor()).width < 940.0;
         let v = [
-            ("Annoter dans Notes", "annoter", p.get_pdf_seul()),
+            ("Annoter dans Notes", "annoter", etroit && p.get_pdf_seul()),
             ("Ouvrir avec…", "avec", un && !p.get_dossier_seul()),
-            ("Ajouter aux favoris", "favori", p.get_dossier_seul()),
+            ("Ajouter aux favoris", "favori", etroit && p.get_dossier_seul()),
             ("Propriétés", "proprietes", true),
         ];
         let v: Vec<_> = v.iter().filter(|e| e.2).map(|(t, g, _)| EntreeMenu { texte: (*t).into(), geste: (*g).into(), coche: false }).collect();
@@ -633,7 +641,8 @@ impl Interface {
             p.set_apres(f.peut_avancer());
             p.set_liste(f.liste);
             p.set_corbeille(f.a_la_corbeille());
-            if f.recherche.is_empty() || p.get_recherche().is_empty() {
+            // le champ garde ce qui s'y tape : il ne suit que les changements venus d'ailleurs (Échap, autre dossier)
+            if self.recherche.replace(f.recherche.clone()) != f.recherche && p.get_recherche().trim() != f.recherche {
                 p.set_recherche(f.recherche.as_str().into());
             }
             let (vide, conseil) = match () {
@@ -674,7 +683,20 @@ impl Interface {
         }
         self.montrer_fiches(montrer);
         self.montrer_messages();
+        self.garder_le_focus();
         self.guetter();
+    }
+
+    /// Un bouton disparaît avec sa barre (« Couper », « Coller ici ») : une fois redessiné, le clavier revient aux fichiers.
+    fn garder_le_focus(&self) {
+        let faible = ICI.with_borrow(Weak::clone);
+        self.focus.start(TimerMode::SingleShot, Duration::from_millis(60), move || {
+            if let Some(i) = faible.upgrade()
+                && !regard::a_le_focus(i.fenetre.window())
+            {
+                i.fenetre.invoke_prendre();
+            }
+        });
     }
 
     fn montrer_fiches(&self, montrer: Option<usize>) {

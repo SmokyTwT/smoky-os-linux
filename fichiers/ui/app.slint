@@ -119,12 +119,13 @@ export component Fenetre inherits Window {
         focus-on-click: false;
         capture-key-pressed(e) => {
             if (e.text == Key.Tab || e.text == Key.Backtab) { Pont.au-clavier = true; }
+            // avant le champ, qui garderait la flèche pour lui
+            if (e.text == Key.DownArrow && cherche.focalise) { Pont.au-clavier = true; vue.prendre(); vue.montrer(Pont.courant); return accept; }
             return reject;
         }
         // ce que ni un champ ni les fichiers n'ont pris
         key-pressed(e) => {
             if (e.modifiers.control && !e.modifiers.shift && !e.modifiers.alt && e.text == "f") { cherche.prendre-focus(); return accept; }
-            if (e.text == Key.DownArrow && cherche.focalise) { Pont.au-clavier = true; vue.prendre(); vue.montrer(Pont.courant); return accept; }
             return Pont.raccourci(e, vue.designe) ? accept : reject;
         }
         VerticalLayout {
@@ -197,7 +198,7 @@ export component Fenetre inherits Window {
     property <length> actions-droite;
     // recherche pendant la frappe : chaque lettre arrête la recherche précédente
     property <string> tape: Pont.recherche;
-    changed tape => { if (root.tape == "") { frappe.stop(); Pont.chercher(""); } else { frappe.restart(); } }
+    changed tape => { if (root.tape == "") { frappe.stop(); Pont.chercher(""); } else { frappe.stop(); frappe.start(); } }
     frappe := Timer { interval: 350ms; running: false; triggered => { self.stop(); Pont.chercher(root.tape); } }
 
     if boite == "menu" : Menu { width: root.width; height: root.height; entrees: root.menu; droite: root.width - 12px; }
