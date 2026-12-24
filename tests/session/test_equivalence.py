@@ -477,7 +477,8 @@ else echo "${{1##*.}}" > mode; fi'''
                         s.calme()
                     nouveaux = []
                     for k, s in enumerate(deux):
-                        l = [x.replace(str(s.d), "") for x in s.appels()]
+                        # écart voulu (v1.29) : la fenêtre XG Mobile est « smoky-helper --xg », plus un script à elle seule
+                        l = [x.replace(str(s.d), "").replace("fenetre --xg", "fenetre") for x in s.appels()]
                         neufs = sorted(l[vus[k]:]); vus[k] = len(l)
                         if (s.d / "muet").exists() or fichier and fichier[0] == "muet":
                             # KWin muet : une question par réveil (ECRAN=0), et le noyau groupe ou non deux écritures

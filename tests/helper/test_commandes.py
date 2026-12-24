@@ -1,7 +1,7 @@
 """Ancienne fenêtre (v1.27, PySide6, figée dans anciens/v1_27) et nouvelle (Rust), côte à côte, devant le même faux PC :
 mêmes textes, mêmes boutons (nom, actif, coché), et pour CHAQUE bouton touché dans CHAQUE état, exactement les mêmes ordres à smokyd,
 les mêmes programmes lancés avec les mêmes arguments, le même message et les mêmes fichiers écrits.
-    python3 tests/lancer.py discover -s tests/helper -p test_equivalence.py
+    python3 tests/lancer.py discover -s tests/helper -p test_commandes.py
 """
 import copy, importlib.util, json, unittest
 from datetime import datetime, timedelta

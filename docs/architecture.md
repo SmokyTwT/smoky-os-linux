@@ -14,7 +14,7 @@ reste la référence pour les choix de fond ; deux décisions ont changé depuis
 | Identité SMOKY | logo « smoky » en Unbounded argent (tools/gen-logo.py), typo Inter + Unbounded, Plymouth, menu GRUB, écran de connexion SDDM, thème Plasma verre fumé, icônes, widgets | `system/usr/share/…`, `tools/gen-*.py` |
 | Connexion | **SDDM** + thème `smoky` (Fedora 44 livre Plasma Login Manager, figé sur Breeze : gardé en secours) | `system/usr/share/sddm/themes/smoky`, `system/etc/sddm.conf.d` |
 | Matériel ASUS | **smokyd** (Rust) : modes, GPU, XG Mobile, charge, ventilateurs, BootNext Windows | `smokyd/` |
-| Réglages | **SMOKY Helper** (PySide6 / QML), équivalent de G-Helper | `system/usr/libexec/smoky-helper/` |
+| Réglages | **SMOKY Helper** (Rust / Slint), équivalent de G-Helper | `helper/` |
 | Applications | **NOTES** (Qt Widgets, stylet), **PLANNER**, **CAMPUS** (Moodle), **BUDGET** (QML) | `system/usr/lib/smoky-*` |
 | Mises à jour | téléchargement sur secteur, jamais de redémarrage forcé, **démarrage surveillé avec retour arrière automatique** | `system/usr/libexec/smoky/{maj,sante}`, `grub/custom.cfg` |
 | Construction | GitHub Actions : image vérifiée puis publiée ; ISO publiée en Release | `.github/workflows/` |

@@ -1,5 +1,5 @@
 """Carte « Sauvegarde » de SMOKY Helper, dans la vraie fenêtre et avec la vraie commande (faux compte) : sauvegarder, choisir la clé, voir
-puis restaurer, annuler, documents, erreurs, clavier. Textes et commandes de l'ancienne carte : tests/helper/test_equivalence.py.
+puis restaurer, annuler, documents, erreurs, clavier. Textes et commandes de l'ancienne carte : tests/helper/test_commandes.py.
     python3 tests/lancer.py discover -s tests/sauvegarde -p test_carte.py
 """
 import os, shutil, sys, unittest
@@ -183,7 +183,7 @@ if [ "$1" = etat ]; then r=$("{self.commande}" "$@"); sleep .6; echo "$r"; else 
         self.toucher(f, "Chercher dans la copie")
         f.attendre(lambda: [n for n in f.gestes() if n.startswith("Remettre plage.jpg")])
         self.assertEqual(len([n for n in f.gestes() if n.startswith("Remettre ")]), 2)
-        self.assertEqual(f("coupes"), [])
+        self.assertEqual([x for x in f("coupes") if not x.startswith("vacances")], [])      # un nom de fichier finit par « … »
         self.toucher(f, "Remettre plage.jpg")
         self.assertEqual(((img / "plage.jpg").read_text(), len(list(img.glob("plage (copie du*")))), ("ma version", 1))
         self.toucher(f, "PC neuf"); self.toucher(f, "Toucher encore")

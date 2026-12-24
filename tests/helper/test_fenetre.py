@@ -6,7 +6,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from pont import BEAST, HELPER, SILENT, Banc, Fenetre
-from test_equivalence import CAS, moteur
+from test_commandes import CAS, moteur
 
 TAILLES = [(400, 600), (460, 860), (768, 1100), (859, 700), (860, 700), (960, 1160), (1536, 900)]
 

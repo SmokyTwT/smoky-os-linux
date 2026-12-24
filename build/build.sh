@@ -113,7 +113,7 @@ chmod 0755 /usr/libexec/smoky/grub-sync /usr/libexec/smoky/animations /usr/libex
 
 # 2. Droits : la fenêtre et le lanceur sont exécutables
 chmod 0755 /usr/bin/smoky-eduroam /usr/bin/smoky-sauvegarde /usr/libexec/smoky/recherche
-chmod 0755 /usr/bin/smoky-visionneuse /usr/bin/smoky-fichiers /usr/bin/smoky-campus /usr/bin/smoky-planner /usr/bin/smoky-notes /usr/bin/smoky-nas /usr/bin/smoky-helper /usr/libexec/smoky-helper/smoky_helper.py
+chmod 0755 /usr/bin/smoky-visionneuse /usr/bin/smoky-fichiers /usr/bin/smoky-campus /usr/bin/smoky-planner /usr/bin/smoky-notes /usr/bin/smoky-nas
 gtk-update-icon-cache -f /usr/share/icons/hicolor 2>/dev/null || true
 gtk-update-icon-cache -f /usr/share/icons/Smoky 2>/dev/null || true
 fc-cache -f /usr/share/fonts/smoky   # typo SMOKY : Inter + Unbounded (maquette), Nunito (classique), OFL

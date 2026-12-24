@@ -116,12 +116,18 @@ class Trouver(Base):
         self.assertFalse(self.index.chercher("de la"))
 
     def test_reglages_existent_dans_helper(self):
-        qml = (c.RACINE / "libexec/smoky-helper/main.qml").read_text()
-        qml += "".join(f.read_text() for f in (c.RACINE / "libexec/smoky-helper").glob("Carte*.qml"))
-        titres = set(re.findall(r'(?:title|Caption \{ text): "([^"]+)"', qml))
-        for _cle, titre, _mots in REGLAGES:
-            self.assertTrue(any(t.startswith(titre) for t in titres), titre)
-        self.assertEqual(sorted(re.findall(r'\bcle: "([^"]+)"', qml)), sorted(cle for cle, _t, _m in REGLAGES))
+        """Chaque carte proposée porte ce titre dans Helper, qui sait l'ouvrir ; il n'en a pas d'autre."""
+        sys.path.insert(1, str(Path(__file__).resolve().parents[1] / "helper"))
+        from pont import SILENT, Banc, Fenetre
+        b = Banc(SILENT); self.addCleanup(b.fermer)
+        with Fenetre(b) as f:
+            textes = f("textes")
+            for cle, titre, _mots in REGLAGES:
+                if cle != "nouveautes":                    # montrée seulement après une mise à jour
+                    self.assertTrue(any(t.startswith(titre) for t in textes), titre)
+                    f("ouvrir", cle)
+                    self.assertEqual(f("visee"), cle)
+        self.assertEqual([x for x in b.faits() if x.startswith("smokyd")], [])
 
     def test_requetes_courtes_ou_vides(self):
         for q in ("", "  ", "th", " t ", "é ", "%%%", "\0", "a" * 100000):
