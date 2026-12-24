@@ -4,7 +4,7 @@
 
 use crate::interface::{Interface, Lectures};
 use slint::ComponentHandle;
-use slint::platform::WindowEvent;
+use slint::platform::{Key, WindowEvent};
 use smoky_session::ecrit::{faire, json, t, texte};
 use smoky_socle::capture::{SansEcran, polices_du_depot, sans_ecran};
 use smoky_socle::regard;
@@ -61,6 +61,31 @@ pub fn servir() -> ExitCode {
                     t(if g.actif { "touché" } else { "inactif" })
                 }
             },
+            // sans attendre la fin des commandes : la fenêtre vit-elle pendant qu'une réponse traîne ?
+            "vivre" => {
+                let fin = Instant::now() + Duration::from_millis(n("ms").into());
+                while Instant::now() < fin {
+                    e.avancer(10);
+                    i.relever();
+                    e.fenetre.draw_if_needed(|_| {});
+                }
+                Val::Bool(i.occupee())
+            }
+            "touche" => {
+                let k = match a.as_str() {
+                    "Tab" => Key::Tab,
+                    "Entrée" => Key::Return,
+                    "Espace" => Key::Space,
+                    "Fin" => Key::End,
+                    _ => Key::Home,
+                };
+                w.dispatch_event(WindowEvent::WindowActiveChanged(true));
+                w.dispatch_event(WindowEvent::KeyPressed { text: k.into() });
+                w.dispatch_event(WindowEvent::KeyReleased { text: k.into() });
+                passer(&e, &i, 0);
+                t(regard::nom_du_focus(w))
+            }
+            "visee" => t(i.pont().get_visee()),
             "ecrire" => {
                 i.pont().set_mot(a.into());
                 passer(&e, &i, 0);
@@ -85,7 +110,11 @@ pub fn servir() -> ExitCode {
             }
             "ouvrir" => {
                 i.ouvrir(&a);
-                passer(&e, &i, 100);
+                for _ in 0..10 {
+                    // les cartes naissent au dessin ; ici, quand on les regarde
+                    regard::gestes(w);
+                    passer(&e, &i, 100);
+                }
                 Val::Nul
             }
             "capture" => Val::Bool(e.png(Path::new(&a)).is_ok()),
