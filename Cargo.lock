@@ -5611,6 +5611,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "smoky-session"
+version = "0.1.0"
+dependencies = [
+ "libc",
+ "sha2 0.10.9",
+ "smokyd",
+]
+
+[[package]]
 name = "smoky-socle"
 version = "0.1.0"
 dependencies = [
