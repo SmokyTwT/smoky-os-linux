@@ -361,6 +361,7 @@ impl Appli {
                     return vec![];
                 };
                 self.recherche.en_cours = true;
+                self.recherche.erreur.clear();
                 let (texte, depuis) = (self.recherche.texte.clone(), self.recherche.morceaux.len() as u32);
                 vec![Moteur(Commande::Rechercher { texte, depuis, acces })]
             }
@@ -557,6 +558,13 @@ impl Appli {
             SessionPerdue | MoteurArrete => {
                 let arrete = ev == MoteurArrete;
                 self.figer(t);
+                if arrete {
+                    // ces deux demandes sont parties avec lui
+                    self.autorisation_en_cours = false;
+                    if std::mem::take(&mut self.recherche.en_cours) {
+                        self.recherche.erreur = "La recherche s'est interrompue, recommence".into();
+                    }
+                }
                 match self.connexion {
                     Connexion::Gratuit | Connexion::Deconnecte | Connexion::HorsLigne | Connexion::Ouverture => return vec![],
                     Connexion::Navigateur => {

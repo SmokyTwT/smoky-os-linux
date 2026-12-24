@@ -354,3 +354,20 @@ fn moteur_qui_tombe_apres_chaque_debut_de_lecture() {
     let relances = b.m.recu[n..].iter().filter(|c| matches!(c, Commande::ConnecterAvec(_))).count();
     assert_eq!((relances, b.a.connexion), (1, Connexion::HorsLigne), "jamais relancé en boucle");
 }
+
+#[test]
+fn recherche_et_autorisation_debloquees_quand_le_moteur_tombe() {
+    let id = "0123456789abcdef0123456789abcdef";
+    let mut b = Banc::connecte();
+    b.agir(Action::AutoriserRecherche(id.into()));
+    b.agir(Action::Chercher("x".into()));
+    b.a.agir(Action::PlusDeResultats, b.t);
+    b.a.agir(Action::AutoriserRecherche(id.into()), b.t);
+    assert!(b.a.recherche.en_cours && b.a.autorisation_en_cours);
+    b.passer(90);
+    b.recevoir(Evenement::MoteurArrete);
+    assert!(!b.a.recherche.en_cours && !b.a.autorisation_en_cours);
+    assert!(!b.a.recherche.erreur.is_empty());
+    b.agir(Action::PlusDeResultats);
+    assert_eq!(b.a.recherche.morceaux.len(), 20);
+}
