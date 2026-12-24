@@ -346,7 +346,10 @@ impl Interface {
                 Effet::GarderAcces(a) => Demande::GarderAcces(a),
                 Effet::OublierAcces => Demande::OublierAcces,
             };
-            if let Some(b) = &e.bus {
+            // démonstration : le trousseau n'est jamais touché
+            if e.chemin.is_some()
+                && let Some(b) = &e.bus
+            {
                 let _ = b.send(demande);
             }
         }

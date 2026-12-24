@@ -63,11 +63,12 @@ fn ouvrir(demo: bool) -> Result<(), slint::PlatformError> {
     let i = Interface::nouvelle(reglages, chemin, moteur, rx)?;
     let retour = boite.clone();
     let bus = mpris::lancer(i.instantane(), Arc::new(move |r| retour.deposer(Nouvelle::Bus(r))));
+    if !demo {
+        let _ = bus.send(mpris::Demande::LireTrousseau);
+    }
+    i.relier_bus(bus);
     if demo {
         i.agir(smoky_musique::appli::Action::SeConnecter);
-    } else {
-        let _ = bus.send(mpris::Demande::LireTrousseau);
-        i.relier_bus(bus);
     }
     let faible = std::rc::Rc::downgrade(&i);
     fenetre::suivre_visibilite(slint::ComponentHandle::window(&i.fenetre), move |oui| {

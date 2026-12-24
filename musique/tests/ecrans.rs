@@ -61,7 +61,27 @@ fn ecrans() {
         vus += 1;
     }
     assert!(vus > 0 && p.get_page() != Page::Bibliotheque, "la navigation se fait au clavier");
-    drop(p);
+    drop(i);
+    fermer();
+
+    // une liste ouverte au clavier prend le focus : bas, bas, Entrée lit le troisième titre
+    let (i, _b) = installer("bibliotheque").unwrap();
+    i.fenetre.show().unwrap();
+    e.taille(1180, 760);
+    e.image();
+    i.fenetre.window().dispatch_event(WindowEvent::WindowActiveChanged(true));
+    let touche = |t: Key| {
+        i.fenetre.window().dispatch_event(WindowEvent::KeyPressed { text: t.into() });
+        i.relever();
+        e.image();
+    };
+    let p = i.fenetre.global::<Pont>();
+    (0..5).for_each(|_| touche(Key::Tab));
+    for t in [Key::Return, Key::DownArrow, Key::DownArrow, Key::Return] {
+        touche(t);
+    }
+    assert!(p.get_ouverte() && p.get_en_lecture());
+    assert_eq!(p.get_titre(), "Verre fumé");
     drop(i);
     fermer();
 }

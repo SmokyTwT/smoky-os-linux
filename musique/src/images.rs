@@ -53,9 +53,10 @@ impl Images {
         self.gardees.insert(id, (image.map(Image::from_rgb8).unwrap_or_default(), self.horloge));
     }
 
-    /// Nouveau moteur : ce qui était attendu ne viendra plus.
+    /// Nouvelle session : ce qui était attendu ne viendra plus, et ce qui a manqué hors ligne mérite un nouvel essai.
     pub fn oublier_attentes(&mut self) {
         self.attendues.clear();
+        self.gardees.retain(|_, (i, _)| i.size().width > 0);
     }
 }
 
@@ -121,6 +122,9 @@ mod tests {
         i.recevoir("cassee".into(), "bm9uLCBwYXMgdW4ganBlZw==");
         assert_eq!(i.voir("cassee").size().width, 0);
         assert_eq!(i.a_demander, ["a"], "une image illisible n'est pas redemandée");
+        i.oublier_attentes();
+        i.voir("cassee");
+        assert_eq!(i.a_demander, ["a", "cassee"], "sauf après une reconnexion");
     }
 
     #[test]

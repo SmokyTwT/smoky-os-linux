@@ -699,12 +699,12 @@ fi
 rm -rf "$tmp"
 
 # SMOKY Musique (Rust) et Spotify officiel (Flatpak à la demande)
-check "v1.24 : SMOKY Musique répond" bash -c '/usr/bin/smoky-musique --version | grep -q "^smoky-musique [0-9]"'
-check "v1.24 : SMOKY Musique : bibliothèques présentes" bash -c 'l=$(ldd /usr/bin/smoky-musique) && ! grep "not found" <<<"$l" && grep -q libpulse.so <<<"$l"'
+check "v1.25 : SMOKY Musique répond" bash -c '/usr/bin/smoky-musique --version | grep -q "^smoky-musique [0-9]"'
+check "v1.25 : SMOKY Musique : bibliothèques présentes" bash -c 'l=$(ldd /usr/bin/smoky-musique) && ! grep "not found" <<<"$l" && grep -q libpulse.so <<<"$l"'
 # chargées au moment d'ouvrir la fenêtre : ldd ne les montre pas
-check "v1.24 : SMOKY Musique : bibliothèques de la fenêtre" python3 -B -c 'import ctypes; [ctypes.CDLL(l) for l in ("libwayland-client.so.0", "libxkbcommon.so.0", "libfontconfig.so.1")]'
-check "v1.24 : SMOKY Musique et Spotify dans le menu, icônes" bash -c 'cd /usr/share/applications && grep -qx "Exec=smoky-musique" smoky-musique.desktop && grep -qx "Exec=smoky-appli spotify" com.spotify.Client.desktop && cd /usr/share/icons && test -s hicolor/scalable/apps/smoky-musique.svg && test -s Smoky/apps/scalable/smoky-musique.svg && test -s Smoky/apps/scalable/com.spotify.Client.svg'
-check "v1.24 : SMOKY Musique dessine ses écrans" bash -c 'd=$(mktemp -d) && for e in connexion liste reglages; do for t in 1180x760 500x760; do HOME=$d timeout 60 smoky-musique --capture $d/$e-$t.png $e $t && test $(stat -c %s $d/$e-$t.png) -gt 15000 || exit 1; done; done; rm -rf $d'
+check "v1.25 : SMOKY Musique : bibliothèques de la fenêtre" python3 -B -c 'import ctypes; [ctypes.CDLL(l) for l in ("libwayland-client.so.0", "libxkbcommon.so.0", "libfontconfig.so.1")]'
+check "v1.25 : SMOKY Musique et Spotify dans le menu, icônes" bash -c 'cd /usr/share/applications && grep -qx "Exec=smoky-musique" smoky-musique.desktop && grep -qx "Exec=smoky-appli spotify" com.spotify.Client.desktop && cd /usr/share/icons && test -s hicolor/scalable/apps/smoky-musique.svg && test -s Smoky/apps/scalable/smoky-musique.svg && test -s Smoky/apps/scalable/com.spotify.Client.svg'
+check "v1.25 : SMOKY Musique dessine ses écrans" bash -c 'd=$(mktemp -d) && for e in connexion liste reglages; do for t in 1180x760 500x760; do HOME=$d timeout 60 smoky-musique --capture $d/$e-$t.png $e $t && test $(stat -c %s $d/$e-$t.png) -gt 15000 || exit 1; done; done; rm -rf $d'
 
 # Informations (ne bloquent pas) : l'unité de bootupd existe-t-elle dans la base, et qui signe le shim de l'image ?
 echo "  info  bootloader-update.service dans la base : $([ -e /usr/lib/systemd/system/bootloader-update.service ] && echo oui || echo 'non (drop-in sans effet)')"

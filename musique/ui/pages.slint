@@ -111,7 +111,8 @@ component ListeOuverte inherits VerticalLayout {
         Bouton { texte: "Aléatoire"; horizontal-stretch: 1; actif: Pont.titres.length > 0; clique => { Pont.lire-liste(true); } }
     }
     if Pont.liste-erreur != "" : Vide { texte: Pont.liste-erreur; reessayer: true; essayer => { Pont.ouvrir-liste(Pont.liste-uri); } }
-    ListeTitres {
+    liste := ListeTitres {
+        init => { if (Pont.au-clavier) { self.prendre-focus(); } }
         vertical-stretch: 1;
         nom: Pont.liste-titre;
         lignes: Pont.titres;
@@ -126,8 +127,8 @@ export component Bibliotheque inherits Rectangle {
         marge: root.etroit ? Theme.space4 : Theme.space6;
         maximum: 900px;
         Titre { text: "Bibliothèque"; }
-        LigneDeListe { titre: "Titres aimés"; detail: "Tout ce que tu as aimé sur Spotify"; signe: Icones.coeur; clique => { Pont.ouvrir-liste("aimes"); } }
-        for l in Pont.listes : LigneDeListe { titre: l.titre; detail: l.detail; image-id: l.image; clique => { Pont.ouvrir-liste(l.uri); } }
+        LigneDeListe { titre: "Titres aimés"; detail: "Tout ce que tu as aimé sur Spotify"; signe: Icones.coeur; clique => { Pont.au-clavier = self.focalise; Pont.ouvrir-liste("aimes"); } }
+        for l in Pont.listes : LigneDeListe { titre: l.titre; detail: l.detail; image-id: l.image; clique => { Pont.au-clavier = self.focalise; Pont.ouvrir-liste(l.uri); } }
         if Pont.listes-en-cours : Paragraphe { text: "Lecture de tes listes…"; }
         if Pont.listes-erreur != "" : Vide { texte: Pont.listes-erreur; reessayer: true; essayer => { Pont.reessayer(); } }
         if !Pont.listes-en-cours && Pont.listes-erreur == "" && Pont.listes.length == 0 : Paragraphe { text: "Tu n'as pas encore de liste de lecture. Crée-les dans l'appli Spotify officielle ou sur ton téléphone : elles apparaîtront ici."; }

@@ -5605,6 +5605,7 @@ dependencies = [
  "png",
  "secret-service",
  "slint",
+ "tokio",
 ]
 
 [[package]]

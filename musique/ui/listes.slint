@@ -64,6 +64,7 @@ export component ListeTitres inherits Rectangle {
     callback lire(int);
     callback second(int);
     property <int> choix: 0;
+    public function prendre-focus() { portee.focus(); }
     property <int> n: lignes.length;
     function aller(i: int) {
         root.choix = max(0, min(root.n - 1, i));
@@ -74,7 +75,6 @@ export component ListeTitres inherits Rectangle {
     accessible-role: list;
     accessible-label: nom;
     portee := FocusScope {
-        enabled: root.n > 0;
         focus-on-click: false;
         accessible-role: list-item;
         accessible-label: root.n > 0 ? root.lignes[root.choix].titre + ", " + root.lignes[root.choix].detail : root.nom;
@@ -85,8 +85,8 @@ export component ListeTitres inherits Rectangle {
             if (e.text == Key.PageUp) { root.aller(root.choix - 8); return accept; }
             if (e.text == Key.Home) { root.aller(0); return accept; }
             if (e.text == Key.End) { root.aller(root.n - 1); return accept; }
-            if (e.text == Key.Return) { root.lire(root.choix); return accept; }
-            if (e.text == Key.Insert || e.text == Key.Delete) { root.second(root.choix); return accept; }
+            if (e.text == Key.Return && root.n > 0) { root.lire(root.choix); return accept; }
+            if ((e.text == Key.Insert || e.text == Key.Delete) && root.n > 0) { root.second(root.choix); return accept; }
             return reject;
         }
         vue := ListView {

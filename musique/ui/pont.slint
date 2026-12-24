@@ -8,6 +8,7 @@ export enum Ecran { ouverture, deconnecte, navigateur, connexion, connecte, hors
 export global Pont {
     in-out property <Page> page: Page.bibliotheque;
     in property <Ecran> ecran: Ecran.connecte;
+    in-out property <bool> au-clavier;       // la liste a été ouverte au clavier : elle prend le focus
     in property <bool> demo;
     in property <string> compte;
     in property <bool> trousseau: true;
