@@ -24,7 +24,7 @@ pub fn du_compte() -> PathBuf {
     donnees().join("Trash/files")
 }
 
-fn nom_de_disque() -> String {
+pub(crate) fn nom_de_disque() -> String {
     format!(".Trash-{}", uid())
 }
 

@@ -412,3 +412,58 @@ fn dossier_demande_au_lancement() {
     assert_eq!(d("~/Zoo"), Some(zoo));
     assert_eq!((d("/rien/du/tout"), d("file:"), d("file://")), (None, None, None));
 }
+
+/// Sur SMOKY, /home est un lien vers /var/home : « Accueil », pas « Système / var / home ».
+#[test]
+fn accueil_derriere_un_lien() {
+    let c = compte();
+    std::os::unix::fs::symlink("maison", c.b.chemin("lien")).unwrap();
+    // SAFETY : sous le verrou de `compte`
+    unsafe { std::env::set_var("HOME", c.b.chemin("lien")) };
+    let mut f = c.ouvrir();
+    assert_eq!((f.titre().as_str(), f.fil().len()), ("Accueil", 1));
+    f.aller(&c.b.chemin("lien/Cours"));
+    assert_eq!(f.fil().iter().map(|x| x.0.as_str()).collect::<Vec<_>>(), ["Accueil", "Cours"]);
+}
+
+/// Supprimé sur une clé, un fichier reste sur la clé : sa corbeille se montre, se restaure et se vide.
+#[test]
+fn corbeille_d_une_cle() {
+    let c = compte();
+    let base = c.m("Zoo").join(corbeille::nom_de_disque());
+    c.b.ecrire("maison/Zoo/TP/tp0.pdf", "");
+    std::fs::create_dir_all(base.join("info")).unwrap();
+    std::fs::create_dir_all(base.join("files")).unwrap();
+    let mut f = c.ouvrir();
+    let d = Disque { dev: "/dev/zz9".into(), nom: "CLÉ".into(), montage: c.m("Zoo").to_str().unwrap().into(), entier: "/dev/zz".into(), amovible: true, ..Default::default() };
+    let corbeilles = |f: &Fichiers| f.lieux().into_iter().filter(|l| l.nom == "Corbeille de CLÉ").collect::<Vec<_>>();
+    f.poser_disques(Some(vec![d.clone()]));
+    assert!(corbeilles(&f).is_empty(), "vide : pas de ligne");
+    std::fs::write(base.join("files/tp1.pdf"), "tp").unwrap();
+    std::fs::write(base.join("info/tp1.pdf.trashinfo"), "[Trash Info]\nPath=TP/tp1.pdf\nDeletionDate=2026-12-24T10:00:00\n").unwrap();
+    f.poser_disques(Some(vec![d]));
+    let l = corbeilles(&f);
+    f.aller_au_lieu(&l[0]);
+    assert!(f.a_la_corbeille());
+    assert_eq!((f.titre(), noms(&f)), ("Corbeille".into(), vec!["tp1.pdf".into()]));
+}
+
+/// « Annoter » : le vrai .desktop de Notes reçoit le PDF, en un seul argument.
+#[test]
+fn annoter_donne_le_pdf_a_notes() {
+    let c = compte();
+    let vrai = Path::new(env!("CARGO_MANIFEST_DIR")).join("../system/usr/share/applications/smoky-notes.desktop");
+    let Ok(texte) = std::fs::read_to_string(vrai) else { return };
+    let sortie = c.b.chemin("recu").display().to_string();
+    c.commande("smoky-notes", &format!("{{ for a in \"$@\"; do printf '%s\\n' \"$a\"; done; echo FIN; }} > '{sortie}.t'; mv '{sortie}.t' '{sortie}'"));
+    let p = c.b.ecrire("maison/L'été \"cité\" $(x) 100%.pdf", "%PDF");
+    assert!(!applis::annotable(&p), "Notes absent");
+    c.b.ecrire("partage/applications/smoky-notes.desktop", &texte);
+    assert!(!applis::annotable(&c.m("a.txt")));
+    // les types du système sont lus une fois par processus : absents si un essai sans eux est passé avant
+    assert!(applis::annotable(&p) || crate::types::base().commentaire(crate::types::base().du_nom(b"a.pdf")).is_empty());
+    let mut f = c.ouvrir();
+    f.ouvrir_avec(&p, "smoky-notes.desktop");
+    let r = recu(&c);
+    assert!(r == format!("{}\n", p.display()) || r.starts_with("file:///") && r.contains("%24%28x%29%20100%25.pdf") && r.lines().count() == 1, "{r}");
+}

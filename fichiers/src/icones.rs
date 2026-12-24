@@ -289,7 +289,9 @@ fn tenir_apres_une_panique() {
         std::panic::set_hook(Box::new(move |i| match RELEVE.take() {
             Some(releve) => {
                 releve();
-                loop {
+                // l'appli est construite sans déroulement : en sortir l'arrêterait. Le fil dort, son travail est repris.
+                // (Les essais, eux, déroulent : le fil finit seul.)
+                while cfg!(panic = "abort") {
                     std::thread::park();
                 }
             }

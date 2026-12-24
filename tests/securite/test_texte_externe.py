@@ -20,7 +20,7 @@ ICI = Path(__file__).resolve().parent
 DEPOT = ICI.parents[1] / "system"
 SYSTEME = DEPOT if (DEPOT / "usr/lib/smoky-ui").is_dir() else Path("/")      # dépôt, ou fichiers installés (image)
 LIBS = SYSTEME / "usr/lib"
-APPLIS = ("campus", "fichiers", "nas", "planner", "visionneuse")
+APPLIS = ("campus", "nas", "planner", "visionneuse")
 sys.path.insert(0, str(ICI))
 from lecture_qml import blocs, expression, feuilles  # noqa: E402
 
@@ -243,24 +243,6 @@ class Dynamique(unittest.TestCase):
         self.assertEqual(self.lancer("campus", SMOKY_CAMPUS_NO_SYNC="1", SMOKY_SECRET_TOOL="/nonexistent",
                                      SMOKY_CAMPUS_FILES=self.d / "docs", SMOKY_CAMPUS_DIR=self.d / "campus",
                                      SMOKY_PLANNER_DIR=self.d / "pl"), [])
-
-    def test_fichiers_noms_et_cles_usb(self):
-        """Un nom de fichier ne peut pas contenir « / » (essai avec des entités HTML) ; une étiquette de disque, si."""
-        doc = self.d / "Documents"
-        noms = [f'<img src="{self.s.adresse.replace("/", c)}{c}fichiers-nom{i}">.txt' for i, c in enumerate(("&#47;", "%2F", "\\"))]
-        (doc / noms[0]).mkdir(parents=True)
-        for n in noms[1:]:
-            (doc / n).write_text("x")
-        lsblk = {"blockdevices": [{"name": "sdb", "path": "/dev/sdb", "type": "disk", "rm": True, "hotplug": True, "tran": "usb",
-                                   "children": [{"name": "sdb1", "path": "/dev/sdb1", "label": self.p("fichiers-cle"), "fstype": "ntfs",
-                                                 "mountpoints": [None], "size": 64_000_000_000, "type": "part",
-                                                 "parttypename": "Microsoft basic data"}]}]}
-        self.ecrire("bin/lsblk", "#!/bin/sh\ncat <<'FIN'\n" + json.dumps(lsblk) + "\nFIN\n").chmod(0o755)
-        for vue in ("grille", "liste"):
-            with self.subTest(vue=vue):
-                self.s.demandes.clear()
-                self.ecrire("cfg/smoky-fichiers.json", {"view": vue, "pins": [str(doc / noms[0])]})
-                self.assertEqual(self.lancer("fichiers", doc, PATH=f"{self.d / 'bin'}:{os.environ.get('PATH', '/usr/bin')}"), [])
 
     def test_visionneuse_nom_de_photo(self):
         from PySide6.QtGui import QImage

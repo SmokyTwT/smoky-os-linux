@@ -10,3 +10,4 @@ MimeType=inode/directory;
 Categories=System;FileTools;FileManager;
 Keywords=fichiers;dossiers;explorateur;documents;corbeille;usb;disque;
 StartupNotify=true
+StartupWMClass=smoky-fichiers
