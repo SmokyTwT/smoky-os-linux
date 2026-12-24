@@ -1,0 +1,329 @@
+import { Theme } from "theme.slint";
+
+// Texte courant : une ligne, terminée par « … » si la place manque ; `wrap: word-wrap` pour un paragraphe.
+export component Texte inherits Text {
+    color: Theme.ink;
+    font-family: Theme.text;
+    font-size: Theme.sizeBody;
+    vertical-alignment: center;
+    overflow: elide;
+}
+
+export component Titre inherits Text {
+    color: Theme.ink;
+    font-family: Theme.display;
+    font-size: Theme.sizeTitle;
+    font-weight: 500;
+    vertical-alignment: center;
+    overflow: elide;
+    accessible-role: text;
+}
+
+export component Icone inherits Image {
+    in property <brush> teinte: Theme.silver;
+    width: 22px;
+    height: 22px;
+    colorize: teinte;
+    accessible-role: none;
+}
+
+// Base de tout ce qui s'actionne : souris, doigt, Espace ou Entrée, lecteur d'écran. L'anneau n'apparaît qu'au
+// clavier (cliquer ne prend pas le focus), 2 px à l'intérieur : jamais coupé.
+export component Actionnable inherits Rectangle {
+    in property <string> nom;
+    in property <bool> actif: true;
+    in property <length> rayon: Theme.radiusMd;
+    in property <bool> au-clavier: true;
+    out property <bool> survol: zone.has-hover && actif;
+    out property <bool> appui: zone.pressed;
+    out property <bool> focalise: portee.has-focus;   // actionné au clavier : l'écran suivant peut prendre le focus
+    callback clique();
+    border-radius: rayon;
+    accessible-role: button;
+    accessible-label: nom;
+    accessible-enabled: actif;
+    accessible-action-default => { if (root.actif) { root.clique(); } }
+    portee := FocusScope {
+        enabled: root.actif && root.au-clavier;
+        focus-on-click: false;
+        key-pressed(e) => {
+            if (e.text == " " || e.text == Key.Return) {
+                root.clique();
+                return accept;
+            }
+            return reject;
+        }
+        zone := TouchArea {
+            enabled: root.actif;
+            mouse-cursor: pointer;
+            clicked => { root.clique(); }
+        }
+    }
+    @children
+    if portee.has-focus : Rectangle {
+        x: 2px; y: 2px;
+        width: root.width - 4px;
+        height: root.height - 4px;
+        border-radius: max(0px, root.rayon - 2px);
+        border-width: 2px;
+        border-color: Theme.ink;
+    }
+}
+
+export component Bouton inherits Actionnable {
+    in property <string> texte;
+    in property <image> icone;
+    in property <bool> avec-icone: false;
+    in property <bool> principal: false;
+    in property <bool> danger: false;
+    nom: texte;
+    height: Theme.touch;
+    min-width: rangee.min-width;
+    preferred-width: rangee.preferred-width;
+    horizontal-stretch: 0;
+    vertical-stretch: 0;
+    opacity: root.actif ? 1 : 0.5;
+    background: principal ? (root.survol ? Theme.ink : Theme.silver) : danger ? Theme.dangerFill : (root.survol || root.appui ? Theme.hover : Theme.raised);
+    border-width: 1px;
+    border-color: principal ? transparent : danger ? Theme.ember : Theme.strokeStrong;
+    animate background { duration: Theme.fast; }
+    rangee := HorizontalLayout {
+        padding-left: 18px; padding-right: 18px;
+        spacing: Theme.space2;
+        alignment: center;
+        if root.avec-icone : VerticalLayout {
+            alignment: center;
+            Icone { source: root.icone; width: 18px; height: 18px; teinte: root.principal ? Theme.bg : Theme.silver; }
+        }
+        t := Texte {
+            text: root.texte;
+            overflow: clip;
+            font-weight: 600;
+            color: root.principal ? Theme.bg : root.danger ? Theme.emberSoft : Theme.ink;
+            accessible-role: none;
+        }
+    }
+}
+
+export component BoutonIcone inherits Actionnable {
+    in property <image> icone;
+    in property <bool> choisi: false;
+    in property <bool> plein: false;
+    in property <length> cote: Theme.touch;
+    in property <bool> bascule: false;
+    width: cote;
+    height: cote;
+    rayon: cote / 2;
+    opacity: root.actif ? 1 : 0.4;
+    background: plein ? (root.survol ? Theme.ink : Theme.silver) : root.survol || root.appui ? Theme.hover : transparent;
+    accessible-checkable: bascule;
+    accessible-checked: choisi;
+    Icone { source: root.icone; teinte: root.plein ? Theme.bg : root.choisi ? Theme.glacier : Theme.silver; }
+    // l'état choisi ne tient pas qu'à la couleur
+    if root.choisi : Rectangle { y: root.height - 7px; width: 4px; height: 4px; border-radius: 2px; background: Theme.glacier; }
+}
+
+// Entrée de navigation : colonne à gauche, ou onglets en fenêtre étroite (`couche`).
+export component EntreeNav inherits Actionnable {
+    in property <string> texte;
+    in property <image> icone;
+    in property <bool> choisie;
+    in property <bool> couche: false;
+    nom: texte;
+    rayon: Theme.radiusSm;
+    height: Theme.touch;
+    accessible-role: tab;
+    accessible-item-selected: choisie;
+    background: choisie ? rgba(255, 255, 255, 0.08) : root.survol ? rgba(255, 255, 255, 0.04) : transparent;
+    if !root.couche : HorizontalLayout {
+        padding-left: 14px; padding-right: 8px;
+        spacing: Theme.space2;
+        VerticalLayout { alignment: center; Icone { source: root.icone; width: 18px; height: 18px; teinte: root.choisie ? Theme.ink : Theme.silver; } }
+        Texte { text: root.texte; color: root.choisie ? Theme.ink : Theme.silver; font-weight: root.choisie ? 600 : 400; horizontal-stretch: 1; accessible-role: none; }
+    }
+    if root.couche : Texte {
+        width: 100%; height: 100%;
+        horizontal-alignment: center;
+        text: root.texte;
+        color: root.choisie ? Theme.ink : Theme.silver;
+        font-weight: root.choisie ? 600 : 400;
+        accessible-role: none;
+    }
+    if root.choisie : Rectangle {
+        x: root.couche ? (root.width - self.width) / 2 : 0px;
+        y: root.couche ? root.height - 3px : 8px;
+        width: root.couche ? 28px : 3px;
+        height: root.couche ? 3px : root.height - 16px;
+        border-radius: 1.5px;
+        background: Theme.glacier;
+    }
+}
+
+// Choix parmi quelques valeurs
+export component Pastille inherits Actionnable {
+    in property <string> texte;
+    in property <bool> choisie;
+    nom: texte;
+    rayon: Theme.touch / 2;
+    height: Theme.touch;
+    preferred-width: t.preferred-width + 32px;
+    min-width: t.preferred-width + 32px;
+    horizontal-stretch: 0;
+    accessible-role: radio-button;
+    accessible-checked: choisie;
+    background: choisie ? Theme.silver : root.survol ? Theme.hover : Theme.raised;
+    border-width: 1px;
+    border-color: choisie ? transparent : Theme.strokeStrong;
+    t := Texte { text: root.texte; color: root.choisie ? Theme.bg : Theme.ink; font-weight: root.choisie ? 600 : 400; overflow: clip; accessible-role: none; }
+}
+
+export component Champ inherits Rectangle {
+    in property <string> nom;
+    in property <string> exemple;
+    in-out property <string> texte <=> saisie.text;
+    callback valide(string);
+    public function prendre-focus() { saisie.focus(); }
+    height: Theme.touch;
+    border-radius: Theme.radiusMd;
+    background: Theme.raised;
+    border-width: saisie.has-focus ? 2px : 1px;
+    border-color: saisie.has-focus ? Theme.ink : Theme.strokeStrong;
+    forward-focus: saisie;
+    clip: true;
+    if root.texte == "" : Texte {
+        x: 16px;
+        width: root.width - 32px; height: 100%;
+        text: root.exemple;
+        color: Theme.faint;
+        accessible-role: none;
+    }
+    saisie := TextInput {
+        x: 16px;
+        width: root.width - 32px; height: 100%;
+        single-line: true;
+        vertical-alignment: center;
+        color: Theme.ink;
+        font-family: Theme.text;
+        font-size: Theme.sizeBody;
+        selection-background-color: Theme.glacier;
+        selection-foreground-color: Theme.bg;
+        accessible-role: text-input;
+        accessible-label: root.nom;
+        accessible-value: self.text;
+        accessible-placeholder-text: root.exemple;
+        accepted => { root.valide(self.text); }
+    }
+}
+
+// Curseur (avancement, volume) : 44 px de haut sous le doigt, trait de 4 px. La valeur n'est donnée qu'au relâché,
+// sauf `suivi` (volume). Flèches au clavier.
+export component Curseur inherits Rectangle {
+    in property <string> nom;
+    in property <string> lu;                 // valeur dite par le lecteur d'écran
+    in property <float> valeur;              // 0 à maximum
+    in property <float> maximum: 1;
+    in property <float> pas: 1;
+    in property <bool> actif: true;
+    in property <bool> suivi: false;
+    callback bouge(float);
+    callback pose(float);
+    property <float> geste;
+    property <float> montree: zone.pressed ? geste : valeur;
+    property <float> part: maximum > 0 ? (montree / maximum).clamp(0, 1) : 0;
+    out property <float> affichee: montree;
+    function choisir(v: float) {
+        root.bouge(v.clamp(0, root.maximum));
+        root.pose(v.clamp(0, root.maximum));
+    }
+    function sous(x: length) -> float { return ((x - 8px) / max(1px, root.width - 16px)).clamp(0, 1) * root.maximum; }
+    height: Theme.touch;
+    min-width: 60px;
+    accessible-role: slider;
+    accessible-label: nom;
+    accessible-value: lu;
+    accessible-enabled: actif;
+    accessible-value-minimum: 0;
+    accessible-value-maximum: maximum;
+    accessible-value-step: pas;
+    accessible-action-increment => { root.choisir(root.valeur + root.pas); }
+    accessible-action-decrement => { root.choisir(root.valeur - root.pas); }
+    portee := FocusScope {
+        enabled: root.actif;
+        focus-on-click: false;
+        key-pressed(e) => {
+            if (e.text == Key.RightArrow || e.text == Key.UpArrow) { root.choisir(root.valeur + root.pas); return accept; }
+            if (e.text == Key.LeftArrow || e.text == Key.DownArrow) { root.choisir(root.valeur - root.pas); return accept; }
+            return reject;
+        }
+        zone := TouchArea {
+            enabled: root.actif;
+            mouse-cursor: pointer;
+            changed pressed => { if (self.pressed) { root.geste = root.sous(self.mouse-x); if (root.suivi) { root.bouge(root.geste); } } }
+            moved => { if (self.pressed) { root.geste = root.sous(self.mouse-x); if (root.suivi) { root.bouge(root.geste); } } }
+            clicked => { root.pose(root.sous(self.mouse-x)); }
+            pointer-event(e) => {
+                // relâché hors de la barre : le geste compte quand même
+                if (e.kind == PointerEventKind.up && !(self.mouse-x >= 0 && self.mouse-x <= self.width && self.mouse-y >= 0 && self.mouse-y <= self.height)) {
+                    root.pose(root.geste);
+                }
+            }
+        }
+    }
+    Rectangle { x: 8px; width: root.width - 16px; height: 4px; border-radius: 2px; background: Theme.strokeStrong; }
+    Rectangle { x: 8px; width: (root.width - 16px) * root.part; height: 4px; border-radius: 2px; background: Theme.silver; }
+    if root.actif : Rectangle {
+        x: (root.width - 16px) * root.part;
+        width: 16px; height: 16px; border-radius: 8px;
+        background: Theme.ink;
+    }
+    if portee.has-focus : Rectangle { x: 0; y: 8px; width: 100%; height: root.height - 16px; border-radius: 14px; border-width: 2px; border-color: Theme.ink; }
+}
+
+// Barre de titre des applis (44 px + trait), actions à droite
+export component BarreTitre inherits Rectangle {
+    in property <string> titre;
+    in property <string> contexte;
+    height: Theme.titleBar + 8px;
+    background: Theme.bar;
+    Rectangle { y: parent.height - 1px; height: 1px; background: Theme.stroke; }
+    HorizontalLayout {
+        padding-left: Theme.space4; padding-right: Theme.space3;
+        spacing: Theme.space3;
+        Titre { text: root.titre; font-size: Theme.sizeAppName; overflow: clip; horizontal-stretch: 0; }
+        Texte { text: root.contexte; color: Theme.dim; font-size: Theme.sizeCaption; horizontal-stretch: 1; min-width: 0px; }
+        VerticalLayout { alignment: center; HorizontalLayout { spacing: Theme.space2; @children } }
+    }
+}
+
+// Panneau de verre : surface, contour, reflet en haut
+export component Verre inherits Rectangle {
+    background: Theme.surface;
+    border-radius: Theme.radiusLg;
+    border-width: 1px;
+    border-color: Theme.stroke;
+    Rectangle { y: 1px; x: root.border-radius; width: root.width - 2 * root.border-radius; height: 1px; background: rgba(255, 255, 255, 0.10); }
+    @children
+}
+
+// Message passager : pilule en bas au centre. L'appli l'efface (`texte` vide) au bout de quelques secondes.
+export component Toast inherits Rectangle {
+    in property <string> texte;
+    in property <length> largeur-fenetre: 480px;
+    visible: texte != "";
+    width: min(t.preferred-width + 40px, largeur-fenetre - 48px);
+    height: max(40px, t.preferred-height + 16px);
+    border-radius: 20px;
+    background: Theme.hover;
+    border-width: 1px;
+    border-color: Theme.strokeStrong;
+    accessible-role: text;
+    accessible-label: texte;
+    t := Texte {
+        width: min(self.preferred-width, root.largeur-fenetre - 88px);
+        text: root.texte;
+        font-size: 13px;
+        horizontal-alignment: center;
+        wrap: word-wrap;
+        accessible-role: none;
+    }
+}

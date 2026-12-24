@@ -1,5 +1,15 @@
 [
   {
+    "version": "1.26",
+    "points": [
+      "SMOKY Jeux : tes jeux Steam et Epic installés dans une seule bibliothèque, au doigt, au clavier ou à la manette. Elle se ferme quand le jeu démarre.",
+      "Chaque jeu Steam peut avoir son réglage : Qualité 60, Équilibré 120 ou Performance, depuis sa fiche dans SMOKY Jeux.",
+      "SMOKY Musique : ta bibliothèque Spotify Premium dans une appli légère. Client non officiel : son usage est à tes risques.",
+      "Spotify officiel est aussi dans le menu ; il s'installe à la première ouverture.",
+      "Epic, Horizon, Ounce2NX et les applis à la demande : un téléchargement coupé est relancé tout seul, et un disque plein est dit clairement."
+    ]
+  },
+  {
     "version": "1.25",
     "points": [
       "Batterie à 5 % : SMOKY te prévient, puis éteint le PC proprement au bout de 60 s, au lieu de le mettre en veille jusqu'à la coupure. « Annuler » arrête tout.",

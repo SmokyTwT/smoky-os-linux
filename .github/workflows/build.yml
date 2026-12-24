@@ -71,8 +71,29 @@ jobs:
           if-no-files-found: ignore
           retention-days: 30
 
+  # SMOKY Musique et SMOKY Jeux (Rust) : logique, écrans dessinés sans bureau, thème identique à Theme.qml. En parallèle
+  # de « tests ».
+  applis-rust:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4 (commit vu dans la CI le 20 déc. 2026)
+        with:
+          persist-credentials: false
+
+      - name: Bibliothèques et polices
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q --no-install-recommends libpulse-dev libfontconfig-dev pkg-config fontconfig
+          mkdir -p ~/.local/share && ln -s "$PWD/system/usr/share/fonts" ~/.local/share/fonts
+
+      - name: Tests de SMOKY Musique et de SMOKY Jeux
+        run: |
+          rustup toolchain install stable --profile minimal --no-self-update && rustup default stable
+          cargo test --workspace --locked
+
   build:
-    needs: tests
+    needs: [tests, applis-rust]
     runs-on: ubuntu-24.04
     timeout-minutes: 180      # la base maison en plus, quand sa recette change, et le redécoupage
     env:

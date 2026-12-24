@@ -1,0 +1,39 @@
+# SMOKY Musique : lecteur Spotify (compte Premium) en Rust. Paquet séparé de smokyd, qui reste sans dépendance externe.
+[package]
+name = "smoky-musique"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.95"
+description = "SMOKY OS : lecteur de musique pour Spotify Premium"
+license = "MIT"
+publish = false
+
+[dependencies]
+smoky-socle = { path = "../socle" }
+slint = { version = "=1.19.1", default-features = false, features = ["std", "compat-1-18"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+base64 = "0.22"
+log = { version = "0.4", features = ["std"] }
+tokio = { version = "1", features = ["rt", "macros", "net", "io-util", "sync", "time"] }
+# Bus de session : touches multimédia et contrôles de Plasma
+mpris-server = { version = "0.11", features = ["tokio"] }
+# Pochettes (JPEG seulement)
+zune-jpeg = "0.5"
+# Connexion : preuve PKCE (RFC 7636)
+sha2 = "0.10"
+getrandom = "0.4"
+form_urlencoded = "1"
+http = "1"
+http-body-util = "0.1"
+bytes = "1"
+protobuf = "3.7"
+protobuf-json-mapping = "3.7"
+# Client Spotify libre, non officiel (MIT). Version figée du dépôt : la 0.8.0 publiée (nov. 2025) n'a ni la reprise sur un
+# autre serveur audio (juin 2026) ni la limite de taille des paquets de connexion (oct. 2026).
+librespot-core = { git = "https://github.com/librespot-org/librespot", rev = "15e02e86c72d96dd39d548e3749f00abe39ffdde", default-features = false, features = ["rustls-tls-native-roots"] }
+librespot-playback = { git = "https://github.com/librespot-org/librespot", rev = "15e02e86c72d96dd39d548e3749f00abe39ffdde", default-features = false, features = ["rustls-tls-native-roots", "pulseaudio-backend"] }
+librespot-protocol = { git = "https://github.com/librespot-org/librespot", rev = "15e02e86c72d96dd39d548e3749f00abe39ffdde", default-features = false }
+
+[build-dependencies]
+slint-build = "=1.19.1"

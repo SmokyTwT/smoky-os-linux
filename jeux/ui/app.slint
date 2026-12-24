@@ -1,0 +1,116 @@
+import { Theme, Texte, Icones, EntreeNav, BarreTitre, Toast } from "@smoky";
+import { Pont, Page, Phase, Carte, Rangee, Fait, Choix } from "pont.slint";
+import { Accueil, Bibliotheque, Fiche, Reglages } from "pages.slint";
+import { Mesures, Signes } from "composants.slint";
+
+export { Pont, Page, Phase, Carte, Rangee, Fait, Choix, Theme }
+
+component Point inherits HorizontalLayout {
+    in property <string> texte;
+    in property <color> teinte: Theme.silver;
+    in property <bool> pastille;
+    spacing: Theme.space2;
+    accessible-role: text;
+    accessible-label: texte;
+    if root.pastille : VerticalLayout { alignment: center; Rectangle { width: 8px; height: 8px; border-radius: 4px; background: root.teinte; } }
+    Texte { text: root.texte; color: root.pastille ? root.teinte : Theme.dim; font-size: Theme.sizeCaption; font-weight: root.pastille ? 600 : 400; overflow: clip; accessible-role: none; }
+}
+
+component Navigation inherits Rectangle {
+    in property <bool> etroit;
+    property <Page> ici: Pont.page == Page.fiche ? Pont.retour : Pont.page;
+    background: etroit ? Theme.bar : Theme.surface;
+    accessible-role: tab-list;
+    accessible-label: "Navigation";
+    Rectangle { x: root.etroit ? 0px : root.width - 1px; y: root.etroit ? root.height - 1px : 0px; width: root.etroit ? root.width : 1px; height: root.etroit ? 1px : root.height; background: Theme.stroke; }
+    if !root.etroit : VerticalLayout {
+        padding: 10px; padding-top: Theme.space4;
+        spacing: Theme.space1;
+        alignment: start;
+        EntreeNav { texte: "Accueil"; icone: Signes.accueil; choisie: root.ici == Page.accueil; clique => { Pont.page = Page.accueil; } }
+        EntreeNav { texte: "Bibliothèque"; icone: Signes.grille; choisie: root.ici == Page.bibliotheque; clique => { Pont.page = Page.bibliotheque; } }
+        EntreeNav { texte: "Réglages"; icone: Icones.reglages; choisie: root.ici == Page.reglages; clique => { Pont.page = Page.reglages; } }
+    }
+    if root.etroit : HorizontalLayout {
+        padding-left: Theme.space2; padding-right: Theme.space2;
+        EntreeNav { couche: true; texte: "Accueil"; choisie: root.ici == Page.accueil; clique => { Pont.page = Page.accueil; } }
+        EntreeNav { couche: true; texte: "Bibliothèque"; choisie: root.ici == Page.bibliotheque; clique => { Pont.page = Page.bibliotheque; } }
+        EntreeNav { couche: true; texte: "Réglages"; choisie: root.ici == Page.reglages; clique => { Pont.page = Page.reglages; } }
+    }
+}
+
+export component Fenetre inherits Window {
+    title: "SMOKY Jeux";
+    icon: @image-url("../../system/usr/share/icons/hicolor/scalable/apps/smoky-jeux.svg");
+    background: Theme.bg;
+    default-font-family: Theme.text;
+    default-font-size: Theme.sizeBody;
+    preferred-width: 1180px;
+    preferred-height: 800px;
+    min-width: 400px;
+    min-height: 460px;
+    property <bool> etroit: self.width < Mesures.etroit;
+    forward-focus: clavier;
+
+    clavier := FocusScope {
+        focus-on-tab-navigation: false;
+        capture-key-pressed(e) => {
+            if (e.text == Key.Tab || e.text == Key.Backtab || e.text == Key.Return || e.text == Key.UpArrow || e.text == Key.DownArrow) { Pont.au-clavier = true; }
+            return reject;
+        }
+        // seulement ce que l'élément choisi n'a pas pris
+        key-pressed(e) => {
+            if (e.modifiers.control && e.text == "f") { Pont.page = Page.bibliotheque; return accept; }
+            if (e.text == Key.PageDown || e.text == Key.PageUp) {
+                Pont.page = Pont.page == Page.accueil ? Page.bibliotheque : Page.accueil;
+                self.focus();
+                return accept;
+            }
+            // depuis la recherche ou les filtres, « bas » va droit aux jeux
+            if (e.text == Key.DownArrow && Pont.page == Page.bibliotheque && Pont.nombre > 0) { Pont.viser += 1; return accept; }
+            if (e.text == Key.DownArrow || e.text == Key.RightArrow) { Pont.fleche(1); return accept; }
+            if (e.text == Key.UpArrow || e.text == Key.LeftArrow) { Pont.fleche(-1); return accept; }
+            if (e.text == Key.Escape) {
+                if (Pont.page == Page.fiche) { Pont.fermer-fiche(); } else if (Pont.page != Page.accueil) { Pont.page = Page.accueil; }
+                self.focus();
+                return accept;
+            }
+            return reject;
+        }
+        VerticalLayout {
+            x: 0; y: 0;
+            width: root.width;
+            height: root.height;
+            BarreTitre {
+                titre: "SMOKY JEUX";
+                contexte: Pont.demo ? "Démonstration" : "";
+                if Pont.mode != "" : HorizontalLayout {
+                    spacing: 18px;
+                    padding-right: Theme.space2;
+                    Point { pastille: true; texte: Pont.mode; teinte: Pont.mode == "BEAST" ? Theme.ember : Pont.mode == "SILENT" ? Theme.glacier : Theme.silver; }
+                    if !root.etroit : Point { texte: Pont.carte; }
+                    if !root.etroit && Pont.temperature != "" : Point { texte: "Processeur " + Pont.temperature; }
+                    Point { texte: Pont.alimentation; }
+                }
+            }
+            if root.etroit : Navigation { etroit: true; height: 48px; }
+            HorizontalLayout {
+                vertical-stretch: 1;
+                if !root.etroit : Navigation { width: Theme.navWidth; }
+                Rectangle {
+                    horizontal-stretch: 1;
+                    clip: true;
+                    if Pont.page == Page.accueil : Accueil { }
+                    if Pont.page == Page.bibliotheque : Bibliotheque { }
+                    if Pont.page == Page.fiche : Fiche { }
+                    if Pont.page == Page.reglages : Reglages { }
+                }
+            }
+        }
+    }
+    Toast {
+        texte: Pont.message;
+        largeur-fenetre: root.width;
+        y: root.height - self.height - Theme.space6;
+    }
+}

@@ -152,3 +152,35 @@ fn steam_lien_garde_et_comptes_independants() {
     assert_eq!(lu("2"), vdf, "jamais changé sans copie");
     assert!(lu("3").contains("smoky-jeu"), "l'échec d'un compte bloque les autres");
 }
+
+#[test]
+fn preregle_propre_a_un_jeu() {
+    let b = Banc::nouveau("par-jeu");
+    let s = b.0.join(".local/share/Steam");
+    fs::create_dir_all(s.join("steamapps")).unwrap();
+    fs::create_dir_all(s.join("userdata/1/config")).unwrap();
+    for id in ["10", "20"] {
+        fs::write(s.join(format!("steamapps/appmanifest_{id}.acf")), format!("\"AppState\"\n{{\n\t\"name\"\t\"Jeu {id}\"\n}}\n")).unwrap();
+    }
+    let vdf = "\"UserLocalConfigStore\"\n{\n\"Software\"\n{\n\"Valve\"\n{\n\"Steam\"\n{\n\"apps\"\n{\n}\n}\n}\n}\n}\n";
+    let f = s.join("userdata/1/config/localconfig.vdf");
+    fs::write(&f, vdf).unwrap();
+    assert_eq!(b.lance(&["regler-jeu", "../20", "perf"]).status.code(), Some(2));
+    assert_eq!(b.lance(&["regler-jeu", "20", "ultra"]).status.code(), Some(2));
+    assert!(b.lance(&["regler-jeu", "20", "equilibre"]).status.success());
+    // le choix commun ne règle rien : Steam n'est préparé que pour ce jeu
+    b.lance(&["steam"]);
+    let t = fs::read_to_string(&f).unwrap();
+    assert!(t.contains("\"20\"") && !t.contains("\"10\""), "{t}");
+    // la commande de Steam porte le numéro du jeu ; à défaut, son environnement
+    assert!(!texte(&b.lance(&["env"])).contains("VKD3D_FRAME_RATE"));
+    let steam = |id: &str| texte(&b.lance(&["sh", "-c", "env", "SteamLaunch", &format!("AppId={id}")]));
+    assert!(steam("20").contains("VKD3D_FRAME_RATE=120") && !steam("10").contains("VKD3D_FRAME_RATE"));
+    assert!(texte(&b.cmd().env("SteamAppId", "20").arg("env").output().unwrap()).contains("VKD3D_FRAME_RATE=120"));
+    // « le jeu décide » pour un seul jeu, alors que les autres sont réglés
+    b.lance(&["regler", "qualite"]);
+    b.lance(&["regler-jeu", "20", "jeu"]);
+    assert!(steam("10").contains("VKD3D_FRAME_RATE=60") && !steam("20").contains("VKD3D_FRAME_RATE"));
+    b.lance(&["regler-jeu", "20", "commun"]);
+    assert!(steam("20").contains("VKD3D_FRAME_RATE=60"));
+}

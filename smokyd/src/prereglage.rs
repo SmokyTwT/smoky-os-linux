@@ -131,6 +131,54 @@ pub fn enregistrer(base: &Path, p: Prereglage) -> io::Result<()> {
     crate::write_atomic(&f, &format!("# SMOKY : préréglage de jeu (jeu, qualite, equilibre, perf)\nprereglage={}\n", p.nom()))
 }
 
+// ---------------------------------------------------------------- choix propre à un jeu Steam (SMOKY Jeux)
+
+const PAR_JEU_MAX: usize = 2000;
+
+/// Fichier à part : une version précédente de SMOKY OS réécrirait `jeu.conf` sans ces lignes. Elle ignore celui-ci.
+pub fn config_par_jeu(base: &Path) -> PathBuf {
+    base.join("smoky/jeu-par-jeu.conf")
+}
+
+/// Numéro de jeu Steam : des chiffres, rien d'autre.
+pub fn id_steam(s: &str) -> bool {
+    !s.is_empty() && s.len() <= 20 && s.bytes().all(|b| b.is_ascii_digit())
+}
+
+/// Jeux Steam qui ont leur propre préréglage, lignes `steam:<numéro>=<préréglage>`.
+pub fn particuliers(base: &Path) -> Vec<(String, Prereglage)> {
+    let t = fs::read_to_string(config_par_jeu(base)).unwrap_or_default();
+    t.lines()
+        .filter_map(|l| {
+            let (id, p) = l.trim().strip_prefix("steam:")?.split_once('=')?;
+            Some((id.to_string(), Prereglage::lire(p)?)).filter(|(id, _)| id_steam(id))
+        })
+        .take(PAR_JEU_MAX)
+        .collect()
+}
+
+/// Le préréglage de ce jeu : le sien, sinon le choix commun.
+pub fn choisi_pour(base: &Path, id: &str) -> Prereglage {
+    particuliers(base).into_iter().find(|(i, _)| i == id).map_or_else(|| choisi(base), |(_, p)| p)
+}
+
+/// `None` : ce jeu reprend le choix commun.
+pub fn enregistrer_pour(base: &Path, id: &str, p: Option<Prereglage>) -> io::Result<()> {
+    if !id_steam(id) {
+        return Err(io::Error::new(io::ErrorKind::InvalidInput, "numéro de jeu Steam attendu"));
+    }
+    let mut v = particuliers(base);
+    v.retain(|(i, _)| i != id);
+    v.extend(p.map(|p| (id.to_string(), p)));
+    let mut t = String::from("# SMOKY : préréglage propre à un jeu Steam ; les autres suivent jeu.conf\n");
+    for (i, p) in v {
+        t.push_str(&format!("steam:{}={}\n", i, p.nom()));
+    }
+    let f = config_par_jeu(base);
+    fs::create_dir_all(f.parent().unwrap_or(base))?;
+    crate::write_atomic(&f, &t)
+}
+
 // ---------------------------------------------------------------- jeux Unreal
 
 const INI: &str = "GameUserSettings.ini";
@@ -363,6 +411,26 @@ mod tests {
         assert_eq!(fs::metadata(&c).unwrap().permissions().mode() & 0o777, 0o600);
         appliquer_unreal(&d, Jeu, false);
         assert_eq!(fs::read_to_string(&c).unwrap(), format!("\u{feff}{FORTNITE}"));
+        fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[test]
+    fn choix_propre_a_un_jeu() {
+        let d = std::env::temp_dir().join(format!("smoky-par-jeu-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&d);
+        enregistrer(&d, Qualite).unwrap();
+        assert_eq!(choisi_pour(&d, "10"), Qualite);
+        enregistrer_pour(&d, "10", Some(Perf)).unwrap();
+        enregistrer_pour(&d, "20", Some(Jeu)).unwrap();
+        assert_eq!((choisi_pour(&d, "10"), choisi_pour(&d, "20"), choisi_pour(&d, "30")), (Perf, Jeu, Qualite));
+        assert_eq!(choisi(&d), Qualite, "le choix commun ne bouge pas");
+        enregistrer_pour(&d, "10", None).unwrap();
+        assert_eq!(particuliers(&d), [("20".to_string(), Jeu)]);
+        for id in ["", "../x", "1=perf\nprereglage", "123456789012345678901"] {
+            assert!(enregistrer_pour(&d, id, Some(Perf)).is_err(), "{id}");
+        }
+        fs::write(config_par_jeu(&d), "steam:x=perf\nsteam:7=ultra\n\u{0}\nsteam:8 = perf\nsteam:9=equilibre\n").unwrap();
+        assert_eq!(particuliers(&d), [("9".to_string(), Equilibre)]);
         fs::remove_dir_all(&d).unwrap();
     }
 

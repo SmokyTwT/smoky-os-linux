@@ -1,5 +1,1 @@
-#!/bin/bash
-# SMOKY OS — retirer Bazzite et donner sa place à SMOKY. Sans option : simulation (rien n'est changé).
-#   sudo smoky-retirer-bazzite                 vérifie tout et montre le plan
-#   sudo smoky-retirer-bazzite --pour-de-vrai  fait le plan après une phrase de confirmation
-exec /usr/libexec/smoky/retirer-bazzite "$@"
+../libexec/smoky/retirer-bazzite

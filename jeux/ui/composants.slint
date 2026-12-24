@@ -1,0 +1,231 @@
+import { Theme, Texte, Titre, Icone, Icones, Actionnable, Bouton, BoutonIcone } from "@smoky";
+import { Pont, Carte, Page, Phase } from "pont.slint";
+
+export global Mesures {
+    out property <length> jaquette-l: 144px;
+    out property <length> jaquette-h: 216px;
+    out property <length> carte-h: 270px;
+    out property <length> ecart: 20px;
+    // pages en fenêtre étroite
+    out property <length> etroit: 760px;
+}
+
+export global Signes {
+    out property <image> accueil: @image-url("icones/accueil.svg");
+    out property <image> coeur-plein: @image-url("icones/coeur-plein.svg");
+    out property <image> grille: @image-url("icones/grille.svg");
+}
+
+export component Paragraphe inherits Texte {
+    wrap: word-wrap;
+    overflow: clip;
+    color: Theme.dim;
+    horizontal-stretch: 1;
+    min-width: 0px;
+}
+
+// Petit mot posé sur une jaquette ou à côté d'un titre
+export component Mot inherits Rectangle {
+    in property <string> texte;
+    in property <color> encre: Theme.ink;
+    height: 24px;
+    width: t.preferred-width + 18px;
+    border-radius: 12px;
+    background: Theme.surface;
+    border-width: 1px;
+    border-color: Theme.strokeStrong;
+    t := Texte { text: root.texte; color: root.encre; font-size: Theme.sizeCaption; font-weight: 600; overflow: clip; accessible-role: none; }
+}
+
+// Coins et dessin sont déjà dans l'image (images.rs)
+export component Jaquette inherits Rectangle {
+    in property <Carte> c;
+    in property <bool> vive;
+    width: Mesures.jaquette-l;
+    height: Mesures.jaquette-h;
+    border-radius: Theme.radiusMd;
+    property <image> lue: Pont.image(c.cle, false, self.width, self.height, Theme.radiusMd, 1px / 1phx, Pont.arrivages);
+    background: lue.width == 0 ? Theme.surface : transparent;
+    Image { source: root.lue; width: 100%; height: 100%; accessible-role: none; }
+    if !root.c.illustree && root.c.icone.width > 0 : Image {
+        source: root.c.icone;
+        width: 84px; height: 84px;
+        accessible-role: none;
+    }
+    if !root.c.illustree && root.c.icone.width == 0 : Texte {
+        text: root.c.initiales;
+        font-family: Theme.display;
+        font-size: 40px;
+        font-weight: 300;
+        overflow: clip;
+        color: Theme.ink;
+        accessible-role: none;
+    }
+    Rectangle {
+        border-radius: root.border-radius;
+        border-width: 1px;
+        border-color: root.vive ? Theme.ink.with-alpha(0.42) : Theme.ink.with-alpha(0.12);
+        animate border-color { duration: Theme.fast; }
+    }
+}
+
+export component CarteJeu inherits Rectangle {
+    in property <Carte> c;
+    in property <bool> choisie;
+    callback ouvrir();
+    width: Mesures.jaquette-l;
+    height: Mesures.carte-h;
+    accessible-role: list-item;
+    accessible-label: c.nom + (c.detail == "" ? "" : ", " + c.detail) + (c.marque == "" ? "" : ", " + c.marque) + (c.favori ? ", favori" : "");
+    accessible-item-selected: choisie;
+    accessible-action-default => { root.ouvrir(); }
+    zone := TouchArea { mouse-cursor: pointer; clicked => { Pont.au-clavier = false; root.ouvrir(); } }
+    Jaquette { x: 0; y: 0; c: root.c; vive: zone.has-hover || zone.pressed; }
+    if root.c.favori : Rectangle {
+        x: root.width - 34px; y: 8px;
+        width: 26px; height: 26px; border-radius: 13px;
+        background: Theme.surface;
+        Icone { source: Signes.coeur-plein; width: 14px; height: 14px; teinte: Theme.ink; }
+    }
+    if root.c.marque != "" : Mot { x: 8px; y: Mesures.jaquette-h - 32px; texte: root.c.marque; encre: Theme.glacier; }
+    Texte { x: 2px; y: Mesures.jaquette-h + 8px; width: parent.width - 4px; height: 20px; text: root.c.nom; font-weight: 600; accessible-role: none; }
+    Texte { x: 2px; y: Mesures.jaquette-h + 29px; width: parent.width - 4px; height: 17px; text: root.c.detail; color: Theme.dim; font-size: Theme.sizeCaption; accessible-role: none; }
+    if root.choisie : Rectangle {
+        x: -4px; y: -4px;
+        width: Mesures.jaquette-l + 8px; height: Mesures.jaquette-h + 8px;
+        border-radius: Theme.radiusMd + 4px;
+        border-width: 2px;
+        border-color: Theme.ink;
+    }
+}
+
+// Le geste principal : grand, argent, atteignable au clavier et à la manette
+component BoutonJouer inherits Rectangle {
+    in property <string> texte: "Jouer";
+    in property <bool> avec-icone: true;
+    callback clique();
+    forward-focus: portee;
+    height: 56px;
+    width: rangee.preferred-width;
+    border-radius: 28px;
+    background: zone.has-hover || zone.pressed ? Theme.ink : Theme.silver;
+    animate background { duration: Theme.fast; }
+    accessible-role: button;
+    accessible-label: texte;
+    accessible-action-default => { root.clique(); }
+    portee := FocusScope {
+        focus-on-click: false;
+        key-pressed(e) => {
+            if (e.text == " " || e.text == Key.Return) { root.clique(); return accept; }
+            return reject;
+        }
+        zone := TouchArea { mouse-cursor: pointer; clicked => { root.clique(); } }
+    }
+    rangee := HorizontalLayout {
+        padding-left: 28px; padding-right: 34px;
+        spacing: Theme.space3;
+        alignment: center;
+        if root.avec-icone : VerticalLayout { alignment: center; Icone { source: Icones.lecture; teinte: Theme.bg; } }
+        Texte { text: root.texte; font-size: Theme.sizeTitle; font-weight: 700; color: Theme.bg; overflow: clip; accessible-role: none; }
+    }
+    if portee.has-focus : Rectangle { x: -5px; y: -5px; width: root.width + 10px; height: root.height + 10px; border-radius: 33px; border-width: 2px; border-color: Theme.ink; }
+}
+
+// Jouer, puis ce qui se passe. Un jeu en préparation ou ouvert ne peut pas être lancé une seconde fois.
+export component ZoneJouer inherits VerticalLayout {
+    in property <Carte> c;
+    property <bool> ici: Pont.lance == c.cle && Pont.phase != Phase.rien;
+    property <bool> occupe: ici && (Pont.phase == Phase.preparation || Pont.phase == Phase.en-cours);
+    alignment: start;
+    spacing: Theme.space3;
+    HorizontalLayout {
+        alignment: start;
+        spacing: Theme.space3;
+        if !root.occupe : BoutonJouer {
+            texte: root.ici && Pont.phase == Phase.confirmer ? "Lancer quand même" : root.ici ? "Réessayer" : root.c.marque == "Installation" ? "Voir dans Steam" : "Jouer";
+            clique => { Pont.jouer(root.c.cle); }
+            init => { if (Pont.au-clavier) { self.focus(); } }
+        }
+        if root.occupe : Rectangle {
+            height: 56px;
+            width: etat.preferred-width;
+            border-radius: 28px;
+            background: Theme.raised;
+            border-width: 1px;
+            border-color: Theme.strokeStrong;
+            accessible-role: text;
+            accessible-label: Pont.phase == Phase.en-cours ? "En cours" : "En préparation";
+            etat := HorizontalLayout {
+                padding-left: 24px; padding-right: 28px;
+                spacing: Theme.space3;
+                VerticalLayout {
+                    alignment: center;
+                    Rectangle { width: 10px; height: 10px; border-radius: 5px; background: Pont.phase == Phase.en-cours ? Theme.mint : Theme.glacier; }
+                }
+                Texte { text: Pont.phase == Phase.en-cours ? "En cours" : "En préparation"; font-weight: 600; font-size: Theme.sizeTitle; overflow: clip; accessible-role: none; }
+            }
+        }
+        if !root.occupe : VerticalLayout {
+            alignment: center;
+            BoutonIcone {
+                icone: root.c.favori ? Signes.coeur-plein : Icones.coeur;
+                nom: root.c.favori ? "Retirer des favoris" : "Ajouter aux favoris";
+                bascule: true;
+                cote: 48px;
+                clique => { Pont.favori(root.c.cle); }
+            }
+        }
+        if root.occupe && Pont.phase == Phase.preparation : VerticalLayout {
+            alignment: center;
+            Bouton { texte: "Ne plus attendre"; clique => { Pont.annuler(); } }
+        }
+    }
+    if root.ici && Pont.lance-texte != "" : Texte {
+        text: Pont.lance-texte;
+        wrap: word-wrap;
+        overflow: clip;
+        color: Pont.phase == Phase.erreur ? Theme.emberSoft : Theme.silver;
+    }
+}
+
+// Image large, nom en grand, geste principal
+export component Affiche inherits Rectangle {
+    in property <Carte> c;
+    in property <string> sur;
+    in property <string> note;              // sous le geste principal
+    in property <bool> cliquable;
+    callback ouvrir();
+    property <bool> etroit: self.width < 620px;
+    property <image> lue: Pont.image(c.cle, true, self.width, self.height, Theme.radiusLg, 1px / 1phx, Pont.arrivages);
+    height: max(etroit ? 300px : 320px, colonne.preferred-height);
+    border-radius: Theme.radiusLg;
+    background: lue.width == 0 ? Theme.surface : transparent;
+    Image { source: root.lue; width: 100%; height: 100%; accessible-role: none; }
+    Rectangle { border-radius: root.border-radius; border-width: 1px; border-color: Theme.ink.with-alpha(0.12); }
+    zone := TouchArea { enabled: root.cliquable; mouse-cursor: root.cliquable ? pointer : default; clicked => { Pont.au-clavier = false; root.ouvrir(); } }
+    colonne := VerticalLayout {
+        width: root.etroit ? root.width : min(root.width * 0.72, 760px);
+        x: 0; y: root.height - self.height;
+        height: self.preferred-height;
+        padding: root.etroit ? Theme.space5 : 32px;
+        spacing: Theme.space2;
+        if root.sur != "" : Texte { text: root.sur; color: Theme.silver; font-size: Theme.sizeSection; font-weight: 600; }
+        Titre {
+            text: root.c.nom;
+            font-size: root.etroit ? 24px : 34px;
+            font-weight: 300;
+            wrap: word-wrap;
+            overflow: elide;
+            max-height: root.etroit ? 64px : 90px;
+        }
+        Texte { text: root.c.source + (root.c.detail == "" || root.c.detail == root.c.source ? "" : "  ·  " + root.c.detail); color: Theme.silver; }
+        Rectangle { height: 8px; }
+        ZoneJouer { c: root.c; }
+        if root.note != "" : Texte { text: root.note; wrap: word-wrap; overflow: clip; color: Theme.silver; font-size: 13px; }
+    }
+}
+
+export component TitreSection inherits Titre {
+    font-size: 15px;
+    height: 24px;
+}

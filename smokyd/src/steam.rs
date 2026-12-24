@@ -168,8 +168,12 @@ pub fn dossier(maison: &Path) -> Option<PathBuf> {
 
 /// Ajoute l'option pour tous les comptes Steam de ce PC. Steam doit être fermé. Rend le nombre de fichiers changés ; un
 /// compte en échec est laissé tel quel et n'arrête pas les autres (son erreur est rendue à la fin).
-pub fn preparer(steam: &Path) -> io::Result<usize> {
-    let ids = installes(steam);
+/// `seulement` : ces jeux-là, au lieu de tous ceux qui sont installés.
+pub fn preparer(steam: &Path, seulement: Option<&[String]>) -> io::Result<usize> {
+    let mut ids = installes(steam);
+    if let Some(s) = seulement {
+        ids.retain(|i| s.contains(i));
+    }
     let (mut n, mut echec) = (0, None);
     if ids.is_empty() {
         return Ok(0);
@@ -275,10 +279,10 @@ mod tests {
         fs::create_dir_all(d.join("userdata/7/config")).unwrap();
         let f = d.join("userdata/7/config/localconfig.vdf");
         fs::write(&f, VDF).unwrap();
-        assert_eq!(preparer(&d).unwrap(), 1);
+        assert_eq!(preparer(&d, None).unwrap(), 1);
         assert!(fs::read_to_string(&f).unwrap().contains(OPTION));
         assert_eq!(fs::read_to_string(f.with_extension("vdf.avant-smoky")).unwrap(), VDF);
-        assert_eq!(preparer(&d).unwrap(), 0);
+        assert_eq!(preparer(&d, None).unwrap(), 0);
         fs::remove_dir_all(&d).unwrap();
     }
 }
