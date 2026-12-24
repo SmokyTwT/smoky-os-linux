@@ -123,7 +123,7 @@ pub fn nouveau_dossier(parent: &Path, nom: &str) -> Result<PathBuf, Refus> {
     let nom = verifier_nom(nom)?;
     let p = parent.join(nom);
     match a::dossier(&p, 0o777) {
-        Err(e) if errno(&e) == Some(Errno::EXIST) => refuser(format!("« {nom} » existe déjà")),
+        Err(e) if errno(&e) == Some(Errno::EXIST) => refuser(format!("« {} » existe déjà", visible(nom))),
         r => Ok(r.map(|_| p)?),
     }
 }
@@ -145,7 +145,7 @@ pub fn renommer(p: &Path, nom: &str) -> Result<PathBuf, Refus> {
         Err(e) if errno(&e) == Some(Errno::EXIST) => {
             // sur un disque ordinaire, deux noms d'un même fichier (lien physique) restent deux noms
             if !meme_a_la_casse_pres(p, &vers) || noms_distincts(p, &vers) {
-                return refuser(format!("« {nom} » existe déjà"));
+                return refuser(format!("« {} » existe déjà", visible(nom)));
             }
             a::renommer_casse(p, &vers)?;
         }

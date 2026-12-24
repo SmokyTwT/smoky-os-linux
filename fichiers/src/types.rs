@@ -123,27 +123,30 @@ impl Types {
     /// Types possibles d'après le nom : (les plus probables, tous)
     fn par_nom(&self, nom: &[u8]) -> (Vec<&str>, Vec<&str>) {
         let bas = String::from_utf8_lossy(nom).to_lowercase().into_bytes();
-        let mut trouves: Vec<&Motif> = vec![];
+        // comme Qt : le nom entier d'abord (« todo.txt »), sinon la plus longue fin connue (« .tar.gz »), sinon les motifs composés
         let suffixes = (0..bas.len()).filter(|i| *i == 0 || bas[*i] == b'.').map(|i| &bas[i..]);
-        let simples = suffixes.filter_map(|s| self.simples.get(s)).flatten().filter(|m| {
-            let (n, o) = (if m.exact { nom } else { &bas }, m.motif.as_bytes());
-            o.strip_prefix(b"*").map_or(n == o, |s| n.ends_with(s))
-        });
-        trouves.extend(simples);
-        trouves.extend(self.motifs.iter().filter(|m| correspond(m.motif.as_bytes(), if m.exact { nom } else { &bas })));
+        let mut trouves: Vec<&Motif> = suffixes
+            .map(|s| {
+                let convient = |m: &&Motif| {
+                    let (n, o) = (if m.exact { nom } else { &bas }, m.motif.as_bytes());
+                    o.strip_prefix(b"*").map_or(n == o, |s| n.len() > s.len() && n.ends_with(s))
+                };
+                self.simples.get(s).into_iter().flatten().filter(convient).collect::<Vec<_>>()
+            })
+            .find(|v| !v.is_empty())
+            .unwrap_or_default();
+        if trouves.is_empty() {
+            trouves.extend(self.motifs.iter().filter(|m| correspond(m.motif.as_bytes(), if m.exact { nom } else { &bas })));
+        }
         // les motifs exacts l'emportent (« *.C » est du C++)
         if trouves.iter().any(|m| m.exact) {
             trouves.retain(|m| m.exact);
         }
-        let mieux = |m: &&Motif| (m.poids, m.motif.len());
-        let Some(max) = trouves.iter().map(mieux).max() else { return (vec![], vec![]) };
-        let mut tous: Vec<&str> = trouves.iter().map(|m| m.genre.as_str()).collect();
-        tous.sort_unstable();
-        tous.dedup();
-        let mut v: Vec<&str> = trouves.iter().filter(|m| mieux(m) == max).map(|m| m.genre.as_str()).collect();
-        v.sort_unstable();
-        v.dedup();
-        (v, tous)
+        trouves.sort_by(|a, b| (b.poids, b.motif.len(), &a.genre).cmp(&(a.poids, a.motif.len(), &b.genre)));
+        let mieux = |m: &Motif| (m.poids, m.motif.len());
+        let Some(max) = trouves.first().map(|m| mieux(m)) else { return (vec![], vec![]) };
+        let tous: Vec<&str> = trouves.iter().map(|m| m.genre.as_str()).collect();
+        (trouves.iter().filter(|m| mieux(m) == max).map(|m| m.genre.as_str()).collect(), tous)
     }
 
     fn par_contenu(&self, o: &[u8]) -> Option<(&str, u32)> {
@@ -220,6 +223,9 @@ impl Types {
             }
             a_voir.extend(self.parents_de(&p));
             v.push(p);
+        }
+        if t.starts_with("text/") && t != TEXTE && !v.iter().any(|p| p == TEXTE) {
+            v.push(TEXTE.into());
         }
         v
     }

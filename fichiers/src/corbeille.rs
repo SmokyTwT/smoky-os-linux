@@ -1,13 +1,13 @@
 //! La corbeille, au format freedesktop.org : ce qu'on y met se restaure aussi depuis Dolphin et l'ancienne appli, et l'inverse.
 
-use crate::appels::existe;
+use crate::appels::{self, existe};
 use crate::copie::{self, Echec, Refus, raccourcir, raison, refuser};
 use crate::noms::{heure_locale, visible};
 use smoky_socle::temps::maintenant;
 use std::ffi::{OsStr, OsString};
-use std::io::{self, Write};
+use std::io;
 use std::os::unix::ffi::{OsStrExt, OsStringExt};
-use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt};
+use std::os::unix::fs::{DirBuilderExt, MetadataExt};
 use std::path::{Path, PathBuf};
 
 pub fn uid() -> u32 {
@@ -107,14 +107,13 @@ fn fiche(base: &Path, nom: &OsStr) -> PathBuf {
 pub fn jeter(src: &Path) -> Result<PathBuf, Refus> {
     let vu = visible(src.file_name().unwrap_or_default());
     let Some(nom) = src.file_name().filter(|_| existe(src)) else { return refuser(format!("« {vu} » n'existe plus")) };
-    jeter_dans(src, nom).map_err(|e| match e {
+    pour(src).and_then(|base| jeter_dans(src, nom, &base)).map_err(|e| match e {
         Echec::Dit(r) => r,
         Echec::Disque(e) => Refus(format!("« {vu} » n'a pas pu aller à la corbeille : {}", raison(&e))),
     })
 }
 
-fn jeter_dans(src: &Path, nom: &OsStr) -> Result<PathBuf, Echec> {
-    let base = pour(src)?;
+fn jeter_dans(src: &Path, nom: &OsStr, base: &Path) -> Result<PathBuf, Echec> {
     // « .123.trashinfo » doit tenir en 255 octets ; le vrai nom est dans la fiche
     let (tronc, ext) = copie::extension(nom.as_bytes());
     let ext = raccourcir(ext, 100);
@@ -127,11 +126,11 @@ fn jeter_dans(src: &Path, nom: &OsStr) -> Result<PathBuf, Echec> {
     let (nom_ici, mut f) = (1..)
         .find_map(|n| {
             let ici = essai(n);
-            let r = std::fs::File::options().write(true).create_new(true).mode(0o600).open(fiche(&base, &ici));
+            let r = appels::creer(&fiche(base, &ici));
             match r {
                 Err(e) if e.kind() == io::ErrorKind::AlreadyExists => None,
                 Ok(_) if existe(&base.join("files").join(&ici)) => {
-                    let _ = std::fs::remove_file(fiche(&base, &ici));
+                    let _ = appels::effacer(&fiche(base, &ici));
                     None
                 }
                 r => Some(r.map(|f| (ici, f))),
@@ -147,13 +146,14 @@ fn jeter_dans(src: &Path, nom: &OsStr) -> Result<PathBuf, Echec> {
         };
         let (j, m) = heure_locale(maintenant() as i64);
         let s = maintenant() % 60;
-        write!(f, "[Trash Info]\nPath={}\nDeletionDate={j}T{:02}:{:02}:{s:02}\n", proteger(origine.as_os_str().as_bytes()), m / 60, m % 60)?;
+        let texte = format!("[Trash Info]\nPath={}\nDeletionDate={j}T{:02}:{:02}:{s:02}\n", proteger(origine.as_os_str().as_bytes()), m / 60, m % 60);
+        appels::ecrire(&mut f, texte.as_bytes(), &fiche(base, &nom_ici))?;
         drop(f);
         copie::deplacer(src, &base.join("files"), &nom_ici, true)
     })();
     // une copie entière déjà là (d'un disque à l'autre) doit rester restaurable : elle garde sa fiche
     if r.is_err() && !existe(&base.join("files").join(&nom_ici)) {
-        let _ = std::fs::remove_file(fiche(&base, &nom_ici));
+        let _ = appels::effacer(&fiche(base, &nom_ici));
     }
     r
 }
@@ -179,7 +179,7 @@ pub fn restaurer(t: &Path) -> Result<PathBuf, Refus> {
         Echec::Dit(r) => r,
         Echec::Disque(e) => Refus::from(e),
     })?;
-    let _ = std::fs::remove_file(info);
+    let _ = appels::effacer(&info);
     Ok(r)
 }
 
@@ -235,9 +235,12 @@ pub fn vider(t: &Path) -> Result<(u64, u64), Refus> {
             let nom = nom.as_bytes();
             let cible = t.join(OsStr::from_bytes(nom.strip_suffix(b".trashinfo").unwrap_or(nom)));
             if !existe(&cible) {
-                let _ = std::fs::remove_file(e.path());
+                let _ = appels::effacer(&e.path());
             }
         }
     }
     Ok((n, rates))
 }
+
+#[cfg(test)]
+mod tests;

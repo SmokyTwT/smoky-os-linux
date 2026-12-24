@@ -42,6 +42,7 @@ pub fn visible(nom: impl AsRef<OsStr>) -> String {
 
 /// Sans majuscules, comme `str.casefold` : « STRASSE » et « straße » se valent.
 pub fn plier(c: char) -> impl Iterator<Item = char> {
+    let c = if c == 'ẞ' { 'ß' } else { c };
     let seul = matches!(c, 'ı' | '\u{13A0}'..='\u{13F5}' | '\u{13F8}'..='\u{13FD}' | '\u{AB70}'..='\u{ABBF}');
     let (a, b) = if seul { (Some(cherokee(c)), None) } else { (None, Some(c.to_uppercase().flat_map(char::to_lowercase))) };
     a.into_iter().chain(b.into_iter().flatten())

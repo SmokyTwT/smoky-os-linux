@@ -30,7 +30,7 @@ pub enum Evenement {
     Ejecte(Result<String, String>, Option<Vec<Disque>>),
     Disques(Option<Vec<Disque>>),
     /// Le dossier surveillé a changé
-    Change(u64),
+    Change(i32),
 }
 
 /// Boîte aux lettres : dépose, puis réveille l'interface.
@@ -442,7 +442,7 @@ impl Fichiers {
                     });
                 }
             }
-            Evenement::Change(n) if n == self.veille.as_ref().map_or(0, |v| v.numero) => self.actualiser(),
+            Evenement::Change(n) if self.veille.as_ref().and_then(|v| v.suivi.as_ref()).is_some_and(|(_, w)| *w == n) => self.actualiser(),
             Evenement::Liste(..) | Evenement::Trouves(..) | Evenement::Cherche(..) | Evenement::Change(_) => {}
             Evenement::Transfere(b) => self.apres_transfert(b),
             Evenement::Vide(r) => {
@@ -1134,34 +1134,36 @@ pub fn depart(a: &OsStr) -> Option<PathBuf> {
 struct Veille {
     fd: Arc<OwnedFd>,
     suivi: Option<(PathBuf, i32)>,
-    /// Celui du dossier suivi : un changement de l'ancien est ignoré
-    numero: u64,
-    partage: Arc<std::sync::atomic::AtomicU64>,
 }
 
 impl Veille {
     fn nouvelle(boite: Boite) -> Option<Veille> {
         let fd = Arc::new(inotify::init(inotify::CreateFlags::CLOEXEC).ok()?);
-        let partage: Arc<std::sync::atomic::AtomicU64> = Arc::default();
-        let (f, n) = (fd.clone(), partage.clone());
+        let f = fd.clone();
         std::thread::spawn(move || {
             let mut tampon = [std::mem::MaybeUninit::uninit(); 8192];
             loop {
                 let mut lecteur = inotify::Reader::new(&*f, &mut tampon);
-                match lecteur.next() {
+                let mut lequel = match lecteur.next() {
                     Err(rustix::io::Errno::INTR) => continue,
                     Err(_) => return,
                     // la fin d'une surveillance n'est pas un changement du dossier
                     Ok(e) if e.events() == inotify::ReadFlags::IGNORED => continue,
-                    Ok(_) => {}
-                }
+                    Ok(e) => e.wd(),
+                };
                 // une copie de 1 000 fichiers ne relit pas le dossier 1 000 fois
                 std::thread::sleep(Duration::from_millis(250));
-                while !lecteur.is_buffer_empty() && lecteur.next().is_ok() {}
-                boite.poster(Evenement::Change(n.load(Relaxed)));
+                while !lecteur.is_buffer_empty() {
+                    match lecteur.next() {
+                        Ok(e) if e.events() != inotify::ReadFlags::IGNORED => lequel = lequel.max(e.wd()),
+                        _ => {}
+                    }
+                }
+                // le numéro du dossier : un changement de celui d'avant sera ignoré
+                boite.poster(Evenement::Change(lequel));
             }
         });
-        Some(Veille { fd, suivi: None, numero: 0, partage })
+        Some(Veille { fd, suivi: None })
     }
 
     fn suivre(&mut self, p: &Path) {
@@ -1175,8 +1177,6 @@ impl Veille {
     }
 
     fn arreter(&mut self) {
-        self.numero += 1;
-        self.partage.store(self.numero, Relaxed);
         if let Some((_, w)) = self.suivi.take() {
             let _ = inotify::remove_watch(&*self.fd, w);
         }
@@ -1184,4 +1184,4 @@ impl Veille {
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

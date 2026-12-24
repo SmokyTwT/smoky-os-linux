@@ -5,12 +5,12 @@ use crate::essais::{Bac, arbre};
 use std::sync::{MutexGuard, OnceLock};
 
 /// Les variables du compte sont communes au processus : un essai à la fois.
-struct Compte {
-    b: Bac,
+pub struct Compte {
+    pub b: Bac,
     _seul: MutexGuard<'static, ()>,
 }
 
-fn compte() -> Compte {
+pub fn compte() -> Compte {
     static SEUL: OnceLock<Mutex<()>> = OnceLock::new();
     let seul = SEUL.get_or_init(Mutex::default).lock().unwrap_or_else(|e| e.into_inner());
     let b = Bac::nouveau();
@@ -31,7 +31,7 @@ impl Compte {
     fn ouvrir(&self) -> Fichiers {
         Fichiers::nouveau(None, || {})
     }
-    fn m(&self, n: &str) -> PathBuf {
+    pub fn m(&self, n: &str) -> PathBuf {
         self.b.chemin("maison").join(n)
     }
     fn commande(&self, nom: &str, texte: &str) {
@@ -209,6 +209,7 @@ fn corbeille_et_annuler() {
     assert_eq!(arbre_utile(&f.chemin), avant);
     f.supprimer(false);
     assert_eq!(f.entrees.len(), 5, "rien de sélectionné ni désigné");
+    f.courant = 0;
     f.supprimer(true);
     let t = f.lieux().into_iter().find(|l| l.nom == "Corbeille").unwrap();
     f.aller_au_lieu(&t);

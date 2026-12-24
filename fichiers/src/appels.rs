@@ -118,6 +118,12 @@ pub fn retirer(d: BorrowedFd, nom: &std::ffi::CStr, est_dossier: bool, p: &Path)
     Ok(rustix::fs::unlinkat(d, nom, if est_dossier { AtFlags::REMOVEDIR } else { AtFlags::empty() })?)
 }
 
+/// Efface une fiche de corbeille.
+pub fn effacer(p: &Path) -> io::Result<()> {
+    avant("effacer", p, p)?;
+    std::fs::remove_file(p)
+}
+
 /// Un dossier, jamais un lien vers un dossier.
 pub fn ouvrir_dossier(d: BorrowedFd, nom: &std::ffi::CStr) -> io::Result<OwnedFd> {
     Ok(rustix::fs::openat(d, nom, OFlags::RDONLY | OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC, Mode::empty())?)
