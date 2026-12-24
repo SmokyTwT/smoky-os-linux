@@ -17,6 +17,7 @@ mkdir "$travail/tests"
 tar -C "$racine/tests" --exclude=__pycache__ -cf - . | tar -C "$travail/tests" -xf -
 mkdir -p "$travail/construit/bin"                  # smokyd s'il est compilé (cd smokyd && cargo build --release)
 for b in smokyd smokyctl smoky-jeu smoky-lanceur; do cp "$racine/smokyd/target/release/$b" "$travail/construit/bin/" 2>/dev/null || true; done
+cp "$racine/musique/target/release/smoky-musique" "$travail/construit/bin/" 2>/dev/null || true      # idem (cd musique)
 mount -t overlay image-usr -o "lowerdir=$travail/construit:$racine/system/usr:/usr" /usr
 mount -t overlay image-etc -o "lowerdir=$racine/system/etc:/etc" /etc
 script="$travail/verifier.sh"
