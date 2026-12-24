@@ -119,7 +119,7 @@ struct Moteur {
     recherche: Option<JoinHandle<()>>,
     images: Arc<Semaphore>,
     http: Arc<HttpClient>,
-    jeton_recherche: Arc<tokio::sync::Mutex<Option<(String, String, Instant)>>>,
+    jeton_recherche: Arc<Garde>,
     tx: mpsc::UnboundedSender<Interne>,
     rx: mpsc::UnboundedReceiver<Interne>,
 }
@@ -453,27 +453,37 @@ async fn navigateur(http: &HttpClient, client: &str, droits: &str) -> Result<api
 
 type Garde = tokio::sync::Mutex<Option<(String, String, Instant)>>;
 
-async fn rechercher(http: &HttpClient, garde: &Garde, texte: &str, depuis: u32, acces: AccesRecherche) -> Result<(Vec<Morceau>, bool), Raison> {
-    let mut g = garde.lock().await;
-    let valable = g.as_ref().filter(|(c, _, fin)| *c == acces.client_id && Instant::now() < *fin).map(|(_, j, _)| j.clone());
-    let jeton = match valable {
-        Some(j) => j,
-        None => {
-            let j = jetons(http, oauth::renouvellement(&acces.client_id, &acces.jeton.0)).await?;
-            // Spotify donne un nouveau jeton de renouvellement à chaque fois : le garder, l'ancien peut ne plus servir
-            if let Some(nouveau) = j.refresh_token {
-                dire(Evenement::RechercheAutorisee(AccesRecherche { client_id: acces.client_id.clone(), jeton: Secret(nouveau) }));
-            }
-            let fin = Instant::now() + Duration::from_secs(j.expires_in.saturating_sub(60));
-            *g = Some((acces.client_id, j.access_token.clone(), fin));
-            j.access_token
+/// Jeton encore valable, ou renouvelé par `demande`.
+async fn jeton<F>(garde: &Arc<Garde>, client_id: String, demande: F, dire: fn(Evenement)) -> Result<String, Raison>
+where
+    F: Future<Output = Result<api::Jetons, Raison>> + Send + 'static,
+{
+    let mut g = garde.clone().lock_owned().await;
+    if let Some((_, j, _)) = g.as_ref().filter(|(c, _, fin)| *c == client_id && Instant::now() < *fin) {
+        return Ok(j.clone());
+    }
+    // tâche à part : une recherche abandonnée en route ne doit pas perdre la réponse
+    let renouveler = tokio::spawn(async move {
+        let j = demande.await?;
+        // Spotify donne un nouveau jeton de renouvellement à chaque fois : le garder, l'ancien peut ne plus servir
+        if let Some(nouveau) = j.refresh_token {
+            dire(Evenement::RechercheAutorisee(AccesRecherche { client_id: client_id.clone(), jeton: Secret(nouveau) }));
         }
-    };
+        let fin = Instant::now() + Duration::from_secs(j.expires_in.saturating_sub(60));
+        *g = Some((client_id, j.access_token.clone(), fin));
+        Ok(j.access_token)
+    });
+    renouveler.await.unwrap_or(Err(Raison::Autre))
+}
+
+async fn rechercher(http: &Arc<HttpClient>, garde: &Arc<Garde>, texte: &str, depuis: u32, acces: AccesRecherche) -> Result<(Vec<Morceau>, bool), Raison> {
+    let (h, corps) = (http.clone(), oauth::renouvellement(&acces.client_id, &acces.jeton.0));
+    let jeton = jeton(garde, acces.client_id, async move { jetons(&h, corps).await }, dire).await?;
     let r = http::Request::get(api::adresse(texte, depuis)).header("authorization", format!("Bearer {jeton}"));
     match demander(http, r, String::new()).await? {
         (200, o) => api::lire(&o),
         (code, _) => {
-            *g = None;
+            *garde.lock().await = None;
             Err(api::raison(code))
         }
     }
@@ -669,6 +679,33 @@ mod tests {
             m.obeir(id());
             respirer().await;
             assert!(vie.is_finished(), "tâche orpheline");
+        });
+    }
+
+    /// Une deuxième recherche abandonne la première. Si celle-ci était en train de renouveler le jeton, le nouveau se
+    /// perdait et l'ancien ne servait plus : il fallait tout autoriser de nouveau.
+    #[test]
+    fn jeton_renouvele_garde_meme_si_la_recherche_est_abandonnee() {
+        static GARDES: std::sync::Mutex<Vec<Evenement>> = std::sync::Mutex::new(vec![]);
+        fn noter(e: Evenement) {
+            GARDES.lock().unwrap().push(e);
+        }
+        let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+        rt.block_on(async {
+            let garde: Arc<Garde> = Arc::default();
+            let g = garde.clone();
+            let premiere = tokio::spawn(async move {
+                let demande = async {
+                    tokio::time::sleep(Duration::from_millis(80)).await; // Spotify a reçu la demande, sa réponse arrive
+                    Ok(api::Jetons { access_token: "acces".into(), refresh_token: Some("nouveau".into()), expires_in: 3600 })
+                };
+                jeton(&g, "c".into(), demande, noter).await
+            });
+            tokio::time::sleep(Duration::from_millis(20)).await;
+            premiere.abort();
+            let seconde = jeton(&garde, "c".into(), async { Err(Raison::Expiree) }, noter).await;
+            assert_eq!(seconde, Ok("acces".into()), "l'ancien jeton ne sert plus");
+            assert_eq!(GARDES.lock().unwrap().len(), 1);
         });
     }
 
