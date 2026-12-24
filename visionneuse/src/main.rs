@@ -22,6 +22,17 @@ fn main() -> ExitCode {
         ["--outil", ..] => return document::outil(&args[1..]),
         ["--capture", fichier, ref reste @ ..] => return demo::capturer(fichier, reste),
         ["--page", _, page, largeur, sortie] => return demo::page(Path::new(&args[1]), page, largeur, sortie),
+        // essais : tient l'écran allumé, le lâche à la première ligne reçue, puis attend la fin de l'entrée
+        ["--eveil"] => {
+            let e = ecran::Eveil::default();
+            e.tenir("Diaporama en cours");
+            e.tenir("Diaporama en cours");
+            let mut l = std::io::stdin().lines();
+            l.next();
+            e.lacher();
+            l.for_each(drop);
+            return ExitCode::SUCCESS;
+        }
         ["--version"] => {
             println!("smoky-visionneuse {}", env!("CARGO_PKG_VERSION"));
             return ExitCode::SUCCESS;

@@ -244,5 +244,46 @@ class Photos(Dessiner):
         self.assertGreater(QColor(i.pixel(20, 100)).red(), 230)
 
 
+SERVICE = """
+import subprocess, sys, time
+from PySide6.QtCore import QCoreApplication, QEventLoop, QObject, QTimer, Slot
+from PySide6.QtDBus import QDBusConnection
+app = QCoreApplication([])
+class Verrou(QObject):
+    recus = []
+    @Slot(str, str, result="uint")
+    def Inhibit(self, appli, raison):
+        self.recus.append((appli, raison)); return 7
+v = Verrou(); bus = QDBusConnection.sessionBus()
+assert bus.registerObject("/org/freedesktop/ScreenSaver", "org.freedesktop.ScreenSaver", v, QDBusConnection.ExportAllSlots)
+assert bus.registerService("org.freedesktop.ScreenSaver")
+def clients():
+    b = QEventLoop(); QTimer.singleShot(100, b.quit); b.exec()
+    return {n for n in bus.interface().call("ListNames").arguments()[0] if n.startswith(":")}
+def attendre(f):
+    fin = time.monotonic() + 10
+    while not f() and time.monotonic() < fin: pass
+    assert f(), (v.recus, clients())
+avant = clients()
+p = subprocess.Popen([sys.argv[1], "--eveil"], stdin=subprocess.PIPE)
+attendre(lambda: clients() and v.recus == [("SMOKY VISIONNEUSE", "Diaporama en cours")])
+for _ in range(5): assert len(clients() - avant) == 1, "la connexion doit vivre autant que la lecture"
+p.stdin.write(b"\\n"); p.stdin.flush()
+attendre(lambda: clients() == avant)
+assert p.poll() is None
+p.stdin.close(); p.wait(10)
+assert len(v.recus) == 1
+print("BUS-OK")
+"""
+
+
+class Ecran(unittest.TestCase):
+    @unittest.skipUnless(shutil.which("dbus-run-session"), "dbus-run-session absent")
+    def test_sur_un_vrai_bus_la_connexion_ne_vit_que_pendant_la_lecture(self):
+        """KDE (kscreenlocker) et PowerDevil oublient la demande dès que la connexion qui l'a faite disparaît."""
+        r = subprocess.run(["dbus-run-session", "--", sys.executable, "-c", SERVICE, PROG], capture_output=True, text=True, timeout=90)
+        self.assertIn("BUS-OK", r.stdout, r.stderr[-1500:])
+
+
 if __name__ == "__main__":
     unittest.main()

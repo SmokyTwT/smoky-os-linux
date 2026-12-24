@@ -2,8 +2,10 @@
 
 use slint::winit_030::WinitWindowAccessor;
 use slint::winit_030::winit::monitor::MonitorHandle;
+use slint::winit_030::winit::platform::wayland::MonitorHandleExtWayland;
 use slint::winit_030::winit::window::Fullscreen;
 use std::cell::RefCell;
+use std::collections::{HashMap, HashSet};
 use std::sync::mpsc::{Sender, channel};
 
 #[derive(Clone, Debug, PartialEq)]
@@ -17,7 +19,8 @@ pub struct Ecran {
 
 impl Ecran {
     fn interne(&self) -> bool {
-        ["eDP", "LVDS", "DSI"].iter().any(|n| self.nom.starts_with(n))
+        // SMOKY_ECRAN_PC : essais sans dalle (compositeur sans écran, « HEADLESS-1 »)
+        std::env::var("SMOKY_ECRAN_PC").is_ok_and(|n| n == self.nom) || ["eDP", "LVDS", "DSI"].iter().any(|n| self.nom.starts_with(n))
     }
 }
 
@@ -33,7 +36,27 @@ fn moniteurs(w: &slint::Window) -> Vec<(Ecran, MonitorHandle)> {
         let (p, t) = (m.position(), m.size());
         (Ecran { nom: m.name().unwrap_or_default(), x: p.x, y: p.y, l: t.width, h: t.height }, m)
     };
-    w.with_winit_window(|w| w.available_monitors().map(lire).collect()).unwrap_or_default()
+    let tous: Vec<MonitorHandle> = w.with_winit_window(|w| w.available_monitors().collect()).unwrap_or_default();
+    let n: Vec<u32> = tous.iter().map(MonitorHandleExtWayland::native_id).collect();
+    let vivants = VUS.with_borrow_mut(|vus| branches(&n, vus));
+    tous.into_iter().zip(n).filter(|(_, n)| vivants.contains(n)).fold(Vec::new(), |mut v: Vec<(u32, MonitorHandle)>, (m, n)| {
+        if v.iter().all(|x| x.0 != n) {
+            v.push((n, m));
+        }
+        v
+    }).into_iter().map(|(_, m)| lire(m)).collect()
+}
+
+/// winit 0.30 inscrit deux fois un écran présent au départ et ne le retire qu'une fois : débranché, il reste dans la liste. Il est donc
+/// parti dès qu'il y figure moins de fois qu'avant (rebranché, il reçoit un autre numéro).
+fn branches(numeros: &[u32], vus: &mut HashMap<u32, usize>) -> HashSet<u32> {
+    let mut comptes = HashMap::new();
+    numeros.iter().for_each(|n| *comptes.entry(*n).or_insert(0) += 1);
+    comptes.into_iter().filter(|(n, c)| {
+        let max = vus.entry(*n).or_insert(*c);
+        *max = (*max).max(*c);
+        c == max
+    }).map(|c| c.0).collect()
 }
 
 pub fn ecrans(w: &slint::Window) -> Vec<Ecran> {
@@ -47,6 +70,7 @@ pub fn remplir(w: &slint::Window, e: &Ecran) {
 }
 
 thread_local! {
+    static VUS: RefCell<HashMap<u32, usize>> = RefCell::default();
     static PROCHAINE: RefCell<Option<MonitorHandle>> = const { RefCell::new(None) };
 }
 
@@ -109,4 +133,13 @@ fn ecran_externe() {
     assert_eq!(externe(&[e("eDP-1", 0), e("HDMI-A-1", 0)]), None); // copie
     assert_eq!(externe(&[e("HDMI-A-1", 0)]), None); // PC éteint
     assert_eq!(externe(&[]), None);
+}
+
+#[test]
+fn ecran_debranche_oublie() {
+    let mut vus = HashMap::new();
+    assert_eq!(branches(&[1, 2, 1, 2], &mut vus), [1, 2].into());
+    assert_eq!(branches(&[1, 1, 2], &mut vus), [1].into()); // le 2 n'est plus qu'un reste
+    assert_eq!(branches(&[1, 1, 2, 3], &mut vus), [1, 3].into()); // rebranché
+    assert_eq!(branches(&[1, 1, 2], &mut vus), [1].into());
 }
