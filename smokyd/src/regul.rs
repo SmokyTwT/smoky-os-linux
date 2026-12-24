@@ -28,6 +28,8 @@ const MARGE_C: f32 = 3.0;
 const URGENT_C: f32 = 4.0;
 /// Sous cette température et sans limite en cours, un relevé toutes les 3 s suffit.
 pub const TIEDE_C: f32 = 75.0;
+/// Relevés sans température (1 à 3 s chacun) après lesquels la limite est rendue.
+const MUET_MAX: u32 = 5;
 
 /// Décision seule, sans accès au matériel : un appel par seconde environ.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -79,6 +81,9 @@ pub fn pl1_effective(voulue: Option<u32>, limite: Option<u32>, usine: Option<u32
 /// Régulateur relié au matériel. Avant la première écriture, la PL2 d'usine est notée dans /run (`pl2_avant`, avec la
 /// dernière valeur posée) : un redémarrage de smokyd la rend quand même. /run et la PL2 repartent à neuf au démarrage.
 pub struct Thermique {
+    root: PathBuf,
+    /// Relevés de suite sans température lisible
+    muet: u32,
     temp: Option<PathBuf>,
     pl2: Option<PathBuf>,
     energie: PathBuf,
@@ -96,33 +101,37 @@ fn nombre(p: &Path) -> Option<f64> {
 
 impl Thermique {
     pub fn nouveau(root: &Path, run: &Path) -> Thermique {
-        let rapl = root.join(RAPL);
-        let mut zones: Vec<PathBuf> = fs::read_dir(root.join("sys/class/thermal"))
-            .map(|it| it.filter_map(|e| e.ok().map(|e| e.path())).collect())
-            .unwrap_or_default();
-        zones.sort();
-        let est = |p: PathBuf, nom: &str| fs::read_to_string(p).is_ok_and(|t| t.trim() == nom);
         let note = run.join("pl2_avant");
         let posee = fs::read_to_string(&note).ok().and_then(|t| {
             let mut v = t.split_whitespace().map(|n| n.parse::<u32>().ok().filter(|w| *w > 0));
             Some((v.next()??, v.next()??))
         });
-        Thermique {
-            temp: zones.into_iter().find(|z| est(z.join("type"), "x86_pkg_temp")).map(|z| z.join("temp")),
-            // seulement la vraie limite courte : l'ordre des contraintes n'est pas garanti par le noyau
-            pl2: est(rapl.join("constraint_1_name"), "short_term").then(|| rapl.join("constraint_1_power_limit_uw")),
-            plage: nombre(&rapl.join("max_energy_range_uj")).map(|v| v as u64),
-            energie: rapl.join("energy_uj"),
+        let mut t = Thermique {
+            root: root.to_path_buf(),
+            muet: 0,
+            temp: None,
+            pl2: None,
+            plage: None,
+            energie: root.join(RAPL).join("energy_uj"),
             note,
             reg: Regulateur::default(),
             posee,
             energie_prec: None,
-        }
+        };
+        t.chercher();
+        t
     }
 
-    /// Matériel gérable : sinon le régulateur ne fait rien du tout.
-    pub fn possible(&self) -> bool {
-        self.temp.is_some() && self.pl2.is_some()
+    /// Trouve le capteur et la limite courte : au départ, puis tant qu'il en manque un (pilote du noyau chargé après
+    /// smokyd, zone thermique renumérotée).
+    fn chercher(&mut self) {
+        let est = |p: PathBuf, nom: &str| fs::read_to_string(p).is_ok_and(|t| t.trim() == nom);
+        let zones = fs::read_dir(self.root.join("sys/class/thermal")).into_iter().flatten().flatten();
+        self.temp = zones.map(|e| e.path()).find(|z| est(z.join("type"), "x86_pkg_temp")).map(|z| z.join("temp"));
+        // seulement la vraie limite courte : l'ordre des contraintes n'est pas garanti par le noyau
+        let rapl = self.root.join(RAPL);
+        self.pl2 = est(rapl.join("constraint_1_name"), "short_term").then(|| rapl.join("constraint_1_power_limit_uw"));
+        self.plage = nombre(&rapl.join("max_energy_range_uj")).map(|v| v as u64);
     }
 
     /// Limite posée en ce moment (W).
@@ -135,8 +144,9 @@ impl Thermique {
         self.posee.is_some()
     }
 
+    /// None aussi pour une valeur impossible : une lecture fausse ne doit ni limiter ni libérer.
     pub fn temperature(&self) -> Option<f32> {
-        self.temp.as_deref().and_then(nombre).map(|m| (m / 1000.0) as f32)
+        self.temp.as_deref().and_then(nombre).map(|m| (m / 1000.0) as f32).filter(|t| (1.0..=125.0).contains(t))
     }
 
     /// Faut-il regarder chaque seconde ? Au frais et sans limite, non.
@@ -147,8 +157,15 @@ impl Thermique {
     /// Un pas de régulation. `temp_max` None (SILENT, ou coupé dans smokyd.conf) : la valeur d'usine est rendue.
     /// Une erreur d'écriture est rendue à l'appelant ; le pas suivant réessaie.
     pub fn pas(&mut self, temp_max: Option<f32>, t_s: f64) -> io::Result<Option<u32>> {
-        let (Some(pl2), true) = (self.pl2.clone(), self.possible()) else { return Ok(None) };
-        let Some(max) = temp_max else {
+        let mut temp = temp_max.and_then(|_| self.temperature());
+        if temp_max.is_some() && (temp.is_none() || self.pl2.is_none()) {
+            self.chercher();
+            temp = self.temperature();
+        }
+        self.muet = if temp.is_some() { 0 } else { self.muet.saturating_add(1) };
+        let Some(pl2) = self.pl2.clone() else { return Ok(None) };
+        // capteur perdu pour de bon : la limite n'aurait plus de fin ; le micrologiciel protège toujours le processeur
+        let Some(max) = temp_max.filter(|_| self.muet < MUET_MAX) else {
             self.reg = Regulateur::default();
             self.energie_prec = None;
             return self.rendre(&pl2).map(|_| None);
@@ -159,7 +176,7 @@ impl Thermique {
             _ => None,
         };
         self.energie_prec = lue.map(|e| (e, t_s));
-        let Some(l) = self.reg.pas(self.temperature(), watts, max) else {
+        let Some(l) = self.reg.pas(temp, watts, max) else {
             return self.rendre(&pl2).map(|_| None);
         };
         let actuelle = nombre(&pl2).map(|uw| (uw / 1e6).round() as u32).filter(|w| *w > 0);

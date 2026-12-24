@@ -81,7 +81,7 @@ class Unite(unittest.TestCase):
         with tempfile.TemporaryDirectory() as t:
             t = Path(t)
             f = t / "smokyd.service"
-            f.write_text(UNITE.read_text().replace("ExecStart=/usr/bin/smokyd", "ExecStart=/bin/true"))
+            f.write_text(UNITE.read_text().replace("/usr/bin/smokyd", "/bin/true"))
             r = subprocess.run(["systemd-analyze", "verify", "--man=no", str(f)], capture_output=True, text=True)
             self.assertEqual([l for l in (r.stdout + r.stderr).splitlines() if "smokyd.service" in l], [])
             # « tr » : la note va de 0 (fermé) à 10 (ouvert) ; elle était de 8,5 avant la v1.18

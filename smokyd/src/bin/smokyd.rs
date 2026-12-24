@@ -7,6 +7,7 @@
 //!   smokyd boot     lancé une fois au démarrage, AVANT l'écran de connexion : applique le mode
 //!                   graphique choisi (Éco / Standard / Ultimate / XG Mobile) et la limite de charge.
 //!   smokyd gpu-chaud standard   Éco → Standard sans redémarrer (smoky-gpu-chaud.service, sur demande).
+//!   smokyd rendre   après un arrêt (ExecStopPost) : limites de puissance d'usine rendues.
 //!   smokyd --once   une seule lecture, état affiché (tests, diagnostic).
 //!
 //! Le mode graphique n'est jamais changé pendant une session : il est enregistré, puis appliqué
@@ -554,6 +555,22 @@ impl Chaleur {
     }
 }
 
+/// « smokyd rendre », lancé par systemd après chaque arrêt de smokyd, plantage compris : sans démon, plus personne ne
+/// remonterait une limite thermique, et le processeur resterait bridé jusqu'au redémarrage du PC.
+fn rendre(root: &Path) {
+    let dir = run_dir();
+    if let Err(e) = smokyd::regul::Thermique::nouveau(root, &dir).pas(None, 0.0) {
+        log(&format!("limite courte (PL2) d'usine non rendue : {}", e));
+    }
+    let avant = dir.join("pl1_avant");
+    if let Some(w) = fs::read_to_string(&avant).ok().and_then(|t| t.trim().parse::<u32>().ok()).filter(|w| *w > 0) {
+        match smokyd::set_rapl_pl1(root, w) {
+            Ok(()) => drop(fs::remove_file(&avant)),
+            Err(e) => log(&format!("limite longue (PL1) d'usine non rendue : {}", e)),
+        }
+    }
+}
+
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let sys = Sys::from_env();
@@ -561,6 +578,10 @@ fn main() {
 
     if args.first().map(|s| s.as_str()) == Some("boot") {
         boot(&root);
+        return;
+    }
+    if args.first().map(|s| s.as_str()) == Some("rendre") {
+        rendre(&root);
         return;
     }
     if args.first().map(|s| s.as_str()) == Some("gpu-chaud") {
@@ -610,6 +631,8 @@ fn main() {
     // ne réaffirment rien (le micrologiciel peut avoir sa propre valeur sur batterie : on n'y touche pas).
     let avant_path = dir.join("pl1_avant");
     let mut pl1_avant: Option<u32> = fs::read_to_string(&avant_path).ok().and_then(|t| t.trim().parse().ok()).filter(|w| *w > 0);
+    // Dernière PL1 posée par ce smokyd ; une autre valeur vient du micrologiciel
+    let mut pl1_posee: Option<u32> = None;
     let mut pl1_echec_signale = false;
     let mut rapl_prec: Option<(u64, f64)> = None;
     let mut chaleur = Chaleur::nouvelle(&root, &dir);
@@ -795,7 +818,8 @@ fn main() {
         if conf.apply_profiles && !once && snap.cpu_pl1_w.is_some() {
             let (cible, rendre) = match (pl1_voulue, pl1_avant) {
                 (Some(w), _) => (Some(w), false),
-                (None, Some(w)) => (Some(w), true),
+                // le micrologiciel a déjà mis la sienne (chargeur débranché) : gardée, comme pour la PL2
+                (None, Some(w)) => (if pl1_posee.is_some_and(|p| snap.cpu_pl1_w != Some(p)) { snap.cpu_pl1_w } else { Some(w) }, true),
                 (None, None) => (None, false),
             };
             if let Some(cible) = cible.filter(|c| snap.cpu_pl1_w != Some(*c)) {
@@ -803,7 +827,11 @@ fn main() {
                     pl1_avant = snap.cpu_pl1_w;
                     let _ = write_atomic(&avant_path, &format!("{}\n", snap.cpu_pl1_w.unwrap_or(0)));
                 }
-                match smokyd::set_rapl_pl1(&root, cible) {
+                let ecrit = smokyd::set_rapl_pl1(&root, cible);
+                if ecrit.is_ok() {
+                    pl1_posee = Some(cible);
+                }
+                match ecrit {
                     // suivi de la température : dit une fois par le régulateur, pas à chaque watt
                     Ok(()) if chaleur.suivait || limite_chaleur.is_some() => {
                         snap.cpu_pl1_w = Some(cible);
@@ -829,7 +857,7 @@ fn main() {
                 }
             }
             if rendre && snap.cpu_pl1_w == cible {
-                pl1_avant = None;
+                (pl1_avant, pl1_posee) = (None, None);
                 let _ = fs::remove_file(&avant_path);
             }
         }
