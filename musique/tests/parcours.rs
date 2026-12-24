@@ -303,3 +303,41 @@ fn file_complete_malgre_une_coupure_ou_une_reouverture() {
     }
     assert_eq!(b.a.contenu.as_ref().unwrap().morceaux.len(), 20);
 }
+
+/// Session perdue en lecture (réveil de veille), reconnexion pas encore faite
+fn en_reconnexion() -> Banc {
+    let mut b = Banc::connecte();
+    b.agir(Action::LireContenu(2));
+    b.passer(90);
+    b.a.recevoir(Evenement::SessionPerdue, b.t);
+    assert_eq!(b.a.connexion, Connexion::EnCours);
+    b
+}
+
+fn revenue(b: &mut Banc) {
+    b.recevoir(Evenement::Connecte(Identifiants { nom: "camille.demo".into(), donnees: Secret("faux".into()) }));
+}
+
+#[test]
+fn pause_ou_arret_pendant_la_reconnexion_ne_se_perd_pas() {
+    let mut b = en_reconnexion();
+    b.agir(Action::Pause);
+    revenue(&mut b);
+    assert_eq!((b.a.etat, b.a.position(b.t)), (Etat::Pause, 90_000));
+    let mut b = en_reconnexion();
+    b.agir(Action::Arreter);
+    revenue(&mut b);
+    assert_eq!(b.a.etat, Etat::Arret);
+    // et « lire » non plus
+    let mut b = en_reconnexion();
+    b.agir(Action::Pause);
+    b.agir(Action::Lire);
+    revenue(&mut b);
+    assert_eq!(b.a.etat, Etat::Lecture);
+    // « suivant » au bout de la file : plus rien à reprendre
+    let mut b = en_reconnexion();
+    b.agir(Action::ViderFile);
+    b.agir(Action::Suivant);
+    revenue(&mut b);
+    assert_eq!(b.a.etat, Etat::Arret);
+}

@@ -263,19 +263,27 @@ impl Appli {
                     self.reprise = Some(true);
                     self.agir(Reessayer, t)
                 }
+                (Connexion::EnCours, _) if self.file.courant().is_some() => {
+                    self.reprise = Some(true);
+                    vec![]
+                }
                 _ => vec![],
             },
             Pause => match self.etat {
                 Etat::Lecture | Etat::Chargement => {
-                    self.reprise = self.reprise.map(|_| false);
                     vec![Moteur(Commande::Pause)]
                 }
-                _ => vec![],
+                _ => {
+                    // reconnexion en cours (réveil de veille) : le titre reviendra, mais en pause
+                    self.reprise = self.reprise.map(|_| false);
+                    vec![]
+                }
             },
             Arreter => {
                 self.figer(t);
                 self.position_ms = 0;
                 self.etat = Etat::Arret;
+                self.reprise = None;
                 vec![Moteur(Commande::Arreter)]
             }
             Suivant => self.changer(true),
@@ -479,6 +487,7 @@ impl Appli {
         }
         self.position_ms = 0;
         self.depuis = None;
+        self.reprise = None;
         let joue = self.etat != Etat::Arret;
         self.etat = Etat::Arret;
         if joue { vec![Moteur(Commande::Arreter)] } else { vec![] }
