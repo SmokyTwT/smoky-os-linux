@@ -31,7 +31,7 @@ pub fn servir() -> ExitCode {
     let e = sans_ecran(1.25);
     let i = Interface::nouvelle(Lectures::lancer()).expect("fenêtre");
     i.fenetre.show().expect("fenêtre");
-    e.taille(460, 6000); // tout est à l'écran
+    e.taille(460, 9000); // tout est à l'écran
     passer(&e, &i, 300);
     let w = i.fenetre.window();
     for ligne in std::io::stdin().lock().lines().map_while(Result::ok) {

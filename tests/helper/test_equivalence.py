@@ -4,6 +4,7 @@ les mêmes programmes lancés avec les mêmes arguments, le même message et les
     python3 tests/lancer.py discover -s tests/helper -p test_equivalence.py
 """
 import copy, importlib.util, json, unittest
+from datetime import datetime, timedelta
 from concurrent.futures import ThreadPoolExecutor
 
 from pont import BEAST, SILENT, Banc, Fenetre
@@ -86,6 +87,76 @@ def derouler(ancienne, cas):
     return journal
 
 
+IL_Y_A = lambda j, h=3: (datetime.now().astimezone() - timedelta(days=j, hours=h)).isoformat(timespec="seconds")
+ARCHIVES = [{"nom": f"smoky-202612{20 - k}-080200.zip", "quand": f"2026-12-{20 - k}T08:02:00+01:00", "taille": 3400000 + k, "applis": ["Notes", "Budget"],
+             "bonne": k != 2, "erreur": "archive coupée"} for k in range(5)]
+SAUVEGARDES = {
+    "vide": dict(derniere=None, sauvegardes=[], cles=[]),
+    "clé, automatique": dict(cle="CLÉ <b>", dossier="/media/x/SMOKY Sauvegardes", defaut=False, auto=True),
+    "sur ce PC, retard": dict(derniere={"quand": "2026-11-02T10:00:00+01:00", "taille": 900}),
+    "ailleurs, échec": dict(defaut=False, dossier="/mnt/ailleurs", echec={"quand": "2026-12-20T09:00:00+01:00", "message": "disque plein"}),
+    "clé retirée": dict(absent="« MA CLÉ » n'est pas branché", defaut=False),
+    "à annuler": dict(annulable={"quand": IL_Y_A(0), "rappels": ["Campus : reconnecte-toi", "Sauvegarde automatique : à remettre"]}),
+    "interrompue": dict(annulable={"quand": IL_Y_A(0), "interrompue": True, "rappels": ["Campus : reconnecte-toi"]}),
+}
+DOCUMENTS = {"choix": ["images"], "derniere": {"quand": "2026-12-20T08:02:00+01:00", "fichiers": 1240, "taille": 2500000000}, "echec": None}
+BONNES = {
+    "faire": {"taille": 3400000, "documents": {"copies": 2}}, "dossier": {}, "auto": {"auto": True}, "annuler": {"rappels": []},
+    "restaurer": {"nom": ARCHIVES[1]["nom"], "quand": ARCHIVES[1]["quand"], "change": 3, "lignes": ["Budget : 1 fichier remplacé"], "ouvertes": [],
+                  "rappels": ["Campus : reconnecte-toi"]},
+    "documents": {"dossiers": [
+        {"cle": "documents", "nom": "Documents", "present": True, "texte": "1 120 fichiers", "taille": 1900000000, "a_copier": 52000000, "fichiers": 1120, "laisses": ["film.mkv"]},
+        {"cle": "images", "nom": "Images", "present": True, "texte": "2 fichiers", "taille": 6000, "a_copier": 0, "fichiers": 2, "laisses": []},
+        {"cle": "bureau", "nom": "Bureau", "present": False, "texte": "", "taille": 0, "a_copier": 0, "fichiers": 0, "laisses": []}],
+        "libre": 21000000000, "raison": "", "exclus": ["Fichiers cachés"]},
+    "chercher": {"trouves": [{"ref": "images/plage.jpg", "nom": "plage.jpg", "ou": "Images", "quand": "2026-12-20T08:02:00+01:00", "taille": 5000,
+                              "copie": "2026-12-20", "ancienne": k == 1} for k in range(2)]},
+    "remettre": {"resultat": "remis", "nom": "plage.jpg"}, "--tout": {"remis": 4, "gardes": 1, "rates": ["a", "b"]}, "choisir": {"choix": ["documents", "images"]}}
+
+
+def moteur(b, plus, echoue=""):
+    """Faux smoky-sauvegarde : note ses arguments, répond selon la commande ; `echoue` : ce qu'elle rend au lieu de réussir."""
+    base = {"dossier": str(b.d / "home/Documents/SMOKY Sauvegardes"), "defaut": True, "cle": "", "cles": [{"nom": "CLÉ <b>", "chemin": "/media/x"}],
+            "auto": False, "garder": 10, "exclus": ["Mots de passe : dans le trousseau"], "derniere": {"quand": IL_Y_A(3), "taille": 3400000}, "absent": "",
+            "echec": None, "annulable": None, "sauvegardes": ARCHIVES, "documents": DOCUMENTS}
+    r = b.d / "reponses"; r.mkdir()
+    for nom, v in {**BONNES, "etat": base | plus}.items():
+        (r / nom).write_text(json.dumps(v))
+    b.programme("smoky-sauvegarde", f"""cd '{r}'
+case "$1 $2" in etat*) cat etat;; "documents --json") cat documents;; "documents choisir") {echoue or 'cat choisir'};; "documents chercher") {echoue or 'cat chercher'};;
+"documents remettre") if [ "$3" = --tout ]; then {echoue or 'cat ./--tout'}; else {echoue or 'cat remettre'}; fi;; *) {echoue or 'cat "$1"'};; esac""")
+
+
+GESTES = ["Sauvegarder maintenant", "Sauvegarder sur : ce PC, dossier Documents", "Sauvegarder sur : CLÉ <b>", "Sauvegarde automatique chaque jour",
+          "Voir ce qui n'est pas sauvegardé", "Restaurer une sauvegarde", "Toutes les sauvegardes (5)", "Voir la sauvegarde du 19 déc. 2026",
+          "Restaurer cette sauvegarde", "Toucher encore", "Restaurer une sauvegarde", "Fermer la restauration",
+          "Choisir les dossiers à sauvegarder", "Sauvegarder le dossier Documents", "Sauvegarder le dossier Images", "Sauvegarder le dossier Bureau",
+          "Retrouver un fichier sauvegardé", ("écrire", "--tout plage -v été"), "Chercher dans la copie", "Remettre", "PC neuf", "Toucher encore",
+          "Annuler", "Toucher encore"]
+
+
+def sauvegarder(ancienne, plus, echoue=""):
+    b = Banc(SECTEUR)
+    moteur(b, plus, echoue)
+    journal = []
+    with Fenetre(b, ancienne) as f:
+        f("passer", ms=400)
+        def note(n, r):
+            f("passer", ms=80)
+            textes = {l.replace(str(b.d), "…") for t in f("textes") for l in t.split("\n")}
+            journal.append((n, r, b.faits(), sorted((k, v) for k, v in f.gestes().items() if k not in NOUVEAUX), sorted(textes - {GESTES[17][1]})))      # le mot tapé n'est pas un texte
+        note("ouverture", None)
+        for g in GESTES:
+            if isinstance(g, tuple):
+                f("ecrire", g[1]); f("passer", ms=50)
+                continue
+            noms = sorted(n for n in f.gestes() if n.startswith(g))         # la fin dépend de l'état et du fuseau
+            for n in noms[:1] or [g]:
+                note(n, f.toucher(n, ms=60))
+    b.fermer()
+    return journal
+
+
 @unittest.skipUnless(importlib.util.find_spec("PySide6"), "sans PySide6, plus d'ancienne fenêtre à comparer")
 class Equivalence(unittest.TestCase):
     maxDiff = None
@@ -108,6 +179,23 @@ class Equivalence(unittest.TestCase):
         self.assertGreater(touches, 900)
         self.assertEqual(sorted(TOUT - envoyes), [], "jamais essayé")
         print(f"{touches} appuis comparés, {len(envoyes)} commandes différentes, {len(CAS)} états")
+
+    def test_carte_sauvegarde(self):
+        cas = [(n, p, "") for n, p in SAUVEGARDES.items()]
+        cas += [("erreur dite", {}, """echo '{"erreur": "la clé est pleine"}'"""), ("arrêtée", {}, "exit 1"), ("bavarde", {}, "echo pas du json")]
+        envoyes = set()
+        with ThreadPoolExecutor(2) as e:
+            for nom, plus, echoue in cas:
+                ancien, neuf = e.map(lambda a: sauvegarder(a, plus, echoue), (True, False))
+                envoyes |= {o for x in neuf for o in x[2]}
+                for a, n in zip(ancien, neuf):
+                    for quoi, x, y in zip(("résultat", "envoyé", "boutons", "textes"), a[1:], n[1:]):
+                        with self.subTest(etat=nom, appui=a[0], quoi=quoi):
+                            self.assertEqual(x, y)
+        for c in ("faire", "dossier defaut", "dossier /media/x", "auto oui", "auto non", "annuler", "documents", "documents choisir aucun",
+                  "documents chercher tout plage v été", "documents remettre images/plage.jpg --copie=2026-12-20", "documents remettre --tout",
+                  f"restaurer {ARCHIVES[1]['nom']}", f"restaurer {ARCHIVES[1]['nom']} --oui"):
+            self.assertIn(f"smoky-sauvegarde {c} --json", envoyes)
 
 
 if __name__ == "__main__":

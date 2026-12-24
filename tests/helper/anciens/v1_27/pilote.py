@@ -24,7 +24,7 @@ moteur.rootContext().setContextProperty("helper", helper)
 moteur.rootContext().setContextProperty("logoUrl", "")
 moteur.load(QUrl.fromLocalFile(str(ICI / "main.qml")))
 w = capture.fenetre(moteur.rootObjects()[0])
-w.setWidth(460); w.setHeight(6000)
+w.setWidth(460); w.setHeight(9000)
 QTest.qWaitForWindowExposed(w)
 
 
@@ -63,7 +63,9 @@ def ordre(o):
         attendre(ms)
         return "touché" if g["actif"] else "inactif"
     elif f == "ecrire":
-        next(i for i in capture._tous(w.contentItem()) if i.inherits("QQuickTextInput") and i.isVisible()).setProperty("text", a)
+        for i in capture._tous(w.contentItem()):
+            if i.inherits("QQuickTextInput") and i.isVisible():
+                i.setProperty("text", a)
     elif f == "gestes":
         return gestes()
     elif f == "textes":
