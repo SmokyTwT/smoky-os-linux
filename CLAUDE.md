@@ -88,6 +88,10 @@ Commence immédiatement par inspecter le dépôt pour la **priorité 1 (thermiqu
 - Ne jamais dire « ça marche » : dire « construit, tests verts, **pas encore vu sur le Z13** » tant que Smoky
   ne l'a pas confirmé.
 
+- **Demande de Smoky (24 déc.) : « à chaque fois tu refais en Rust ».** Tout nouveau composant s'écrit en Rust (interface : Slint, comme
+  `musique/`), et l'existant y passe morceau par morceau, jamais au prix d'une fonction perdue. Restent officiels, car non remplaçables :
+  le client Steam (DRM, Proton, jeu en ligne) et le lanceur Epic (Easy Anti-Cheat de Fortnite) ; SMOKY les pilote.
+
 ## Le dépôt
 
 - GitHub `SmokyTwT/smoky-os-linux`, image `ghcr.io/smokytwt/smoky-os-linux:latest`.
