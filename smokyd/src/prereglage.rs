@@ -207,22 +207,36 @@ fn appliquer_ini(f: &Path, p: Prereglage, grosse: bool) -> io::Result<bool> {
     if neuf == texte {
         return Ok(false);
     }
-    if !avant.exists() {
-        crate::write_atomic(&avant, &texte)?; // jamais écrasé : c'est le réglage d'avant SMOKY
+    match fs::read_to_string(&avant) {
+        // jamais écrasé : c'est le réglage d'avant SMOKY, complété des clés que le jeu a ajoutées depuis
+        Ok(original) => {
+            let (connues, posees) = (valeurs(&original), valeurs(&neuf));
+            let mut plus: Vec<_> = valeurs(&texte).into_iter()
+                .filter(|(c, v)| !connues.contains_key(c) && posees.get(c) != Some(v)).collect();
+            plus.sort();
+            if !plus.is_empty() {
+                let ajout: String = plus.iter().map(|((s, k), v)| format!("\n{}\n{}={}\n", s, k, v)).collect();
+                crate::write_atomic(&avant, &(original + &ajout))?;
+            }
+        }
+        Err(e) if e.kind() == io::ErrorKind::NotFound => crate::write_atomic(&avant, &texte)?,
+        Err(e) => return Err(e),
     }
     ecrire(f, &neuf)?;
     Ok(true)
 }
 
+/// Valeur de chaque (section, clé).
+fn valeurs(t: &str) -> std::collections::HashMap<(String, String), String> {
+    let mut sec = String::new();
+    t.lines().filter_map(|l| {
+        if l.starts_with('[') { sec = l.trim().to_string(); }
+        l.trim_end().split_once('=').map(|(k, v)| ((sec.clone(), k.to_string()), v.to_string()))
+    }).collect()
+}
+
 /// Remet les clés que SMOKY règle à leur valeur d'origine ; le reste (touches, son, langue changés depuis) est gardé.
 fn rendre_ini(texte: &str, original: &str) -> String {
-    let valeurs = |t: &str| -> std::collections::HashMap<(String, String), String> {
-        let mut sec = String::new();
-        t.lines().filter_map(|l| {
-            if l.starts_with('[') { sec = l.trim().to_string(); }
-            l.trim_end().split_once('=').map(|(k, v)| ((sec.clone(), k.to_string()), v.to_string()))
-        }).collect()
-    };
     let origine = valeurs(original);
     let mut sec = String::new();
     texte.split_inclusive('\n').map(|brute| {
@@ -240,14 +254,19 @@ fn rendre_ini(texte: &str, original: &str) -> String {
     }).collect()
 }
 
-/// Remplacement atomique qui garde les droits du fichier.
+/// Remplacement atomique qui garde les droits du fichier, et le lien s'il est rangé ailleurs.
 pub(crate) fn ecrire(f: &Path, texte: &str) -> io::Result<()> {
+    let f = &fs::canonicalize(f)?;
     let droits = fs::metadata(f)?.permissions();
     let tmp = f.with_extension("tmp-smoky");
-    fs::write(&tmp, texte)?;
-    fs::set_permissions(&tmp, droits)?;
-    fs::File::open(&tmp)?.sync_all()?;
-    fs::rename(&tmp, f)
+    let fait = fs::write(&tmp, texte)
+        .and_then(|_| fs::set_permissions(&tmp, droits))
+        .and_then(|_| fs::File::open(&tmp)?.sync_all())
+        .and_then(|_| fs::rename(&tmp, f));
+    if fait.is_err() {
+        let _ = fs::remove_file(&tmp); // disque plein : pas de reste à côté de l'original
+    }
+    fait
 }
 
 /// Préfixes Wine rangés hors de Steam (lanceur d'Epic) : recherche bornée en profondeur et en nombre, sans lien suivi.
@@ -310,6 +329,40 @@ mod tests {
         assert_eq!(appliquer_unreal(&d, Jeu, false), 1);
         assert_eq!(fs::read_to_string(&f).unwrap(), FORTNITE.replace("Volume=0.5", "Volume=0.9"));
         assert!(!dir.join(AVANT).exists());
+        // une mise à jour du jeu ajoute un réglage après le premier passage de SMOKY : lui aussi est rendu
+        fs::write(&f, FORTNITE).unwrap();
+        appliquer_unreal(&d, Perf, false);
+        let ajoute = |t: &str, v: &str| t.replace("sg.ShadowQuality", &format!("sg.EffectsQuality={v}\r\nsg.ShadowQuality"));
+        fs::write(&f, ajoute(&fs::read_to_string(&f).unwrap(), "3")).unwrap();
+        appliquer_unreal(&d, Perf, false);
+        assert!(fs::read_to_string(&f).unwrap().contains("sg.EffectsQuality=0"));
+        appliquer_unreal(&d, Jeu, false);
+        assert_eq!(fs::read_to_string(&f).unwrap(), ajoute(FORTNITE, "3"));
+        fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[test]
+    fn utf16_lien_et_droits() {
+        use std::os::unix::fs::PermissionsExt;
+        let d = std::env::temp_dir().join(format!("smoky-jeu-utf16-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&d);
+        let dossier = |jeu: &str| {
+            let x = d.join(format!("drive_c/users/u/AppData/Local/{jeu}/Saved/Config/Windows"));
+            fs::create_dir_all(&x).unwrap();
+            x.join(INI)
+        };
+        let u16: Vec<u8> = [0xff, 0xfe].into_iter().chain(FORTNITE.encode_utf16().flat_map(|c| c.to_le_bytes())).collect();
+        let (a, b, c) = (dossier("A"), dossier("B"), dossier("C"));
+        fs::write(&a, &u16).unwrap();
+        std::os::unix::fs::symlink(&a, &b).unwrap();
+        fs::write(&c, format!("\u{feff}{FORTNITE}")).unwrap();
+        fs::set_permissions(&c, fs::Permissions::from_mode(0o600)).unwrap();
+        appliquer_unreal(&d, Perf, false);
+        assert_eq!(fs::read(&a).unwrap(), u16);
+        assert!(fs::symlink_metadata(&b).unwrap().is_symlink());
+        assert_eq!(fs::metadata(&c).unwrap().permissions().mode() & 0o777, 0o600);
+        appliquer_unreal(&d, Jeu, false);
+        assert_eq!(fs::read_to_string(&c).unwrap(), format!("\u{feff}{FORTNITE}"));
         fs::remove_dir_all(&d).unwrap();
     }
 
