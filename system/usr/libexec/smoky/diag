@@ -71,6 +71,8 @@ rapport() {
   [ "$up" -lt 300 ] && echo "ATTENTION : allumé depuis moins de 5 min, la consommation mesurée est gonflée par le démarrage"
   echo "options du noyau : $(sed -E 's/(root|rd\.luks\.uuid|ostree)=[^ ]*/\1=…/g' /proc/cmdline)"
   cmd 20 rpm-ostree status --booted | grep -E 'Version|Digest|ostree-' | head -4
+  dmi="${SMOKY_DMI:-/sys/class/dmi/id}"      # jamais product_serial, board_serial ni product_uuid
+  echo "BIOS : $(cat "$dmi/bios_version" 2>/dev/null || echo '?') du $(cat "$dmi/bios_date" 2>/dev/null || echo '?') (mois/jour/année) · $(cat "$dmi/product_name" 2>/dev/null)"
 
   rubrique "Démarrage"
   cmd 20 systemd-analyze
@@ -91,6 +93,15 @@ rapport() {
   echo "pilote NVIDIA signé accepté : $(timeout 5 journalctl -k -b --no-pager 2>/dev/null | grep -q 'nvidia.*Loading of unsigned module\|Key was rejected' && echo 'NON (refusé par Secure Boot)' || echo 'aucun refus vu')"
   chiffre=$(lsblk -no FSTYPE 2>/dev/null | grep -c crypto_LUKS)
   echo "disque chiffré (LUKS) : $([ "${chiffre:-0}" -gt 0 ] && echo "oui ($chiffre volume(s))" || echo 'non')"
+  # base « db » du micrologiciel : les chargeurs qu'il accepte. Les autorités de 2011 ont expiré en 2026 ; un chargeur déjà
+  # signé par elles démarre toujours, les prochains le seront par celles de 2023 (UEFI CA : Linux ; Windows : Windows).
+  db="${SMOKY_EFIVARS:-/sys/firmware/efi/efivars}/db-d719b2cb-3d3a-4596-a3bc-dad00e67656f"
+  if [ -r "$db" ]; then
+    echo "certificats Microsoft dans le micrologiciel :"
+    for c in "Microsoft Corporation UEFI CA 2011" "Microsoft UEFI CA 2023" "Microsoft Windows Production PCA 2011" "Windows UEFI CA 2023"; do
+      echo "  $c : $(LC_ALL=C grep -qaF -- "$c" "$db" && echo présent || echo absent)"
+    done
+  else echo "certificats Microsoft dans le micrologiciel : (illisible)"; fi
   echo "trousseau ouvert à la connexion : $(grep -qs pam_kwallet /etc/pam.d/sddm && echo 'oui (pam_kwallet dans sddm)' || echo 'non')"
   echo "pare-feu : $(systemctl is-active firewalld 2>/dev/null) · zone par défaut : $(firewall-cmd --get-default-zone 2>/dev/null || echo '?')"
   # v1.18 : ce qui peut entrer, zone par zone (« Smoky-public » : posée sur 802.1X, Wi-Fi ouvert ou portail)
@@ -261,7 +272,7 @@ print(f'{int((time.time()-max(r))//86400)} j' if r else 'aucune réussie')" "${X
   done
 
   rubrique "Services SMOKY"
-  for u in smokyd smoky-boot smoky-grub smoky-sante.timer smoky-maj-auto.timer smoky-applis.timer; do
+  for u in smokyd smoky-boot smoky-grub smoky-sante.timer smoky-maj-auto.timer smoky-scrub.timer smoky-applis.timer; do
     printf '%-24s %s / %s\n' "$u" "$(systemctl is-enabled "$u" 2>/dev/null)" "$(systemctl is-active "$u" 2>/dev/null)"
   done
   for u in smoky-notify smoky-nas-sync.timer smoky-qmlcache; do
@@ -358,6 +369,45 @@ print(f'{int((time.time()-max(r))//86400)} j' if r else 'aucune réussie')" "${X
          org.freedesktop.UPower.PowerProfiles ActiveProfile 2>/dev/null | cut -d'"' -f2)
   echo "profil : ${prof:-introuvable}$(command -v tuned-adm >/dev/null && echo " · tuned : $(timeout 5 tuned-adm active 2>/dev/null | sed 's/.*: //')")"
   cmd 10 upower -i "$(upower -e 2>/dev/null | grep -m1 BAT)" | grep -E 'state|percentage|energy-rate|time to|capacity' | sed 's/^ *//'
+  # Usure : ce que la batterie peut encore contenir, face au neuf (Wh, ou Ah selon la batterie)
+  for b in "${SMOKY_ALIM:-/sys/class/power_supply}"/BAT*; do
+    for u in energy charge; do
+      [ -r "$b/${u}_full" ] && [ -r "$b/${u}_full_design" ] || continue
+      awk -v p="$(cat "$b/${u}_full")" -v n="$(cat "$b/${u}_full_design")" -v u="$([ $u = energy ] && echo Wh || echo Ah)" \
+          -v c="$(cat "$b/cycle_count" 2>/dev/null)" 'BEGIN { if (n > 0) printf "usure de la batterie : %.1f %s sur %.1f neuve, soit %.0f %%%s\n", p / 1e6, u, n / 1e6, 100 * p / n, (c > 0 ? " · " c " cycles" : "") }'
+      break
+    done
+  done
+  # Batterie critique (v1.24) : 8 = éteindre, 2 = hiberner, 1 = veille, 0 = rien ; vide = choix de Plasma
+  if command -v kreadconfig6 >/dev/null 2>&1; then
+    pd() { kreadconfig6 --file powerdevilrc --group BatteryManagement --key "$1" 2>/dev/null; }
+    echo "batterie basse à $(pd BatteryLowLevel) %, critique à $(pd BatteryCriticalLevel) % : action $(pd BatteryCriticalAction) (8 = éteindre)"
+  fi
+
+  echo "-- qui règle la puissance du processeur (thermald, intel_lpmd, tuned) --"
+  for u in thermald intel_lpmd tuned tuned-ppd; do
+    e=$(systemctl is-enabled "$u" 2>/dev/null | head -1); a=$(systemctl is-active "$u" 2>/dev/null | head -1)
+    d=$(systemctl show -p ActiveEnterTimestamp --value "$u" 2>/dev/null)
+    echo "$u : ${e:-absent} / ${a:-?}${d:+ · lancé $d}"
+  done
+  timeout 5 journalctl -b -u thermald -u intel_lpmd --no-pager -o short-monotonic 2>/dev/null | grep -v '^-- ' | tail -8 | cut -c1-200
+  echo "-- toutes les limites de puissance (intel-rapl : registres MSR ; intel-rapl-mmio : mémoire, micrologiciel ou thermald) --"
+  # La plus basse des deux gagne. thermald ci-dessus « active » ou l'ayant été : il peut avoir posé la limite MMIO ;
+  # jamais lancé depuis l'allumage : elle vient du micrologiciel. Un relevé avant et après « thermald » lancé le prouve.
+  vu=0
+  for z in "${SMOKY_POWERCAP:-/sys/class/powercap}"/intel-rapl*:*; do
+    for f in "$z"/constraint_*_power_limit_uw; do
+      [ -r "$f" ] || continue
+      vu=1; c=${f%_power_limit_uw}
+      awk -v z="${z##*/}" -v dom="$(cat "$z/name" 2>/dev/null)" -v on="$(cat "$z/enabled" 2>/dev/null)" -v nom="$(cat "${c}_name" 2>/dev/null)" \
+          -v l="$(cat "$f" 2>/dev/null)" -v t="$(cat "${c}_time_window_us" 2>/dev/null)" -v m="$(cat "${c}_max_power_uw" 2>/dev/null)" 'BEGIN {
+        printf "%s (%s%s) %s : %.0f W", z, dom, (on == "0" ? ", coupé" : ""), nom, l / 1e6
+        if (t > 0) printf (t < 1e6 ? " sur %.3f s" : " sur %.0f s"), t / 1e6
+        if (m > 0) printf ", au plus %.0f W", m / 1e6
+        print "" }'
+    done
+  done
+  [ "$vu" = 1 ] || echo "(aucune limite lisible)"
 
   # Consommation réelle : moyenne de 30 relevés de power_now (1 par seconde) ; si la batterie ne donne
   # pas power_now, baisse de l'énergie sur 60 s. Un seul relevé ou 30 s d'énergie ne suffisent pas :
@@ -434,6 +484,15 @@ print(f'{int((time.time()-max(r))//86400)} j' if r else 'aucune réussie')" "${X
   cmd 10 df -h /var /var/home 2>/dev/null | sort -u     # « / » est l'image en lecture seule : toujours pleine, normal
   echo "-- partitions (sans numéros de série) --"
   cmd 10 lsblk -o NAME,FSTYPE,SIZE,MOUNTPOINTS
+  echo "-- contrôle mensuel du disque (btrfs scrub : détecte, ne répare pas les données en un seul exemplaire) --"
+  cmd 10 "$(dirname "$UC")/scrub" etat
+  for d in "${SMOKY_BTRFS:-/sys/fs/btrfs}"/*/allocation; do
+    [ -d "$d" ] || continue
+    ligne=""
+    for t in data metadata; do ligne="$ligne$t=$(for p in "$d/$t"/*/; do [ -e "$p/total_bytes" ] && basename "$p"; done | xargs) "; done
+    echo "btrfs, exemplaires : $ligne(single : un seul ; dup, raid1 : deux) · $(ls "${d%/allocation}/devices" 2>/dev/null | wc -l) partition(s)"
+    for e in "${d%/allocation}"/devinfo/*/error_stats; do [ -r "$e" ] && echo "erreurs notées, partition $(basename "$(dirname "$e")") : $(tr '\n' ' ' < "$e")"; done
+  done
   echo "Secure Boot : $(cmd 10 mokutil --sb-state | head -1)"
 
   rubrique "Poids du système (mémoire, services, stockage)"
