@@ -7,7 +7,6 @@ standard seulement).
   oci DOSSIER ETIQUETTE SORTIE   relit l'image produite : manifeste (copié dans SORTIE), couches, empreintes
   config AVANT DOSSIER ETIQUETTE les étiquettes et réglages de l'image d'avant sont-ils tous là ?
   etiquettes AVANT               « clé=valeur » à redonner à l'outil (une par ligne)
-  reperes MANIFESTE              code 0 si ce manifeste peut servir de référence de découpage
   mesure AVANT APRES             taille totale, plus grosse couche, octets à télécharger d'une version à l'autre
 """
 import fnmatch
@@ -231,8 +230,6 @@ def main(args):
     if commande == "etiquettes":
         print("\n".join(a_redonner(etiquettes_de(charger(reste[0])))))
         return 0
-    if commande == "reperes":
-        return 0 if reperes(charger(reste[0])) else 1
     if commande == "mesure":
         afficher_mesure(mesure(charger(reste[0]), charger(reste[1])))
         return 0

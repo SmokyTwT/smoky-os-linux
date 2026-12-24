@@ -166,10 +166,11 @@ pub fn dossier(maison: &Path) -> Option<PathBuf> {
     [".local/share/Steam", ".steam/steam"].iter().map(|d| maison.join(d)).find(|d| d.join("steamapps").is_dir())
 }
 
-/// Ajoute l'option pour tous les comptes Steam de ce PC. Steam doit être fermé. Rend le nombre de fichiers changés.
+/// Ajoute l'option pour tous les comptes Steam de ce PC. Steam doit être fermé. Rend le nombre de fichiers changés ; un
+/// compte en échec est laissé tel quel et n'arrête pas les autres (son erreur est rendue à la fin).
 pub fn preparer(steam: &Path) -> io::Result<usize> {
     let ids = installes(steam);
-    let mut n = 0;
+    let (mut n, mut echec) = (0, None);
     if ids.is_empty() {
         return Ok(0);
     }
@@ -180,11 +181,12 @@ pub fn preparer(steam: &Path) -> io::Result<usize> {
         }
         let Ok(t) = fs::read_to_string(&f) else { continue };
         let Some(neuf) = ajouter(&t, &ids) else { continue };
-        fs::copy(&f, f.with_extension("vdf.avant-smoky"))?;
-        crate::prereglage::ecrire(&f, &neuf)?;
-        n += 1;
+        match fs::copy(&f, f.with_extension("vdf.avant-smoky")).and_then(|_| crate::prereglage::ecrire(&f, &neuf)) {
+            Ok(()) => n += 1,
+            Err(e) => echec = Some(e),
+        }
     }
-    Ok(n)
+    echec.map_or(Ok(n), Err)
 }
 
 #[cfg(test)]
@@ -217,6 +219,44 @@ mod tests {
         for t in ["", "{", "\"a", "\"UserLocalConfigStore\"\n{\n\"x\"\n}\n", "abc", &VDF[..VDF.len() - 3]] {
             assert_eq!(ajouter(t, &ids(&["10"])), None, "{t:?}");
         }
+    }
+
+    /// Coupures, guillemets, accolades, `\\`, CRLF, UTF-8 n'importe où : jamais de panique, et le résultat, une fois les ajouts
+    /// retirés, est exactement l'original.
+    #[test]
+    fn fichiers_malmenes_rien_de_perdu() {
+        let base = VDF.replace("PROTON_LOG=1", "é\\\\ {} \\\"");
+        let tous = ids(&["10", "20", "30", "40"]);
+        let mut graine = 7u64;
+        let mut hasard = |n: usize| {
+            graine = graine.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+            (graine >> 33) as usize % n
+        };
+        let mut changes = 0;
+        for tour in 0..40_000 {
+            let mut c: Vec<char> = (if tour % 2 == 0 { base.clone() } else { base.replace('\n', "\r\n") }).chars().collect();
+            for _ in 0..1 + hasard(3) {
+                let i = hasard(c.len().max(1));
+                match hasard(4) {
+                    _ if c.is_empty() => c.push('"'),
+                    0 => { c.remove(i); }
+                    1 => c.insert(i, ['"', '{', '}', '\\', '\n', '\r', 'é', ' ', '/'][hasard(9)]),
+                    2 => c.swap(i, 0),
+                    _ => c.truncate(i.max(1)),
+                }
+            }
+            let t: String = c.into_iter().collect();
+            let Some(n) = ajouter(&t, &tous) else { continue };
+            changes += 1;
+            let mut reste = n.as_str();
+            // sous-suite : tout caractère de l'original est encore là, dans l'ordre
+            for ch in t.chars().filter(|c| !c.is_whitespace()) { // une option faite de blancs est remplacée
+                let p = reste.find(ch).unwrap_or_else(|| panic!("perdu {ch:?} dans {t:?}"));
+                reste = &reste[p + ch.len_utf8()..];
+            }
+            assert!(jetons(&n).is_some());
+        }
+        assert!(changes > 1000, "{changes}");
     }
 
     #[test]

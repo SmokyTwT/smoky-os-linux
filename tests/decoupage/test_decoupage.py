@@ -126,7 +126,7 @@ class Chaine(unittest.TestCase):
         r = self.decouper()
         self.assertEqual(r.returncode, 0, r.stdout)
         self.assertNotEqual(self.identifiant(), "a" * 64)            # verifier-image.sh voit la nouvelle image
-        for attendu in ("0 différence(s)", "identique", "tous gardés", "nouveau plan", "taille totale"):
+        for attendu in ("0 différence(s)", "identique", "tous gardés", "taille totale"):
             self.assertIn(attendu, r.stdout)
         j = self.journal()
         for option in ("--bootc", "--format-version=2", "--from=localhost/smoky-os:build", "--pull=never", BASE,
@@ -140,12 +140,12 @@ class Chaine(unittest.TestCase):
         manifeste = (self.travail / "apres.json").read_bytes()
         self.assertEqual((self.t / "digest").read_text(), "sha256:" + hashlib.sha256(manifeste).hexdigest())
 
-    def test_plan_de_la_version_davant_repris_par_empreinte(self):
+    def test_plan_de_la_version_davant_jamais_repris(self):
         self.publier_avant([couche("x", 5), couche("y", 9, "glibc"), couche("z", 1, "")])
         r = self.decouper()
         self.assertEqual(r.returncode, 0, r.stdout)
-        self.assertIn(f"--previous-build docker://ghcr.io/x/smoky@sha256:{hashlib.sha256(self.brut.encode()).hexdigest()} ",
-                      self.journal())
+        self.assertIn(f"--previous-build docker://{BASE} ", self.journal())       # rpm-ostree s'arrête sur les paquets 32 bits
+        self.assertNotIn("--previous-build docker://ghcr.io/x/smoky", self.journal())
 
     def test_toute_panne_arrete_sans_toucher_a_limage(self):
         for panne in ("reseau", "outil", "fichier", "etiquette", "annotations", "couche"):

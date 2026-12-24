@@ -40,10 +40,11 @@ fi
 # dessinées sans DMA-BUF ; les jeux, eux, gardent la carte graphique). SMOKY_EPIC_DMABUF=1 pour revenir.
 [ "${SMOKY_EPIC_DMABUF:-0}" = 1 ] || export WEBKIT_DISABLE_DMABUF_RENDERER=1
 # Préréglage de jeu choisi dans Helper (v1.22) : règle les jeux Unreal (Fortnite) et donne les variables aux jeux. Lu à
-# l'ouverture du lanceur : après un changement, quitter Epic et le rouvrir. Une erreur ici n'empêche jamais Epic de s'ouvrir.
+# l'ouverture du lanceur : après un changement, quitter Epic et le rouvrir. Une erreur ici n'empêche jamais Epic de s'ouvrir,
+# ni un dossier qui ne répond plus (10 s au plus).
 while IFS='=' read -r cle valeur; do
-  [ -z "$cle" ] || export "$cle=$valeur"
-done < <("${SMOKY_JEU:-smoky-jeu}" epic 2>/dev/null || true)
+  [ -z "$cle" ] || export "$cle=$valeur" || true
+done < <(timeout -k 1 10 "${SMOKY_JEU:-smoky-jeu}" epic 2>/dev/null || true)
 # sans FUSE (cas rare), l'AppImage peut quand même se lancer en s'extrayant
 "$APP" "$@" && exit 0
 code=$?

@@ -1,5 +1,13 @@
 [
   {
+    "version": "1.24",
+    "points": [
+      "Limite de chaleur plus sûre : la puissance normale est rendue si le moteur de SMOKY s'arrête, et un capteur en panne ne bride plus le PC.",
+      "Epic s'ouvre toujours, même si le réglage des jeux ne répond pas. Une réponse de Claude coupée en route est signalée.",
+      "Fichiers ouvert ne réveille presque plus le processeur : il ne cherche les clés USB que si quelque chose a changé."
+    ]
+  },
+  {
     "version": "1.23",
     "points": [
       "En BEAST, la barre et le panneau Énergie lisent la carte graphique avec un petit programme Rust au lieu de relancer Python toutes les 10 à 30 s, même en jeu.",

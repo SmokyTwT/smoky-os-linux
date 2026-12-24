@@ -20,11 +20,27 @@ from .modele import Modele
 HERE = Path(__file__).resolve().parent
 LOGO = Path(os.environ.get("SMOKY_LOGO", "/usr/share/plymouth/themes/smoky/logo.png"))
 MIME = QMimeDatabase()
+# Ce qui bouge quand un disque arrive, part, est monté ou reçoit une étiquette : lu avant de lancer lsblk
+TEMOINS = (Path("/proc/partitions"), Path("/proc/self/mountinfo"))
+UDEV = Path("/run/udev/data")
 
 
 def config_path() -> Path:
     base = os.environ.get("XDG_CONFIG_HOME") or str(Path.home() / ".config")
     return Path(base) / "smoky-fichiers.json"
+
+
+def temoins_disques():
+    """Partitions, montages et date de la base d'udev (étiquettes) ; None si on ne peut pas savoir."""
+    try:
+        lus = [p.read_bytes() for p in TEMOINS]
+    except OSError:
+        return None
+    try:
+        lus.append(UDEV.stat().st_mtime_ns)      # udev remplace un fichier de ce dossier à chaque événement
+    except OSError:
+        return None                              # sans udev, une étiquette changée passerait inaperçue
+    return lus
 
 
 class IconProvider(QQuickImageProvider):
@@ -111,9 +127,10 @@ class Files(QObject):
         self._mounted.connect(self._after_mount)
         self._ejected.connect(self._after_eject)
         self._searchEnded.connect(self._on_search_ended)
+        self._temoins = temoins_disques()    # avant lsblk : un disque arrivé pendant sa lecture n'est pas manqué
         self._drives = self._scan_drives()
         self._suivre_corbeilles()
-        self._drive_timer = QTimer(self, interval=4000, timeout=self._poll_drives)
+        self._drive_timer = QTimer(self, interval=4000, timeout=self._veiller_disques)
         self._drive_timer.start()
         self.refresh()
 
@@ -390,6 +407,7 @@ class Files(QObject):
                                capture_output=True, text=True, timeout=5)
             return core.drives_from_lsblk(json.loads(r.stdout or "{}"))
         except (OSError, ValueError, subprocess.SubprocessError):
+            self._temoins = None                 # nouvel essai au passage suivant
             return []
 
     def _suivre_corbeilles(self):
@@ -400,8 +418,16 @@ class Files(QObject):
             self._corbeilles = c
             self.placesChanged.emit()
 
+    def _veiller_disques(self):
+        """Toutes les 4 s : trois lectures en mémoire (≈ 0,05 ms), et lsblk (un processus, ≈ 3 ms) seulement si
+        quelque chose a bougé. Avant : lsblk à chaque fois, même fenêtre réduite."""
+        t = temoins_disques()
+        if t is None or t != self._temoins:
+            self._temoins = t
+            self._poll_drives()
+
     def _poll_drives(self):
-        """Clé USB branchée / retirée : la colonne se met à jour (toutes les 4 s, seulement si ça change)."""
+        """Clé USB branchée / retirée : la colonne se met à jour, seulement si ça change."""
         d = self._scan_drives()
         if d != self._drives:
             self._drives = d

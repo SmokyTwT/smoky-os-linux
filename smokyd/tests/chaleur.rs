@@ -149,3 +149,63 @@ fn valeur_du_micrologiciel_gardee_au_debranchement() {
     assert!(attendre(|| !b.run.join("pl2_avant").exists()));
     assert_eq!(watts(&b.root, PL2), 64);
 }
+
+#[test]
+fn arret_de_smokyd_rend_l_usine() {
+    // systemd lance « smokyd rendre » après chaque arrêt, plantage compris : sinon 28 W jusqu'au redémarrage du PC
+    let unite = fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("../system/usr/lib/systemd/system/smokyd.service"));
+    if let Ok(u) = unite {
+        assert!(u.lines().any(|l| l == "ExecStopPost=-/usr/bin/smokyd rendre"));
+    }
+    let b = Banc::nouveau("arret", "");
+    let d = b.demon();
+    b.put(TEMP, "97000");
+    assert!(attendre(|| (1..=50).contains(&watts(&b.root, PL2)) && watts(&b.root, PL1) <= 35));
+    drop(d);
+    let ok = Command::new(env!("CARGO_BIN_EXE_smokyd")).arg("rendre")
+        .env("SMOKY_SYSFS_ROOT", &b.root).env("SMOKY_RUN_DIR", &b.run).stderr(Stdio::null()).status().unwrap();
+    assert!(ok.success());
+    assert_eq!((watts(&b.root, PL1), watts(&b.root, PL2)), (60, 115));
+    assert!(!b.run.join("pl1_avant").exists() && !b.run.join("pl2_avant").exists());
+}
+
+#[test]
+fn pl1_du_micrologiciel_gardee_au_debranchement() {
+    let b = Banc::nouveau("firmware-pl1", "pl1_secteur=usine\n");
+    let _d = b.demon();
+    b.put(TEMP, "97000");
+    assert!(attendre(|| (1..=50).contains(&watts(&b.root, PL1))));
+    b.put("sys/class/power_supply/BAT0/status", "Discharging");
+    b.put(PL1, "55000000");
+    b.put("sys/class/power_supply/AC0/online", "0");
+    b.put(TEMP, "60000");
+    assert!(attendre(|| b.etat().contains("SILENT") && !b.run.join("pl1_avant").exists()));
+    assert_eq!(watts(&b.root, PL1), 55, "la valeur sur batterie du micrologiciel est écrasée");
+}
+
+#[test]
+fn capteur_apparu_apres_smokyd() {
+    let b = Banc::nouveau("tard", "");
+    fs::remove_dir_all(b.root.join("sys/class/thermal/thermal_zone0")).unwrap();
+    let _d = b.demon();
+    assert!(attendre(|| b.etat().contains("\"cpu_temp_c\":null")));
+    b.put("sys/class/thermal/thermal_zone3/type", "x86_pkg_temp");
+    b.put("sys/class/thermal/thermal_zone3/temp", "97000");
+    assert!(attendre(|| (1..=50).contains(&watts(&b.root, PL2))), "régulateur coupé pour toute la session");
+}
+
+#[test]
+fn capteur_perdu_ou_absurde() {
+    let b = Banc::nouveau("perdu", "");
+    // 250 °C : lecture fausse, rien à limiter
+    b.put(TEMP, "250000");
+    let _d = b.demon();
+    assert!(attendre(|| b.etat().contains("\"thermal_limit_w\":null")));
+    sleep(Duration::from_secs(4));
+    assert_eq!(watts(&b.root, PL2), 115);
+    b.put(TEMP, "97000");
+    assert!(attendre(|| (1..=50).contains(&watts(&b.root, PL2))));
+    // plus de capteur : la limite ne reste pas pour toujours, le micrologiciel a ses propres protections
+    fs::remove_dir_all(b.root.join("sys/class/thermal/thermal_zone0")).unwrap();
+    assert!(attendre(|| watts(&b.root, PL2) == 115), "limite gardée sans capteur : {} W", watts(&b.root, PL2));
+}

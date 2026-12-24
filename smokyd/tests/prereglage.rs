@@ -92,3 +92,63 @@ fn epic_variables_et_jeu_unreal() {
     assert_eq!(texte(&b.lance(&["epic"])), "");
     assert_eq!(fs::read_to_string(&f).unwrap(), ini);
 }
+
+/// Le vrai smoky-epic avec ce faux smoky-jeu : le lanceur doit s'ouvrir.
+fn epic_s_ouvre(b: &Banc, faux: &str) -> String {
+    use std::os::unix::fs::PermissionsExt;
+    let script = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../system/usr/bin/smoky-epic");
+    let pose = |n: &str, t: &str| {
+        let f = b.0.join(n);
+        fs::write(&f, t).unwrap();
+        fs::set_permissions(&f, fs::Permissions::from_mode(0o755)).unwrap();
+        f
+    };
+    pose("EpicGamesLauncher-x86_64.AppImage", "#!/bin/bash\necho \"ouvert $VKD3D_FRAME_RATE\"\n");
+    let jeu = pose("faux-jeu", faux);
+    let o = Command::new("/bin/bash").arg(script).env_clear().env("PATH", "/usr/bin:/bin").env("HOME", &b.0)
+        .env("SMOKY_EPIC_DIR", &b.0).env("SMOKY_JEU", jeu).output().unwrap();
+    texte(&o)
+}
+
+#[test]
+fn epic_s_ouvre_quoi_qu_il_arrive() {
+    if !std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../system/usr/bin/smoky-epic").exists() {
+        return; // construction de l'image : seul smokyd/ est copié
+    }
+    let b = Banc::nouveau("epic-ouvre");
+    assert_eq!(epic_s_ouvre(&b, "#!/bin/bash\necho VKD3D_FRAME_RATE=60\n").trim(), "ouvert 60");
+    assert_eq!(epic_s_ouvre(&b, "#!/bin/bash\necho 'pas une variable=1'; exit 3\n").trim(), "ouvert");
+    // dossier réseau qui ne répond plus : on n'attend pas sans fin
+    let t = std::time::Instant::now();
+    assert_eq!(epic_s_ouvre(&b, "#!/bin/bash\nexec sleep 40\n").trim(), "ouvert");
+    assert!(t.elapsed().as_secs() < 20, "Epic attend smoky-jeu : {:?}", t.elapsed());
+}
+
+#[test]
+fn steam_lien_garde_et_comptes_independants() {
+    let b = Banc::nouveau("steam-lien");
+    let s = b.0.join(".local/share/Steam");
+    fs::create_dir_all(s.join("steamapps")).unwrap();
+    fs::write(s.join("steamapps/appmanifest_10.acf"), "\"AppState\"\n{\n\t\"name\"\t\"Hades II\"\n}\n").unwrap();
+    let vdf = "\"UserLocalConfigStore\"\n{\n\"Software\"\n{\n\"Valve\"\n{\n\"Steam\"\n{\n\"apps\"\n{\n}\n}\n}\n}\n}\n";
+    for c in ["1", "2", "3"] {
+        fs::create_dir_all(s.join(format!("userdata/{c}/config"))).unwrap();
+    }
+    // compte 1 : fichier rangé ailleurs, derrière un lien ; 2 : copie impossible (un dossier à sa place)
+    let vrai = b.0.join("sauvegarde.vdf");
+    fs::write(&vrai, vdf).unwrap();
+    std::os::unix::fs::symlink(&vrai, s.join("userdata/1/config/localconfig.vdf")).unwrap();
+    for c in ["2", "3"] {
+        fs::write(s.join(format!("userdata/{c}/config/localconfig.vdf")), vdf).unwrap();
+    }
+    for c in ["1", "2", "3"].iter().filter(|c| **c == "2") {
+        fs::create_dir_all(s.join(format!("userdata/{c}/config/localconfig.vdf.avant-smoky"))).unwrap();
+    }
+    b.lance(&["regler", "perf"]);
+    assert_eq!(texte(&b.lance(&["steam", "ok"])).trim(), "ok");
+    let lu = |c: &str| fs::read_to_string(s.join(format!("userdata/{c}/config/localconfig.vdf"))).unwrap();
+    assert!(fs::symlink_metadata(s.join("userdata/1/config/localconfig.vdf")).unwrap().is_symlink(), "lien remplacé par un fichier");
+    assert!(fs::read_to_string(&vrai).unwrap().contains("smoky-jeu"));
+    assert_eq!(lu("2"), vdf, "jamais changé sans copie");
+    assert!(lu("3").contains("smoky-jeu"), "l'échec d'un compte bloque les autres");
+}
