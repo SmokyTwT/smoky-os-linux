@@ -27,7 +27,7 @@ mod genere {
 pub use genere::{Appli as AppliVue, Entree as EntreeMenu, Fenetre, Fiche, Lancement as LancementVu, Lieu as LieuVu, Ligne, Pont, Theme};
 
 /// Un changement resté ce temps-là sans dessin : la fenêtre est cachée.
-const SANS_DESSIN: Duration = Duration::from_millis(2500);
+const SANS_DESSIN: Duration = Duration::from_millis(1500);
 
 /// Les fiches des fichiers, calculées seulement pour ceux qu'on voit : 10 000 fichiers coûtent autant que 60.
 struct Fiches {
@@ -249,6 +249,14 @@ impl Interface {
             "vue" => {
                 self.agir(Fichiers::changer_vue);
                 self.fenetre.invoke_montrer(self.f.borrow().courant as i32);
+                // la liste se cale d'abord sur la hauteur de ses nouvelles lignes : redit une fois dessinée
+                let faible = ICI.with_borrow(Weak::clone);
+                Timer::single_shot(Duration::from_millis(40), move || {
+                    if let Some(i) = faible.upgrade() {
+                        let n = i.f.borrow().courant;
+                        i.fenetre.invoke_montrer(n as i32);
+                    }
+                });
             }
             "caches" => self.agir(|f| f.montrer_caches(!f.caches)),
             "tri-nom" => self.agir(|f| f.trier(Tri::Nom)),

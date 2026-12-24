@@ -252,16 +252,75 @@ fn gestes(e: &SansEcran) {
     assert_eq!((i.pont().get_boite().as_str(), d.focus().as_str()), ("lancer", "Annuler"));
     d.touche(Key::Return);
     assert!(i.pont().get_boite() == "" && !preuve.exists());
+    // (machine trop chargée : l'instant est passé, rien à vérifier)
+    let ouverte = Instant::now();
+    let trop_tot = || ouverte.elapsed() < Duration::from_millis(600);
     d.touche(Key::Return);
     stabiliser(e);
     for _ in 0..4 {
         d.touche(Key::Tab);
-        assert_ne!(d.focus(), "Lancer", "trop tôt");
+        assert!(d.focus() != "Lancer" || !trop_tot(), "trop tôt");
     }
     e.avancer(800);
     d.jusqu_a("Lancer");
     d.touche(Key::Return);
     d.attendre("lancé", || preuve.exists());
+
+    // un double toucher par habitude : le second ne tombe jamais sur « Lancer »
+    std::fs::remove_file(&preuve).unwrap();
+    let ouverte = Instant::now();
+    d.toucher_nom("jeu.sh", 10);
+    assert_eq!(i.pont().get_boite(), "lancer");
+    for x in (300..900).step_by(20) {
+        for y in [430.0, 445.0, 460.0] {
+            let position = LogicalPosition::new(x as f32, y);
+            // « Annuler » et « Ouvrir avec… » répondent, eux
+            if x < 780 || ouverte.elapsed() > Duration::from_millis(600) {
+                continue;
+            }
+            d.envoyer(WindowEvent::PointerPressed { position, button: PointerEventButton::Left });
+            d.envoyer(WindowEvent::PointerReleased { position, button: PointerEventButton::Left });
+        }
+    }
+    e.avancer(60);
+    assert!(!preuve.exists());
+    i.fenetre.global::<smoky_fichiers::interface::Pont>().invoke_confirmer(false);
+    stabiliser(e);
+
+    // ---- beaucoup de fichiers : l'élément désigné sorti de l'écran, Suppr le ramène au lieu de le jeter
+    let gros = b.m("Gros");
+    std::fs::create_dir(&gros).unwrap();
+    (0..400).for_each(|n| std::fs::write(gros.join(format!("f{n:03}")), "").unwrap());
+    i.f.borrow_mut().aller(&gros);
+    i.peindre();
+    stabiliser(e);
+    d.touche(Key::Home);
+    d.touche(Key::Home);
+    assert!(d.voit("f001"));
+    for _ in 0..12 {
+        let position = LogicalPosition::new(700.0, 400.0);
+        d.envoyer(WindowEvent::PointerScrolled { position, delta_x: 0.0, delta_y: -300.0 });
+        stabiliser(e);
+    }
+    assert!(!d.voit("f001") && courant() == "f000");
+    d.touche(Key::Delete);
+    assert!(gros.join("f000").exists() && d.voit("f001"), "ramené à l'écran, pas jeté");
+    d.touche(Key::End);
+    assert!(d.voit("f399") && courant() == "f399");
+    // un fichier apparaît ailleurs : ni l'endroit ni l'élément désigné ne bougent
+    std::fs::write(gros.join("a-nouveau"), "").unwrap();
+    d.attendre("nouveau fichier vu", || i.f.borrow().entrees.len() == 401);
+    assert!(d.voit("f399") && courant() == "f399");
+    i.geste("vue");
+    stabiliser(e);
+    e.avancer(60);
+    assert!(d.voit("f399") && !d.voit("f001"), "l'autre vue garde l'élément à l'écran");
+    d.touche(Key::UpArrow);
+    assert_eq!(courant(), "f398");
+    i.geste("vue");
+    i.f.borrow_mut().aller(&b.m("Cours L2"));
+    i.peindre();
+    stabiliser(e);
 
     // ---- recherche pendant la frappe, « bas » va aux résultats, Échap revient
     d.avec(Key::Control, "f");

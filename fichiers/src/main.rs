@@ -83,7 +83,8 @@ fn lancer(en_demo: bool, dossier: Option<PathBuf>) -> Result<(), slint::Platform
         }
     });
     fenetre::endormir_les_aides();
-    slint::ComponentHandle::run(&i.fenetre)?;
+    // bureau planté compris : une copie en cours se finit
+    let fin = slint::ComponentHandle::run(&i.fenetre);
     // fenêtre fermée pendant une copie ou une éjection : une relance en ouvre une autre pendant que celle-ci se finit
     drop(verrou);
     if let Some(bilan) = i.f.borrow_mut().finir() {
@@ -95,5 +96,5 @@ fn lancer(en_demo: bool, dossier: Option<PathBuf>) -> Result<(), slint::Platform
             eprintln!("{bilan}");
         }
     }
-    Ok(())
+    fin
 }
