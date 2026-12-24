@@ -699,7 +699,7 @@ if [[ -d /tests/scrub ]]; then
   fi
   rm -rf "$tmp"
 fi
-check "v1.24 : contrôle du disque, btrfs présent et minuteur activé" bash -c 'command -v btrfs && btrfs scrub resume --help | grep -q -- "-c CLASS" && systemctl is-enabled --quiet smoky-scrub.timer && /usr/libexec/smoky/scrub etat | grep -q "aucun contrôle complet"'
+check "v1.24 : contrôle du disque, btrfs présent et minuteur activé" bash -c 'command -v btrfs && btrfs scrub resume --help 2>&1 | grep -q "ioprio" && systemctl is-enabled --quiet smoky-scrub.timer && /usr/libexec/smoky/scrub etat | grep -q "aucun contrôle complet"'
 check "v1.24 : mots de passe (KeePassXC) à la demande" bash -c 'grep -qx "Exec=smoky-appli motsdepasse" /usr/share/applications/org.keepassxc.KeePassXC.desktop && smoky-appli liste | grep -q "^motsdepasse"'
 # fin v1.24
 # Firefox et éclairage nocturne : valeurs par défaut, jamais verrouillées
