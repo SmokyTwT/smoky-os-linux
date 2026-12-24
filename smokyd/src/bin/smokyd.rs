@@ -198,12 +198,12 @@ struct HelperHw {
     clavier: Option<Clavier>,
 }
 
-/// Mode graphique, même règle qu'asus::current_gpu ; seul gpu_mux_mode, absent du relevé, est lu ici.
-fn gpu_du_releve(root: &Path, s: &Snapshot) -> Option<GpuMode> {
+/// Mode graphique, même règle qu'asus::current_gpu, sans nouvel appel au micrologiciel.
+fn gpu_du_releve(s: &Snapshot) -> Option<GpuMode> {
     if s.egpu_enabled == Some(true) {
         return Some(GpuMode::Xg);
     }
-    if asus::read_attr(root, "gpu_mux_mode").as_deref() == Some("0") {
+    if s.mux_externe {
         return Some(GpuMode::Ultimate);
     }
     s.dgpu_disabled.map(|coupee| if coupee { GpuMode::Eco } else { GpuMode::Standard })
@@ -212,7 +212,7 @@ fn gpu_du_releve(root: &Path, s: &Snapshot) -> Option<GpuMode> {
 impl HelperHw {
     fn read(root: &Path, snap: &Snapshot, charge_limit: Option<u8>, clavier: Option<Clavier>) -> HelperHw {
         HelperHw {
-            gpu_current: gpu_du_releve(root, snap),
+            gpu_current: gpu_du_releve(snap),
             gpu_supported: asus::supported_gpu(root),
             charge_limit,
             fan_curves: asus::fan_hwmon(root).is_some(),
@@ -692,9 +692,11 @@ fn main() {
     // Réglage « jeu » permis au relevé d'avant ; laissé de côté pour cette partie (profil d'énergie choisi à la main)
     let (mut permis_prec, mut jeu_refuse) = (false, false);
     let mut dort_prec = false;
+    let mut lents = Lents::default();
 
     loop {
-        let mut snap = sys.snapshot();
+        // un réglage demandé il y a peu peut encore s'appliquer (bascule de carte) : tout est relu pendant une minute
+        let mut snap = sys.snapshot_avec(&mut lents, wake.recente(Duration::from_secs(60)));
         // Une lecture ratée n'est pas un débranchement : la dernière valeur connue tient quelques relevés.
         let ac = suivi_ac.suivre(snap.ac_lu);
         snap.on_ac = ac.unwrap_or(snap.on_ac);

@@ -130,6 +130,8 @@ pub struct Snapshot {
     pub egpu_enabled: Option<bool>,
     /// RTX 3050 Ti interne coupée (attribut dgpu_disable).
     pub dgpu_disabled: Option<bool>,
+    /// Écran branché sur la carte NVIDIA (MUX, mode Ultimate).
+    pub mux_externe: bool,
     pub cpu_temp_c: Option<f32>,
     pub cpu_mhz: Option<u32>,
     /// Compteur d'énergie du processeur (RAPL, µJ) et sa plage avant retour à zéro. Lisible par root
@@ -216,7 +218,13 @@ impl Sys {
         asus::read_flag(&self.root, name)
     }
 
+    /// Relevé où tout est relu.
     pub fn snapshot(&self) -> Snapshot {
+        self.snapshot_avec(&mut Lents::default(), true)
+    }
+
+    /// Relevé de la boucle : les réglages ASUS lents ne sont relus que s'il le faut (voir `Lents`).
+    pub fn snapshot_avec(&self, lents: &mut Lents, relire: bool) -> Snapshot {
         let mut s = Snapshot::default();
         let mut mains_online = false;
         let mut mains_illisible = false;
@@ -247,8 +255,10 @@ impl Sys {
         s.ac_lu = (s.on_ac || !mains_illisible).then_some(s.on_ac);
 
         s.egpu_connected = self.asus_flag("egpu_connected");
-        s.egpu_enabled = self.asus_flag("egpu_enable");
-        s.dgpu_disabled = self.asus_flag("dgpu_disable");
+        lents.lire(self, s.egpu_connected, relire);
+        s.egpu_enabled = lents.egpu;
+        s.dgpu_disabled = lents.dgpu;
+        s.mux_externe = lents.mux;
 
         for tz in self.list("sys/class/thermal") {
             if self.read(&tz.join("type")).as_deref() == Some("x86_pkg_temp") {
@@ -301,6 +311,38 @@ impl Sys {
             _ => None,
         };
         Battery { percent, status, watts, minutes_left }
+    }
+}
+
+/// Réglages ASUS qui ne changent que sur commande ou au démarrage (v1.28). Chaque lecture est un appel au micrologiciel :
+/// 5 ms de processeur, mesuré le 24 déc. (20 ms pour quatre fichiers, l'essentiel des 17 ms de chaque relevé).
+/// `egpu_connected` (câble du XG Mobile) reste lu à chaque relevé.
+#[derive(Default)]
+pub struct Lents {
+    quand: Option<std::time::Instant>,
+    branche: Option<bool>,
+    egpu: Option<bool>,
+    dgpu: Option<bool>,
+    /// `gpu_mux_mode` à 0 : écran sur la carte NVIDIA (Ultimate)
+    mux: bool,
+}
+
+impl Lents {
+    /// Au plus tard, même sans raison.
+    const AGE_MAX: std::time::Duration = std::time::Duration::from_secs(30);
+
+    fn lire(&mut self, sys: &Sys, branche: Option<bool>, relire: bool) {
+        let bon = self.egpu.is_some() && self.dgpu.is_some() && branche == self.branche && branche.is_some();
+        if !relire && bon && self.quand.is_some_and(|t| t.elapsed() < Lents::AGE_MAX) {
+            return;
+        }
+        *self = Lents {
+            quand: Some(std::time::Instant::now()),
+            branche,
+            egpu: sys.asus_flag("egpu_enable"),
+            dgpu: sys.asus_flag("dgpu_disable"),
+            mux: asus::read_attr(&sys.root, "gpu_mux_mode").as_deref() == Some("0"),
+        };
     }
 }
 
@@ -547,6 +589,8 @@ pub fn reglage_jeu(en_jeu: bool, profil: Option<Mode>, mode: Mode, conf: &Config
 #[derive(Default)]
 pub struct Reveil {
     sonne: std::sync::Mutex<bool>,
+    /// dernière sonnerie : un réglage vient peut-être de changer
+    derniere: std::sync::Mutex<Option<std::time::Instant>>,
     cv: std::sync::Condvar,
 }
 
@@ -557,9 +601,15 @@ impl Reveil {
 
     /// Demande un nouveau relevé tout de suite (appelé par le fil du socket de commandes).
     pub fn sonner(&self) {
+        *self.derniere.lock().unwrap_or_else(|e| e.into_inner()) = Some(std::time::Instant::now());
         let mut s = self.sonne.lock().unwrap_or_else(|e| e.into_inner());
         *s = true;
         self.cv.notify_all();
+    }
+
+    /// Une commande est-elle arrivée depuis moins de `duree` ?
+    pub fn recente(&self, duree: std::time::Duration) -> bool {
+        self.derniere.lock().unwrap_or_else(|e| e.into_inner()).is_some_and(|t| t.elapsed() < duree)
     }
 
     /// Dort au plus `duree`. Renvoie vrai si `sonner()` a écourté l'attente (la sonnerie est alors consommée).
@@ -637,6 +687,31 @@ mod tests {
         fn drop(&mut self) {
             let _ = fs::remove_dir_all(&self.dir);
         }
+    }
+
+    #[test]
+    fn reglages_asus_lents_relus_seulement_au_besoin() {
+        let f = FakeSys::new("lents");
+        let a = |n: &str, v: &str| f.put(&format!("sys/devices/platform/asus-nb-wmi/{}", n), v);
+        for (n, v) in [("egpu_connected", "0"), ("egpu_enable", "0"), ("dgpu_disable", "0"), ("gpu_mux_mode", "1")] {
+            a(n, v);
+        }
+        let (sys, mut l) = (f.sys(), Lents::default());
+        assert_eq!(sys.snapshot_avec(&mut l, false).dgpu_disabled, Some(false));
+        a("dgpu_disable", "1");
+        assert_eq!(sys.snapshot_avec(&mut l, false).dgpu_disabled, Some(false), "relu sans raison");
+        assert_eq!(sys.snapshot_avec(&mut l, true).dgpu_disabled, Some(true), "après une commande");
+        // XG Mobile branché ou débranché : tout est relu
+        a("gpu_mux_mode", "0");
+        a("egpu_enable", "1");
+        a("egpu_connected", "1");
+        let s = sys.snapshot_avec(&mut l, false);
+        assert_eq!((s.egpu_connected, s.egpu_enabled, s.mux_externe), (Some(true), Some(true), true));
+        // une lecture ratée n'est jamais gardée
+        a("egpu_enable", "");
+        assert_eq!(sys.snapshot_avec(&mut l, true).egpu_enabled, None);
+        a("egpu_enable", "0");
+        assert_eq!(sys.snapshot_avec(&mut l, false).egpu_enabled, Some(false));
     }
 
     #[test]
