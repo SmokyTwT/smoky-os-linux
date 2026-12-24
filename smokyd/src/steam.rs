@@ -183,6 +183,10 @@ pub fn preparer(steam: &Path, seulement: Option<&[String]>) -> io::Result<usize>
         if !fs::metadata(&f).is_ok_and(|m| m.is_file() && m.len() <= VDF_MAX) {
             continue;
         }
+        // un seul « smoky-jeu steam » à la fois (deux clics rapprochés) : le second lira ce que le premier a écrit, et la copie de
+        // l'original ne sera pas remplacée par le fichier déjà modifié
+        let verrou = fs::File::open(u.path().join("config"));
+        let _verrou = verrou.inspect(|v| drop(v.lock()));
         let Ok(t) = fs::read_to_string(&f) else { continue };
         let Some(neuf) = ajouter(&t, &ids) else { continue };
         match fs::copy(&f, f.with_extension("vdf.avant-smoky")).and_then(|_| crate::prereglage::ecrire(&f, &neuf)) {
@@ -216,6 +220,31 @@ mod tests {
         assert_eq!(ajouter(&n, &ids(&["10", "20", "30", "40"])), None, "une seule fois");
         // l'original se retrouve en retirant les ajouts
         assert!(n.len() > VDF.len());
+    }
+
+    /// Deux clics rapprochés : deux « smoky-jeu steam » écrivent en même temps. Le fichier de Steam et sa copie restent entiers.
+    #[test]
+    fn deux_preparations_a_la_fois() {
+        let d = std::env::temp_dir().join(format!("smoky-steam-double-{}", std::process::id()));
+        let f = d.join("userdata/1/config/localconfig.vdf");
+        fs::create_dir_all(f.parent().unwrap()).unwrap();
+        fs::create_dir_all(d.join("steamapps")).unwrap();
+        fs::write(d.join("steamapps/appmanifest_10.acf"), "\"AppState\"\n{\n\"appid\" \"10\"\n}\n").unwrap();
+        // la taille d'un vrai fichier : quelques Mo
+        let gros = VDF.replace("\"autre\"", &format!("\"long\"\t\t\"{}\"\n\t\"autre\"", "x".repeat(3_000_000)));
+        let attendu = ajouter(&gros, &ids(&["10"])).unwrap();
+        for tour in 0..60 {
+            fs::write(&f, &gros).unwrap();
+            let depart = std::sync::Barrier::new(4);
+            let bilans: Vec<_> = std::thread::scope(|s| {
+                let fils: Vec<_> = (0..4).map(|_| s.spawn(|| { depart.wait(); preparer(&d, None) })).collect();
+                fils.into_iter().map(|t| t.join().unwrap()).collect()
+            });
+            assert!(bilans.iter().all(|b| b.is_ok()), "tour {tour} : {bilans:?}");
+            assert!(fs::read_to_string(&f).unwrap() == attendu, "tour {tour} : fichier de Steam abîmé");
+            assert!(fs::read_to_string(f.with_extension("vdf.avant-smoky")).unwrap() == gros, "tour {tour} : copie de l'original perdue");
+        }
+        fs::remove_dir_all(&d).unwrap();
     }
 
     #[test]
