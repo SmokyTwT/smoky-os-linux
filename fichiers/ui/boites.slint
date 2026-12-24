@@ -1,0 +1,280 @@
+import { Theme, Texte, Titre, Icone, Actionnable, Verre, Puce, Champ, Paragraphe } from "@smoky";
+import { Pont, Entree, Signes } from "pont.slint";
+
+// Par-dessus la fenêtre : Échap ou le fond assombri ferment, Tab tourne dans la boîte, jamais derrière.
+component Voile inherits Rectangle {
+    in property <length> largeur: 520px;
+    in property <length> hauteur: contenu.preferred-height;
+    callback fermer();
+    callback premier();                      // Tab après le dernier
+    callback dernier();                      // Maj+Tab avant le premier
+    callback fleche(int);
+    public function attendre() { debut.focus(); }
+    background: Theme.bg.with-alpha(0.72);
+    TouchArea { clicked => { root.fermer(); } scroll-event => { return accept; } }
+    FocusScope {
+        focus-on-tab-navigation: false;
+        focus-on-click: false;
+        capture-key-pressed(e) => { Pont.au-clavier = true; return reject; }
+        key-pressed(e) => {
+            if (e.text == Key.Escape) { root.fermer(); return accept; }
+            if (e.text == Key.UpArrow) { root.fleche(-1); return accept; }
+            if (e.text == Key.DownArrow) { root.fleche(1); return accept; }
+            return accept;                   // aucun raccourci de la fenêtre derrière
+        }
+        debut := FocusScope { width: 0px; height: 0px; focus-on-click: false; focus-gained(r) => { if (r == FocusReason.tab-navigation) { root.dernier(); } } }
+        Verre {
+            width: min(root.largeur, root.width - 48px);
+            height: min(root.height - 32px, contenu.preferred-height);
+            TouchArea { scroll-event => { return accept; } }
+            contenu := VerticalLayout {
+                padding: 22px;
+                spacing: 14px;
+                @children
+            }
+        }
+        fin := FocusScope { width: 0px; height: 0px; focus-on-click: false; focus-gained(r) => { if (r == FocusReason.tab-navigation) { root.premier(); } } }
+    }
+}
+
+// Partie qui défile : aussi haute que son contenu, jusqu'à `haut-max`
+component Ascenseur inherits Rectangle {
+    in property <length> haut-max;
+    in property <length> ecart;
+    in-out property <length> position <=> f.content-y;
+    out property <length> voulu: corps.preferred-height;
+    out property <bool> longue: voulu > haut-max;
+    preferred-height: min(voulu, haut-max);
+    min-height: 0px;
+    vertical-stretch: 0;
+    clip: true;
+    public function bouger(d: length) { self.position = max(min(0px, self.height - self.voulu), min(0px, self.position + d)); }
+    f := Flickable {
+        interactive: root.longue;
+        content-width: self.width;
+        content-height: corps.preferred-height;
+        corps := VerticalLayout {
+            x: 0; y: 0;
+            width: root.width - 10px;
+            alignment: start;
+            spacing: root.ecart;
+            @children
+        }
+    }
+    if root.longue : Rectangle {
+        x: root.width - 4px;
+        y: -f.content-y / root.voulu * root.height;
+        width: 3px;
+        height: max(24px, root.height / root.voulu * root.height);
+        border-radius: 1.5px;
+        background: Theme.faint;
+    }
+}
+
+component TitreBoite inherits Titre {
+    font-size: 18px;
+    wrap: word-wrap;
+    min-width: 0px;
+    vertical-stretch: 0;
+}
+
+component ChampNom inherits Rectangle {
+    in property <string> nom;
+    in-out property <string> texte <=> s.text;
+    callback valide();
+    public function prendre-focus() { s.focus(); }
+    public function tout() { s.select-all(); }
+    height: Theme.touch;
+    border-radius: Theme.radiusMd;
+    background: Theme.raised;
+    border-width: s.has-focus ? 2px : 1px;
+    border-color: s.has-focus ? Theme.ink : Theme.strokeStrong;
+    clip: true;
+    s := TextInput {
+        x: 16px;
+        width: root.width - 32px; height: 100%;
+        single-line: true;
+        vertical-alignment: center;
+        color: Theme.ink;
+        font-family: Theme.text;
+        font-size: Theme.sizeBody;
+        selection-background-color: Theme.glacier;
+        selection-foreground-color: Theme.bg;
+        accessible-role: text-input;
+        accessible-label: root.nom;
+        accessible-value: self.text;
+        accepted => { root.valide(); }
+    }
+}
+
+export component BoiteNom inherits Voile {
+    property <bool> neuf: Pont.boite == "nouveau";
+    function valider() { if (Pont.nommer(champ.texte)) { Pont.boite = ""; } }
+    largeur: 420px;
+    fermer => { Pont.boite = ""; }
+    premier => { champ.prendre-focus(); }
+    dernier => { ok.focus(); }
+    init => { champ.texte = Pont.nom-propose; champ.prendre-focus(); champ.tout(); }
+    TitreBoite { text: neuf ? "Nouveau dossier" : "Renommer"; }
+    champ := ChampNom { nom: neuf ? "Nom du nouveau dossier" : "Nouveau nom"; valide => { root.valider(); } }
+    HorizontalLayout {
+        spacing: Theme.space2;
+        alignment: end;
+        Puce { texte: "Annuler"; clique => { Pont.boite = ""; } }
+        ok := Puce { texte: neuf ? "Créer" : "Renommer"; active: true; clique => { root.valider(); } }
+    }
+}
+
+component LigneInfo inherits HorizontalLayout {
+    in property <string> nom;
+    in property <string> valeur;
+    in property <string> copie;
+    property <bool> fait;
+    spacing: Theme.space3;
+    vertical-stretch: 0;
+    Texte { width: 130px; text: root.nom; color: Theme.dim; font-size: 13px; wrap: word-wrap; vertical-alignment: top; accessible-role: none; }
+    Texte { text: root.valeur; font-size: 13px; wrap: char-wrap; vertical-alignment: top; horizontal-stretch: 1; min-width: 0px; accessible-role: text; accessible-label: root.nom + " : " + root.valeur; }
+    if root.copie != "" : VerticalLayout {
+        alignment: start;
+        Puce { texte: root.fait ? "Copié" : "Copier"; nom: root.fait ? "Copié" : "Copier l'emplacement"; clique => { presse.select-all(); presse.copy(); root.fait = true; } }
+    }
+    presse := TextInput { visible: false; width: 0px; text: root.copie; accessible-role: none; }
+    Timer { interval: 1500ms; running: root.fait; triggered => { root.fait = false; } }
+}
+
+export component Proprietes inherits Voile {
+    fermer => { Pont.boite = ""; }
+    premier => { if (Pont.calcul) { arreter.focus(); } else { ok.focus(); } }
+    dernier => { ok.focus(); }
+    fleche(n) => { d.bouger(-n * 60px); }
+    init => { if (Pont.au-clavier) { ok.focus(); } else { root.attendre(); } }
+    TitreBoite { text: Pont.cible; accessible-label: "Propriétés de " + Pont.cible; }
+    d := Ascenseur {
+        ecart: Theme.space2;
+        haut-max: root.height - 220px;
+        for l in Pont.lignes : LigneInfo { nom: l.nom; valeur: l.valeur; copie: l.copie; }
+    }
+    HorizontalLayout {
+        spacing: Theme.space2;
+        alignment: end;
+        arreter := Puce { visible: Pont.calcul; actif: Pont.calcul; texte: "Arrêter le calcul"; clique => { Pont.geste("arreter"); ok.focus(); } }
+        ok := Puce { texte: "Fermer"; active: true; clique => { Pont.boite = ""; } }
+    }
+}
+
+export component OuvrirAvec inherits Voile {
+    property <int> vise: -1;
+    fermer => { Pont.boite = ""; }
+    premier => { if (Pont.applis.length > 0) { root.vise = 0; } else { non.focus(); } }
+    dernier => { non.focus(); }
+    init => { if (Pont.au-clavier) { if (Pont.applis.length > 0) { root.vise = 0; } else { non.focus(); } } else { root.attendre(); } }
+    TitreBoite { text: "Ouvrir « " + Pont.cible + " » avec"; }
+    if Pont.applis.length == 0 : Paragraphe { text: "Aucune appli installée"; }
+    d := Ascenseur {
+        haut-max: min(360px, root.height - 220px);
+        for a[i] in Pont.applis : Actionnable {
+            nom: a.nom;
+            rayon: Theme.radiusSm;
+            height: Theme.touch;
+            background: self.survol ? Theme.hover : transparent;
+            property <bool> a-moi: root.vise == i;
+            changed a-moi => { self.venir(); }
+            init => { self.venir(); }
+            function venir() { if (self.a-moi) { self.focus(); root.vise = -1; } }
+            // au clavier, la liste suit
+            changed focalise => {
+                if (self.focalise) {
+                    if (self.y < -d.position) { d.position = -self.y; }
+                    if (self.y + self.height > d.height - d.position) { d.position = d.height - self.y - self.height; }
+                }
+            }
+            clique => { Pont.avec(i); }
+            Image { x: 12px; width: 24px; height: 24px; source: a.image; accessible-role: none; }
+            Texte { x: 48px; width: parent.width - 60px; height: 100%; text: a.nom; accessible-role: none; }
+        }
+    }
+    HorizontalLayout {
+        spacing: Theme.space2;
+        if !Pont.toutes : Puce { texte: "Toutes les applis"; clique => { Pont.geste("toutes"); non.focus(); } }
+        Rectangle { horizontal-stretch: 1; }
+        non := Puce { texte: "Annuler"; clique => { Pont.boite = ""; } }
+    }
+}
+
+// Un programme ne part jamais d'un simple toucher : ce qu'il est, ce qui serait lancé, et « Annuler » en premier.
+export component Lancer inherits Voile {
+    // double toucher par habitude : le second tombait sur « Lancer » à peine apparu
+    property <bool> pret;
+    Timer { interval: 700ms; running: !root.pret; triggered => { root.pret = true; } }
+    property <bool> longue: d.longue;
+    fermer => { Pont.confirmer(false); }
+    premier => { non.focus(); }
+    dernier => { non.focus(); }
+    fleche(n) => { d.bouger(-n * 40px); }
+    init => { if (Pont.au-clavier) { non.focus(); } else { root.attendre(); } }
+    TitreBoite { text: "Lancer « " + Pont.lancement.nom + " » ?"; }
+    Paragraphe {
+        color: Theme.silver; font-size: 14px;
+        text: Pont.lancement.texte + " Continue seulement si tu sais d'où il vient." + (longue ? " Commande longue : fais-la défiler jusqu'au bout." : "");
+    }
+    // la commande entière : elle défile, jamais coupée, rien de caché
+    d := Ascenseur {
+        visible: Pont.lancement.detail != "";
+        haut-max: 140px;
+        Texte { text: Pont.lancement.detail; color: Theme.emberSoft; font-family: "monospace"; font-size: 13px; wrap: char-wrap; overflow: clip; vertical-alignment: top; }
+    }
+    HorizontalLayout {
+        spacing: Theme.space2;
+        alignment: end;
+        non := Puce { texte: "Annuler"; clique => { Pont.confirmer(false); } }
+        if Pont.lancement.autre : Puce { texte: "Ouvrir avec…"; clique => { Pont.geste("autre-appli"); } }
+        Puce { texte: Pont.lancement.bouton; actif: root.pret; active: true; teinte: Theme.ember; clique => { Pont.confirmer(true); } }
+    }
+}
+
+export component Menu inherits Rectangle {
+    in property <[Entree]> entrees;
+    in property <length> bas: -1px;          // au-dessus de ce niveau (barre d'actions), sinon sous la barre de titre
+    in property <length> droite;
+    property <int> choix: Pont.au-clavier ? 0 : -1;
+    function faire(i: int) { Pont.boite = ""; Pont.geste(root.entrees[i].geste); }
+    init => { portee.focus(); }
+    TouchArea { clicked => { Pont.boite = ""; } scroll-event => { return accept; } }
+    portee := FocusScope {
+        focus-on-click: false;
+        key-pressed(e) => {
+            Pont.au-clavier = true;
+            if (e.text == Key.Escape || e.text == Key.Tab || e.text == Key.Backtab) { Pont.boite = ""; return accept; }
+            if (e.text == Key.DownArrow) { root.choix = mod(root.choix + 1, root.entrees.length); return accept; }
+            if (e.text == Key.UpArrow) { root.choix = mod(max(root.choix, 0) - 1 + root.entrees.length, root.entrees.length); return accept; }
+            if ((e.text == Key.Return || e.text == " ") && root.choix >= 0) { if (!e.repeat) { root.faire(root.choix); } return accept; }
+            return accept;
+        }
+        accessible-role: groupbox;
+        accessible-label: root.choix >= 0 ? root.entrees[root.choix].texte : "Menu";
+    }
+    Rectangle {
+        width: 268px;
+        height: root.entrees.length * Theme.touch + 12px;
+        x: max(8px, min(root.width - self.width - 8px, root.droite - self.width));
+        y: root.bas >= 0px ? root.bas - self.height - 6px : 56px;
+        border-radius: Theme.radiusMd;
+        background: Theme.raised;
+        border-width: 1px;
+        border-color: Theme.strokeStrong;
+        for e[i] in root.entrees : Rectangle {
+            x: 6px; y: 6px + i * Theme.touch;
+            width: parent.width - 12px; height: Theme.touch;
+            border-radius: Theme.radiusSm;
+            background: z.has-hover || root.choix == i ? Theme.hover : transparent;
+            border-width: root.choix == i && Pont.au-clavier ? 2px : 0px;
+            border-color: Theme.ink;
+            accessible-role: button;
+            accessible-label: e.texte + (e.coche ? ", choisi" : "");
+            accessible-action-default => { root.faire(i); }
+            z := TouchArea { mouse-cursor: pointer; clicked => { root.faire(i); } }
+            Texte { x: 12px; width: parent.width - 48px; height: 100%; text: e.texte; accessible-role: none; }
+            if e.coche : Icone { x: parent.width - 32px; source: Signes.coche; width: 18px; height: 18px; teinte: Theme.glacier; }
+        }
+    }
+}

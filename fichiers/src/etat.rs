@@ -668,11 +668,7 @@ impl Fichiers {
         let (b, bilan) = (self.boite.clone(), self.bilan.clone());
         self.en_fond(move || {
             let n = v.len();
-            // même un défaut de l'appli ne la laisse pas « en cours »
-            let r = std::panic::catch_unwind(|| copie::transferer(&v, &dest, deplace)).unwrap_or_else(|_| copie::Bilan {
-                erreur: Some(Refus("Copie interrompue : l'original est gardé".into())),
-                ..Default::default()
-            });
+            let r = copie::transferer(&v, &dest, deplace);
             *bilan.lock().unwrap() = bilan_transfert(&r, n, deplace);
             b.poster(Evenement::Transfere(r));
         });

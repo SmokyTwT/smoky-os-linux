@@ -192,6 +192,8 @@ const SECOURS: [(&str, &[u8]); 4] = [
 
 /// `None` : vignette impossible, l'icône du type reste.
 pub fn dessiner(d: &Demande) -> Option<Pixels> {
+    #[cfg(test)]
+    assert!(d.cote != 13, "décodeur en panne, pour l'essai");
     let est_svg = |o: &[u8], p: &Path| p.extension().is_some_and(|e| e.eq_ignore_ascii_case("svg")) || o.starts_with(b"<");
     match &d.quoi {
         Quoi::Vignette(p, _) => {
@@ -229,28 +231,10 @@ pub struct Atelier(Arc<(Mutex<File>, Condvar)>);
 const FILE_MAX: usize = 150;
 
 impl Atelier {
-    pub fn nouveau(rendre: impl Fn(Demande, Option<Pixels>) + Send + 'static) -> Atelier {
+    pub fn nouveau(rendre: impl Fn(Demande, Option<Pixels>) + Send + Sync + 'static) -> Atelier {
         let file = Arc::new((Mutex::new(File::default()), Condvar::new()));
-        let f = file.clone();
-        std::thread::spawn(move || {
-            loop {
-                let d = {
-                    let mut g = f.0.lock().unwrap();
-                    loop {
-                        if g.fermee {
-                            return;
-                        }
-                        match g.demandes.pop() {
-                            Some(d) => break d,
-                            None => g = f.1.wait(g).unwrap(),
-                        }
-                    }
-                };
-                // un décodeur qui panique ne coûte qu'une vignette
-                let i = std::panic::catch_unwind(|| dessiner(&d)).unwrap_or(None);
-                rendre(d, i);
-            }
-        });
+        tenir_apres_une_panique();
+        travailler(file.clone(), Arc::new(rendre));
         Atelier(file)
     }
 
@@ -263,6 +247,55 @@ impl Atelier {
         self.0.1.notify_one();
         oubliees
     }
+}
+
+type Rendre = Arc<dyn Fn(Demande, Option<Pixels>) + Send + Sync>;
+type Releve = Box<dyn FnOnce()>;
+thread_local!(static RELEVE: std::cell::RefCell<Option<Releve>> = const { std::cell::RefCell::new(None) });
+
+fn travailler(file: Arc<(Mutex<File>, Condvar)>, rendre: Rendre) {
+    std::thread::spawn(move || {
+        loop {
+            let d = {
+                let mut g = file.0.lock().unwrap();
+                loop {
+                    if g.fermee {
+                        return;
+                    }
+                    match g.demandes.pop() {
+                        Some(d) => break d,
+                        None => g = file.1.wait(g).unwrap(),
+                    }
+                }
+            };
+            let (f, r, d2) = (file.clone(), rendre.clone(), d.clone());
+            RELEVE.set(Some(Box::new(move || {
+                r(d2, None);
+                travailler(f, r);
+            })));
+            let i = dessiner(&d);
+            RELEVE.set(None);
+            rendre(d, i);
+        }
+    });
+}
+
+/// Une image qui fait paniquer un décodeur ne coûte qu'elle-même, jamais l'appli ni la copie en cours. L'appli publiée
+/// s'arrête à la première panique (`panic = "abort"`) : le fil fautif s'endort donc avant, et un autre prend sa place.
+fn tenir_apres_une_panique() {
+    static UNE_FOIS: std::sync::Once = std::sync::Once::new();
+    UNE_FOIS.call_once(|| {
+        let avant = std::panic::take_hook();
+        std::panic::set_hook(Box::new(move |i| match RELEVE.take() {
+            Some(releve) => {
+                releve();
+                loop {
+                    std::thread::park();
+                }
+            }
+            None => avant(i),
+        }));
+    });
 }
 
 impl Drop for Atelier {
@@ -337,6 +370,16 @@ mod tests {
 
     fn vignette(p: PathBuf) -> Option<Pixels> {
         dessiner(&Demande { quoi: Quoi::Vignette(p, (0, 0)), cote: 40 })
+    }
+
+    #[test]
+    fn un_decodeur_qui_panique() {
+        let (tx, rx) = std::sync::mpsc::channel();
+        let a = Atelier::nouveau(move |d, i| tx.send((d.cote, i.is_some())).unwrap());
+        for cote in [13, 24, 13, 32] {
+            a.demander(Demande { quoi: Quoi::Icone(vec!["folder".into()]), cote });
+            assert_eq!(rx.recv_timeout(std::time::Duration::from_secs(10)).unwrap(), (cote, cote != 13));
+        }
     }
 
     #[test]

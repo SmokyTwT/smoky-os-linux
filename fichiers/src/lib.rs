@@ -6,9 +6,11 @@ pub mod corbeille;
 #[cfg(test)]
 mod essais;
 pub mod disques;
+pub mod demo;
 pub mod etat;
 pub mod icones;
 pub mod infos;
+pub mod interface;
 pub mod liste;
 pub mod noms;
 pub mod types;

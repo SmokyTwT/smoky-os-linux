@@ -36,14 +36,19 @@ pub fn prendre(dossier: &Path, appli: &str, element: &str) -> Place {
 
 /// Dort jusqu'à la prochaine demande ; `montrer` reçoit l'élément à ouvrir, ou un texte vide.
 pub fn ecouter(l: UnixListener, montrer: impl Fn(String) + Send + 'static) {
+    ecouter_texte(l, move |t| montrer(if crate::ouvrir::lire(&t).is_some() { t } else { String::new() }));
+}
+
+/// Pareil, mais le texte arrive tel quel (le dossier à ouvrir dans Fichiers, un fichier) : à l'appli de le vérifier.
+pub fn ecouter_texte(l: UnixListener, montrer: impl Fn(String) + Send + 'static) {
     std::thread::spawn(move || {
         for s in l.incoming() {
             let Ok(s) = s else { return };
             let _ = s.set_read_timeout(Some(Duration::from_secs(1)));
             let mut t = String::new();
-            let _ = s.take(4096).read_to_string(&mut t);
+            let _ = s.take(16_384).read_to_string(&mut t);
             if let Some(element) = t.strip_prefix("montrer\n") {
-                montrer(if crate::ouvrir::lire(element).is_some() { element.into() } else { String::new() });
+                montrer(element.into());
             }
         }
     });
