@@ -14,7 +14,7 @@ component Cours inherits Rectangle {
     in property <bool> anneau;
     callback touche();
     property <bool> serre: self.width < 96px;
-    property <length> ligne: serre ? 15px : police < 13px ? 15px : 17px;
+    property <length> ligne: (serre || police < 13px ? 15px : 17px) + (Theme.classique ? 2px : 0px);
     border-radius: Theme.radiusSm;
     background: s.teinte.with-alpha(zone.has-hover ? 0.24 : 0.14);
     border-width: 1px;
@@ -27,7 +27,10 @@ component Cours inherits Rectangle {
     property <length> place: root.width - (root.serre ? 10px : 22px);
     property <length> police: (root.serre ? 12px : 13px) - (mot.preferred-width > place ? 1.5px : 0px);
     property <bool> trop-long: mot.preferred-width * (police / mot.font-size) > place;
-    property <bool> deux: root.height > 70px && entier.preferred-width > place - (s.conflit ? 12px : 0px);
+    property <length> large: place - (s.conflit && !serre ? 12px : 0px);
+    property <int> au-plus: root.height > 100px ? 3 : root.height > 70px ? 2 : 1;
+    property <int> lignes: max(1, min(au-plus, ceil(entier.preferred-width * 1.15 / large)));
+    property <length> reste: root.height - 28px - lignes * ligne;  // sous l'horaire
     property <bool> salle-a-cote: mesure.preferred-width <= place;
     VerticalLayout {
         x: root.serre ? 6px : 16px;
@@ -38,7 +41,7 @@ component Cours inherits Rectangle {
         spacing: 2px;
         titre := Texte {
             // la pastille braise, en haut à droite, garde sa place
-            width: root.place - (s.conflit && !root.serre ? 12px : 0px);
+            width: root.large;
             // jamais coupé au milieu d'un mot : un mot plus large que la colonne a sa ligne et finit par « … »
             text: root.trop-long ? s.mots : s.titre;
             font-size: root.police;
@@ -46,7 +49,7 @@ component Cours inherits Rectangle {
             wrap: root.trop-long ? no-wrap : word-wrap;
             vertical-alignment: top;
             min-height: root.ligne;
-            max-height: root.ligne * (root.serre ? max(1, floor((root.height - 10px) / root.ligne)) : root.height > 70px ? 2 : 1);
+            max-height: root.ligne * (root.serre ? max(1, floor((root.height - 10px) / root.ligne)) : root.au-plus);
             accessible-role: none;
         }
         // l'horaire n'est jamais coupé : s'il ne tient pas, il est dans la fiche
@@ -55,8 +58,8 @@ component Cours inherits Rectangle {
             color: Theme.dim; font-size: Theme.sizeCaption; overflow: clip; accessible-role: none;
         }
         // la salle à côté si elle tient, sinon sur sa ligne
-        if root.height > (root.deux ? 76px : 58px) && !root.serre && s.salle != "" && !root.salle-a-cote : Texte { text: s.salle; color: Theme.dim; font-size: Theme.sizeCaption; min-width: 0px; accessible-role: none; }
-        if root.height > (root.salle-a-cote ? 84px : 94px) && !root.serre && s.prof != "" : Texte { text: s.prof; color: Theme.dim; font-size: Theme.sizeCaption; min-width: 0px; accessible-role: none; }
+        if root.reste > 14px && !root.serre && s.salle != "" && !root.salle-a-cote : Texte { text: s.salle; color: Theme.dim; font-size: Theme.sizeCaption; min-width: 0px; accessible-role: none; }
+        if root.reste > (root.salle-a-cote || s.salle == "" ? 14px : 32px) && !root.serre && s.prof != "" : Texte { text: s.prof; color: Theme.dim; font-size: Theme.sizeCaption; min-width: 0px; accessible-role: none; }
     }
     mot := Text { visible: false; text: s.long; font-family: Theme.text; font-weight: 600; font-size: root.serre ? 12px : 13px; accessible-role: none; }
     entier := Text { visible: false; text: s.titre; font-family: Theme.text; font-weight: 600; font-size: root.police; accessible-role: none; }

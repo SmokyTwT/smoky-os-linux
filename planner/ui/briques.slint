@@ -48,10 +48,11 @@ export component Cadre inherits Rectangle {
     in property <length> largeur: 460px;
     in property <bool> devant: true;         // rien par-dessus
     in property <bool> clavier: true;
+    in property <bool> champ;                // la fiche place elle-même le focus, dans son premier champ
     callback ferme();
     callback valide();
     public function prendre() { if (clavier) { fermer.focus(); } else { debut.focus(); } }
-    init => { root.prendre(); }
+    init => { if (!root.champ) { root.prendre(); } }
     changed devant => { if (devant) { root.prendre(); } }
     background: Theme.bg.with-alpha(0.72);
     TouchArea { clicked => { root.ferme(); } scroll-event => { return accept; } }

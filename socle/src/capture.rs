@@ -1,18 +1,34 @@
 //! Rendu sans écran ni bureau : la vraie interface, dessinée par le même moteur logiciel, dans un PNG.
 
 use slint::platform::software_renderer::{MinimalSoftwareWindow, RepaintBufferType};
-use slint::platform::{Platform, WindowAdapter, WindowEvent};
-use slint::{PhysicalSize, PlatformError, Rgb8Pixel, SharedPixelBuffer};
+use slint::platform::{EventLoopProxy, Platform, WindowAdapter, WindowEvent};
+use slint::{EventLoopError, PhysicalSize, PlatformError, Rgb8Pixel, SharedPixelBuffer};
 use std::path::Path;
 use std::rc::Rc;
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 pub struct SansEcran {
     pub fenetre: Rc<MinimalSoftwareWindow>,
     echelle: f32,
+    appels: Appels,
 }
 
-struct Plateforme(Rc<MinimalSoftwareWindow>, Instant);
+/// Ce que d'autres fils demandent à la boucle de Slint (`invoke_from_event_loop`), fait par `traiter`
+#[derive(Clone, Default)]
+struct Appels(Arc<Mutex<Vec<Box<dyn FnOnce() + Send>>>>);
+
+impl EventLoopProxy for Appels {
+    fn quit_event_loop(&self) -> Result<(), EventLoopError> {
+        Ok(())
+    }
+    fn invoke_from_event_loop(&self, appel: Box<dyn FnOnce() + Send>) -> Result<(), EventLoopError> {
+        self.0.lock().unwrap().push(appel);
+        Ok(())
+    }
+}
+
+struct Plateforme(Rc<MinimalSoftwareWindow>, Instant, Appels);
 
 impl Platform for Plateforme {
     fn create_window_adapter(&self) -> Result<Rc<dyn WindowAdapter>, PlatformError> {
@@ -20,6 +36,9 @@ impl Platform for Plateforme {
     }
     fn duration_since_start(&self) -> Duration {
         self.1.elapsed()
+    }
+    fn new_event_loop_proxy(&self) -> Option<Box<dyn EventLoopProxy>> {
+        Some(Box::new(self.2.clone()))
     }
 }
 
@@ -40,8 +59,9 @@ pub fn polices_du_depot() {
 /// À appeler avant de créer la fenêtre, une fois par fil. `echelle` : 1.25 comme l'écran du Z13.
 pub fn sans_ecran(echelle: f32) -> SansEcran {
     let fenetre = MinimalSoftwareWindow::new(RepaintBufferType::NewBuffer);
-    slint::platform::set_platform(Box::new(Plateforme(fenetre.clone(), Instant::now()))).expect("aucune autre plateforme");
-    SansEcran { fenetre, echelle }
+    let appels = Appels::default();
+    slint::platform::set_platform(Box::new(Plateforme(fenetre.clone(), Instant::now(), appels.clone()))).expect("aucune autre plateforme");
+    SansEcran { fenetre, echelle, appels }
 }
 
 impl SansEcran {
@@ -62,6 +82,13 @@ impl SansEcran {
             }
             std::thread::sleep(Duration::from_millis(10));
         }
+    }
+
+    /// Fait ce que d'autres fils ont demandé.
+    pub fn traiter(&self) {
+        let demandes = std::mem::take(&mut *self.appels.0.lock().unwrap());
+        demandes.into_iter().for_each(|a| a());
+        self.avancer(0);
     }
 
     pub fn image(&self) -> SharedPixelBuffer<Rgb8Pixel> {

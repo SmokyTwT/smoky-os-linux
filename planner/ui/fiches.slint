@@ -23,6 +23,8 @@ component LigneChoix inherits Actionnable {
 }
 
 component FicheSeance inherits Cadre {
+    property <string> montre: Pont.detail.id + Pont.detail.iso;
+    changed montre => { root.prendre(); }    // un cours en même temps a pris la place : la ligne choisie n'existe plus
     titre: Pont.detail.titre;
     action: "Modifier";
     ferme => { Pont.fermer(); }
@@ -66,6 +68,7 @@ component FicheSeance inherits Cadre {
 component FicheCours inherits Cadre {
     property <Edition> e: Pont.edition;
     largeur: 560px;
+    champ: Pont.edition.id == "";
     titre: Pont.edition.id == "" ? "Nouveau cours" : "Modifier le cours";
     action: "Enregistrer";
     ferme => { Pont.fermer(); }

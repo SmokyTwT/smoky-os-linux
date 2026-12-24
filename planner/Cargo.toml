@@ -17,7 +17,7 @@ slint = { version = "=1.19.1", default-features = false, features = ["std", "com
 # preserve_order : le fichier garde son ordre, comme avec Python
 serde = "1"
 serde_json = { version = "1", features = ["preserve_order"] }
-rustix = { version = "1", features = ["fs", "process", "rand"] }
+rustix = { version = "1", features = ["fs", "rand"] }
 
 [build-dependencies]
 slint-build = "=1.19.1"

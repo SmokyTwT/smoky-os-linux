@@ -26,7 +26,7 @@ const SEMAINE: i64 = 7 * JOUR;
 pub type Refus = String;
 
 fn illisible() -> Refus {
-    "calendrier illisible".into()
+    "une date ou une répétition est illisible".into()
 }
 
 // ==================================================================== lecture
