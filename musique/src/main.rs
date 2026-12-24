@@ -75,6 +75,7 @@ fn ouvrir(demo: bool) -> Result<(), slint::PlatformError> {
             i.montree(oui);
         }
     });
+    fenetre::endormir_les_aides();
     let r = slint::ComponentHandle::run(&i.fenetre);
     drop(i);
     interface::fermer();

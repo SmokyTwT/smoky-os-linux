@@ -5601,6 +5601,7 @@ dependencies = [
 name = "smoky-socle"
 version = "0.1.0"
 dependencies = [
+ "blocking",
  "png",
  "secret-service",
  "slint",

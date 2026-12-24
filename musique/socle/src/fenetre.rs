@@ -29,3 +29,17 @@ pub fn demander_attention(w: &slint::Window) {
         w.request_user_attention(Some(slint::winit_030::winit::window::UserAttentionType::Informational));
     });
 }
+
+/// Mesuré : le lecteur d'écran et les réglages du bureau passent par la bibliothèque `blocking`, dont le dernier fil se
+/// réveille deux fois par seconde pour toujours. Une fois l'appli ouverte, on lui donne une tâche qui dort sans fin ; un
+/// autre fil naîtra s'il faut encore travailler.
+pub fn endormir_les_aides() {
+    slint::Timer::single_shot(std::time::Duration::from_secs(5), || {
+        blocking::unblock(|| {
+            loop {
+                std::thread::park();
+            }
+        })
+        .detach();
+    });
+}
