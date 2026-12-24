@@ -297,6 +297,12 @@ impl Interface {
         self.en_route.get() > 0
     }
 
+    /// smoky-sauvegarde tourne encore
+    pub fn sauvegarde(&self) -> bool {
+        let s = &self.d.borrow().sauvegarde;
+        s.lecture || !s.occupe.is_empty()
+    }
+
     /// Fenêtre fermée : les commandes déjà touchées partent quand même. Chacune a sa durée maximale.
     pub fn finir(&self) {
         self.ordres.take();

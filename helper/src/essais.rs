@@ -18,7 +18,7 @@ use std::time::{Duration, Instant};
 /// Laisse finir commandes et minuteries, au moins `ms`.
 pub fn passer(e: &SansEcran, i: &Rc<Interface>, ms: u64) {
     let (debut, duree) = (Instant::now(), Duration::from_millis(ms));
-    while debut.elapsed() < duree || i.occupee() {
+    while debut.elapsed() < duree || i.occupee() || i.sauvegarde() {
         e.avancer(10);
         i.relever();
         e.fenetre.draw_if_needed(|_| {});
