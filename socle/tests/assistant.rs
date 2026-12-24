@@ -18,6 +18,15 @@ slint::slint! {
         Text { text: "INVISIBLE"; visible: false; }
         Text { text: "TRANSPARENT"; opacity: 0; }
         Rectangle { x: 0; y: 200px; width: 100px; height: 50px; clip: true; Text { y: 90px; text: "HORSCADRE"; } }
+        Rectangle {
+            x: 0; y: 300px; width: 500px; height: 90px;
+            visible: root.etroit;
+            Text { x: 0; width: 40px; text: "Un titre trop long"; }
+            Text { x: 100px; width: 60px; height: 20px; wrap: word-wrap; text: "Un paragraphe trop haut"; }
+            Text { x: 200px; width: 200px; wrap: word-wrap; text: "Un paragraphe qui passe à la ligne sans être coupé"; }
+            Text { x: 580px; text: "Dehors"; }
+        }
+        in property <bool> etroit;
         TextInput { y: 60px; width: 200px; height: 30px; text: "motdepasse"; input-type: password; }
         TextInput { y: 100px; width: 200px; height: 30px; text: "salle B12"; }
     }
@@ -112,6 +121,11 @@ fn panneau() {
     let vue = smoky_socle::regard::regarder(f.window());
     assert_eq!(vue.0, "Partiel lundi 8 h\nsalle B12");
     assert!(vue.1.starts_with(b"\x89PNG"));
+
+    assert!(smoky_socle::regard::coupes(f.window()).is_empty());
+    f.set_etroit(true);
+    e.image();
+    assert_eq!(smoky_socle::regard::coupes(f.window()), ["Un titre trop long", "Un paragraphe trop haut", "Dehors"]);
 
     let regards = Rc::new(std::cell::Cell::new(0));
     let (n, image) = (regards.clone(), vue.1.clone());

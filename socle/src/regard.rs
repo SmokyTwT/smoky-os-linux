@@ -4,7 +4,7 @@
 //! Slint ne donne pas l'arbre d'une fenêtre par son interface publique : `i-slint-core` est figé à la version exacte.
 
 use i_slint_core::item_tree::{ItemRc, ParentItemTraversalMode};
-use i_slint_core::items::{ComplexText, InputType, Opacity, SimpleText, TextInput};
+use i_slint_core::items::{ComplexText, InputType, Opacity, Orientation, SimpleText, TextInput};
 use i_slint_core::window::WindowInner;
 use slint::{Rgba8Pixel, SharedPixelBuffer, Window};
 use std::ops::ControlFlow;
@@ -59,6 +59,34 @@ pub fn texte(w: &Window) -> String {
         if lignes.len() >= LIGNES_MAX { ControlFlow::Break(()) } else { ControlFlow::Continue(()) }
     });
     lignes.join("\n")
+}
+
+/// Pour les tests : les textes montrés qui ne tiennent pas dans leur place ou sortent de la fenêtre.
+pub fn coupes(w: &Window) -> Vec<String> {
+    let interne = WindowInner::from_pub(w);
+    let adaptateur = interne.window_adapter();
+    let largeur = w.size().to_logical(w.scale_factor()).width;
+    let mut coupes = vec![];
+    ItemRc::new_root(interne.component()).visit_descendants(|i| {
+        let texte = if i.downcast::<TextInput>().is_some() { None } else { lu(i) };
+        if let Some(t) = texte
+            && !t.trim().is_empty()
+            && montre(i)
+        {
+            let g = i.geometry();
+            let voulu = |o, travers| i.borrow().as_ref().layout_info(o, travers, &adaptateur, i);
+            let l = voulu(Orientation::Horizontal, -1.0);
+            // passe à la ligne : sa place minimale est bien plus petite que son texte, et sa hauteur suit sa largeur
+            let h = voulu(Orientation::Vertical, g.width());
+            let x = i.map_to_window(g.origin).x;
+            let revient = h.preferred > voulu(Orientation::Vertical, 100_000.0).preferred + 1.0;
+            if (!revient && l.preferred > g.width() + 1.0) || h.preferred > g.height() + 1.5 || x < -1.0 || x + g.width() > largeur + 1.0 {
+                coupes.push(t);
+            }
+        }
+        ControlFlow::<()>::Continue(())
+    });
+    coupes
 }
 
 /// Au plus 1 600 px et `IMAGE_MAX` octets : une image détaillée est réduite, pas oubliée.

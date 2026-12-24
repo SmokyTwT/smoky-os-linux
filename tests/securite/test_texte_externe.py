@@ -19,7 +19,7 @@ ICI = Path(__file__).resolve().parent
 DEPOT = ICI.parents[1] / "system"
 SYSTEME = DEPOT if (DEPOT / "usr/lib/smoky-ui").is_dir() else Path("/")      # dépôt, ou fichiers installés (image)
 LIBS = SYSTEME / "usr/lib"
-APPLIS = ("budget", "campus", "fichiers", "moniteur", "nas", "planner", "visionneuse")
+APPLIS = ("budget", "campus", "fichiers", "nas", "planner", "visionneuse")
 sys.path.insert(0, str(ICI))
 from lecture_qml import blocs, expression, feuilles  # noqa: E402
 
@@ -280,12 +280,6 @@ class Dynamique(unittest.TestCase):
         self.ecrire("bin/rclone", "#!/bin/sh\ncase \"$1\" in obscure) echo x;; lsd) cat <<'FIN'\n"
                     f"          -1 2026-01-01 00:00:00        -1 {p('nas-liste')}\nFIN\n;; *) exit 1;; esac\n").chmod(0o755)
         self.assertEqual(self.lancer("nas", SMOKY_RCLONE=self.d / "bin/rclone", SMOKY_SECRET_TOOL=self.d / "bin/secret"), [])
-
-    def test_moniteur_noms_de_programmes(self):
-        self.ecrire("proc/404/stat", f"404 ({self.p('moniteur-programme')}) S 1 1 1 0 -1 0 0 0 0 0 900 0 0 0 20 0 1 0 0 0 25000 0")
-        self.ecrire("proc/stat", "cpu  100 0 100 800 0 0 0 0 0 0\n")
-        self.ecrire("run/smoky/state.json", {"mode": "SILENT", "hint": "x", "hint_message": self.p("moniteur-avis")})
-        self.assertEqual(self.lancer("moniteur", SMOKY_RACINE=self.d, SMOKY_MONITEUR_DELAY=1500), [])
 
     def test_budget_libelles(self):
         p = self.p

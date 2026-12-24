@@ -16,8 +16,8 @@ COPY smokyd/ /src/
 WORKDIR /src
 RUN cargo test --release && cargo build --release
 
-# Applis Rust à fenêtre (Musique, Jeux) : une seule compilation, versions figées par Cargo.lock (librespot à un commit précis) ;
-# leurs tests passent dans la CI, job « applis-rust ». smokyd n'est ici qu'une bibliothèque pour SMOKY Jeux.
+# Applis Rust à fenêtre (Musique, Jeux, Moniteur) : une seule compilation, versions figées par Cargo.lock (librespot à un commit précis) ;
+# leurs tests passent dans la CI, job « applis-rust ». smokyd n'est ici qu'une bibliothèque pour Jeux et Moniteur.
 # libpulse et fontconfig servent à la compilation ici, et à l'exécution dans l'image (vérifiées par tests/verifier-image.sh).
 FROM docker.io/library/rust:1-bookworm AS applis
 RUN apt-get update -q && apt-get install -y -q --no-install-recommends libpulse-dev libfontconfig-dev pkg-config
@@ -26,7 +26,8 @@ COPY smokyd/ /src/smokyd/
 COPY socle/ /src/socle/
 COPY musique/ /src/musique/
 COPY jeux/ /src/jeux/
-COPY system/usr/share/icons/hicolor/scalable/apps/smoky-musique.svg system/usr/share/icons/hicolor/scalable/apps/smoky-jeux.svg /src/system/usr/share/icons/hicolor/scalable/apps/
+COPY moniteur/ /src/moniteur/
+COPY system/usr/share/icons/hicolor/scalable/apps/smoky-*.svg /src/system/usr/share/icons/hicolor/scalable/apps/
 WORKDIR /src
 RUN cargo build --release --locked
 
@@ -43,7 +44,7 @@ FROM ${BASE_MAISON}
 ARG SMOKY_VERSION="locale"
 
 COPY --from=smokyd /src/target/release/smokyd /src/target/release/smokyctl /src/target/release/smoky-jeu /src/target/release/smoky-lanceur /usr/bin/
-COPY --from=applis /src/target/release/smoky-musique /src/target/release/smoky-jeux /usr/bin/
+COPY --from=applis /src/target/release/smoky-musique /src/target/release/smoky-jeux /src/target/release/smoky-moniteur /usr/bin/
 COPY --from=coins /out/ /
 COPY system/ /
 COPY --from=outils /out/sbverify /tmp/

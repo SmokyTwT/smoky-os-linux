@@ -5584,6 +5584,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "smoky-moniteur"
+version = "0.1.0"
+dependencies = [
+ "rustix 1.1.7",
+ "slint",
+ "slint-build",
+ "smoky-socle",
+ "smokyd",
+]
+
+[[package]]
 name = "smoky-musique"
 version = "0.1.0"
 dependencies = [

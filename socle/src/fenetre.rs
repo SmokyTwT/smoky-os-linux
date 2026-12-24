@@ -63,3 +63,18 @@ fn facteur_de_plasma() {
     assert!(sans_animation("[KDE]\nAnimationDurationFactor=0\n"));
     assert!(!sans_animation("[KDE]\nAnimationDurationFactor=0.7\n") && !sans_animation(""));
 }
+
+/// Met un modèle à jour sans redessiner les lignes qui n'ont pas changé.
+pub fn accorder<T: Clone + PartialEq + 'static>(m: &slint::VecModel<T>, neuf: Vec<T>) {
+    use slint::Model;
+    while m.row_count() > neuf.len() {
+        m.remove(m.row_count() - 1);
+    }
+    for (i, n) in neuf.into_iter().enumerate() {
+        match m.row_data(i) {
+            None => m.push(n),
+            Some(v) if v != n => m.set_row_data(i, n),
+            _ => {}
+        }
+    }
+}

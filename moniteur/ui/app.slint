@@ -1,0 +1,249 @@
+import { Theme, Texte, Titre, Paragraphe, Legende, Verre, Jauge, Defilante, BarreTitre } from "@smoky";
+import { Pont, Chiffre, Ligne, Programme } from "pont.slint";
+
+export { Pont, Chiffre, Ligne, Programme, Theme }
+
+component Point inherits VerticalLayout {
+    in property <color> teinte;
+    alignment: center;
+    Rectangle { width: 10px; height: 10px; border-radius: 5px; background: root.teinte; }
+}
+
+// Nom à gauche, valeur à droite ; le nom passe à la ligne plutôt que d'être coupé
+component Rangee inherits HorizontalLayout {
+    in property <Ligne> l;
+    in property <bool> pastille;
+    in property <bool> teintee;
+    spacing: Theme.space3;
+    accessible-role: text;
+    accessible-label: l.nom + " : " + l.valeur;
+    if root.pastille : Point { teinte: root.l.teinte; }
+    Texte { text: root.l.nom; wrap: word-wrap; overflow: clip; min-width: 60px; horizontal-stretch: 1; accessible-role: none; }
+    Texte { text: root.l.valeur; color: root.teintee ? root.l.teinte : Theme.dim; font-weight: 500; horizontal-alignment: right; overflow: clip; accessible-role: none; }
+}
+
+component Courbe inherits Rectangle {
+    in property <Chiffre> c;
+    clip: true;
+    if root.c.courbe != "" : Path {
+        commands: root.c.aire;
+        viewbox-width: 119; viewbox-height: 100;
+        fit: fill;
+        fill: @linear-gradient(180deg, root.c.teinte.with-alpha(0.22) 0%, root.c.teinte.with-alpha(0) 100%);
+        accessible-role: none;
+    }
+    if root.c.courbe != "" : Path {
+        commands: root.c.courbe;
+        viewbox-width: 119; viewbox-height: 100;
+        fit: fill;
+        stroke-width: 2px;
+        stroke: @linear-gradient(180deg, Theme.ink 0%, root.c.teinte 55%, Theme.faint 100%);
+        accessible-role: none;
+    }
+}
+
+component Tuile inherits Verre {
+    in property <Chiffre> c;
+    horizontal-stretch: 1;
+    vertical-stretch: 0;
+    preferred-width: 0px;
+    min-width: 120px;
+    height: 176px;
+    accessible-role: text;
+    accessible-label: c.titre + " : " + c.valeur + " " + c.unite + ". " + c.detail;
+    VerticalLayout {
+        padding: Theme.space4;
+        spacing: 2px;
+        Legende { text: root.c.titre; accessible-role: none; }
+        HorizontalLayout {
+            spacing: 6px;
+            alignment: start;
+            Titre { text: root.c.valeur; font-size: 44px; font-weight: 300; overflow: clip; accessible-role: none; }
+            Titre { text: root.c.unite; color: Theme.dim; font-size: 17px; overflow: clip; vertical-alignment: bottom; height: 46px; accessible-role: none; }
+        }
+        Paragraphe { text: root.c.detail; accessible-role: none; }
+        Courbe { c: root.c; vertical-stretch: 1; min-height: 20px; }
+    }
+}
+
+component Carte inherits Verre {
+    in property <string> titre;
+    preferred-height: corps.preferred-height;
+    min-height: corps.preferred-height;
+    corps := VerticalLayout {
+        padding: Theme.space4;
+        spacing: Theme.space2;
+        alignment: start;
+        Legende { text: root.titre; }
+        @children
+    }
+}
+
+component Cartes inherits Carte {
+    titre: "CARTES GRAPHIQUES";
+    vertical-stretch: 0;
+    for l in Pont.cartes : Rangee { l: l; pastille: true; }
+    if Pont.cartes.length == 0 : Paragraphe { text: "Aucune carte reconnue."; }
+    if Pont.note-cartes != "" : Paragraphe { text: Pont.note-cartes; color: Theme.faint; }
+}
+
+component Capteurs inherits Carte {
+    titre: "CAPTEURS";
+    vertical-stretch: 1;
+    for l in Pont.capteurs : Rangee { l: l; teintee: true; }
+    Rectangle { height: 1px; background: Theme.stroke; }
+    Rangee { l: { nom: "Disque", valeur: Pont.disque }; }
+    Jauge { nom: "Disque utilisé"; valeur: Pont.disque-part; teinte: Pont.beast ? Theme.ember : Theme.glacier; }
+    if Pont.sante != "" : Rangee { l: { nom: "Santé de la batterie", valeur: Pont.sante }; }
+}
+
+component Pilotage inherits Carte {
+    titre: "PILOTAGE · SMOKYD";
+    vertical-stretch: 0;
+    for l in Pont.pilotage : Rangee { l: l; }
+    if !Pont.smokyd : Paragraphe { text: "smokyd ne répond pas : mode et puissance inconnus."; color: Theme.faint; }
+    if Pont.avis != "" : HorizontalLayout {
+        padding-top: Theme.space1;
+        spacing: Theme.space3;
+        Rectangle { width: 3px; border-radius: 1.5px; background: Pont.avis-alerte ? Theme.ember : Theme.glacier; }
+        VerticalLayout {
+            horizontal-stretch: 1;
+            spacing: 2px;
+            Paragraphe { text: Pont.avis; color: Pont.avis-alerte ? Theme.ember : Theme.glacier; font-size: 14px; font-weight: 600; }
+            if Pont.avis-detail != "" : Paragraphe { text: Pont.avis-detail; }
+        }
+    }
+}
+
+component Programmes inherits Carte {
+    titre: "PROGRAMMES LES PLUS ACTIFS";
+    vertical-stretch: 1;
+    out property <length> haut: liste.absolute-position.y;
+    out property <length> bas: haut + liste.height;
+    HorizontalLayout {
+        Rectangle { horizontal-stretch: 1; }
+        Texte { width: 104px; text: "Processeur"; color: Theme.dim; font-size: 13px; horizontal-alignment: right; }
+        Texte { width: 92px; text: "Mémoire"; color: Theme.dim; font-size: 13px; horizontal-alignment: right; }
+    }
+    liste := VerticalLayout {
+        for p in Pont.programmes : Rectangle {
+            height: 33px;
+            accessible-role: text;
+            accessible-label: p.nom + " : processeur " + p.cpu + ", mémoire " + p.memoire;
+            Rectangle {
+                x: 0;
+                width: (root.width - 2 * Theme.space4 - 196px) * p.part;
+                height: 29px;
+                border-radius: 10px;
+                background: (Pont.beast ? Theme.ember : Theme.glacier).with-alpha(0.12);
+            }
+            HorizontalLayout {
+                padding-left: 10px;
+                Texte { text: p.nom; min-width: 0px; horizontal-stretch: 1; accessible-role: none; }
+                Texte { width: 104px; text: p.cpu; color: p.fort ? Theme.amber : Theme.dim; font-weight: 500; horizontal-alignment: right; accessible-role: none; }
+                Texte { width: 92px; text: p.memoire; color: Theme.dim; horizontal-alignment: right; accessible-role: none; }
+            }
+        }
+    }
+    Paragraphe {
+        text: "Mesuré chaque seconde (programmes : toutes les 2 s), en pause quand la fenêtre est cachée · watts moyennés sur 10 s";
+        color: Theme.faint;
+    }
+}
+
+export component Fenetre inherits Window {
+    title: "SMOKY Moniteur";
+    icon: @image-url("../../system/usr/share/icons/hicolor/scalable/apps/smoky-moniteur.svg");
+    background: Theme.bg;
+    default-font-family: Theme.text;
+    default-font-size: Theme.sizeBody;
+    preferred-width: 1180px;
+    preferred-height: 760px;
+    min-width: 400px;
+    min-height: 420px;
+    property <bool> etroit: self.width < 720px;
+    property <length> ecart: self.width < 900px ? Theme.space3 : Theme.space4;
+    forward-focus: clavier;
+
+    clavier := FocusScope {
+        key-pressed(e) => {
+            if (e.text == Key.DownArrow) { page.avancer(60px); return accept; }
+            if (e.text == Key.UpArrow) { page.avancer(-60px); return accept; }
+            if (e.text == Key.PageDown) { page.avancer(page.height * 0.8); return accept; }
+            if (e.text == Key.PageUp) { page.avancer(-page.height * 0.8); return accept; }
+            if (e.text == Key.Home) { page.avancer(-page.contenu-hauteur); return accept; }
+            if (e.text == Key.End) { page.avancer(page.contenu-hauteur); return accept; }
+            return reject;
+        }
+        VerticalLayout {
+            x: 0; y: 0;
+            width: root.width;
+            height: root.height;
+            BarreTitre {
+                titre: "Moniteur";
+                contexte: Pont.demo ? "Démonstration" : "";
+                claude: true;
+                demander => { Pont.demander(); }
+                HorizontalLayout {
+                    spacing: Theme.space3;
+                    padding-right: Theme.space2;
+                    if Pont.mode != "" : VerticalLayout {
+                        alignment: center;
+                        Rectangle {
+                            property <color> accent: Pont.beast ? Theme.ember : Theme.glacier;
+                            width: m.preferred-width + 24px;
+                            height: 28px;
+                            border-radius: 14px;
+                            background: self.accent.with-alpha(0.12);
+                            border-width: 1px;
+                            border-color: self.accent.with-alpha(0.5);
+                            m := Titre { text: Pont.mode; color: parent.accent; font-size: 13px; font-weight: 600; letter-spacing: 1.5px; overflow: clip; }
+                        }
+                    }
+                    Texte { text: Pont.alimentation; color: Theme.dim; overflow: clip; }
+                }
+            }
+            page := Defilante {
+                vertical-stretch: 1;
+                marge: root.ecart + 4px;
+                ecart: root.ecart;
+                function avancer(d: length) { self.position = (self.position - d).clamp(min(0px, self.height - self.contenu-hauteur), 0px); }
+                for r in root.etroit ? 2 : 1 : HorizontalLayout {
+                    spacing: root.ecart;
+                    vertical-stretch: 0;
+                    for i in root.etroit ? 2 : 4 : Tuile { c: Pont.chiffres[r * 2 + i]; }
+                }
+                if !root.etroit : HorizontalLayout {
+                    vertical-stretch: 0;
+                    spacing: root.ecart;
+                    VerticalLayout {
+                        width: root.width < 900px ? 320px : 360px;
+                        spacing: root.ecart;
+                        Cartes { }
+                        Capteurs { }
+                    }
+                    VerticalLayout {
+                        spacing: root.ecart;
+                        horizontal-stretch: 1;
+                        Pilotage { }
+                        large := Programmes {
+                            // au moins une ligne entière à l'écran
+                            property <bool> vue: min(self.bas, root.height) - max(self.haut, page.absolute-position.y) >= 33px;
+                            changed vue => { Pont.programmes-vus = self.vue; }
+                            init => { Pont.programmes-vus = self.vue; }
+                        }
+                    }
+                }
+                if root.etroit : Cartes { }
+                if root.etroit : Pilotage { }
+                if root.etroit : Programmes {
+                    property <bool> vue: min(self.bas, root.height) - max(self.haut, page.absolute-position.y) >= 33px;
+                    changed vue => { Pont.programmes-vus = self.vue; }
+                    init => { Pont.programmes-vus = self.vue; }
+                }
+                if root.etroit : Capteurs { }
+                Rectangle { vertical-stretch: 1; }
+            }
+        }
+    }
+}

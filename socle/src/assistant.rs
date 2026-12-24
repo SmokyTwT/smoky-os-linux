@@ -8,7 +8,7 @@
 
 use base64::Engine;
 use serde_json::{Value, json};
-use slint::{ComponentHandle, Model, ModelRc, VecModel};
+use slint::{ComponentHandle, ModelRc, VecModel};
 use std::cell::{Cell, RefCell};
 use std::io::{BufRead, BufReader, Read, Write};
 use std::os::unix::process::CommandExt;
@@ -445,17 +445,8 @@ impl Assistant {
         let garde = self.panneau.borrow();
         let Some(p) = &*garde else { return };
         let e = self.etat.borrow();
-        for (i, (moi, texte)) in e.echanges.iter().enumerate() {
-            let neuf = Echange { moi: *moi, texte: texte.into() };
-            match self.echanges.row_data(i) {
-                None => self.echanges.push(neuf),
-                Some(vieux) if vieux != neuf => self.echanges.set_row_data(i, neuf),
-                _ => {}
-            }
-        }
-        while self.echanges.row_count() > e.echanges.len() {
-            self.echanges.remove(self.echanges.row_count() - 1);
-        }
+        let echanges = e.echanges.iter().map(|(moi, texte)| Echange { moi: *moi, texte: texte.into() });
+        crate::fenetre::accorder(&self.echanges, echanges.collect());
         p.set_erreur(e.erreur.as_str().into());
         p.set_occupe(e.question.is_some());
         let installe = programme().is_some();

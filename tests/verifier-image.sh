@@ -75,7 +75,7 @@ check "limite PL1 par mode (smokyd.conf : 35 W en SECTEUR)" grep -q "^pl1_secteu
 check "ventilateurs : courbes SMOKY selon le mode, retour « usine »" bash -c 'grep -q "suit le mode" /usr/libexec/smoky-helper/main.qml && grep -q "key: \"usine\"" /usr/libexec/smoky-helper/main.qml && smokyctl --help 2>/dev/null | grep -q "auto|usine|silencieux|perf"'
 check "essai de chaleur (smoky-chaleur)" bash -c 'test -x /usr/bin/smoky-chaleur && test -x /usr/libexec/smoky/thermique && grep -aq "/usr/libexec/smoky/thermique" /usr/bin/smoky-chaleur'
 check "polices de la maquette (Inter, Unbounded)" bash -c 'fc-list : family | grep -qx Inter && fc-list : family | grep -qx Unbounded && grep -qE "^ *maquette[|)]" /usr/libexec/smoky/police'
-check "applis à la charte : barre de titre commune (nomAppli), composants Smoky" bash -c 'for f in /usr/lib/smoky-planner/smoky_planner/main.qml /usr/lib/smoky-budget/smoky_budget/main.qml /usr/lib/smoky-campus/smoky_campus/main.qml /usr/lib/smoky-fichiers/smoky_fichiers/main.qml /usr/lib/smoky-nas/smoky_nas/main.qml /usr/lib/smoky-moniteur/smoky_moniteur/main.qml /usr/libexec/smoky-helper/main.qml; do grep -q "TitleBar {" "$f" || exit 1; done; grep -q "objectName: \"nomAppli\"" /usr/lib/smoky-ui/qml/Smoky/TitleBar.qml && for c in TitleBar NavItem SideNav StatTile Meter; do grep -q "^$c " /usr/lib/smoky-ui/qml/Smoky/qmldir || exit 1; done; grep -q "class ChromeLabel" /usr/lib/smoky-notes/smoky_notes/main.py'
+check "applis à la charte : barre de titre commune (nomAppli), composants Smoky" bash -c 'for f in /usr/lib/smoky-planner/smoky_planner/main.qml /usr/lib/smoky-budget/smoky_budget/main.qml /usr/lib/smoky-campus/smoky_campus/main.qml /usr/lib/smoky-fichiers/smoky_fichiers/main.qml /usr/lib/smoky-nas/smoky_nas/main.qml /usr/libexec/smoky-helper/main.qml; do grep -q "TitleBar {" "$f" || exit 1; done; grep -q "objectName: \"nomAppli\"" /usr/lib/smoky-ui/qml/Smoky/TitleBar.qml && for c in TitleBar NavItem SideNav StatTile Meter; do grep -q "^$c " /usr/lib/smoky-ui/qml/Smoky/qmldir || exit 1; done; grep -q "class ChromeLabel" /usr/lib/smoky-notes/smoky_notes/main.py'
 check "anciens fonds retirés (fumée, braise, chrome)" bash -c 'for d in Smoky SmokyBraise SmokyChrome; do test ! -e /usr/share/wallpapers/$d || exit 1; done'
 check "barre du haut : zone rangée dans la barre (v4) et logo/pastille avec vue complète" bash -c 'test -s /usr/share/plasma/shells/org.kde.plasma.desktop/contents/updates/smoky-zzzzzz-zone-v4.js && for w in logo mode; do grep -q "fullRepresentation: vue" /usr/share/plasma/plasmoids/org.smoky.$w/contents/ui/main.qml || exit 1; done'
 check "diagnostic : état de la barre du haut" bash -c 'test -x /usr/libexec/smoky/barre-etat && HOME=$(mktemp -d) /usr/libexec/smoky/barre-etat | grep -q "jamais démarré" && grep -q barre-etat /usr/libexec/smoky/diag'
@@ -274,14 +274,6 @@ if [[ -d /tests/helper ]]; then
     ok "Helper, Nouveautés et animations : $(grep -o 'Ran [0-9]* tests' "$tmp/log-helper")"
   else
     ko "Helper, carte Nouveautés : tests"; tail -30 "$tmp/log-helper"
-  fi
-fi
-if [[ -d /tests/moniteur ]]; then
-  if (cd "$tmp" && HOME="$tmp" SMOKY_MONITEUR_LIB=/usr/lib/smoky-moniteur QT_QPA_PLATFORM=offscreen PYTHONDONTWRITEBYTECODE=1 \
-        timeout 180 python3 /tests/lancer.py discover -s /tests/moniteur) >"$tmp/log-moniteur" 2>&1; then
-    ok "SMOKY Moniteur : $(grep -o 'Ran [0-9]* tests' "$tmp/log-moniteur")"
-  else
-    ko "SMOKY Moniteur : tests"; tail -30 "$tmp/log-moniteur"
   fi
 fi
 if [[ -d /tests/visionneuse ]]; then
@@ -528,7 +520,6 @@ check "v1.14 : Notes, formules et dossiers (fichiers à part)" bash -c 'grep -q 
 check "v1.14 : Planner, cours en même temps" bash -c 'grep -q "def disposer" /usr/lib/smoky-planner/smoky_planner/model.py'
 check "v1.14 : Campus, échéances et Tout télécharger" bash -c 'grep -q "def synchroniser" /usr/lib/smoky-campus/smoky_campus/echeances.py && grep -q "def downloadCourse" /usr/lib/smoky-campus/smoky_campus/app.py'
 check "v1.14 : Fichiers, éjection, recherche en fond, annuler la corbeille" bash -c 'grep -q "^def eject" /usr/lib/smoky-fichiers/smoky_fichiers/core.py && grep -q "^def search_iter" /usr/lib/smoky-fichiers/smoky_fichiers/core.py && grep -q "def undoTrash" /usr/lib/smoky-fichiers/smoky_fichiers/app.py'
-check "v1.14 : Moniteur sobre (nvidia-smi espacé) et carte smokyd" bash -c 'grep -q "SMOKY_NVIDIA_SMI" /usr/lib/smoky-moniteur/smoky_moniteur/core.py && grep -q "def smokyd" /usr/lib/smoky-moniteur/smoky_moniteur/core.py'
 check "v1.14 : centre de contrôle, tuile Son" bash -c 'smokyctl centre aide | grep -q "centre muet" && grep -q "muet" /usr/share/plasma/plasmoids/org.smoky.centre/contents/ui/main.qml'
 check "v1.14 : Visionneuse, décodage borné (image://photo)" bash -c 'grep -q "image://photo" /usr/lib/smoky-visionneuse/smoky_visionneuse/app.py'
 check "v1.14 : lanceurs tiers en HTTPS strict, sans curl | bash" bash -c 'export HOME=$(mktemp -d) J=$(mktemp); mkdir $HOME/bin; printf "#!/bin/sh\necho \"\$@\" >> $J\nexit 6\n" > $HOME/bin/curl; chmod 755 $HOME/bin/curl; export PATH=$HOME/bin:$PATH; for f in smoky-epic smoky-ounce2nx smoky-horizon "smoky-lanceur claude-terminal"; do $f </dev/null >/dev/null 2>&1; test $? -eq 1 || exit 1; done; test $(grep -c -- "--proto =https --proto-redir =https --tlsv1.2 .* https://" $J) -eq 4'
@@ -677,7 +668,7 @@ check "v1.22 : préréglage de jeu enregistré et donné au jeu" bash -c 'export
 if [[ -e /usr/share/applications/steam.desktop ]]; then
   check "v1.22 : Steam s'ouvre par smoky-jeu" bash -c 'grep -q "^Exec=/usr/bin/smoky-jeu steam" /usr/share/applications/steam.desktop && ! grep -qE "^Exec=(/usr/bin/)?steam( |$)" /usr/share/applications/steam.desktop'
 fi
-check "v1.22 : Claude dans chaque appli" bash -c 'for a in campus budget moniteur planner nas fichiers visionneuse; do grep -q "_smoky_ui(\"assistant\").brancher" /usr/lib/smoky-$a/smoky_$a/app.py || exit 1; done; grep -q "ouvrir_claude" /usr/lib/smoky-notes/smoky_notes/main.py && test -s /usr/lib/smoky-ui/qml/Smoky/PanneauClaude.qml'
+check "v1.22 : Claude dans chaque appli" bash -c 'for a in campus budget planner nas fichiers visionneuse; do grep -q "_smoky_ui(\"assistant\").brancher" /usr/lib/smoky-$a/smoky_$a/app.py || exit 1; done; grep -q "ouvrir_claude" /usr/lib/smoky-notes/smoky_notes/main.py && test -s /usr/lib/smoky-ui/qml/Smoky/PanneauClaude.qml'
 if [[ -d /tests/assistant ]]; then
   if (cd /tmp && SMOKY_UI_DIR=/usr/lib/smoky-ui SMOKY_LIB=/usr/lib QT_QPA_PLATFORM=offscreen PYTHONDONTWRITEBYTECODE=1 timeout 180 \
         python3 /tests/lancer.py discover -s /tests/assistant) >/tmp/assistant.log 2>&1; then
@@ -729,6 +720,11 @@ check "v1.26 : SMOKY Jeux répond" bash -c '/usr/bin/smoky-jeux --version | grep
 check "v1.26 : SMOKY Jeux dans le menu, icônes, lanceurs qu'il appelle" bash -c 'grep -qx "Exec=smoky-jeux" /usr/share/applications/smoky-jeux.desktop && cd /usr/share/icons && test -s hicolor/scalable/apps/smoky-jeux.svg && test -s Smoky/apps/scalable/smoky-jeux.svg && command -v smoky-jeu smoky-epic systemd-run >/dev/null'
 check "v1.26 : SMOKY Jeux dessine ses écrans" bash -c 'd=$(mktemp -d) && for e in accueil bibliotheque fiche reglages; do for t in 1180x800 400x700; do HOME=$d timeout 60 smoky-jeux --capture $d/$e-$t.png $e $t && test $(stat -c %s $d/$e-$t.png) -gt 15000 || exit 1; done; done; rm -rf $d'
 check "v1.26 : SMOKY Jeux trouve les jeux Steam" bash -c 'd=$(mktemp -d) && s=$d/.local/share/Steam/steamapps && mkdir -p $s/common/Essai && printf "\"AppState\"\n{\n\"name\" \"Essai\"\n\"StateFlags\" \"4\"\n\"installdir\" \"Essai\"\n}\n" > $s/appmanifest_10.acf && HOME=$d smoky-jeux --liste | grep -q "^Steam.Essai" && rm -rf $d'
+
+# SMOKY Moniteur en Rust : plus rien de l'ancien, mêmes lectures, RTX endormie jamais interrogée
+check "v1.27 : SMOKY Moniteur en Rust, l'ancien est parti" bash -c 'test "$(head -c 4 /usr/bin/smoky-moniteur | od -An -c | tr -d " ")" = 177ELF && test ! -e /usr/lib/smoky-moniteur && l=$(ldd /usr/bin/smoky-moniteur) && ! grep "not found" <<<"$l"'
+check "v1.27 : SMOKY Moniteur dessine ses écrans" bash -c 'd=$(mktemp -d) && for e in bureau beast avis sans-smokyd; do for t in 1180x760 768x900 400x420; do HOME=$d timeout 60 smoky-moniteur --capture $d/$e-$t.png $e $t && test $(stat -c %s $d/$e-$t.png) -gt 15000 || exit 1; done; done; rm -rf $d'
+check "v1.27 : SMOKY Moniteur ne réveille pas la RTX" bash -c 'd=$(mktemp -d) && p=$d/sys/bus/pci/devices/0000:01:00.0 && mkdir -p $p/power && echo 0x030200 >$p/class && echo 0x10de >$p/vendor && echo suspended >$p/power/runtime_status && printf "#!/bin/sh\ntouch $d/interrogee\n" >$d/smi && chmod +x $d/smi && SMOKY_RACINE=$d SMOKY_NVIDIA_SMI=$d/smi smoky-moniteur --texte | grep -q "RTX (NVIDIA) : endormie" && test ! -e $d/interrogee && rm -rf $d'
 
 # Informations (ne bloquent pas) : l'unité de bootupd existe-t-elle dans la base, et qui signe le shim de l'image ?
 echo "  info  bootloader-update.service dans la base : $([ -e /usr/lib/systemd/system/bootloader-update.service ] && echo oui || echo 'non (drop-in sans effet)')"
