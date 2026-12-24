@@ -15,11 +15,13 @@ pub struct Processus {
     enfant: Option<(Child, ChildStdin)>,
     /// Numéro du moteur en cours : ce que dit encore un moteur arrêté est ignoré
     numero: Arc<AtomicU64>,
+    /// Numéro du dernier moteur dont la sortie s'est fermée. Seul signe de sa fin : le processus, lui, peut finir un peu après
+    fini: Arc<AtomicU64>,
 }
 
 impl Processus {
     pub fn nouveau(lancer: impl Fn() -> Command + 'static, sortie: Sortie) -> Self {
-        Processus { lancer: Box::new(lancer), sortie, enfant: None, numero: Arc::default() }
+        Processus { lancer: Box::new(lancer), sortie, enfant: None, numero: Arc::default(), fini: Arc::default() }
     }
 
     fn demarrer(&mut self) -> std::io::Result<()> {
@@ -27,7 +29,7 @@ impl Processus {
         let entree = enfant.stdin.take().unwrap();
         let lecture = BufReader::new(enfant.stdout.take().unwrap());
         let n = self.numero.fetch_add(1, Ordering::SeqCst) + 1;
-        let (numero, sortie) = (self.numero.clone(), self.sortie.clone());
+        let (numero, fini, sortie) = (self.numero.clone(), self.fini.clone(), self.sortie.clone());
         std::thread::Builder::new().name("moteur".into()).spawn(move || {
             for ligne in lecture.lines().map_while(Result::ok) {
                 // une ligne qui n'est pas du protocole (message d'une bibliothèque) est ignorée
@@ -37,6 +39,7 @@ impl Processus {
                     sortie(e);
                 }
             }
+            fini.fetch_max(n, Ordering::SeqCst); // avant de l'annoncer : la réponse à cette annonce relance un moteur
             if numero.load(Ordering::SeqCst) == n {
                 sortie(Evenement::MoteurArrete);
             }
@@ -48,10 +51,8 @@ impl Processus {
 
 impl Moteur for Processus {
     fn envoyer(&mut self, c: Commande) {
-        if let Some((enfant, _)) = &mut self.enfant
-            && !matches!(enfant.try_wait(), Ok(None))
-        {
-            self.enfant = None;
+        if self.enfant.is_some() && self.fini.load(Ordering::SeqCst) == self.numero.load(Ordering::SeqCst) {
+            self.arreter();
         }
         if self.enfant.is_none() {
             // rien à arrêter ni à régler sur un moteur éteint : il ne démarre que pour une vraie demande
@@ -113,6 +114,18 @@ mod tests {
         // et il repart à la demande suivante
         m.envoyer(Commande::Bibliotheque);
         assert_eq!(recu(&rx), Evenement::CompteGratuit);
+    }
+
+    /// Le noyau ferme la sortie d'un programme un instant avant de le déclarer terminé : une demande faite à ce moment
+    /// partait dans le moteur mort et se perdait sans un mot.
+    #[test]
+    fn demande_pendant_que_le_moteur_finit() {
+        let (mut m, rx) = moteur(r#"read l; echo '"CompteGratuit"'; exec >&-; exec sleep 30"#);
+        for _ in 0..2 {
+            m.envoyer(Commande::Bibliotheque);
+            assert_eq!(recu(&rx), Evenement::CompteGratuit);
+            assert_eq!(recu(&rx), Evenement::MoteurArrete);
+        }
     }
 
     #[test]
