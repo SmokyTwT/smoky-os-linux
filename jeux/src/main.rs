@@ -81,13 +81,10 @@ fn ouvrir(en_demo: bool) -> Result<(), slint::PlatformError> {
     i.relire();
     let faible = std::rc::Rc::downgrade(&i);
     slint::ComponentHandle::window(&i.fenetre).on_winit_window_event(move |_, e| {
-        let (montree, devant) = match e {
-            WindowEvent::Occluded(cachee) => (Some(!cachee), None),
-            WindowEvent::Focused(oui) => (None, Some(*oui)),
-            _ => return EventResult::Propagate,
-        };
-        if let Some(i) = faible.upgrade() {
-            i.regardee(montree, devant);
+        match (e, faible.upgrade()) {
+            (WindowEvent::Focused(oui), Some(i)) => i.regardee(None, Some(*oui)),
+            (WindowEvent::RedrawRequested, Some(i)) => i.dessinee(),
+            _ => {}
         }
         EventResult::Propagate
     });

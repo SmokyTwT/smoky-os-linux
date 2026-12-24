@@ -104,6 +104,8 @@ pub struct Interface {
     colonnes: Cell<usize>,
     montree: Cell<bool>,
     devant: Cell<bool>,
+    /// Dessinée depuis le dernier relevé de l'état
+    dessinee: Cell<bool>,
     minuterie_etat: Timer,
     minuterie_lancement: Timer,
     minuterie_message: Timer,
@@ -187,6 +189,7 @@ impl Interface {
             colonnes: Cell::new(1),
             montree: Cell::new(true),
             devant: Cell::new(false),
+            dessinee: Cell::new(true),
             minuterie_etat: Timer::default(),
             minuterie_lancement: Timer::default(),
             minuterie_message: Timer::default(),
@@ -710,6 +713,24 @@ impl Interface {
         self.peindre_fiche();
     }
 
+    /// Toutes les 5 s. Sous Wayland, rien n'annonce qu'une fenêtre est cachée (`Occluded` n'est jamais envoyé), mais le bureau
+    /// ne redemande alors aucun dessin : un dessin demandé et jamais fait veut dire « cachée ».
+    fn releve(&self) {
+        if !self.devant.get() && !self.dessinee.replace(false) {
+            self.regardee(Some(false), None);
+            return;
+        }
+        self.relire_etat();
+        self.fenetre.window().request_redraw();
+    }
+
+    pub fn dessinee(&self) {
+        self.dessinee.set(true);
+        if !self.montree.get() {
+            self.regardee(Some(true), None);
+        }
+    }
+
     /// Cachée : plus aucun réveil. Derrière une autre fenêtre : la manette ne lui parle plus.
     pub fn regardee(&self, montree: Option<bool>, devant: Option<bool>) {
         let avant = (self.montree.get(), self.devant.get());
@@ -731,7 +752,7 @@ impl Interface {
         if vue && !self.minuterie_etat.running() {
             self.minuterie_etat.start(TimerMode::Repeated, Duration::from_secs(5), || {
                 if let Some(i) = ICI.with_borrow(Clone::clone) {
-                    i.relire_etat();
+                    i.releve();
                 }
             });
             self.relire_etat();
