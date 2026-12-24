@@ -86,6 +86,8 @@ export component Fenetre inherits Window {
             BarreTitre {
                 titre: "SMOKY JEUX";
                 contexte: Pont.demo ? "Démonstration" : "";
+                claude: true;
+                demander => { Pont.demander(); }
                 if Pont.mode != "" : HorizontalLayout {
                     spacing: 18px;
                     padding-right: Theme.space2;
