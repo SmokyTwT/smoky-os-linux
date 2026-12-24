@@ -2027,6 +2027,30 @@ def _smoky_ui(module="capture"):
     return importlib.import_module("smoky_ui." + module)
 
 
+def enregistrer_a_l_arret(app, win):
+    """Fin de session (extinction, batterie critique) : Plasma ferme les fenêtres, mais une question ouverte dans Notes l'en
+    empêche ; systemd envoie alors SIGTERM. On écrit le cahier et on s'arrête, sans rien demander."""
+    import signal
+    import socket
+    from PySide6.QtCore import QSocketNotifier
+    lire, ecrire = socket.socketpair()                    # Python ne voit le signal qu'une fois réveillé : Qt lit cette prise
+    lire.setblocking(False)
+    ecrire.setblocking(False)
+    signal.set_wakeup_fd(ecrire.fileno(), warn_on_full_buffer=False)
+    signal.signal(signal.SIGTERM, lambda *_: None)
+    veilleur = QSocketNotifier(lire.fileno(), QSocketNotifier.Read, win)
+
+    def arret():
+        if signal.SIGTERM not in lire.recv(64):
+            return
+        win.save()
+        if win._export is not None:
+            win._export.annuler(attendre=True)
+        app.exit(0)
+    veilleur.activated.connect(arret)
+    win._arret = (lire, ecrire, veilleur)                 # gardés ouverts autant que la fenêtre
+
+
 def main():
     app = QApplication(sys.argv)
     ouvrir = _smoky_ui("ouvrir")
@@ -2053,6 +2077,7 @@ def main():
     app.setDesktopFileName("smoky-notes")
     app.setStyleSheet(build_style(theme_tokens()))
     win = NotesWindow()
+    enregistrer_a_l_arret(app, win)
     wake_on(_server, win, win.montrer_element, win.recevoir_pdf)
     win.show()
     if element:

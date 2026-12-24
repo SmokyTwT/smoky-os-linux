@@ -686,6 +686,10 @@ if [[ -d /tests/assistant ]]; then
     ko "v1.22 : panneau Claude : tests"; tail -30 /tmp/assistant.log
   fi
 fi
+# v1.24 : batterie critique, sauvegarde des documents, contrôle du disque, diag, mots de passe
+check "v1.24 : batterie critique, extinction propre par défaut (le choix du compte l'emporte)" bash -c 'export HOME=$(mktemp -d) XDG_CONFIG_HOME= XDG_CONFIG_DIRS=/etc/xdg:/usr/share/kde-settings/kde-profile/default/xdg; l() { kreadconfig6 --file powerdevilrc --group BatteryManagement --key BatteryCriticalAction; }; test "$(l)" = 8 && mkdir $HOME/.config && printf "[BatteryManagement]\nBatteryCriticalAction=1\n" > $HOME/.config/powerdevilrc && test "$(l)" = 1'
+check "v1.24 : Notes enregistre quand la session s'arrête" grep -q "enregistrer_a_l_arret(app, win)" /usr/lib/smoky-notes/smoky_notes/main.py
+# fin v1.24
 # Firefox et éclairage nocturne : valeurs par défaut, jamais verrouillées
 tmp=$(mktemp -d)
 if [[ -d /tests/web ]]; then
