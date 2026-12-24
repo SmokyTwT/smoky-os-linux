@@ -2,4 +2,4 @@ smokyd/target/
 __pycache__/
 captures/
 .claude/worktrees/
-jeux/target/
+/target/

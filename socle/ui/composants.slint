@@ -36,6 +36,7 @@ export component Actionnable inherits Rectangle {
     in property <bool> au-clavier: true;
     out property <bool> survol: zone.has-hover && actif;
     out property <bool> appui: zone.pressed;
+    out property <bool> focalise: portee.has-focus;   // actionné au clavier : l'écran suivant peut prendre le focus
     callback clique();
     border-radius: rayon;
     accessible-role: button;

@@ -5,16 +5,15 @@ HTTPS seulement (v1.13 : plus de « curl | bash »). curl et konsole sont rempla
 import os, shutil, subprocess, tempfile, unittest
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[2]
-_REPO = ROOT / "system/usr/bin/smoky-claude"
-SCRIPT = os.environ.get("SMOKY_CLAUDE_SCRIPT") or (str(_REPO) if _REPO.exists() else "/usr/bin/smoky-claude")
+from binaire import LANCEUR
+
 
 # faux konsole : lance la commande donnée après « -e », sans profil de connexion (un profil pourrait remettre
 # dans PATH un vrai « claude » ou un vrai curl de la machine qui teste)
 FAUX_KONSOLE = '''#!/bin/sh
 while [ $# -gt 0 ] && [ "$1" != "-e" ]; do shift; done
 shift
-[ "$1" = bash ] && [ "$2" = -lc ] && exec bash --noprofile --norc -c "$3"
+[ "$1" = bash ] && [ "$2" = -lc ] && { shift 2; exec bash --noprofile --norc -c "$@"; }
 exec "$@"
 '''
 
@@ -38,7 +37,7 @@ exit {code_curl}
         (local / "curl").chmod(0o755)
         (b / "konsole").write_text(FAUX_KONSOLE); (b / "konsole").chmod(0o755)
         env = dict(PATH=f"{b}:/usr/bin:/bin", HOME=str(d), TMPDIR=str(tmp))
-        r = subprocess.run(["bash", SCRIPT, str(d)], env=env, capture_output=True, text=True, timeout=30,
+        r = subprocess.run(["smoky-claude", str(d)], executable=LANCEUR, env=env, capture_output=True, text=True, timeout=30,
                            stdin=subprocess.DEVNULL)
         return r, d
 
@@ -63,9 +62,10 @@ exit {code_curl}
         self.assertNotIn("--insecure", appel)
         self.assertEqual(list((d / "tmp").iterdir()), [])
 
-    def test_jamais_curl_dans_bash(self):
-        code = "\n".join(l for l in Path(SCRIPT).read_text().splitlines() if not l.strip().startswith("#"))
-        self.assertNotRegex(code, r"curl[^\n]*\|\s*(ba)?sh\b")
+    def test_ctrl_c_pendant_le_telechargement(self):
+        r, d = self.lancer('echo DEBUT_EXECUTE; kill -INT $PPID; sleep 1\n')
+        self.assertEqual(r.returncode, 130)
+        self.assertEqual(list((d / "tmp").iterdir()), [])
 
 
 if __name__ == "__main__":

@@ -8,10 +8,8 @@ description = "SMOKY OS : bibliothèque de jeux, pilote Steam et Epic"
 license = "MIT"
 publish = false
 
-[workspace]
-
 [dependencies]
-smoky-socle = { path = "../musique/socle", default-features = false }
+smoky-socle = { path = "../socle", default-features = false }
 # Préréglages, reconnaissance d'un jeu en cours, lecture de JSON : le même code que smokyd et smoky-jeu
 smokyd = { path = "../smokyd" }
 slint = { version = "=1.19.1", default-features = false, features = ["std", "compat-1-18", "unstable-winit-030"] }
@@ -23,13 +21,3 @@ rustix = { version = "1", features = ["event", "fs", "pipe", "process"] }
 
 [build-dependencies]
 slint-build = "=1.19.1"
-
-[profile.dev]
-debug = "line-tables-only"
-
-[profile.release]
-opt-level = "s"
-lto = true
-codegen-units = 1
-strip = true
-panic = "abort"

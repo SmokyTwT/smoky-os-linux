@@ -5,9 +5,9 @@ SHA-256 est celui de la version épinglée, et seulement le binaire du lanceur. 
 import hashlib, io, os, re, subprocess, tarfile, tempfile, unittest
 from pathlib import Path
 
+from binaire import LANCEUR
+
 ROOT = Path(__file__).resolve().parents[2]
-_REPO = ROOT / "system/usr/bin/smoky-horizon"
-SCRIPT = os.environ.get("SMOKY_HORIZON_SCRIPT") or (str(_REPO) if _REPO.exists() else "/usr/bin/smoky-horizon")
 _DESKTOP = ROOT / "system/usr/share/applications/horizon-launcher.desktop"
 DESKTOP = _DESKTOP if _DESKTOP.exists() else Path("/usr/share/applications/horizon-launcher.desktop")
 FAUX_ELF = b"\x7fELF" + b"\0" * 60
@@ -30,7 +30,7 @@ def archive(membres):
 
 class Horizon(unittest.TestCase):
     def lancer(self, donnees, sha=None, reseau=True, args=("--version",), curl_corps=None, env_sup=None,
-               cwd=None, faux=()):
+               cwd=None):
         d = Path(tempfile.mkdtemp()); b = d / "bin"; b.mkdir()
         (d / "telecharge").write_bytes(donnees)
         # curl_corps : la fin du faux curl ($out = fichier demandé par -o, {d} = dossier du test)
@@ -43,12 +43,10 @@ while [ $# -gt 0 ]; do [ "$1" = "-o" ] && out="$2"; shift; done
 ''')
         (b / "curl").chmod(0o755)
         (b / "notify-send").write_text(f'#!/bin/sh\necho "$@" >> {d}/notify.log\n'); (b / "notify-send").chmod(0o755)
-        for nom in faux:                          # commandes qui échouent (ex. mv sur un disque plein)
-            (b / nom).write_text("#!/bin/sh\nexit 1\n"); (b / nom).chmod(0o755)
         env = dict(PATH=f"{b}:/usr/bin:/bin", HOME=str(d),
                    SMOKY_HORIZON_SHA256=sha or hashlib.sha256(donnees).hexdigest())
         env.update(env_sup or {})
-        r = subprocess.run(["bash", SCRIPT, *args], env=env, capture_output=True, text=True, timeout=30, cwd=cwd)
+        r = subprocess.run(["smoky-horizon", *args], executable=LANCEUR, env=env, capture_output=True, text=True, timeout=30, cwd=cwd)
         return r, d, d / ".local/share/smoky/horizon"
 
     def test_premier_lancement_installe_le_binaire(self):
@@ -94,7 +92,7 @@ while [ $# -gt 0 ]; do [ "$1" = "-o" ] && out="$2"; shift; done
         d = Path(tempfile.mkdtemp()); dossier = d / ".local/share/smoky/horizon"; dossier.mkdir(parents=True)
         (dossier / "horizon-launcher").write_text("#!/bin/sh\necho lance \"$@\"\n")
         (dossier / "horizon-launcher").chmod(0o755)
-        r = subprocess.run(["bash", SCRIPT, "a", "b c"], env=dict(PATH="/usr/bin:/bin", HOME=str(d)),
+        r = subprocess.run(["smoky-horizon", "a", "b c"], executable=LANCEUR, env=dict(PATH="/usr/bin:/bin", HOME=str(d)),
                            capture_output=True, text=True, timeout=30)
         self.assertEqual(r.stdout.strip(), "lance a b c")
 
@@ -119,11 +117,16 @@ while [ $# -gt 0 ]; do [ "$1" = "-o" ] && out="$2"; shift; done
         self.assertEqual(list(dossier.iterdir()), [])
 
     def test_installation_ratee_message_clair(self):
-        # mv qui échoue (disque plein…) : avant, le script continuait et « exec » échouait sans explication
-        r, d, dossier = self.lancer(archive([("horizon-launcher", FAUX_ELF)]), faux=("mv",))
+        # mise en place impossible : dit clairement, rien n'est lancé, aucun reste
+        r, d, dossier = self.lancer(archive([("horizon-launcher", FAUX_ELF)]),
+                                    curl_corps='cp {d}/telecharge "$out"; mkdir -p "$(dirname "$out")/horizon-launcher/x"')
         self.assertEqual(r.returncode, 1)
         self.assertIn("Impossible d'installer", (d / "notify.log").read_text())
-        self.assertEqual(list(dossier.iterdir()), [])
+        self.assertEqual([p.name for p in dossier.iterdir()], ["horizon-launcher"])
+
+    def test_deux_fois_le_meme_nom_refuse(self):
+        r, d, dossier = self.lancer(archive([("horizon-launcher", FAUX_ELF), ("horizon-launcher", FAUX_ELF)]))
+        self.assertEqual((r.returncode, list(dossier.iterdir())), (1, []))
 
     def test_xdg_data_home_relatif_ignore(self):
         cwd = Path(tempfile.mkdtemp())
@@ -132,13 +135,9 @@ while [ $# -gt 0 ]; do [ "$1" = "-o" ] && out="$2"; shift; done
         self.assertTrue((dossier / "horizon-launcher").exists(), r.stderr)
         self.assertFalse((cwd / "relatif").exists())
 
-    def test_mode_strict(self):
-        self.assertRegex(Path(SCRIPT).read_text(), r"(?m)^set -euo pipefail$")
-
     def test_version_et_somme_epinglees(self):
-        s = Path(SCRIPT).read_text()
-        self.assertRegex(s, r'VERSION="launcher-v\d+\.\d+\.\d+"')
-        self.assertRegex(s, r"SMOKY_HORIZON_SHA256:-[0-9a-f]{64}\}")
+        s = subprocess.run([LANCEUR], capture_output=True, text=True).stdout
+        self.assertRegex(s, r"smoky-horizon : launcher-v\d+\.\d+\.\d+\n  adresse  https://\S+\n  SHA-256  [0-9a-f]{64}\n")
 
     def test_entree_du_menu(self):
         e = DESKTOP.read_text()

@@ -1,0 +1,110 @@
+import { Theme, Texte, Icone, Icones, BoutonIcone, Curseur } from "@smoky";
+import { Pont } from "pont.slint";
+import { Vignette } from "listes.slint";
+
+export component BoutonRepeter inherits BoutonIcone {
+    icone: Pont.repetition == 2 ? Icones.repeter-un : Icones.repeter;
+    nom: Pont.repetition == 0 ? "Répéter : non" : Pont.repetition == 1 ? "Répéter : toute la liste" : "Répéter : ce titre";
+    bascule: true;
+    choisi: Pont.repetition != 0;
+    clique => { Pont.changer-repetition(); }
+}
+
+component Commandes inherits HorizontalLayout {
+    in property <bool> toutes: true;
+    alignment: center;
+    spacing: Theme.space1;
+    if root.toutes : BoutonIcone { icone: Icones.aleatoire; nom: "Lecture aléatoire"; bascule: true; choisi: Pont.aleatoire; clique => { Pont.changer-aleatoire(); } }
+    BoutonIcone { icone: Icones.precedent; nom: "Titre précédent"; actif: Pont.titre-present; clique => { Pont.precedent(); } }
+    BoutonIcone {
+        icone: Pont.en-lecture || Pont.en-chargement ? Icones.pause : Icones.lecture;
+        nom: Pont.en-lecture || Pont.en-chargement ? "Pause" : "Lecture";
+        plein: true;
+        actif: Pont.titre-present;
+        clique => { Pont.lire-pause(); }
+    }
+    BoutonIcone { icone: Icones.suivant; nom: "Titre suivant"; actif: Pont.suivant-possible; clique => { Pont.suivant(); } }
+    if root.toutes : BoutonRepeter { }
+}
+
+component Avancement inherits HorizontalLayout {
+    spacing: Theme.space1;
+    // chiffres : largeur fixe, le curseur ne bouge pas quand « 9:59 » devient « 10:00 »
+    Texte { text: c.affichee == Pont.position ? Pont.position-lue : Pont.duree-de(c.affichee); width: 50px; horizontal-alignment: right; color: Theme.dim; font-size: Theme.sizeCaption; overflow: clip; accessible-role: none; }
+    c := Curseur {
+        horizontal-stretch: 1;
+        nom: "Avancement";
+        lu: Pont.position-lue + " sur " + Pont.duree-lue;
+        actif: Pont.titre-present;
+        valeur: Pont.position;
+        maximum: max(1, Pont.duree);
+        pas: 10;
+        pose(v) => { Pont.aller(v); }
+    }
+    Texte { text: Pont.duree-lue; width: 50px; color: Theme.dim; font-size: Theme.sizeCaption; overflow: clip; accessible-role: none; }
+}
+
+component Volume inherits HorizontalLayout {
+    spacing: 0px;
+    VerticalLayout { alignment: center; Icone { source: Pont.volume == 0 ? Icones.muet : Icones.volume; } }
+    Curseur {
+        nom: "Volume";
+        lu: round(Pont.volume) + " %";
+        valeur: Pont.volume;
+        maximum: 100;
+        pas: 5;
+        suivi: true;
+        horizontal-stretch: 1;
+        bouge(v) => { Pont.regler-volume(v); }
+        pose(v) => { Pont.poser-volume(); }
+    }
+}
+
+component Morceau inherits HorizontalLayout {
+    in property <length> cote: 56px;
+    spacing: Theme.space3;
+    VerticalLayout { alignment: center; Vignette { image-id: Pont.pochette; cote: root.cote; } }
+    VerticalLayout {
+        alignment: center;
+        spacing: 3px;
+        horizontal-stretch: 1;
+        Texte { text: Pont.titre-present ? Pont.titre : "Rien en lecture"; font-weight: 600; min-width: 0px; }
+        Texte { text: Pont.en-chargement ? "Chargement…" : Pont.titre-present ? Pont.artistes : "Choisis un titre"; color: Theme.dim; font-size: Theme.sizeCaption; min-width: 0px; }
+    }
+}
+
+export component Lecteur inherits Rectangle {
+    in property <bool> etroit;
+    height: etroit ? 124px : 108px;
+    background: Theme.bar;
+    accessible-role: groupbox;
+    accessible-label: "Lecteur";
+    Rectangle { y: 0px; height: 1px; background: Theme.stroke; }
+    if !root.etroit : HorizontalLayout {
+        padding-left: Theme.space4; padding-right: Theme.space4;
+        spacing: Theme.space4;
+        Morceau { width: (root.width - 64px) * 0.28; }
+        VerticalLayout {
+            alignment: center;
+            horizontal-stretch: 1;
+            Commandes { }
+            Avancement { }
+        }
+        VerticalLayout { width: (root.width - 64px) * 0.2; alignment: center; Volume { } }
+    }
+    if root.etroit : VerticalLayout {
+        padding-left: Theme.space3; padding-right: Theme.space3;
+        alignment: center;
+        spacing: Theme.space1;
+        HorizontalLayout {
+            spacing: Theme.space2;
+            Morceau { cote: 48px; horizontal-stretch: 1; }
+            Commandes { toutes: false; }
+        }
+        HorizontalLayout {
+            spacing: Theme.space2;
+            Avancement { horizontal-stretch: 1; }
+            Volume { width: 120px; }
+        }
+    }
+}

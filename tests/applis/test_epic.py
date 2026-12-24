@@ -2,12 +2,11 @@
 curl est remplacé par un faux.
     python3 -m unittest discover -s tests/applis
 """
-import os, subprocess, tempfile, unittest
+import os, subprocess, tempfile, time, unittest
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[2]
-_REPO = ROOT / "system/usr/bin/smoky-epic"
-SCRIPT = os.environ.get("SMOKY_EPIC_SCRIPT") or (str(_REPO) if _REPO.exists() else "/usr/bin/smoky-epic")
+from binaire import LANCEUR
+
 
 
 class Epic(unittest.TestCase):
@@ -28,7 +27,7 @@ if [ -e "$out" ]; then stat -c %a "$out" >> {d}/sortie.log; else echo absent >> 
         (b / "notify-send").write_text("#!/bin/sh\nexit 0\n"); (b / "notify-send").chmod(0o755)
         env = dict(PATH=f"{b}:/usr/bin:/bin", HOME=str(d), SMOKY_EPIC_DIR=str(d / "Applications"),
                    CONTENU=contenu_telecharge)
-        r = subprocess.run(["bash", SCRIPT, "--test"], env=env, capture_output=True, text=True, timeout=30)
+        r = subprocess.run(["smoky-epic", "--test"], executable=LANCEUR, env=env, capture_output=True, text=True, timeout=30)
         return r, d
 
     def test_premier_lancement_telecharge_puis_lance(self):
@@ -77,12 +76,41 @@ if [ -e "$out" ]; then stat -c %a "$out" >> {d}/sortie.log; else echo absent >> 
         self.assertEqual(list((d / "Applications").iterdir()), [])
 
     def test_deja_installee_pas_de_telechargement(self):
+        r = self.installee('echo lance "$@" dmabuf=$WEBKIT_DISABLE_DMABUF_RENDERER')
+        self.assertEqual(r.stdout.strip(), "lance x dmabuf=1")      # contournement de la fenêtre noire
+        r = self.installee('echo "[$WEBKIT_DISABLE_DMABUF_RENDERER]"', SMOKY_EPIC_DMABUF="1")
+        self.assertEqual(r.stdout.strip(), "[]")
+
+    def installee(self, corps, jeu="exit 0", **env):
+        """Epic déjà là : un faux lanceur, et un faux smoky-jeu."""
         d = Path(tempfile.mkdtemp()); (d / "Applications").mkdir()
         app = d / "Applications/EpicGamesLauncher-x86_64.AppImage"
-        app.write_text("#!/bin/sh\necho lance \"$@\" dmabuf=$WEBKIT_DISABLE_DMABUF_RENDERER\n"); app.chmod(0o755)
-        r = subprocess.run(["bash", SCRIPT, "x"], env=dict(PATH="/usr/bin:/bin", HOME=str(d), SMOKY_EPIC_DIR=str(d / "Applications")),
-                           capture_output=True, text=True, timeout=30)
-        self.assertEqual(r.stdout.strip(), "lance x dmabuf=1")      # contournement de la fenêtre noire
+        app.write_text(f"#!/bin/sh\n{corps}\n"); app.chmod(0o755)
+        (d / "jeu").write_text(f"#!/bin/sh\n{jeu}\n"); (d / "jeu").chmod(0o755)
+        return subprocess.run(["smoky-epic", "x"], executable=LANCEUR, capture_output=True, text=True, timeout=30,
+                              env=dict(PATH="/usr/bin:/bin", HOME=str(d), SMOKY_JEU=str(d / "jeu")) | env)
+
+    def test_prereglage_de_jeu_donne_a_epic(self):
+        r = self.installee('echo "$A|$B|$C"', jeu='[ "$1" = epic ] && printf "A=1\\nB=x = y\\n9Z=1\\nC=coupe"')
+        self.assertEqual(r.stdout, "1|x = y|\n")                    # ligne inachevée : jamais une valeur coupée
+        self.assertEqual(self.installee("echo ok", jeu="exit 3").stdout, "ok\n")
+        self.assertEqual(self.installee("echo ok", SMOKY_JEU="/nulle-part").stdout, "ok\n")
+
+    def test_dossier_de_jeux_qui_ne_repond_plus(self):
+        t = time.monotonic()
+        self.assertEqual(self.installee("echo ok", jeu="exec sleep 25").stdout, "ok\n")
+        self.assertLess(time.monotonic() - t, 15)
+
+    def test_appimage_abimee_jamais_lue_par_un_shell(self):
+        r, d = self.lancer("\x7fELF\ntouch \"$HOME/execute\"\n")
+        self.assertEqual(r.returncode, 126)
+        self.assertFalse((d / "execute").exists())
+
+    def test_code_de_sortie_et_secours_sans_fuse(self):
+        self.assertEqual(self.installee("exit 7").returncode, 7)
+        self.assertEqual(self.installee("kill -9 $$").returncode, 137)
+        r = self.installee('[ -n "$APPIMAGE_EXTRACT_AND_RUN" ] && { echo extrait "$@"; exit 0; }; exit 127')
+        self.assertEqual((r.returncode, r.stdout), (0, "extrait x\n"))
 
 
 if __name__ == "__main__":

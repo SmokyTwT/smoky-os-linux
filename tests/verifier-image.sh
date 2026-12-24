@@ -73,7 +73,7 @@ check "look chrome et fumée retiré (polices, fonds, logo)" bash -c '! fc-list 
 check "titres comme la maquette (ChromeText en Unbounded)" bash -c 'grep -q "ChromeText" /usr/lib/smoky-ui/qml/Smoky/qmldir && grep -q "Unbounded" /usr/lib/smoky-ui/qml/Smoky/ChromeText.qml && cmp -s /usr/lib/smoky-ui/qml/Smoky/ChromeText.qml /usr/share/sddm/themes/smoky/ChromeText.qml'
 check "limite PL1 par mode (smokyd.conf : 35 W en SECTEUR)" grep -q "^pl1_secteur=35" /etc/smoky/smokyd.conf
 check "ventilateurs : courbes SMOKY selon le mode, retour « usine »" bash -c 'grep -q "suit le mode" /usr/libexec/smoky-helper/main.qml && grep -q "key: \"usine\"" /usr/libexec/smoky-helper/main.qml && smokyctl --help 2>/dev/null | grep -q "auto|usine|silencieux|perf"'
-check "essai de chaleur (smoky-chaleur)" bash -c 'test -x /usr/bin/smoky-chaleur && grep -q -- "--charge" /usr/bin/smoky-chaleur'
+check "essai de chaleur (smoky-chaleur)" bash -c 'test -x /usr/bin/smoky-chaleur && test -x /usr/libexec/smoky/thermique && grep -aq "/usr/libexec/smoky/thermique" /usr/bin/smoky-chaleur'
 check "polices de la maquette (Inter, Unbounded)" bash -c 'fc-list : family | grep -qx Inter && fc-list : family | grep -qx Unbounded && grep -qE "^ *maquette[|)]" /usr/libexec/smoky/police'
 check "applis à la charte : barre de titre commune (nomAppli), composants Smoky" bash -c 'for f in /usr/lib/smoky-planner/smoky_planner/main.qml /usr/lib/smoky-budget/smoky_budget/main.qml /usr/lib/smoky-campus/smoky_campus/main.qml /usr/lib/smoky-fichiers/smoky_fichiers/main.qml /usr/lib/smoky-nas/smoky_nas/main.qml /usr/lib/smoky-moniteur/smoky_moniteur/main.qml /usr/libexec/smoky-helper/main.qml; do grep -q "TitleBar {" "$f" || exit 1; done; grep -q "objectName: \"nomAppli\"" /usr/lib/smoky-ui/qml/Smoky/TitleBar.qml && for c in TitleBar NavItem SideNav StatTile Meter; do grep -q "^$c " /usr/lib/smoky-ui/qml/Smoky/qmldir || exit 1; done; grep -q "class ChromeLabel" /usr/lib/smoky-notes/smoky_notes/main.py'
 check "anciens fonds retirés (fumée, braise, chrome)" bash -c 'for d in Smoky SmokyBraise SmokyChrome; do test ! -e /usr/share/wallpapers/$d || exit 1; done'
@@ -127,8 +127,8 @@ done
 check "veille : lecteur SD déchargé, Flatpak sur secteur" bash -c 'test -x /usr/lib/systemd/system-sleep/smoky-lecteur-sd && grep -q ConditionACPower /usr/lib/systemd/system/flatpak-system-update.service.d/10-smoky.conf'
 check "services NVIDIA calmes en mode Éco"    bash -c 'grep -q "ConditionPathExists=/etc/smoky/nvidia-persistenced" /usr/lib/systemd/system/nvidia-persistenced.service.d/10-smoky.conf && grep -q "ConditionPathExistsGlob=/dev/nvidia" /usr/lib/systemd/system/nvidia-cdi-refresh.service.d/10-smoky.conf'
 check "SMOKY NAS installé (rclone, trousseau)" bash -c 'test -x /usr/bin/smoky-nas && command -v rclone >/dev/null && command -v secret-tool >/dev/null && test -s /usr/share/applications/smoky-nas.desktop && test -s /usr/lib/systemd/user/smoky-nas-sync.timer'
-check "Claude Code (lanceur, install. officielle)" bash -c 'test -x /usr/bin/smoky-claude && grep -q "claude.ai/install.sh" /usr/bin/smoky-claude && test -s /usr/share/applications/smoky-claude.desktop'
-check "Epic : AppImage officielle (smoky-epic), Flatpak retiré" bash -c 'test -x /usr/bin/smoky-epic && grep -q "EpicGamesLauncher-x86_64.AppImage" /usr/bin/smoky-epic && test -f /usr/share/applications/smoky-epic.desktop && grep -q "com.epicgames.launcher; do" /usr/libexec/smoky/applis && systemctl is-enabled smoky-applis.timer | grep -q enabled'
+check "Claude Code (lanceur, install. officielle)" bash -c 'test -x /usr/bin/smoky-claude && grep -aq "https://claude.ai/install.sh" /usr/bin/smoky-claude && test -s /usr/share/applications/smoky-claude.desktop'
+check "Epic : AppImage officielle (smoky-epic), Flatpak retiré" bash -c 'test -x /usr/bin/smoky-epic && smoky-lanceur | grep -q "EpicGamesLauncher-x86_64.AppImage" && test -f /usr/share/applications/smoky-epic.desktop && grep -q "com.epicgames.launcher; do" /usr/libexec/smoky/applis && systemctl is-enabled smoky-applis.timer | grep -q enabled'
 check "OmniRCM installé (binaire Linux, règle udev, groupe, icône)" bash -c 'test -x /usr/lib/omnircm/OmniRCM && test -L /usr/bin/omnircm && grep -q "nintendo_switch" /etc/udev/rules.d/70-switch.rules && grep -q uaccess /etc/udev/rules.d/70-switch.rules && getent group nintendo_switch >/dev/null && test -f /usr/share/applications/smoky-omnircm.desktop && test -f /usr/share/icons/Smoky/apps/scalable/smoky-omnircm.svg'
 check "OmniRCM : empreinte SHA-256 figée vérifiée (tiers.sha256)" bash -c 'grep -q " /usr/lib/omnircm/OmniRCM$" /usr/share/smoky/tiers.sha256 && sha256sum -c /usr/share/smoky/tiers.sha256'
 check "Prism installé (RPM officiel, icône de la maquette)" bash -c 'command -v prism >/dev/null && test -f /usr/share/applications/Prism.desktop -o -n "$(grep -l "^Exec=prism" /usr/share/applications/*.desktop)" && grep -q "#EDEDF0" /usr/share/icons/Smoky/apps/scalable/prism.svg'
@@ -422,7 +422,7 @@ rm -rf "$tmp"
 # Applis tierces : Epic en AppImage, Horizon (v1.03), Heroic retiré, Steam Flathub seulement sans Steam RPM
 tmp=$(mktemp -d)
 if [[ -d /tests/applis ]]; then
-  if (cd "$tmp" && SMOKY_APPLIS_SCRIPT=/usr/libexec/smoky/applis SMOKY_EPIC_SCRIPT=/usr/bin/smoky-epic SMOKY_HORIZON_SCRIPT=/usr/bin/smoky-horizon SMOKY_OUNCE2NX_SCRIPT=/usr/bin/smoky-ounce2nx PYTHONDONTWRITEBYTECODE=1 \
+  if (cd "$tmp" && SMOKY_APPLIS_SCRIPT=/usr/libexec/smoky/applis SMOKY_LANCEUR=/usr/bin/smoky-lanceur PYTHONDONTWRITEBYTECODE=1 \
         timeout 120 python3 /tests/lancer.py discover -s /tests/applis) >"$tmp/log" 2>&1; then
     ok "applis tierces : $(grep -o 'Ran [0-9]* tests' "$tmp/log")"
   else
@@ -508,7 +508,7 @@ check "v1.00 : clavier tactile : dictionnaire français" bash -c 'rpm -q hunspel
 check "v1.01 : thème global : écran de chargement SMOKY, sélecteur de fenêtres qui existe" bash -c 'l=/usr/share/plasma/look-and-feel/org.smoky.desktop/contents; test -s $l/splash/Splash.qml && test -s $l/splash/images/logo.png && n=$(sed -n "/WindowSwitcher/,/^\[/s/^LayoutName=//p" $l/defaults) && test -n "$n" && test -d /usr/share/kwin/tabbox/$n -o -d /usr/share/kwin-wayland/tabbox/$n && grep -q "^Theme=org.smoky.desktop" $l/defaults'
 check "v1.02 : messages passagers (Toast) dans Budget et Fichiers, plus de pied de fenêtre" bash -c 'grep -q "^Toast 1.0 Toast.qml" /usr/lib/smoky-ui/qml/Smoky/qmldir && for f in /usr/lib/smoky-budget/smoky_budget/main.qml /usr/lib/smoky-fichiers/smoky_fichiers/main.qml; do grep -q "Toast {" $f && ! grep -q "footer:" $f || exit 1; done'
 check "v1.03 : Planner, Campus et Visionneuse passent aussi par le Toast partagé" bash -c 'for a in planner campus visionneuse; do f=/usr/lib/smoky-$a/smoky_$a/main.qml; grep -q "Toast {" $f && ! grep -q toastText $f || exit 1; done'
-check "v1.03 : Horizon (lanceur officiel épinglé, entrée de menu unique, icône du thème, bibliothèques présentes)" bash -c 'test -x /usr/bin/smoky-horizon && grep -Eq "SMOKY_HORIZON_SHA256:-[0-9a-f]{64}" /usr/bin/smoky-horizon && grep -q "^Exec=smoky-horizon$" /usr/share/applications/horizon-launcher.desktop && grep -q "#EDEDF0" /usr/share/icons/Smoky/apps/scalable/horizon.svg && for l in libxcb.so.1 libxkbcommon.so.0 libxkbcommon-x11.so.0; do ldconfig -p | grep -q "$l " || { echo "manque $l"; exit 1; }; done'
+check "v1.03 : Horizon (lanceur officiel épinglé, entrée de menu unique, icône du thème, bibliothèques présentes)" bash -c 'test -x /usr/bin/smoky-horizon && smoky-lanceur | grep -A2 "^smoky-horizon : launcher-v" | grep -Eq "SHA-256  [0-9a-f]{64}$" && grep -q "^Exec=smoky-horizon$" /usr/share/applications/horizon-launcher.desktop && grep -q "#EDEDF0" /usr/share/icons/Smoky/apps/scalable/horizon.svg && for l in libxcb.so.1 libxkbcommon.so.0 libxkbcommon-x11.so.0; do ldconfig -p | grep -q "$l " || { echo "manque $l"; exit 1; }; done'
 check "v1.04 : minuteurs Fedora sans objet (countme, cache dnf, 2e téléchargement des mises à jour) sous condition" bash -c 'test "$(systemctl cat rpm-ostree-countme.service rpm-ostreed-automatic.service dnf-makecache.service 2>/dev/null | grep -c "10-smoky.conf")" = 3 && systemctl is-enabled smoky-maj-auto.timer | grep -q enabled'
 check "v1.04 : RTX 3050 Ti au maximum en BEAST (option active, nvidia-smi présent)" bash -c 'grep -q "^rtx_max_beast=1" /etc/smoky/smokyd.conf && command -v nvidia-smi >/dev/null && grep -aq "RTX 3050 Ti : limite de puissance" /usr/bin/smokyd'
 check "v1.04 : ménage sans casse (fonds SMOKY présents, rien de vital retiré)" bash -c 'test -s /usr/share/wallpapers/SmokyLiquide/contents/images/2560x1600.jpg && test -d /usr/share/wallpapers/SmokyLiquideBeast && rpm -q kernel-core bootc rpm-ostree NetworkManager plasma-workspace kwin sddm firefox pipewire cups >/dev/null'
@@ -517,7 +517,7 @@ check "v1.05 : MariaDB d'Akonadi retirée (greffon cracklib compris), Akonadi lu
 check "v1.06 : barre et panneau Énergie ne réveillent plus la RTX endormie" env PYTHONDONTWRITEBYTECODE=1 timeout 60 python3 /tests/lancer.py discover -s /tests/gpu
 check "v1.07 : nvidia-powerd ne démarre plus (Dynamic Boost refusé par le BIOS du Z13), réactivable" bash -c 'systemctl cat nvidia-powerd.service 2>/dev/null | grep -q "^ConditionPathExists=/etc/smoky/nvidia-powerd" && test ! -e /etc/smoky/nvidia-powerd'
 check "v1.08 : smokyd suit la veille de la RTX (limite 40 W rendue à chaque réveil, jamais réveillée)" grep -aq "power/runtime_status" /usr/bin/smokyd
-check "v1.09 : Ounce2NX (AppImage officielle épinglée, entrée de menu, icône du thème, kdialog, FUSE)" bash -c 'test -x /usr/bin/smoky-ounce2nx && grep -Eq "SMOKY_OUNCE2NX_SHA256:-[0-9a-f]{64}" /usr/bin/smoky-ounce2nx && grep -q "^Exec=smoky-ounce2nx$" /usr/share/applications/ounce2nx.desktop && grep -q "#EDEDF0" /usr/share/icons/Smoky/apps/scalable/ounce2nx.svg && command -v kdialog >/dev/null && command -v fusermount >/dev/null'
+check "v1.09 : Ounce2NX (AppImage officielle épinglée, entrée de menu, icône du thème, kdialog, FUSE)" bash -c 'test -x /usr/bin/smoky-ounce2nx && smoky-lanceur | grep -A2 "^smoky-ounce2nx : v" | grep -Eq "SHA-256  [0-9a-f]{64}$" && grep -q "^Exec=smoky-ounce2nx$" /usr/share/applications/ounce2nx.desktop && grep -q "#EDEDF0" /usr/share/icons/Smoky/apps/scalable/ounce2nx.svg && command -v kdialog >/dev/null && command -v fusermount >/dev/null'
 check "v1.11 : smokyd relit la limite de la RTX et note le refus du pilote (diag)" bash -c 'grep -aq "rtx_refusee" /usr/bin/smokyd && grep -aq "not supported" /usr/bin/smokyd && grep -q "rtx_refusee" /usr/libexec/smoky/diag'
 check "v1.12 : BEAST choisi relâché sur batterie (smokyd) et annoncé (smoky_notify)" bash -c 'grep -aq "beast_released" /usr/bin/smokyd && grep -q "def avis_beast_relache" /usr/libexec/smoky-helper/smoky_notify.py'
 check "v1.13 : chaque veille mesurée (part S0ix, mode SMOKY) et montrée par le diag" bash -c 'test -x /usr/lib/systemd/system-sleep/smoky-veille && grep -q "smoky-veille" /usr/libexec/smoky/diag'
@@ -531,7 +531,7 @@ check "v1.14 : Fichiers, éjection, recherche en fond, annuler la corbeille" bas
 check "v1.14 : Moniteur sobre (nvidia-smi espacé) et carte smokyd" bash -c 'grep -q "SMOKY_NVIDIA_SMI" /usr/lib/smoky-moniteur/smoky_moniteur/core.py && grep -q "def smokyd" /usr/lib/smoky-moniteur/smoky_moniteur/core.py'
 check "v1.14 : centre de contrôle, tuile Son" bash -c 'smokyctl centre aide | grep -q "centre muet" && grep -q "muet" /usr/share/plasma/plasmoids/org.smoky.centre/contents/ui/main.qml'
 check "v1.14 : Visionneuse, décodage borné (image://photo)" bash -c 'grep -q "image://photo" /usr/lib/smoky-visionneuse/smoky_visionneuse/app.py'
-check "v1.14 : lanceurs tiers en HTTPS strict, sans curl | bash" bash -c 'for f in smoky-epic smoky-ounce2nx smoky-horizon smoky-claude; do grep -q -- "--proto-redir =https" /usr/bin/$f || exit 1; done; ! grep -vE "^[[:space:]]*#" /usr/bin/smoky-claude | grep -qE "curl[^|]*\| *bash"'
+check "v1.14 : lanceurs tiers en HTTPS strict, sans curl | bash" bash -c 'export HOME=$(mktemp -d) J=$(mktemp); mkdir $HOME/bin; printf "#!/bin/sh\necho \"\$@\" >> $J\nexit 6\n" > $HOME/bin/curl; chmod 755 $HOME/bin/curl; export PATH=$HOME/bin:$PATH; for f in smoky-epic smoky-ounce2nx smoky-horizon "smoky-lanceur claude-terminal"; do $f </dev/null >/dev/null 2>&1; test $? -eq 1 || exit 1; done; test $(grep -c -- "--proto =https --proto-redir =https --tlsv1.2 .* https://" $J) -eq 4'
 check "v1.15 : Notes, pages infinies (infinies.json)" bash -c 'grep -q "infinies.json" /usr/lib/smoky-notes/smoky_notes/model.py'
 check "v1.15 : Budget, page Graphiques" bash -c 'grep -q "\"graphiques\"" /usr/lib/smoky-budget/smoky_budget/main.qml'
 check "v1.15 : rétroéclairage du clavier (smokyd, Helper)" bash -c 'grep -aq "KBD_BACKLIGHT_MAX" /usr/bin/smokyd && grep -q "kbd_backlight" /usr/libexec/smoky-helper/main.qml'
@@ -702,6 +702,8 @@ fi
 check "v1.25 : contrôle du disque, btrfs présent et minuteur activé" bash -c 'command -v btrfs && btrfs scrub resume --help 2>&1 | grep -q "ioprio" && systemctl is-enabled --quiet smoky-scrub.timer && /usr/libexec/smoky/scrub etat | grep -q "aucun contrôle complet"'
 check "v1.25 : mots de passe (KeePassXC) à la demande" bash -c 'grep -qx "Exec=smoky-appli motsdepasse" /usr/share/applications/org.keepassxc.KeePassXC.desktop && smoky-appli liste | grep -q "^motsdepasse"'
 # fin v1.25
+check "v1.26 : lanceurs en Rust (un seul programme, plus de script shell)" bash -c 'for n in appli chaleur claude epic horizon ounce2nx; do test "$(readlink /usr/bin/smoky-$n)" = smoky-lanceur || exit 1; done; test "$(head -c 4 /usr/bin/smoky-lanceur | od -An -c | tr -d " ")" = 177ELF && test "$(readlink -f /usr/bin/smoky-retirer-bazzite)" = /usr/libexec/smoky/retirer-bazzite && smoky-lanceur | grep -q "variable WEBKIT_DISABLE_DMABUF_RENDERER=1"'
+check "v1.26 : commandes appelées par les lanceurs présentes" bash -c 'for c in curl sha256sum tar flatpak kdialog busctl notify-send konsole bash; do command -v $c >/dev/null || { echo "manque $c"; exit 1; }; done'
 # Firefox et éclairage nocturne : valeurs par défaut, jamais verrouillées
 tmp=$(mktemp -d)
 if [[ -d /tests/web ]]; then
@@ -713,6 +715,20 @@ if [[ -d /tests/web ]]; then
   fi
 fi
 rm -rf "$tmp"
+
+# SMOKY Musique (Rust) et Spotify officiel (Flatpak à la demande)
+check "v1.26 : SMOKY Musique répond" bash -c '/usr/bin/smoky-musique --version | grep -q "^smoky-musique [0-9]"'
+check "v1.26 : SMOKY Musique : bibliothèques présentes" bash -c 'l=$(ldd /usr/bin/smoky-musique) && ! grep "not found" <<<"$l" && grep -q libpulse.so <<<"$l"'
+# chargées au moment d'ouvrir la fenêtre : ldd ne les montre pas
+check "v1.26 : SMOKY Musique : bibliothèques de la fenêtre" python3 -B -c 'import ctypes; [ctypes.CDLL(l) for l in ("libwayland-client.so.0", "libxkbcommon.so.0", "libfontconfig.so.1")]'
+check "v1.26 : SMOKY Musique et Spotify dans le menu, icônes" bash -c 'cd /usr/share/applications && grep -qx "Exec=smoky-musique" smoky-musique.desktop && grep -qx "Exec=smoky-appli spotify" com.spotify.Client.desktop && cd /usr/share/icons && test -s hicolor/scalable/apps/smoky-musique.svg && test -s Smoky/apps/scalable/smoky-musique.svg && test -s Smoky/apps/scalable/com.spotify.Client.svg'
+check "v1.26 : SMOKY Musique dessine ses écrans" bash -c 'd=$(mktemp -d) && for e in connexion liste reglages; do for t in 1180x760 500x760; do HOME=$d timeout 60 smoky-musique --capture $d/$e-$t.png $e $t && test $(stat -c %s $d/$e-$t.png) -gt 15000 || exit 1; done; done; rm -rf $d'
+
+# SMOKY Jeux (Rust) : bibliothèque Steam, Epic et menu ; les lanceurs officiels restent derrière
+check "v1.26 : SMOKY Jeux répond" bash -c '/usr/bin/smoky-jeux --version | grep -q "^smoky-jeux [0-9]" && l=$(ldd /usr/bin/smoky-jeux) && ! grep "not found" <<<"$l"'
+check "v1.26 : SMOKY Jeux dans le menu, icônes, lanceurs qu'il appelle" bash -c 'grep -qx "Exec=smoky-jeux" /usr/share/applications/smoky-jeux.desktop && cd /usr/share/icons && test -s hicolor/scalable/apps/smoky-jeux.svg && test -s Smoky/apps/scalable/smoky-jeux.svg && command -v smoky-jeu smoky-epic systemd-run >/dev/null'
+check "v1.26 : SMOKY Jeux dessine ses écrans" bash -c 'd=$(mktemp -d) && for e in accueil bibliotheque fiche reglages; do for t in 1180x800 400x700; do HOME=$d timeout 60 smoky-jeux --capture $d/$e-$t.png $e $t && test $(stat -c %s $d/$e-$t.png) -gt 15000 || exit 1; done; done; rm -rf $d'
+check "v1.26 : SMOKY Jeux trouve les jeux Steam" bash -c 'd=$(mktemp -d) && s=$d/.local/share/Steam/steamapps && mkdir -p $s/common/Essai && printf "\"AppState\"\n{\n\"name\" \"Essai\"\n\"StateFlags\" \"4\"\n\"installdir\" \"Essai\"\n}\n" > $s/appmanifest_10.acf && HOME=$d smoky-jeux --liste | grep -q "^Steam.Essai" && rm -rf $d'
 
 # Informations (ne bloquent pas) : l'unité de bootupd existe-t-elle dans la base, et qui signe le shim de l'image ?
 echo "  info  bootloader-update.service dans la base : $([ -e /usr/lib/systemd/system/bootloader-update.service ] && echo oui || echo 'non (drop-in sans effet)')"

@@ -1,0 +1,16 @@
+# Applis SMOKY en Rust (Slint) : un seul socle graphique, une seule compilation, des versions figées ensemble (Cargo.lock).
+# smokyd reste à part : il est root et n'a aucune dépendance externe. SMOKY Jeux ne lui emprunte que sa bibliothèque.
+[workspace]
+resolver = "3"
+members = ["socle", "musique", "jeux"]
+exclude = ["smokyd"]
+
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+strip = true
+panic = "abort"

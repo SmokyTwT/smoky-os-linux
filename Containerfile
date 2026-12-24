@@ -2,6 +2,7 @@
 # pour ASUS ROG Flow Z13 GZ301ZE + XG Mobile RTX 3080.
 #
 # Étape 1 : compiler smokyd/smokyctl (Rust) et lancer leurs tests.
+# Étape 1 (suite) : compiler SMOKY Musique et SMOKY Jeux (Rust : socle/, musique/, jeux/), à part : smokyd reste sans dépendance externe.
 # Étape 1 bis : compiler l'effet KWin des coins arrondis contre le KWin de la base.
 # Étape 1 ter : sbverify, pour refuser à la fin une image que le Secure Boot du Z13 refuserait (build/signatures.py).
 # Étape 2 : partir de la base « maison », ajouter les outils ASUS, l'identité SMOKY et smokyd.
@@ -15,6 +16,20 @@ COPY smokyd/ /src/
 WORKDIR /src
 RUN cargo test --release && cargo build --release
 
+# Applis Rust à fenêtre (Musique, Jeux) : une seule compilation, versions figées par Cargo.lock (librespot à un commit précis) ;
+# leurs tests passent dans la CI, job « applis-rust ». smokyd n'est ici qu'une bibliothèque pour SMOKY Jeux.
+# libpulse et fontconfig servent à la compilation ici, et à l'exécution dans l'image (vérifiées par tests/verifier-image.sh).
+FROM docker.io/library/rust:1-bookworm AS applis
+RUN apt-get update -q && apt-get install -y -q --no-install-recommends libpulse-dev libfontconfig-dev pkg-config
+COPY Cargo.toml Cargo.lock /src/
+COPY smokyd/ /src/smokyd/
+COPY socle/ /src/socle/
+COPY musique/ /src/musique/
+COPY jeux/ /src/jeux/
+COPY system/usr/share/icons/hicolor/scalable/apps/smoky-musique.svg system/usr/share/icons/hicolor/scalable/apps/smoky-jeux.svg /src/system/usr/share/icons/hicolor/scalable/apps/
+WORKDIR /src
+RUN cargo build --release --locked
+
 # Étape 1 bis : effet KWin « coins arrondis », compilé ici contre le KWin de la base mise à jour (voir build/coins-arrondis.sh)
 FROM ${BASE_MAISON} AS coins
 COPY build/coins-arrondis.sh /tmp/
@@ -27,7 +42,8 @@ RUN dnf5 -y install sbsigntools && install -D -m 0755 "$(command -v sbverify)" /
 FROM ${BASE_MAISON}
 ARG SMOKY_VERSION="locale"
 
-COPY --from=smokyd /src/target/release/smokyd /src/target/release/smokyctl /src/target/release/smoky-jeu /usr/bin/
+COPY --from=smokyd /src/target/release/smokyd /src/target/release/smokyctl /src/target/release/smoky-jeu /src/target/release/smoky-lanceur /usr/bin/
+COPY --from=applis /src/target/release/smoky-musique /src/target/release/smoky-jeux /usr/bin/
 COPY --from=coins /out/ /
 COPY system/ /
 COPY --from=outils /out/sbverify /tmp/

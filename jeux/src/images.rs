@@ -363,7 +363,7 @@ mod tests {
 
     #[test]
     fn couleurs_du_theme() {
-        let t = include_str!("../../musique/socle/ui/theme.slint");
+        let t = include_str!("../../socle/ui/theme.slint");
         for (n, c) in [("bg", FOND), ("silver", ARGENT)] {
             assert!(t.contains(&format!("<color> {n}: #{:02X}{:02X}{:02X};", c[0], c[1], c[2])), "{n}");
         }

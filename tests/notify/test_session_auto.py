@@ -339,8 +339,10 @@ class Logique(unittest.TestCase):
     def setUp(self):
         self.d = Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, self.d, True)
+        # SMOKY_SYSFS_ROOT : sans lui, un écran branché à la machine qui teste (vu sur GitHub) changeait les échéances
         env = {"HOME": str(self.d), "XDG_CONFIG_HOME": str(self.d / "cfg"), "XDG_STATE_HOME": str(self.d / "etat"),
-               "XDG_RUNTIME_DIR": str(self.d), "SMOKY_PLANNER_DIR": str(self.d / "planner"), "SMOKY_PLANNER_LIB": PLANNER}
+               "XDG_RUNTIME_DIR": str(self.d), "SMOKY_SYSFS_ROOT": str(self.d), "SMOKY_PLANNER_DIR": str(self.d / "planner"),
+               "SMOKY_PLANNER_LIB": PLANNER}
         p = mock.patch.dict(os.environ, env); p.start(); self.addCleanup(p.stop)
         os.environ.pop("SMOKY_PLANNER_NOW", None)
         (self.d / "etat/smoky").mkdir(parents=True)

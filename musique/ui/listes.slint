@@ -1,0 +1,153 @@
+import { ListView } from "std-widgets.slint";
+import { Theme, Texte, Titre, Icone, Icones, Actionnable, BoutonIcone } from "@smoky";
+import { Pont, Ligne, LigneListe } from "pont.slint";
+
+export component Vignette inherits Rectangle {
+    in property <string> image-id;
+    in property <image> signe: Icones.note;
+    in property <length> cote: 44px;
+    property <image> lue: Pont.image(image-id, Pont.arrivages);
+    width: cote;
+    height: cote;
+    border-radius: Theme.radiusSm;
+    clip: true;
+    background: Theme.raised;
+    if lue.width == 0 : Icone { source: root.signe; width: root.cote * 0.45; height: self.width; teinte: Theme.faint; }
+    if lue.width > 0 : Image { source: root.lue; width: 100%; height: 100%; image-fit: cover; accessible-role: none; }
+}
+
+component LigneTitre inherits Rectangle {
+    in property <Ligne> l;
+    in property <bool> en-cours;
+    in property <bool> choisie;
+    in property <string> geste;
+    in property <image> geste-icone;
+    in property <bool> avec-duree;
+    callback lire();
+    callback second();
+    height: 60px;
+    border-radius: Theme.radiusSm;
+    background: zone.has-hover ? Theme.raised : transparent;
+    accessible-role: list-item;
+    accessible-label: (en-cours ? "En cours, " : "") + l.titre + ", " + l.detail + ", " + l.duree;
+    accessible-item-selected: en-cours;
+    accessible-action-default => { root.lire(); }
+    zone := TouchArea { mouse-cursor: pointer; clicked => { root.lire(); } }
+    HorizontalLayout {
+        padding-left: Theme.space2; padding-right: Theme.space1;
+        spacing: Theme.space3;
+        VerticalLayout { alignment: center; Vignette { image-id: root.l.image; } }
+        VerticalLayout {
+            alignment: center;
+            spacing: 3px;
+            horizontal-stretch: 1;
+            Texte { text: root.l.titre; color: root.en-cours ? Theme.glacier : Theme.ink; font-weight: 600; min-width: 0px; accessible-role: none; }
+            Texte { text: root.l.detail; color: Theme.dim; font-size: Theme.sizeCaption; min-width: 0px; accessible-role: none; }
+        }
+        if root.avec-duree : Texte { text: root.l.duree; color: Theme.dim; font-size: Theme.sizeCaption; overflow: clip; horizontal-alignment: right; accessible-role: none; }
+        VerticalLayout {
+            alignment: center;
+            BoutonIcone { icone: root.geste-icone; nom: root.geste + " : " + root.l.titre; au-clavier: false; clique => { root.second(); } }
+        }
+    }
+    if root.choisie : Rectangle { border-radius: Theme.radiusSm; border-width: 2px; border-color: Theme.ink; }
+}
+
+// Liste de titres. Au clavier, elle compte pour un seul arrêt de Tab : flèches pour choisir, Entrée pour lire,
+// Inser (ou Suppr dans la file) pour le second geste. Seules les lignes visibles existent.
+export component ListeTitres inherits Rectangle {
+    in property <[Ligne]> lignes;
+    in property <string> nom;
+    in property <string> geste: "Ajouter à la file";
+    in property <image> geste-icone: Icones.plus;
+    in property <bool> marquer: true;
+    callback lire(int);
+    callback second(int);
+    property <int> choix: 0;
+    public function prendre-focus() { portee.focus(); }
+    property <int> n: lignes.length;
+    function aller(i: int) {
+        root.choix = max(0, min(root.n - 1, i));
+        // garde la ligne choisie visible
+        if (root.choix * 60px < -vue.content-y) { vue.content-y = -root.choix * 60px; }
+        if ((root.choix + 1) * 60px > -vue.content-y + vue.visible-height) { vue.content-y = vue.visible-height - (root.choix + 1) * 60px; }
+    }
+    accessible-role: list;
+    accessible-label: nom;
+    portee := FocusScope {
+        focus-on-click: false;
+        accessible-role: list-item;
+        accessible-label: root.n > 0 ? root.lignes[root.choix].titre + ", " + root.lignes[root.choix].detail : root.nom;
+        key-pressed(e) => {
+            if (e.text == Key.DownArrow) { root.aller(root.choix + 1); return accept; }
+            if (e.text == Key.UpArrow) { root.aller(root.choix - 1); return accept; }
+            if (e.text == Key.PageDown) { root.aller(root.choix + 8); return accept; }
+            if (e.text == Key.PageUp) { root.aller(root.choix - 8); return accept; }
+            if (e.text == Key.Home) { root.aller(0); return accept; }
+            if (e.text == Key.End) { root.aller(root.n - 1); return accept; }
+            if (e.text == Key.Return && root.n > 0) { root.lire(root.choix); return accept; }
+            if ((e.text == Key.Insert || e.text == Key.Delete) && root.n > 0) { root.second(root.choix); return accept; }
+            return reject;
+        }
+        vue := ListView {
+            for l[i] in root.lignes : LigneTitre {
+                l: l;
+                avec-duree: root.width > 380px;
+                en-cours: root.marquer && l.uri == Pont.uri;
+                choisie: portee.has-focus && i == root.choix;
+                geste: root.geste;
+                geste-icone: root.geste-icone;
+                lire => { root.lire(i); }
+                second => { root.second(i); }
+            }
+        }
+    }
+}
+
+// La même, alignée sur le bord du texte de la page : le survol déborde de 8 px, pas les pochettes
+export component ListeAlignee inherits Rectangle {
+    in property <[Ligne]> lignes;
+    in property <string> nom;
+    in property <string> geste: "Ajouter à la file";
+    in property <image> geste-icone: Icones.plus;
+    in property <bool> marquer: true;
+    callback lire(int);
+    callback second(int);
+    ListeTitres {
+        x: -8px; y: 0;
+        width: root.width + 16px;
+        height: root.height;
+        lignes: root.lignes;
+        nom: root.nom;
+        geste: root.geste;
+        geste-icone: root.geste-icone;
+        marquer: root.marquer;
+        lire(i) => { root.lire(i); }
+        second(i) => { root.second(i); }
+    }
+}
+
+export component LigneDeListe inherits Actionnable {
+    in property <string> titre;
+    in property <string> detail;
+    in property <string> image-id;
+    in property <image> signe: Icones.note;
+    nom: titre + (detail == "" ? "" : ", " + detail);
+    rayon: Theme.radiusMd;
+    height: 68px;
+    background: root.survol ? Theme.hover : Theme.surface;
+    border-width: 1px;
+    border-color: Theme.stroke;
+    HorizontalLayout {
+        padding-left: 11px; padding-right: Theme.space4;
+        spacing: Theme.space3;
+        VerticalLayout { alignment: center; Vignette { image-id: root.image-id; signe: root.signe; } }
+        VerticalLayout {
+            alignment: center;
+            spacing: 3px;
+            horizontal-stretch: 1;
+            Texte { text: root.titre; font-weight: 600; min-width: 0px; accessible-role: none; }
+            if root.detail != "" : Texte { text: root.detail; color: Theme.dim; font-size: Theme.sizeCaption; min-width: 0px; accessible-role: none; }
+        }
+    }
+}

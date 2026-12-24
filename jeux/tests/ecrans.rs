@@ -87,15 +87,3 @@ fn ecrans() {
     assert!(change);
     fermer();
 }
-
-/// Aucune couleur en dur : tout vient du thème commun.
-#[test]
-fn couleurs_du_theme() {
-    for f in ["app", "composants", "pages", "pont"] {
-        let t = std::fs::read_to_string(format!("{}/ui/{f}.slint", env!("CARGO_MANIFEST_DIR"))).unwrap();
-        for (n, l) in t.lines().enumerate() {
-            let l = l.split("//").next().unwrap();
-            assert!(!l.contains("rgb") && !l.split('#').skip(1).any(|r| r.chars().take(3).all(|c| c.is_ascii_hexdigit()) && r.len() >= 3), "{f}.slint:{} : {l}", n + 1);
-        }
-    }
-}

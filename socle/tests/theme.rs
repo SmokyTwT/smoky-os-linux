@@ -22,7 +22,7 @@ fn slint() -> HashMap<String, String> {
 
 #[test]
 fn memes_couleurs_que_theme_qml() {
-    let qml = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../system/usr/lib/smoky-ui/qml/Smoky/Theme.qml");
+    let qml = Path::new(env!("CARGO_MANIFEST_DIR")).join("../system/usr/lib/smoky-ui/qml/Smoky/Theme.qml");
     let q = couleurs(&std::fs::read_to_string(qml).unwrap(), "readonly property color");
     let s = slint();
     assert!(s.len() > 15);
@@ -64,7 +64,9 @@ fn contraste_du_texte() {
 fn aucune_couleur_en_dur_hors_du_theme() {
     let ici = Path::new(env!("CARGO_MANIFEST_DIR"));
     let mut fichiers = vec![ici.join("ui/composants.slint")];
-    fichiers.extend(std::fs::read_dir(ici.join("../ui")).unwrap().map(|e| e.unwrap().path()));
+    for appli in ["../musique/ui", "../jeux/ui"] {
+        fichiers.extend(std::fs::read_dir(ici.join(appli)).unwrap().map(|e| e.unwrap().path()).filter(|p| p.is_file()));
+    }
     for f in fichiers {
         for l in std::fs::read_to_string(&f).unwrap().lines() {
             // blanc translucide : reflets et sélection, comme dans Smoky/*.qml
