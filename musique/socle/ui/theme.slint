@@ -1,0 +1,47 @@
+// Charte « Chrome liquide sombre » pour les applis en Rust. Mêmes noms et mêmes valeurs que
+// system/usr/lib/smoky-ui/qml/Smoky/Theme.qml, qui reste la source de vérité (test socle/tests/theme.rs).
+export global Theme {
+    out property <color> bg: #070709;
+    out property <color> bar: #0E0F12;
+    out property <color> surface: #111216;
+    out property <color> raised: #1A1C22;
+    out property <color> hover: #22252D;
+    out property <color> stroke: #24262D;
+    out property <color> strokeStrong: #33363E;
+    out property <color> track: #1F2127;
+    out property <color> ink: #F2F2F4;
+    out property <color> silver: #D1D5DB;
+    out property <color> dim: #A4A8B2;
+    out property <color> faint: #8E95A2;
+    out property <color> glacier: #9FB8FF;
+    out property <color> ember: #FF6A45;
+    out property <color> emberSoft: #FF8A6B;
+    out property <color> mint: #6FD3A0;
+    out property <color> dangerFill: #2A1712;
+
+    // Police choisie dans Helper → Apparence : « classique » = Nunito partout
+    in property <bool> classique;
+    out property <string> display: classique ? "Nunito" : "Unbounded";
+    out property <string> text: classique ? "Nunito" : "Inter";
+    out property <length> sizeCaption: 12px;
+    out property <length> sizeBody: 14px;
+    out property <length> sizeTitle: 17px;
+    out property <length> sizeSection: 13px;
+    out property <length> sizeAppName: 15px;
+
+    out property <length> radiusSm: 12px;
+    out property <length> radiusMd: 16px;
+    out property <length> radiusLg: 22px;
+    out property <length> space1: 4px;
+    out property <length> space2: 8px;
+    out property <length> space3: 12px;
+    out property <length> space4: 16px;
+    out property <length> space5: 20px;
+    out property <length> space6: 24px;
+    out property <length> touch: 44px;
+    out property <length> titleBar: 44px;
+    out property <length> navWidth: 168px;
+
+    out property <duration> fast: 150ms;
+    out property <duration> base: 250ms;
+}

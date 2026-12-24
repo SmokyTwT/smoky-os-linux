@@ -231,6 +231,9 @@ DOCK_PATHS = {   # tracés de la maquette (grille 24)
     "horizon": "M12 3l7 4v8l-7 4-7-4V7zM5 7l7 4 7-4M12 11v8M2 21h20",
     # console portable vue de face, flèche au-dessus : Ounce2NX (jeux Switch 2 sur Switch 1, v1.09)
     "ounce2nx": "M4 9h16a2 2 0 0 1 2 2v6a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2v-6a2 2 0 0 1 2-2zM7 11v6M17 11v6M9 11h6v6H9zM8 5h8M13 2l3 3-3 3",
+    # note de musique : SMOKY Musique ; ondes sonores : Spotify officiel (dessin générique, pas le logo de la marque)
+    "musique": "M9 18V6l10-2v12M9 18a2.5 2.5 0 1 1-5 0 2.5 2.5 0 0 1 5 0zM19 16a2.5 2.5 0 1 1-5 0 2.5 2.5 0 0 1 5 0z",
+    "ondes": "M4 9c5-2 11-2 16 1M5 13c4-1.5 9-1.5 13 1M6.5 17c3-1 7-1 10 .8",
     "omnircm": "M7 5H5a3 3 0 0 0-3 3v8a3 3 0 0 0 3 3h2zM17 5h2a3 3 0 0 1 3 3v8a3 3 0 0 1-3 3h-2zM7 5h10v14H7zM4.5 10h.01M19.5 14h.01M12.5 8l-2 4h3l-2 4",
 }
 DOCK_NAMES = {
@@ -244,6 +247,7 @@ DOCK_NAMES = {
     "steam": ["steam", "com.valvesoftware.Steam"],
     "epic": ["com.epicgames.launcher"],
     "omnircm": ["smoky-omnircm"],
+    "musique": ["smoky-musique"], "ondes": ["com.spotify.Client", "spotify-client"],
     "horizon": ["horizon", "horizon-launcher"],
     "ounce2nx": ["ounce2nx"],
     "prism": ["prism"],

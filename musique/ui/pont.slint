@@ -1,0 +1,96 @@
+// Ce que Rust donne à l'interface (propriétés) et ce que l'interface lui demande (rappels).
+export struct Ligne { uri: string, titre: string, detail: string, duree: string, image: string }
+export struct LigneListe { uri: string, titre: string, detail: string, image: string }
+export enum Page { bibliotheque, recherche, file, reglages }
+// deconnecte : aussi les étapes de la connexion
+export enum Ecran { ouverture, deconnecte, navigateur, connexion, connecte, hors-ligne, gratuit }
+
+export global Pont {
+    in-out property <Page> page: Page.bibliotheque;
+    in property <Ecran> ecran: Ecran.connecte;
+    in property <bool> demo;
+    in property <string> compte;
+    in property <bool> trousseau: true;
+    in property <string> message;
+    in property <bool> refus;
+
+    in property <[LigneListe]> listes;
+    in property <bool> listes-en-cours;
+    in property <string> listes-erreur;
+
+    in property <bool> ouverte;             // une liste est ouverte
+    in property <string> liste-uri;
+    in property <string> liste-titre;
+    in property <string> liste-detail;
+    in property <string> liste-erreur;
+    in property <bool> liste-en-cours;
+    in property <[Ligne]> titres;
+
+    in property <bool> recherche-possible;
+    in property <string> recherche-texte;
+    in property <bool> recherche-en-cours;
+    in property <bool> recherche-reste;
+    in property <string> recherche-erreur;
+    in property <[Ligne]> resultats;
+
+    in property <[Ligne]> suite;
+    in property <string> suite-detail;
+
+    in property <bool> titre-present;
+    in property <string> uri;
+    in property <string> titre;
+    in property <string> artistes;
+    in property <string> pochette;
+    in property <bool> en-lecture;
+    in property <bool> en-chargement;
+    in property <float> position;           // secondes
+    in property <float> duree;
+    in property <string> position-lue;
+    in property <string> duree-lue;
+    in property <bool> suivant-possible;
+    in property <float> volume;             // 0 à 100
+    in property <bool> aleatoire;
+    in property <int> repetition;           // 0 non, 1 tout, 2 un
+
+    in property <int> qualite;              // 0 auto, 1 320, 2 160
+    in property <string> debit;
+    in property <string> client-id;
+    in property <bool> autorisation-en-cours;
+    in property <string> retour;
+
+    // `arrivages` change quand une image arrive : les lignes visibles la redemandent
+    in property <int> arrivages;
+    pure callback image(string, int) -> image;
+    pure callback duree-de(float) -> string;
+
+    callback se-connecter();
+    callback annuler();
+    callback rouvrir-navigateur();
+    callback reessayer();
+    callback se-deconnecter();
+    callback ouvrir-officiel();
+    callback lire-pause();
+    callback suivant();
+    callback precedent();
+    callback aller(float);
+    callback regler-volume(float);
+    callback poser-volume();
+    callback changer-aleatoire();
+    callback changer-repetition();
+    callback ouvrir-liste(string);
+    callback fermer-liste();
+    callback lire-liste(bool);
+    callback lire-titre(int);
+    callback ajouter-titre(int);
+    callback chercher(string);
+    callback plus-de-resultats();
+    callback lire-resultat(int);
+    callback ajouter-resultat(int);
+    callback sauter(int);
+    callback retirer(int);
+    callback vider();
+    callback regler-qualite(int);
+    callback autoriser(string);
+    callback oublier-recherche();
+    callback ouvrir-tableau();
+}

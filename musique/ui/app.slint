@@ -1,0 +1,114 @@
+import { Theme, Texte, Icone, Icones, Bouton, BoutonIcone, EntreeNav, BarreTitre, Toast } from "@smoky";
+import { Pont, Page, Ecran, Ligne, LigneListe } from "pont.slint";
+import { Accueil, Bibliotheque, Recherche, FileAttente, Reglages } from "pages.slint";
+import { Lecteur } from "lecteur.slint";
+
+export { Pont, Page, Ecran, Ligne, LigneListe, Theme }
+
+// Bandeau : problème qui dure, avec le geste qui aide
+component Bandeau inherits Rectangle {
+    in property <string> texte;
+    in property <string> geste;
+    callback clique();
+    background: Theme.dangerFill;
+    accessible-role: groupbox;
+    accessible-label: texte;
+    HorizontalLayout {
+        padding: Theme.space2; padding-left: Theme.space4;
+        spacing: Theme.space3;
+        VerticalLayout { alignment: center; Icone { source: Icones.alerte; teinte: Theme.emberSoft; } }
+        Texte { text: root.texte; wrap: word-wrap; overflow: clip; horizontal-stretch: 1; }
+        VerticalLayout { alignment: center; Bouton { texte: root.geste; clique => { root.clique(); } } }
+    }
+}
+
+component Navigation inherits Rectangle {
+    in property <bool> etroit;
+    background: etroit ? Theme.bar : Theme.surface;
+    accessible-role: tab-list;
+    accessible-label: "Navigation";
+    Rectangle { x: root.etroit ? 0px : root.width - 1px; y: root.etroit ? root.height - 1px : 0px; width: root.etroit ? root.width : 1px; height: root.etroit ? 1px : root.height; background: Theme.stroke; }
+    if !root.etroit : VerticalLayout {
+        padding: 10px; padding-top: Theme.space4;
+        spacing: Theme.space1;
+        alignment: start;
+        EntreeNav { texte: "Bibliothèque"; icone: Icones.bibliotheque; choisie: Pont.page == Page.bibliotheque; clique => { Pont.page = Page.bibliotheque; } }
+        EntreeNav { texte: "Recherche"; icone: Icones.recherche; choisie: Pont.page == Page.recherche; clique => { Pont.page = Page.recherche; } }
+        EntreeNav { texte: "À suivre"; icone: Icones.file; choisie: Pont.page == Page.file; clique => { Pont.page = Page.file; } }
+        EntreeNav { texte: "Réglages"; icone: Icones.reglages; choisie: Pont.page == Page.reglages; clique => { Pont.page = Page.reglages; } }
+    }
+    if root.etroit : HorizontalLayout {
+        padding-left: Theme.space2; padding-right: Theme.space2;
+        EntreeNav { couche: true; texte: "Bibliothèque"; choisie: Pont.page == Page.bibliotheque; clique => { Pont.page = Page.bibliotheque; } }
+        EntreeNav { couche: true; texte: "Recherche"; choisie: Pont.page == Page.recherche; clique => { Pont.page = Page.recherche; } }
+        EntreeNav { couche: true; texte: "À suivre"; choisie: Pont.page == Page.file; clique => { Pont.page = Page.file; } }
+        EntreeNav { couche: true; texte: "Réglages"; choisie: Pont.page == Page.reglages; clique => { Pont.page = Page.reglages; } }
+    }
+}
+
+export component Fenetre inherits Window {
+    title: Pont.titre-present && Pont.en-lecture ? Pont.titre + " – SMOKY Musique" : "SMOKY Musique";
+    icon: @image-url("../../system/usr/share/icons/hicolor/scalable/apps/smoky-musique.svg");
+    background: Theme.bg;
+    default-font-family: Theme.text;
+    default-font-size: Theme.sizeBody;
+    preferred-width: 1040px;
+    preferred-height: 720px;
+    min-width: 400px;
+    min-height: 460px;
+    property <bool> etroit: self.width < 760px;
+    property <bool> dedans: Pont.ecran == Ecran.connecte || Pont.ecran == Ecran.hors-ligne;
+
+    clavier := FocusScope {
+        focus-on-tab-navigation: false;
+        // Espace, flèches et médias : seulement si rien d'autre n'a pris la touche (un champ, un bouton)
+        key-pressed(e) => {
+            if (!root.dedans) { return reject; }
+            if (e.modifiers.control && e.text == "f") { Pont.page = Page.recherche; return accept; }
+            if (e.modifiers.control && e.text == Key.RightArrow) { Pont.suivant(); return accept; }
+            if (e.modifiers.control && e.text == Key.LeftArrow) { Pont.precedent(); return accept; }
+            if (e.text == " ") { Pont.lire-pause(); return accept; }
+            if (e.text == Key.Escape && Pont.page == Page.bibliotheque && Pont.ouverte) { Pont.fermer-liste(); return accept; }
+            return reject;
+        }
+        VerticalLayout {
+            x: 0; y: 0;
+            width: root.width;
+            height: root.height;
+            BarreTitre {
+                titre: "SMOKY MUSIQUE";
+                contexte: Pont.demo ? "Démonstration : titres inventés, aucun son" : "";
+            }
+            if !root.dedans : Accueil { etroit: root.etroit; vertical-stretch: 1; }
+            if root.dedans && root.etroit : Navigation { etroit: true; height: 48px; }
+            if root.dedans && Pont.ecran == Ecran.hors-ligne : Bandeau {
+                texte: "Pas de connexion à Spotify";
+                geste: "Réessayer";
+                clique => { Pont.reessayer(); }
+            }
+            if root.dedans && Pont.refus : Bandeau {
+                texte: "Spotify refuse de donner la musique à ce lecteur avec ton compte. Ce n'est pas une panne de SMOKY OS.";
+                geste: "Spotify officiel";
+                clique => { Pont.ouvrir-officiel(); }
+            }
+            if root.dedans : HorizontalLayout {
+                vertical-stretch: 1;
+                if !root.etroit : Navigation { width: Theme.navWidth; }
+                Rectangle {
+                    horizontal-stretch: 1;
+                    clip: true;
+                    if Pont.page == Page.bibliotheque : Bibliotheque { etroit: root.etroit; }
+                    if Pont.page == Page.recherche : Recherche { etroit: root.etroit; init => { self.chercher(); } }
+                    if Pont.page == Page.file : FileAttente { etroit: root.etroit; }
+                    if Pont.page == Page.reglages : Reglages { etroit: root.etroit; }
+                }
+            }
+            if root.dedans : Lecteur { etroit: root.etroit; }
+        }
+    }
+    Toast {
+        texte: Pont.message;
+        largeur-fenetre: root.width;
+        y: root.height - self.height - (root.dedans ? 124px + Theme.space4 : Theme.space6);
+    }
+}

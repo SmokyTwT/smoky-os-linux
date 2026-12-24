@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=SMOKY MUSIQUE
+GenericName=Musique
+Comment=Lecteur léger et non officiel pour Spotify (compte Premium)
+Exec=smoky-musique
+Icon=smoky-musique
+Terminal=false
+Categories=AudioVideo;Audio;Player;
+Keywords=musique;spotify;chanson;playlist;écouter;album;
+StartupNotify=true
+StartupWMClass=smoky-musique

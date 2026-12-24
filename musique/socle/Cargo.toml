@@ -1,0 +1,20 @@
+# Socle Rust des applis SMOKY : thème « Chrome liquide sombre », composants Slint, trousseau, fichiers, rendu sans écran.
+[package]
+name = "smoky-socle"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.95"
+description = "SMOKY OS : socle commun des applis en Rust"
+license = "MIT"
+publish = false
+
+[features]
+default = ["trousseau"]
+trousseau = ["dep:secret-service"]
+
+[dependencies]
+# Rendu logiciel : seules les zones changées sont redessinées, et aucune carte graphique n'est ouverte (OpenGL chargerait
+# le pilote NVIDIA). Wayland seulement. winit_030 sert à savoir si la fenêtre est cachée.
+slint = { version = "=1.19.1", default-features = false, features = ["std", "compat-1-18", "backend-winit-wayland", "renderer-software", "accessibility", "unstable-winit-030"] }
+secret-service = { version = "6", default-features = false, features = ["rt-tokio", "crypto-rust"], optional = true }
+png = "0.18"

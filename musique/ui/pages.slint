@@ -1,0 +1,301 @@
+import { ScrollView, AboutSlint } from "std-widgets.slint";
+import { Theme, Texte, Titre, Icone, Icones, Actionnable, Bouton, BoutonIcone, Pastille, Champ, Verre } from "@smoky";
+import { Pont, Page, Ecran } from "pont.slint";
+import { ListeTitres, ListeAlignee, LigneDeListe } from "listes.slint";
+import { BoutonRepeter } from "lecteur.slint";
+
+component Paragraphe inherits Texte { wrap: word-wrap; overflow: clip; color: Theme.dim; vertical-alignment: top; }
+
+// Page défilante de largeur bornée
+component Defilement inherits ScrollView {
+    in property <length> marge: 24px;
+    in property <length> maximum: 760px;
+    horizontal-scrollbar-policy: always-off;
+    content-width: self.visible-width;
+    content-height: corps.preferred-height;
+    corps := VerticalLayout {
+        x: 0; y: 0;
+        width: root.visible-width;
+        padding-left: max(root.marge, (root.visible-width - root.maximum) / 2);
+        padding-right: self.padding-left;
+        padding-top: root.marge; padding-bottom: root.marge;
+        spacing: Theme.space3;
+        @children
+    }
+}
+
+component Vide inherits VerticalLayout {
+    in property <string> texte;
+    in property <bool> reessayer: false;
+    callback essayer();
+    alignment: center;
+    padding: Theme.space6;
+    spacing: Theme.space4;
+    Paragraphe { text: root.texte; horizontal-alignment: center; }
+    if root.reessayer : HorizontalLayout { alignment: center; Bouton { texte: "Réessayer"; clique => { root.essayer(); } } }
+}
+
+// ---------------------------------------------------------------- avant la musique
+export component Accueil inherits Rectangle {
+    in property <bool> etroit;
+    ScrollView {
+        horizontal-scrollbar-policy: always-off;
+        content-width: self.visible-width;
+        content-height: max(self.visible-height, centre.preferred-height);
+        centre := VerticalLayout {
+            x: 0; y: 0;
+            width: parent.visible-width;
+            height: parent.content-height;
+            alignment: center;
+            padding: root.etroit ? Theme.space4 : Theme.space6;
+            HorizontalLayout {
+                alignment: center;
+                Verre {
+                    width: min(560px, root.width - 32px);
+                    VerticalLayout {
+                        padding: root.etroit ? Theme.space5 : 32px;
+                        spacing: Theme.space4;
+                        Titre {
+                            wrap: word-wrap;
+                            text: Pont.ecran == Ecran.gratuit ? "Spotify Premium est nécessaire"
+                                : Pont.ecran == Ecran.navigateur ? "Continue dans ton navigateur"
+                                : Pont.ecran == Ecran.connexion || Pont.ecran == Ecran.ouverture ? "Connexion à Spotify…"
+                                : "Ta musique, sur SMOKY OS";
+                        }
+                        Paragraphe {
+                            text: Pont.ecran == Ecran.gratuit ? "Ton compte est un compte gratuit. SMOKY Musique ne peut lire la musique qu'avec un compte Premium. L'appli officielle, elle, marche aussi avec un compte gratuit."
+                                : Pont.ecran == Ecran.navigateur ? "La page de Spotify vient de s'ouvrir. Accepte la connexion, puis reviens ici. Le nom affiché par Spotify peut être celui de son appli pour ordinateur : c'est normal."
+                                : Pont.ecran == Ecran.connexion || Pont.ecran == Ecran.ouverture ? "Un instant. Si le trousseau demande son mot de passe, c'est pour y lire ta connexion enregistrée."
+                                : "Connecte ton compte Spotify Premium. La connexion se fait dans ton navigateur, sur la page de Spotify : SMOKY ne voit jamais ton mot de passe.";
+                        }
+                        if Pont.ecran == Ecran.deconnecte : Bouton { principal: true; texte: "Se connecter"; clique => { Pont.se-connecter(); } }
+                        if Pont.ecran == Ecran.navigateur : Bouton { texte: "Rouvrir la page"; clique => { Pont.rouvrir-navigateur(); } }
+                        if Pont.ecran == Ecran.navigateur || Pont.ecran == Ecran.connexion : Bouton { texte: "Annuler"; clique => { Pont.annuler(); } }
+                        if Pont.ecran == Ecran.gratuit : Bouton { principal: true; texte: "Ouvrir Spotify officiel"; clique => { Pont.ouvrir-officiel(); } }
+                        if Pont.ecran == Ecran.gratuit : Bouton { texte: "Utiliser un autre compte"; clique => { Pont.se-connecter(); } }
+                        if Pont.ecran == Ecran.deconnecte : Bouton { texte: "Ouvrir Spotify officiel"; clique => { Pont.ouvrir-officiel(); } }
+                        if Pont.ecran == Ecran.deconnecte : Paragraphe {
+                            font-size: Theme.sizeCaption;
+                            text: "SMOKY Musique est un lecteur libre, non officiel : il n'est ni fait ni approuvé par Spotify, qui peut le bloquer. Certains comptes récents sont déjà refusés à la lecture ; l'appli officielle reste là pour ça.";
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+// ---------------------------------------------------------------- bibliothèque et liste ouverte
+component ListeOuverte inherits VerticalLayout {
+    in property <bool> etroit;
+    padding-left: etroit ? Theme.space2 : Theme.space4; padding-right: self.padding-left;
+    padding-top: Theme.space3;
+    spacing: Theme.space3;
+    HorizontalLayout {
+        spacing: Theme.space2;
+        BoutonIcone { icone: Icones.retour; nom: "Retour"; clique => { Pont.fermer-liste(); } }
+        VerticalLayout {
+            alignment: center;
+            spacing: 2px;
+            horizontal-stretch: 1;
+            Titre { text: Pont.liste-titre; min-width: 0px; }
+            Texte { text: Pont.liste-detail; color: Theme.dim; font-size: Theme.sizeCaption; min-width: 0px; }
+        }
+        if !root.etroit : Bouton { principal: true; texte: "Lecture"; actif: Pont.titres.length > 0; clique => { Pont.lire-liste(false); } }
+        if !root.etroit : Bouton { texte: "Aléatoire"; actif: Pont.titres.length > 0; clique => { Pont.lire-liste(true); } }
+    }
+    if root.etroit : HorizontalLayout {
+        spacing: Theme.space2;
+        padding-left: Theme.space2; padding-right: Theme.space2;
+        Bouton { principal: true; texte: "Lecture"; horizontal-stretch: 1; actif: Pont.titres.length > 0; clique => { Pont.lire-liste(false); } }
+        Bouton { texte: "Aléatoire"; horizontal-stretch: 1; actif: Pont.titres.length > 0; clique => { Pont.lire-liste(true); } }
+    }
+    if Pont.liste-erreur != "" : Vide { texte: Pont.liste-erreur; reessayer: true; essayer => { Pont.ouvrir-liste(Pont.liste-uri); } }
+    ListeTitres {
+        vertical-stretch: 1;
+        nom: Pont.liste-titre;
+        lignes: Pont.titres;
+        lire(i) => { Pont.lire-titre(i); }
+        second(i) => { Pont.ajouter-titre(i); }
+    }
+}
+
+export component Bibliotheque inherits Rectangle {
+    in property <bool> etroit;
+    if !Pont.ouverte : Defilement {
+        marge: root.etroit ? Theme.space4 : Theme.space6;
+        maximum: 900px;
+        Titre { text: "Bibliothèque"; }
+        LigneDeListe { titre: "Titres aimés"; detail: "Tout ce que tu as aimé sur Spotify"; signe: Icones.coeur; clique => { Pont.ouvrir-liste("aimes"); } }
+        for l in Pont.listes : LigneDeListe { titre: l.titre; detail: l.detail; image-id: l.image; clique => { Pont.ouvrir-liste(l.uri); } }
+        if Pont.listes-en-cours : Paragraphe { text: "Lecture de tes listes…"; }
+        if Pont.listes-erreur != "" : Vide { texte: Pont.listes-erreur; reessayer: true; essayer => { Pont.reessayer(); } }
+        if !Pont.listes-en-cours && Pont.listes-erreur == "" && Pont.listes.length == 0 : Paragraphe { text: "Tu n'as pas encore de liste de lecture. Crée-les dans l'appli Spotify officielle ou sur ton téléphone : elles apparaîtront ici."; }
+    }
+    if Pont.ouverte : ListeOuverte { etroit: root.etroit; }
+}
+
+// ---------------------------------------------------------------- recherche
+export component Recherche inherits VerticalLayout {
+    in property <bool> etroit;
+    public function chercher() { champ.prendre-focus(); }
+    padding-left: etroit ? Theme.space4 : Theme.space6; padding-right: self.padding-left;
+    padding-top: etroit ? Theme.space4 : Theme.space6;
+    spacing: Theme.space3;
+    Titre { text: "Recherche"; }
+    HorizontalLayout {
+        spacing: Theme.space2;
+        champ := Champ {
+            horizontal-stretch: 1;
+            nom: Pont.recherche-possible ? "Titre, artiste, ou lien Spotify" : "Lien Spotify à ouvrir";
+            exemple: Pont.recherche-possible ? "Titre, artiste, ou lien Spotify" : "Colle un lien open.spotify.com";
+            valide(t) => { Pont.chercher(t); }
+        }
+        Bouton { texte: Pont.recherche-possible ? "Chercher" : "Ouvrir"; clique => { Pont.chercher(champ.texte); } }
+    }
+    if !Pont.recherche-possible : Verre {
+        VerticalLayout {
+            padding: Theme.space5;
+            spacing: Theme.space3;
+            Texte { text: "Chercher par mots demande une étape de plus"; font-weight: 600; wrap: word-wrap; }
+            Paragraphe { text: "Spotify réserve sa recherche aux applications déclarées. Avec ton compte Premium, tu peux en déclarer une gratuitement, en trois minutes, une seule fois. En attendant, un lien copié depuis Spotify (titre, album, liste, artiste) s'ouvre ici."; }
+            HorizontalLayout { alignment: start; Bouton { texte: "Voir les étapes"; clique => { Pont.page = Page.reglages; } } }
+        }
+    }
+    if Pont.recherche-erreur != "" : Paragraphe { text: Pont.recherche-erreur; }
+    if Pont.recherche-en-cours && Pont.resultats.length == 0 : Paragraphe { text: "Recherche…"; }
+    ListeAlignee {
+        vertical-stretch: 1;
+        nom: "Résultats";
+        lignes: Pont.resultats;
+        lire(i) => { Pont.lire-resultat(i); }
+        second(i) => { Pont.ajouter-resultat(i); }
+    }
+    if Pont.recherche-reste : HorizontalLayout {
+        alignment: center;
+        padding-bottom: Theme.space3;
+        Bouton { texte: Pont.recherche-en-cours ? "Recherche…" : "Plus de résultats"; actif: !Pont.recherche-en-cours; clique => { Pont.plus-de-resultats(); } }
+    }
+}
+
+// ---------------------------------------------------------------- file
+export component FileAttente inherits VerticalLayout {
+    in property <bool> etroit;
+    padding-left: etroit ? Theme.space4 : Theme.space6; padding-right: self.padding-left;
+    padding-top: etroit ? Theme.space4 : Theme.space6;
+    spacing: Theme.space3;
+    HorizontalLayout {
+        spacing: Theme.space2;
+        VerticalLayout {
+            alignment: center;
+            spacing: 2px;
+            horizontal-stretch: 1;
+            Titre { text: "À suivre"; }
+            Texte { text: Pont.suite-detail; color: Theme.dim; font-size: Theme.sizeCaption; min-width: 0px; }
+        }
+        // en fenêtre étroite, le lecteur n'a pas la place pour ces deux-là
+        if root.etroit : BoutonIcone { icone: Icones.aleatoire; nom: "Lecture aléatoire"; bascule: true; choisi: Pont.aleatoire; clique => { Pont.changer-aleatoire(); } }
+        if root.etroit : BoutonRepeter { }
+        Bouton { texte: "Vider"; actif: Pont.suite.length > 0; clique => { Pont.vider(); } }
+    }
+    if Pont.suite.length == 0 : Paragraphe { text: "La file est vide. Le bouton + à côté d'un titre l'ajoute ici, juste après celui en cours."; }
+    ListeAlignee {
+        vertical-stretch: 1;
+        nom: "À suivre";
+        lignes: Pont.suite;
+        marquer: false;
+        geste: "Retirer de la file";
+        geste-icone: Icones.croix;
+        lire(i) => { Pont.sauter(i); }
+        second(i) => { Pont.retirer(i); }
+    }
+}
+
+// ---------------------------------------------------------------- réglages
+component Etape inherits HorizontalLayout {
+    in property <string> n;
+    in property <string> texte;
+    spacing: Theme.space3;
+    Texte { text: root.n; width: 16px; vertical-alignment: top; color: Theme.glacier; font-weight: 600; }
+    Paragraphe { text: root.texte; horizontal-stretch: 1; }
+}
+
+component Carte inherits Verre {
+    in property <string> titre;
+    VerticalLayout {
+        padding: Theme.space5;
+        spacing: Theme.space3;
+        Titre { text: root.titre; font-size: Theme.sizeSection; }
+        @children
+    }
+}
+
+export component Reglages inherits Rectangle {
+    in property <bool> etroit;
+    property <bool> confirmer: false;
+    Defilement {
+        marge: root.etroit ? Theme.space4 : Theme.space6;
+        Titre { text: "Réglages"; }
+        Carte {
+            titre: "Qualité du son";
+            HorizontalLayout {
+                spacing: Theme.space2;
+                alignment: start;
+                Pastille { texte: "Auto"; choisie: Pont.qualite == 0; clique => { Pont.regler-qualite(0); } }
+                Pastille { texte: "320 kbit/s"; choisie: Pont.qualite == 1; clique => { Pont.regler-qualite(1); } }
+                Pastille { texte: "160 kbit/s"; choisie: Pont.qualite == 2; clique => { Pont.regler-qualite(2); } }
+            }
+            Paragraphe { text: "Auto : 320 sur secteur, 160 sur batterie. " + Pont.debit; }
+        }
+        Carte {
+            titre: "Recherche";
+            if Pont.recherche-possible : Paragraphe { text: "La recherche officielle est activée avec ton application Spotify."; }
+            if Pont.recherche-possible : HorizontalLayout { alignment: start; Bouton { texte: "Désactiver la recherche"; clique => { Pont.oublier-recherche(); } } }
+            if !Pont.recherche-possible : VerticalLayout {
+                spacing: Theme.space3;
+                Paragraphe { text: "À faire une fois, avec ton compte Premium :"; }
+                Etape { n: "1"; texte: "Ouvre le tableau de bord des développeurs de Spotify et connecte-toi, puis choisis « Create app »."; }
+                HorizontalLayout { alignment: start; padding-left: 28px; Bouton { texte: "Ouvrir le tableau de bord"; clique => { Pont.ouvrir-tableau(); } } }
+                Etape { n: "2"; texte: "Donne un nom et une description, par exemple « Ma musique ». Si on te demande quelle API tu utilises, choisis « Web API »."; }
+                Etape { n: "3"; texte: "Dans « Redirect URIs », colle exactement cette adresse, puis enregistre :"; }
+                HorizontalLayout { padding-left: 28px; adresse := TextInput {
+                    read-only: true;
+                    text: Pont.retour;
+                    color: Theme.ink;
+                    font-family: Theme.text;
+                    font-size: Theme.sizeBody;
+                    selection-background-color: Theme.glacier;
+                    selection-foreground-color: Theme.bg;
+                    accessible-label: "Adresse de retour";
+                } }
+                HorizontalLayout { alignment: start; padding-left: 28px; Bouton { texte: "Copier l'adresse"; clique => { adresse.select-all(); adresse.copy(); } } }
+                Etape { n: "4"; texte: "Copie le « Client ID » affiché sur la page de l'application et colle-le ici. Ne donne jamais le « Client secret » : SMOKY n'en a pas besoin."; }
+                id := Champ { nom: "Client ID"; exemple: "Client ID (32 caractères)"; valide(t) => { Pont.autoriser(t); } }
+                HorizontalLayout {
+                    alignment: start;
+                    spacing: Theme.space2;
+                    Bouton { principal: true; texte: Pont.autorisation-en-cours ? "Attente du navigateur…" : "Autoriser la recherche"; actif: !Pont.autorisation-en-cours; clique => { Pont.autoriser(id.texte); } }
+                    if Pont.autorisation-en-cours : Bouton { texte: "Annuler"; clique => { Pont.annuler(); } }
+                }
+            }
+        }
+        Carte {
+            titre: "Compte";
+            Paragraphe { text: "Connecté : " + Pont.compte; }
+            Paragraphe { text: Pont.trousseau ? "La connexion est gardée dans le trousseau chiffré de SMOKY OS, nulle part ailleurs." : "Trousseau indisponible : la connexion sera oubliée à la fermeture de l'appli."; }
+            HorizontalLayout {
+                alignment: start;
+                spacing: Theme.space2;
+                if !root.confirmer : Bouton { texte: "Se déconnecter"; clique => { root.confirmer = true; } }
+                if root.confirmer : Bouton { danger: true; texte: "Confirmer"; clique => { root.confirmer = false; Pont.se-deconnecter(); } }
+                if root.confirmer : Bouton { texte: "Rester connecté"; clique => { root.confirmer = false; } }
+            }
+        }
+        Carte {
+            titre: "À propos";
+            Paragraphe { text: "Lecteur libre et non officiel, fondé sur librespot : ni fait ni approuvé par Spotify, compte Premium exigé. La musique est lue en direct, jamais enregistrée sur le PC. Titres et pochettes viennent de Spotify."; }
+            HorizontalLayout { alignment: start; Bouton { texte: "Ouvrir Spotify officiel"; clique => { Pont.ouvrir-officiel(); } } }
+            AboutSlint { height: 100px; }
+        }
+    }
+}

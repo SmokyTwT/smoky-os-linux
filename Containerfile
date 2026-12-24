@@ -2,6 +2,7 @@
 # pour ASUS ROG Flow Z13 GZ301ZE + XG Mobile RTX 3080.
 #
 # Étape 1 : compiler smokyd/smokyctl (Rust) et lancer leurs tests.
+# Étape 1 (suite) : compiler SMOKY Musique (Rust, musique/), à part : smokyd reste sans dépendance externe.
 # Étape 1 bis : compiler l'effet KWin des coins arrondis contre le KWin de la base.
 # Étape 1 ter : sbverify, pour refuser à la fin une image que le Secure Boot du Z13 refuserait (build/signatures.py).
 # Étape 2 : partir de la base « maison », ajouter les outils ASUS, l'identité SMOKY et smokyd.
@@ -14,6 +15,15 @@ FROM docker.io/library/rust:1-bookworm AS smokyd
 COPY smokyd/ /src/
 WORKDIR /src
 RUN cargo test --release && cargo build --release
+
+# SMOKY Musique : versions figées (Cargo.lock, librespot à un commit précis) ; ses tests passent dans la CI, job « musique ».
+# libpulse sert à la compilation ici, et à l'exécution dans l'image (vérifiée par tests/verifier-image.sh).
+FROM docker.io/library/rust:1-bookworm AS musique
+RUN apt-get update -q && apt-get install -y -q --no-install-recommends libpulse-dev pkg-config
+COPY musique/ /src/musique/
+COPY system/usr/share/icons/hicolor/scalable/apps/smoky-musique.svg /src/system/usr/share/icons/hicolor/scalable/apps/
+WORKDIR /src/musique
+RUN cargo build --release --locked
 
 # Étape 1 bis : effet KWin « coins arrondis », compilé ici contre le KWin de la base mise à jour (voir build/coins-arrondis.sh)
 FROM ${BASE_MAISON} AS coins
@@ -28,6 +38,7 @@ FROM ${BASE_MAISON}
 ARG SMOKY_VERSION="locale"
 
 COPY --from=smokyd /src/target/release/smokyd /src/target/release/smokyctl /src/target/release/smoky-jeu /usr/bin/
+COPY --from=musique /src/musique/target/release/smoky-musique /usr/bin/
 COPY --from=coins /out/ /
 COPY system/ /
 COPY --from=outils /out/sbverify /tmp/

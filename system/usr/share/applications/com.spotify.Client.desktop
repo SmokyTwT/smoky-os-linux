@@ -1,0 +1,12 @@
+[Desktop Entry]
+# Même identifiant que l'appli Flathub : une fois installée, sa propre fiche prend la place de celle-ci
+Type=Application
+Name=Spotify
+GenericName=Musique
+Comment=L'appli officielle de Spotify, installée au premier besoin
+Exec=smoky-appli spotify
+Icon=com.spotify.Client
+Categories=AudioVideo;Audio;Player;
+Keywords=musique;chanson;playlist;podcast;écouter;
+Terminal=false
+StartupNotify=false
