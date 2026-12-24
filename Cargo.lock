@@ -5637,6 +5637,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "smoky-planner"
+version = "0.1.0"
+dependencies = [
+ "rustix 1.1.7",
+ "serde",
+ "serde_json",
+ "slint",
+ "slint-build",
+ "smoky-session",
+ "smoky-socle",
+ "smokyd",
+]
+
+[[package]]
 name = "smoky-session"
 version = "0.1.0"
 dependencies = [

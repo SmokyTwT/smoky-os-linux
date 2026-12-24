@@ -1,10 +1,14 @@
-"""Rappels de SMOKY PLANNER avec une fausse heure et un faux notify-send."""
-import os, stat, sys, tempfile, unittest
+"""Rappels de SMOKY PLANNER (smoky-session) avec une fausse heure et un faux notify-send."""
+import os, stat, sys, tempfile, time, unittest
 from pathlib import Path
-sys.path.insert(0, os.environ.get("SMOKY_PLANNER_LIB", str(Path(__file__).resolve().parents[2] / "system/usr/lib/smoky-planner")))
-from smoky_planner import ics, model as m, reminders as r  # noqa: E402
+from unittest import mock
+
+sys.path.insert(0, str(Path(__file__).resolve().parent / "ancien"))      # ancien module, figé : écrit les données que lit le service
+from smoky_planner import model as m  # noqa: E402
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "session"))
 from pont import Pont  # noqa: E402
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "notify"))
+from test_avis_repetes import Scene  # noqa: E402
 
 
 class Base(unittest.TestCase):
@@ -67,25 +71,6 @@ class Rappels(Base):
         self.assertEqual(self.log.read_text().count("TD Allemand"), 1)
 
 
-ICS = """BEGIN:VCALENDAR
-BEGIN:VEVENT
-UID:a1
-DTSTART:20261208T101500
-DTEND:20261208T121500
-SUMMARY:TD Allemand
-END:VEVENT
-{plus}END:VCALENDAR
-"""
-PARTIEL = """BEGIN:VEVENT
-UID:p1
-DTSTART:20261218T090000
-DTEND:20261218T110000
-SUMMARY:Partiel Allemand
-LOCATION:Amphi A
-END:VEVENT
-"""
-
-
 class Partiels(Base):
     def setUp(self):
         super().setUp()
@@ -115,48 +100,85 @@ class Partiels(Base):
         self.assertNotIn("Dans 7 jours : TD Allemand", self.log.read_text() if self.log.exists() else "")
 
 
-class Actualisation(Base):
+class DelaiRappel(unittest.TestCase):
     def setUp(self):
-        super().setUp()
-        self.src = self.p.new_source("ADE", "https://ade.exemple.fr/cal.ics")
-        os.environ["SMOKY_PLANNER_NOW"] = "2026-12-07T08:00"
-        self.p.import_events(self.src, ics.parse(ICS.format(plus="")))
+        t = tempfile.TemporaryDirectory()
+        self.addCleanup(t.cleanup)
+        self.d = Path(t.name)
+        p = mock.patch.dict(os.environ, SMOKY_PLANNER_NOW="2026-12-15T09:00", SMOKY_PLANNER_DIR=str(self.d))
+        p.start()
+        self.addCleanup(p.stop)
+        self.p = m.Planner()
+        self.p.add_session(title="TD Allemand", start="2026-12-15T10:15", end="2026-12-15T12:15", weekly_until="2027-01-19")
+        self.p.add_homework("Exercices 3 à 7", "TD Allemand", "2026-12-16")
         self.p.save()
-        self.appels = []
+        self.notifs = []
+        self.pont = Pont()
+        self.addCleanup(self.pont.fermer)
 
-    def faux(self, plus="", erreur=False):
-        def fetch(url):
-            self.appels.append(url)
-            if erreur:
-                raise OSError("pas de réseau")
-            return ICS.format(plus=plus)
-        return fetch
+    def delai(self, minutes):
+        """Ce que fait la fiche « Rappel » de l'appli : la clé écrite dans planner.json."""
+        self.p.reminder_minutes = minutes
+        self.p.save()
 
-    def test_rien_avant_12_h(self):
-        os.environ["SMOKY_PLANNER_NOW"] = "2026-12-07T19:00"
-        self.assertIsNone(r.actualiser(self.p, self.faux()))
-        self.assertEqual(self.appels, [])
+    def relu(self):
+        return m.Planner(self.p.path)
 
-    def test_nouveau_partiel_signale(self):
-        os.environ["SMOKY_PLANNER_NOW"] = "2026-12-08T08:30"
-        nouveaux = r.actualiser(self.p, self.faux(PARTIEL))
-        self.assertEqual(nouveaux, [("Partiel Allemand", "2026-12-18T09:00")])
-        self.assertIn("Nouveau dans ton emploi du temps : Partiel Allemand", self.log.read_text())
-        relu = m.Planner()                                     # bien enregistré
-        self.assertEqual(relu.sources[0].last_import, "2026-12-08T08:30")
-        self.assertTrue(any(s.title == "Partiel Allemand" for s in relu.sessions))
-        self.assertTrue(any(s.title == "Exercices 3 à 7" for s in relu.homework))   # devoirs conservés
-        self.assertEqual(r.actualiser(m.Planner(), self.faux(PARTIEL)), None)        # 12 h pas écoulées
+    def check(self, p, sent):
+        return self.pont.check(p, sent, lambda titre, *_: self.notifs.append(titre))
 
-    def test_reimport_sans_nouveaute_silencieux(self):
-        os.environ["SMOKY_PLANNER_NOW"] = "2026-12-08T08:30"
-        self.assertEqual(r.actualiser(self.p, self.faux()), [])
-        self.assertFalse(self.log.exists())
+    def rappels_entre(self, delai):
+        """Minutes avant le cours de 10 h 15 où le rappel part, en regardant chaque minute de 9 h à 10 h 15."""
+        self.delai(delai)
+        p, sent, out = self.relu(), {}, []
+        for minute in range(0, 76):
+            os.environ["SMOKY_PLANNER_NOW"] = f"2026-12-15T{9 + minute // 60:02d}:{minute % 60:02d}"
+            if self.check(p, sent):
+                out.append(75 - minute)
+        return out
 
-    def test_reseau_coupe_rien_ne_change(self):
-        os.environ["SMOKY_PLANNER_NOW"] = "2026-12-08T08:30"
-        self.assertIsNone(r.actualiser(self.p, self.faux(erreur=True)))
-        self.assertEqual(m.Planner().sources[0].last_import, "2026-12-07T08:00")   # on réessaiera
+    def test_chaque_delai_propose(self):
+        self.assertEqual(self.p.reminder_minutes, 15)                     # valeur de départ inchangée
+        for delai in (5, 10, 15, 30, 60):
+            self.assertEqual(self.rappels_entre(delai), [delai], delai)   # une seule fois, à l'heure dite
+        self.assertEqual(self.rappels_entre(0), [])                       # aucun
+
+    def test_sans_rappel_le_partiel_et_les_devoirs_restent_annonces(self):
+        self.p.add_session(title="Partiel Allemand", start="2026-12-16T09:00", end="2026-12-16T11:00")
+        self.delai(0)
+        os.environ["SMOKY_PLANNER_NOW"] = "2026-12-15T18:30"
+        self.check(self.relu(), {})
+        self.assertEqual(self.notifs, ["Demain : Partiel Allemand", "Pour demain : 1 devoir"])
+        os.environ["SMOKY_PLANNER_NOW"] = "2026-12-16T08:50"
+        self.assertEqual([k for k in self.check(self.relu(), {}) if k.startswith("cours:")], [])
+
+    def test_delai_raccourci_apres_un_premier_rappel(self):
+        sent = {}
+        self.delai(60)
+        os.environ["SMOKY_PLANNER_NOW"] = "2026-12-15T09:20"
+        self.assertEqual(len(self.check(self.relu(), sent)), 1)
+        self.delai(5)                                             # rappelé 55 min avant, il en veut un à 5 min
+        self.assertEqual(self.check(self.relu(), sent), [])
+        os.environ["SMOKY_PLANNER_NOW"] = "2026-12-15T10:11"
+        self.assertEqual(len(self.check(self.relu(), sent)), 1)
+        self.assertEqual(self.check(self.relu(), sent), [])
+
+    def test_service_en_marche_prend_le_nouveau_delai_sans_relance_ni_reveil_de_plus(self):
+        """Le vrai service tourne (une seule fois lancé) ; l'appli change le délai : l'écriture du fichier le réveille."""
+        s = Scene(SMOKY_PLANNER_DIR=str(self.d), SMOKY_PLANNER_NOW="2026-12-15T09:50")      # 25 min avant : rien avec 15 min
+        self.addCleanup(s.arreter)
+        s.etat(); s.demarrer(); s.calme()
+
+        def reveils():
+            t = Path(f"/proc/{s.p.pid}/status").read_text()
+            return int(t.split("\nvoluntary_ctxt_switches:")[1].split()[0])
+        avant = reveils(); time.sleep(2)
+        self.assertEqual(reveils() - avant, 0)
+        self.assertEqual(s.avis("Dans"), [])
+        self.delai(30)
+        s.attendre(lambda: s.avis("Dans"), 5); s.calme()
+        self.assertEqual(len(s.avis("Dans 25 min : TD Allemand")), 1)
+        self.assertEqual(len(s.avis("Dans")), 1)
 
 
 if __name__ == "__main__":

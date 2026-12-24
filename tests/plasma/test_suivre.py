@@ -128,7 +128,7 @@ class Suivre(unittest.TestCase):
         """Noms lisibles, parts de processeur et ordre, sur un faux /proc."""
         proc = self.d / "proc"
         applis = [("101", "firefox", "/usr/lib64/firefox/firefox", 900), ("102", "Isolated Web Co", "/usr/lib64/firefox/firefox -contentproc", 300),
-                  ("103", "python3", "/usr/bin/python3 -m smoky_planner", 700), ("104", "python3", "/usr/bin/python3 /opt/x/outil.py -v", 650),
+                  ("103", "smoky-planner", "/usr/bin/smoky-planner --ouvrir devoir:a", 700), ("104", "python3", "/usr/bin/python3 /opt/x/outil.py -v", 650),
                   ("105", "python3", "/usr/bin/python3 -m autre", 640), ("106", "a) b (c", "a", 5000), ("107", "kwin_wayland", "kwin_wayland", 20),
                   ("108", 'dit "x"', "x", 4000), ("109", "smokyd", "/usr/bin/smokyd", 0)]
 

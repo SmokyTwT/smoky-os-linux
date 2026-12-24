@@ -1,4 +1,6 @@
-"""SMOKY PLANNER — données : séances de cours, devoirs, réglages. Sans interface graphique.
+"""SMOKY PLANNER — le fichier des cours et des devoirs, pour Campus (échéances reportées) et les essais de la sauvegarde.
+
+L'appli elle-même est en Rust (planner/) et réécrit exactement le même fichier : ne rien changer ici sans elle.
 
 Fichier : ~/.local/share/smoky-planner/planner.json (écrit en entier puis remplacé, avec copie de secours).
 Heures stockées en heure locale, sans fuseau (« 2026-12-07T08:00 »).
@@ -10,21 +12,12 @@ import fcntl
 import json
 from contextlib import contextmanager
 import os
-import re
-import time as horloge
 import uuid
 from dataclasses import asdict, dataclass, field, fields
-from datetime import date, datetime, time, timedelta
+from datetime import datetime
 from pathlib import Path
 
-KINDS = ("CM", "TD", "TP", "Examen", "Autre")
-# Charte « Chrome liquide sombre » : types de cours en nuances d'argent (sobre, monochrome), seul l'examen
-# garde la braise (alerte). Le libellé du type est toujours écrit : la couleur n'est jamais seule à porter le sens.
-KIND_COLORS = {"CM": "#D1D5DB", "TD": "#A4A8B2", "TP": "#8E95A2", "Examen": "#FF6A45", "Autre": "#6A6E78"}
 FORMAT = 1
-# Délais proposés pour le rappel avant un cours, en minutes (0 = aucun rappel). « reminder_minutes » existe dans
-# planner.json depuis la première version : une version plus ancienne lit et garde ce choix (retour arrière sans perte).
-RAPPELS = (0, 5, 10, 15, 30, 60)
 
 
 def data_path() -> Path:
@@ -33,24 +26,6 @@ def data_path() -> Path:
         return Path(base) / "planner.json"
     xdg = os.environ.get("XDG_DATA_HOME") or str(Path.home() / ".local/share")
     return Path(xdg) / "smoky-planner" / "planner.json"
-
-
-def now() -> datetime:
-    """Heure actuelle (remplaçable pour les tests : SMOKY_PLANNER_NOW=2026-12-07T07:50).
-    tzset : un programme déjà lancé garde sinon le fuseau de son démarrage (rappels décalés jusqu'à la reconnexion)."""
-    horloge.tzset()
-    fake = os.environ.get("SMOKY_PLANNER_NOW")
-    return datetime.fromisoformat(fake) if fake else datetime.now().replace(microsecond=0)
-
-
-def guess_kind(title: str) -> str:
-    t = title.upper()
-    if re.search(r"\b(EXAMEN|EXAM|PARTIEL|DS|CC|CONTR[ÔO]LE|INTERRO|SOUTENANCE)\b", t):
-        return "Examen"
-    for k in ("CM", "TD", "TP"):
-        if re.search(rf"(^|[^A-Z]){k}([^A-Z]|$)", t):
-            return k
-    return "Autre"
 
 
 @dataclass
@@ -68,31 +43,6 @@ class Session:
     source: str = "manuel"      # « manuel » ou « ics:<id de la source> »
     uid: str = ""
 
-    @property
-    def start_dt(self):
-        return datetime.fromisoformat(self.start)
-
-    @property
-    def end_dt(self):
-        return datetime.fromisoformat(self.end)
-
-    def occurrences(self, day_from: date, day_to: date):
-        """Couples (début, fin) des séances dont la date est entre day_from et day_to inclus."""
-        s, e = self.start_dt, self.end_dt
-        until = date.fromisoformat(self.weekly_until) if self.weekly_until else s.date()
-        out = []
-        if s.date() < day_from and self.weekly_until:
-            weeks = (day_from - s.date()).days // 7
-            s, e = s + timedelta(weeks=weeks), e + timedelta(weeks=weeks)
-        while s.date() <= min(until, day_to):
-            if s.date() >= day_from and s.date().isoformat() not in self.exdates:
-                out.append((s, e))
-            if not self.weekly_until:
-                break
-            s, e = s + timedelta(weeks=1), e + timedelta(weeks=1)
-        return out
-
-
 @dataclass
 class Homework:
     id: str
@@ -100,13 +50,6 @@ class Homework:
     course: str = ""
     due: str = ""               # « 2026-12-09 » ou « 2026-12-09T23:59 »
     done: bool = False
-
-    @property
-    def due_dt(self):
-        if not self.due:
-            return None
-        d = datetime.fromisoformat(self.due) if "T" in self.due else datetime.combine(date.fromisoformat(self.due), time(23, 59))
-        return d
 
 
 @dataclass
@@ -211,20 +154,6 @@ class Planner:
             finally:
                 fcntl.flock(f, fcntl.LOCK_UN)
 
-    def stamp(self) -> int:
-        """Date de modification du fichier (ns), pour repérer une écriture faite par quelqu'un d'autre."""
-        try:
-            return self.path.stat().st_mtime_ns
-        except OSError:
-            return 0
-
-    def set_done(self, hid: str, done: bool = True) -> bool:
-        for h in self.homework:
-            if h.id == hid:
-                h.done = done
-                return True
-        return False
-
     def _reprendre(self):
         """Le fichier a été réécrit depuis notre lecture (widget, rappels, Campus) : on y reporte nos changements, au lieu
         d'effacer les siens. Illisible : mis de côté par save, notre version reste."""
@@ -270,35 +199,10 @@ class Planner:
 
     # -- séances
     def add_session(self, **kw) -> Session:
-        kw.setdefault("kind", guess_kind(kw.get("title", "")))
+        kw.setdefault("kind", "Autre")
         s = Session(id=uuid.uuid4().hex[:10], **kw)
         self.sessions.append(s)
         return s
-
-    def get(self, sid):
-        return next((s for s in self.sessions if s.id == sid), None)
-
-    def delete_session(self, sid, only_date: str | None = None):
-        """Supprime la séance, ou seulement une date d'une séance qui se répète."""
-        s = self.get(sid)
-        if s is None:
-            return
-        if only_date and s.weekly_until:
-            s.exdates.append(only_date)
-        else:
-            self.sessions.remove(s)
-
-    def occurrences(self, day_from: date, day_to: date):
-        """Toutes les séances entre deux dates, triées : [(début, fin, séance)]."""
-        out = []
-        debut, fin = day_from.isoformat(), day_to.isoformat()
-        for s in self.sessions:
-            # un an d'emploi du temps importé : presque tout est hors de la période, inutile de lire ses dates une à une
-            if not s.weekly_until and s.start[4:5] == "-" and not debut <= s.start[:10] <= fin:
-                continue
-            for b, e in s.occurrences(day_from, day_to):
-                out.append((b, e, s))
-        return sorted(out, key=lambda t: (t[0], t[2].title))
 
     # -- devoirs
     def add_homework(self, title, course="", due="") -> Homework:
@@ -309,128 +213,5 @@ class Planner:
     def get_homework(self, hid):
         return next((h for h in self.homework if h.id == hid), None)
 
-    def update_homework(self, hid, title, course="", due="") -> bool:
-        """Modifie un devoir (sans toucher à « fait »). due : jour « 2026-12-16 » ou « » ; une heure limite déjà
-        enregistrée (« T23:59 ») suit le nouveau jour."""
-        h = self.get_homework(hid)
-        if h is None:
-            return False
-        h.title, h.course, h.due = title, course, due + h.due[10:] if due else ""
-        return True
-
-    def pending_homework(self):
-        far = datetime(9999, 1, 1)
-        return sorted((h for h in self.homework if not h.done), key=lambda h: h.due_dt or far)
-
-    # -- import ICS
-    def import_events(self, source: IcsSource, events: list[dict]):
-        """Remplace les séances d'une source par celles d'un import (les séances manuelles restent). Une séance déjà là
-        (même UID, même heure) garde son identifiant : sa fiche, ouverte pendant l'actualisation, la désigne encore.
-        Déplacée (même UID, autre heure), elle le garde aussi : ses rappels d'examen déjà envoyés ne sont pas répétés."""
-        tag = f"ics:{source.id}"
-        ids: dict[tuple, list[str]] = {}
-        for s in self.sessions:
-            if s.source == tag:
-                ids.setdefault((s.uid or s.title, s.start), []).append(s.id)
-        self.sessions = [s for s in self.sessions if s.source != tag]
-        gardes = [ids[c].pop(0) if ids.get(c := (ev.get("uid") or ev["title"], ev["start"])) else "" for ev in events]
-        libres: dict[str, list[str]] = {}
-        for (cle, _), restants in ids.items():
-            libres.setdefault(cle, []).extend(restants)
-        for ev, sid in zip(events, gardes):
-            if not sid and ev.get("uid") and libres.get(ev["uid"]):
-                sid = libres[ev["uid"]].pop(0)
-            self.sessions.append(Session(id=sid or uuid.uuid4().hex[:10], source=tag, **ev))
-        source.last_import = now().isoformat(timespec="minutes")
-        if source not in self.sources:
-            self.sources.append(source)
-        return len(events)
-
     def new_source(self, name, url="") -> IcsSource:
         return IcsSource(uuid.uuid4().hex[:8], name, url)
-
-    # -- chevauchements (calculés à la volée : rien n'est ajouté au fichier)
-    def conflits(self, day_from: date, day_to: date):
-        """Groupes de séances qui se chevauchent le même jour (au moins deux), dans l'ordre du temps."""
-        places = disposer(self.occurrences(day_from, day_to))
-        groupes = {}
-        for p in places:
-            groupes.setdefault(p.groupe, []).append(p)
-        return [g for _, g in sorted(groupes.items()) if len(g) > 1]
-
-    def chevauchements(self, session: Session):
-        """Autres séances qui tombent en même temps qu'une occurrence de `session` :
-        [(date du chevauchement, autre séance)], une seule fois par autre séance, la première date."""
-        occ = session.occurrences(session.start_dt.date(),
-                                  date.fromisoformat(session.weekly_until) if session.weekly_until else session.start_dt.date())
-        if not occ:
-            return []
-        autres = {}
-        for b, e, s in self.occurrences(occ[0][0].date(), occ[-1][0].date()):
-            if s is session or s.id in autres:
-                continue
-            fin = max(e, b + DUREE_MINI)
-            for b2, e2 in occ:
-                if b < max(e2, b2 + DUREE_MINI) and b2 < fin:
-                    autres[s.id] = (b.date(), s)
-                    break
-        return sorted(autres.values(), key=lambda t: (t[0], t[1].title))
-
-
-# Une séance plus courte s'affiche sur 15 min dans la grille : on la compte de même pour les chevauchements.
-DUREE_MINI = timedelta(minutes=15)
-
-
-@dataclass
-class Place:
-    """Place d'une séance dans la grille : couloir (colonne) parmi `couloirs` dans son groupe de chevauchement."""
-    debut: datetime
-    fin: datetime
-    seance: Session
-    couloir: int = 0
-    couloirs: int = 1
-    groupe: int = 0                                  # numéro du groupe (séances liées par un chevauchement)
-    voisins: list = field(default_factory=list)      # indices (dans la liste rendue) des séances qui la chevauchent
-
-
-def disposer(occs):
-    """Range côte à côte les séances qui se chevauchent : avant, la dernière recouvrait les autres dans la grille.
-
-    occs : [(début, fin, séance)] (plusieurs jours possibles). Renvoie une Place par séance, dans le même ordre.
-    Dans un groupe, chaque séance prend le premier couloir libre à son début ; toutes les séances du groupe
-    partagent le même nombre de couloirs (même largeur). Une séance qui finit quand l'autre commence ne la
-    chevauche pas."""
-    places = [Place(b, max(e, b + DUREE_MINI), s) for b, e, s in occs]
-    ordre = sorted(range(len(places)), key=lambda i: (places[i].debut, datetime.max - places[i].fin, places[i].seance.title))
-    groupe, fin_groupe, jour, membres, fins = -1, None, None, [], []
-
-    def clore():
-        for i in membres:
-            places[i].couloirs = len(fins)
-
-    for i in ordre:
-        p = places[i]
-        if fin_groupe is None or p.debut.date() != jour or p.debut >= fin_groupe:
-            clore()
-            groupe, fin_groupe, jour, membres, fins = groupe + 1, p.fin, p.debut.date(), [], []
-        libre = next((k for k, f in enumerate(fins) if f <= p.debut), None)
-        if libre is None:
-            libre = len(fins)
-            fins.append(p.fin)
-        else:
-            fins[libre] = p.fin
-        p.couloir, p.groupe = libre, groupe
-        fin_groupe = max(fin_groupe, p.fin)
-        membres.append(i)
-    clore()
-    for a in range(len(places)):
-        for b in range(a + 1, len(places)):
-            pa, pb = places[a], places[b]
-            if pa.groupe == pb.groupe and pa.debut < pb.fin and pb.debut < pa.fin:
-                pa.voisins.append(b)
-                pb.voisins.append(a)
-    return places
-
-
-def week_start(d: date) -> date:
-    return d - timedelta(days=d.weekday())

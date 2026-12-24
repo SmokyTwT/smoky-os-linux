@@ -246,6 +246,8 @@ def remettre_adresses(rel: str, contenu: bytes, actuel: bytes | None) -> tuple[b
 
 # ---------------------------------------------------------------- applis ouvertes
 
+# v1.28 : Budget et Planner sont des programmes (Rust) ; leurs modules restent reconnus, sans gêner
+PROGRAMMES = {"smoky-budget": "budget", "smoky-planner": "planner"}
 MODULES = {"notes": "smoky_notes", "budget": "smoky_budget", "planner": "smoky_planner", "campus": "smoky_campus"}
 MODULES_REGLAGES = {"smoky/nas.json": ("smoky_nas", "NAS"), "smoky-fichiers.json": ("smoky_fichiers", "Fichiers")}
 
@@ -264,7 +266,7 @@ def _commandes() -> list[list[str]]:
 
 def applis_ouvertes(chemins) -> list[str]:
     """Noms des applis à fermer avant de remplacer ces (appli, rel) : elles réécriraient leur fichier en mémoire.
-    L'actualisation de Planner (smoky_planner.reminders) relit le fichier et prend son verrou : elle ne gêne pas."""
+    Planner sans fenêtre (« --actualiser », « fait », « devoir »…) relit le fichier et prend son verrou : il ne gêne pas."""
     voulus = {}
     for appli, rel in chemins:
         if appli in MODULES:
@@ -276,6 +278,9 @@ def applis_ouvertes(chemins) -> list[str]:
     # v1.21 : lancées sans fenêtre par le service de session (smoky_campus.auto), elles écrivent les fichiers de Campus et de Planner
     fond = {"smoky_campus.auto"} if {"smoky_campus", "smoky_planner"} & set(voulus) else set()
     for argv in _commandes():
+        appli = PROGRAMMES.get(os.path.basename(argv[0]))
+        if appli and MODULES[appli] in voulus and (len(argv) < 2 or argv[1] in ("", "--ouvrir")):
+            trouves.add(voulus[MODULES[appli]])
         for avant, arg in zip(argv, argv[1:]):
             module, _, partie = arg.partition(".")
             if avant == "-m" and arg in fond:

@@ -1,5 +1,6 @@
-//! L'emploi du temps de SMOKY PLANNER (~/.local/share/smoky-planner/planner.json), en lecture seule : l'appli Planner est la seule à
-//! l'écrire. Seules les séances de la semaine à venir restent en mémoire. Une séance illisible est sautée, les autres comptent.
+//! L'emploi du temps de SMOKY PLANNER (~/.local/share/smoky-planner/planner.json), en lecture seule ici : la fenêtre et
+//! l'actualisation (planner/) l'écrivent, et Campus y ajoute ses échéances. Seules les séances de la semaine à venir restent en
+//! mémoire. Une séance illisible est sautée, les autres comptent.
 
 use crate::ecrit::{self, Objet, var};
 use crate::temps::{JOUR, MINUTE, Quand, lire_jour, maintenant};
@@ -95,24 +96,19 @@ fn champ<'a>(o: &'a Objet, cle: &str) -> &'a str {
     o.get(cle).and_then(Val::texte).unwrap_or_default()
 }
 
-/// Occurrences (début, fin) d'une séance entre deux jours compris ; None si une date est illisible ou hors du calendrier.
-fn occurrences(o: &Objet, du: i64, au: i64) -> Option<Vec<(Quand, Quand)>> {
-    let (mut s, mut e) = (Quand::locale(champ(o, "start"))?, Quand::locale(champ(o, "end"))?);
-    let repete = ecrit::plein(o.get("weekly_until"));
-    let jusqu_a = if repete { lire_jour(champ(o, "weekly_until"))? } else { s.jour() };
-    let sauf = match o.get("exdates") {
-        None => &[],
-        Some(Val::Liste(l)) => l.as_slice(),
-        Some(_) => return None,
-    };
+/// Occurrences (début, fin) d'une séance entre deux jours compris ; None si une date est illisible ou hors du calendrier. Sert
+/// aussi à la fenêtre de Planner. `jusqu_a` : dernière semaine d'une séance qui se répète, vide sinon ; `sautee` : jours sans cours.
+pub fn occurrences(debut: &str, fin: &str, jusqu_a: &str, sautee: impl Fn(&str) -> bool, du: i64, au: i64) -> Option<Vec<(Quand, Quand)>> {
+    let (mut s, mut e) = (Quand::locale(debut)?, Quand::locale(fin)?);
+    let repete = !jusqu_a.is_empty();
+    let jusqu_a = if repete { lire_jour(jusqu_a)? } else { s.jour() };
     let mut out = Vec::new();
     if s.jour() < du && repete {
         let semaines = (du - s.jour()) / 7 * 7 * JOUR;
         (s, e) = (s.plus(semaines)?, e.plus(semaines)?);
     }
     while s.jour() <= jusqu_a.min(au) {
-        let jour = crate::temps::iso_jour(s.jour());
-        if s.jour() >= du && !sauf.iter().any(|x| x.texte() == Some(&jour)) {
+        if s.jour() >= du && !sautee(&crate::temps::iso_jour(s.jour())) {
             out.push((s, e));
         }
         if !repete {
@@ -121,6 +117,17 @@ fn occurrences(o: &Objet, du: i64, au: i64) -> Option<Vec<(Quand, Quand)>> {
         (s, e) = (s.plus(7 * JOUR)?, e.plus(7 * JOUR)?);
     }
     Some(out)
+}
+
+fn du_fichier(o: &Objet, du: i64, au: i64) -> Option<Vec<(Quand, Quand)>> {
+    let sauf = match o.get("exdates") {
+        None => &[],
+        Some(Val::Liste(l)) => l.as_slice(),
+        Some(_) => return None,
+    };
+    // « ? » : répétée jusqu'à autre chose qu'une date
+    let jusqu_a = if ecrit::plein(o.get("weekly_until")) { o["weekly_until"].texte().unwrap_or("?") } else { "" };
+    occurrences(champ(o, "start"), champ(o, "end"), jusqu_a, |j| sauf.iter().any(|x| x.texte() == Some(j)), du, au)
 }
 
 impl Emploi {
@@ -154,7 +161,7 @@ impl Emploi {
         let mut em = Emploi { rappel: entier(d.get("reminder_minutes"))?.clamp(0, 24 * 60), ..Emploi::default() };
         for o in seances {
             let genre = champ(o, "kind");
-            for (debut, fin) in occurrences(o, jour - 1, jour + JOURS).unwrap_or_default() {
+            for (debut, fin) in du_fichier(o, jour - 1, jour + JOURS).unwrap_or_default() {
                 if debut.jour() <= jour + 1 {
                     em.seances.push((debut, fin, COURS.contains(&genre)));
                 }
