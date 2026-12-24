@@ -84,7 +84,7 @@ impl Dossier {
             .map(|p| (p.file_name().unwrap().to_string_lossy().into_owned(), fs::read_to_string(&p).unwrap()))
             .collect();
         l.sort();
-        for (_, t) in &mut l {
+        for (f, t) in &mut l {
             let hexa = |x: &str| x.len() == 12 && x.bytes().all(|b| b.is_ascii_hexdigit()) && !connus.contains(x);
             let neufs: Vec<String> = t.split(['"', ':']).filter(|x| hexa(x)).map(String::from).collect();
             for n in neufs {
@@ -94,6 +94,12 @@ impl Dossier {
             }
             for (i, n) in noms.iter().enumerate() {
                 *t = t.replace(n, &format!("#{i}"));
+            }
+            // rangé par identifiant : l'ordre change avec ceux qui viennent d'être tirés, pas ce qui est écrit
+            if f.starts_with("fixes.json") {
+                let mut lignes: Vec<&str> = t.lines().map(|l| l.trim_end_matches(',')).collect();
+                lignes.sort();
+                *t = lignes.join("\n");
             }
         }
         l
