@@ -1,9 +1,16 @@
 //! SMOKY : bureau léger. Un seul programme, qui dort entre deux événements : l'heure (une fois par minute), l'état de smokyd,
 //! le réseau, le son et les gestes. Lancé par la session « SMOKY (léger) », jamais dans la session Plasma.
 
+mod applis;
+mod avis;
+mod bus;
 mod etat;
+mod fond;
 mod horloge;
+mod kwin;
+mod panneau;
 mod reseau;
+mod session;
 mod son;
 mod toile;
 mod wayland;
@@ -22,9 +29,14 @@ use slint::ComponentHandle;
 use smithay_client_toolkit as sctk;
 use smokyd::json::Val;
 use smoky_socle as socle;
-use std::path::Path;
+use std::cell::RefCell;
+use std::collections::VecDeque;
+use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode, Stdio};
-use std::time::Duration;
+use std::rc::Rc;
+use std::time::{Duration, Instant};
+use bus::Demande;
+use tokio::sync::mpsc::UnboundedSender;
 use wayland::{Etats, Place, Surface};
 
 slint::include_modules!();
@@ -37,6 +49,45 @@ pub enum Nouvelle {
     Reseau(Reseau),
     Son(son::Son),
     Carte(Option<Val>),
+    Avis(avis::Avis),
+    Fermer(u32),
+    Silence(bool),
+    /// touche Windows
+    Menu,
+    Osd(String, Option<u32>),
+    /// les fenêtres ont été priées de se fermer : toutes l'ont fait ?
+    Fermees(Sortie, bool),
+    Verrou(bool),
+    BusPerdu,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Sortie {
+    Deconnecter,
+    Redemarrer,
+    Eteindre,
+}
+
+/// Ce que l'utilisateur vient de toucher : fait après la distribution des événements, jamais pendant.
+pub enum Geste {
+    /// 0 : applis ; 1 : avis
+    Panneau(i32),
+    FermerPanneau,
+    Chercher(String),
+    Ouvrir(usize),
+    Sortir(String),
+    Agir(u32, i32),
+    Ecarter(u32),
+    ToutEcarter,
+}
+
+#[derive(Clone, Default)]
+pub struct Gestes(Rc<RefCell<VecDeque<Geste>>>);
+
+impl Gestes {
+    fn faire(&self, g: Geste) {
+        self.0.borrow_mut().push_back(g);
+    }
 }
 
 struct UneBarre {
@@ -53,11 +104,29 @@ pub struct Bureau {
     smokyd: Option<Val>,
     carte: Option<Val>,
     demande_carte: slint::Timer,
+    beast: bool,
+    fonds: Vec<fond::Fond>,
+    gestes: Gestes,
+    envoi: UnboundedSender<Demande>,
+    debut: Instant,
+    registre: avis::Registre,
+    silence: bool,
+    affiches: Option<(AvisAffiches, Surface)>,
+    osd: Option<(Osd, Surface, u64)>,
+    panneau: Option<(Panneau, Surface)>,
+    applis: Vec<applis::Appli>,
+    trouvees: Vec<usize>,
+    donnees: Vec<PathBuf>,
+    /// notre question « quitter quand même ? »
+    question: Option<(u32, Sortie)>,
+    osd_voulu: Option<(String, Option<u32>)>,
+    session_tenue: bool,
+    fini: bool,
 }
 
 /// Ouvre un programme détaché, dans son propre groupe systemd comme le fait Plasma : smokyd y reconnaît les jeux, et relancer la
 /// barre ne ferme rien. Liste d'arguments, jamais de shell.
-fn ouvrir(id: &str, argv: &[&str]) {
+fn ouvrir<S: AsRef<std::ffi::OsStr>>(id: &str, argv: &[S]) {
     let hasard = std::fs::read_to_string("/proc/sys/kernel/random/uuid").unwrap_or_default().replace(['-', '\n'], "");
     let propre: String = id.chars().map(|c| if c.is_ascii_alphanumeric() || c == '.' || c == '_' { c.to_string() } else { format!("\\x{:02x}", c as u32 & 0xff) }).collect();
     let mut c = Command::new("systemd-run");
@@ -74,12 +143,17 @@ fn ouvrir(id: &str, argv: &[&str]) {
 
 impl Bureau {
     fn ajouter_ecran(&mut self, qh: &QueueHandle<Self>, o: &WlOutput) {
-        if self.barres.iter().any(|b| b.surface.sortie == *o) {
+        self.fonds.extend(fond::Fond::new(&self.etats, qh, o));
+        if self.barres.iter().any(|b| b.surface.sortie.as_ref() == Some(o)) {
             return;
         }
         let Ok((ui, toile)) = toile::avec_toile(Barre::new) else { return };
         let _ = ui.show();
         ui.set_classique(socle::fenetre::police_classique());
+        let g = self.gestes.clone();
+        ui.on_menu(move || g.faire(Geste::Panneau(0)));
+        let g = self.gestes.clone();
+        ui.on_historique(move || g.faire(Geste::Panneau(1)));
         ui.on_helper(|| ouvrir("smoky-helper", &["smoky-helper"]));
         ui.on_reglages(|| ouvrir("systemsettings", &["systemsettings"]));
         ui.on_reglages_reseau(|| ouvrir("systemsettings", &["systemsettings", "kcm_networkmanagement"]));
@@ -89,8 +163,8 @@ impl Bureau {
             std::thread::spawn(move || smokyd::centre::commande(&["muet".into(), sens.into()]));
         });
         let place = Place { nom: "smoky-barre", couche: Layer::Top, ancres: Anchor::TOP | Anchor::LEFT | Anchor::RIGHT,
-                            reserve: HAUTEUR as i32, taille: (0, HAUTEUR), flou: true };
-        if let Some(surface) = Surface::new(&self.etats, qh, o, toile, place) {
+                            reserve: HAUTEUR as i32, taille: (0, HAUTEUR), flou: true, clavier: false };
+        if let Some(surface) = Surface::new(&self.etats, qh, Some(o), toile, place) {
             self.barres.push(UneBarre { ui, surface });
             self.accorder();
         }
@@ -117,12 +191,19 @@ impl Bureau {
             });
             ui.set_son(self.son.map_or_else(String::new, |(p, _)| format!("{p} %")).into());
             ui.set_muet(self.son.is_some_and(|s| s.1));
+            ui.set_avis_gardes(self.registre.historique().count() as i32);
         }
     }
 
     fn relire_smokyd(&mut self) {
         self.smokyd = etat::lire_etat();
         let beast = self.smokyd.as_ref().and_then(|e| e.get("mode")).and_then(Val::texte) == Some("BEAST");
+        if self.beast != beast {
+            self.beast = beast;
+            for f in &mut self.fonds {
+                f.peindre(&self.etats.shm, beast);
+            }
+        }
         if beast && !self.demande_carte.running() {
             let demander = {
                 let dire = self.dire.clone();
@@ -147,7 +228,8 @@ impl Bureau {
         match n {
             Nouvelle::Reseau(r) => self.reseau = r,
             Nouvelle::Son(s) => self.son = s,
-            Nouvelle::Carte(c) => self.carte = c.and_then(|v| v.get("gpu").cloned().or(Some(v))),
+            Nouvelle::Carte(c) => self.carte = c,
+            autre => return self.apprendre_bus(autre),
         }
         self.accorder();
     }
@@ -184,20 +266,35 @@ fn lancer() -> Result<(), Box<dyn std::error::Error>> {
         Ok(PostAction::Continue)
     }).map_err(|e| e.error)?;
 
+    let gestes = Gestes::default();
     let mut b = Bureau {
         etats: Etats::new(&globaux, &qh)?, barres: Vec::new(), dire: dire.clone(),
         reseau: Reseau::Inconnu, son: None, smokyd: None, carte: None, demande_carte: slint::Timer::default(),
+        beast: false, fonds: Vec::new(), gestes: gestes.clone(), envoi: bus::ouvrir(dire.clone()), debut: Instant::now(),
+        registre: Default::default(), silence: false, affiches: None, osd: None, panneau: None, applis: Vec::new(), trouvees: Vec::new(),
+        donnees: applis::donnees(), question: None, osd_voulu: None, session_tenue: false, fini: false,
     };
     b.relire_smokyd();
-    let d = dire.clone();
-    reseau::surveiller(move |r| { let _ = d.send(Nouvelle::Reseau(r)); });
     son::surveiller(move |s| { let _ = dire.send(Nouvelle::Son(s)); });
     loop {
         slint::platform::update_timers_and_animations();
-        for x in &mut b.barres {
-            x.surface.dessiner(&qh);
+        loop {
+            let g = gestes.0.borrow_mut().pop_front();
+            let Some(g) = g else { break };
+            b.faire(g, &qh);
         }
-        boucle.dispatch(slint::platform::duration_until_next_timer_update(), &mut b)?;
+        let attente = b.a_l_heure(&qh);
+        for x in b.surfaces() {
+            x.dessiner(&qh);
+        }
+        for f in &mut b.fonds {
+            f.alleger();
+        }
+        if b.fini {
+            return Err("bus de session perdu".into());
+        }
+        // événement Slint tout de suite après un dessin, échéance la plus proche, ou sommeil
+        boucle.dispatch([slint::platform::duration_until_next_timer_update(), attente].into_iter().flatten().min(), &mut b)?;
     }
 }
 
@@ -205,13 +302,15 @@ fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
     match args.iter().map(String::as_str).collect::<Vec<_>>()[..] {
         ["--service"] => {}
+        ["--session"] => return session::ouvrir(),
+        ["--abandon"] => return session::abandonner(),
         ["--version"] => {
             println!("smoky-bureau {}", env!("CARGO_PKG_VERSION"));
             return ExitCode::SUCCESS;
         }
         ["--capture", fichier, ecran, taille] => return capture(fichier, ecran, taille),
         _ => {
-            println!("SMOKY OS : bureau léger\n\n  smoky-bureau --service    lancé par la session « SMOKY (léger) »\n  smoky-bureau --capture <fichier.png> <silent|beast|secours> <largeurxhauteur>");
+            println!("SMOKY OS : bureau léger\n\n  smoky-bureau --service    lancé par la session « SMOKY (léger) »\n  smoky-bureau --session    ouvre cette session ; Plasma prend la place après deux échecs\n  smoky-bureau --capture <fichier.png> <silent|beast|secours|applis|recus|avis|osd> <largeurxhauteur>");
             return if args.is_empty() { ExitCode::SUCCESS } else { ExitCode::from(64) };
         }
     }
@@ -232,6 +331,9 @@ fn capture(fichier: &str, ecran: &str, taille: &str) -> ExitCode {
     };
     socle::capture::polices_du_depot();
     let e = socle::capture::sans_ecran(1.25);
+    if matches!(ecran, "applis" | "recus" | "avis" | "osd") {
+        return panneau::capture(Path::new(fichier), ecran, &e, (l, h));
+    }
     let Ok(ui) = Barre::new() else { return ExitCode::FAILURE };
     let m = etat::mode(smokyd::json::lire(texte).as_ref(), smokyd::json::lire(r#"{"temp":62,"power":148}"#).as_ref(), Some((12.0, false)));
     ui.set_heure("jeu. 24 déc. 17:05".into());

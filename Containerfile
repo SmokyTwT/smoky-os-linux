@@ -18,9 +18,9 @@ RUN cargo test --release && cargo build --release
 
 # Applis Rust à fenêtre (Musique, Jeux, Moniteur, Budget) : une seule compilation, versions figées par Cargo.lock (librespot à un commit précis) ;
 # leurs tests passent dans la CI, job « applis-rust ». smokyd n'est ici qu'une bibliothèque pour Jeux et Moniteur.
-# libpulse et fontconfig servent à la compilation ici, et à l'exécution dans l'image (vérifiées par tests/verifier-image.sh).
+# libpulse, xkbcommon et fontconfig servent à la compilation ici, et à l'exécution dans l'image (vérifiées par tests/verifier-image.sh).
 FROM docker.io/library/rust:1-bookworm AS applis
-RUN apt-get update -q && apt-get install -y -q --no-install-recommends libpulse-dev libfontconfig-dev pkg-config
+RUN apt-get update -q && apt-get install -y -q --no-install-recommends libpulse-dev libxkbcommon-dev libfontconfig-dev pkg-config
 COPY Cargo.toml Cargo.lock /src/
 COPY smokyd/ /src/smokyd/
 COPY socle/ /src/socle/

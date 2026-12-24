@@ -16,10 +16,12 @@ use sctk::reexports::client::protocol::wl_pointer::WlPointer;
 use sctk::reexports::client::{Connection, Dispatch, Proxy, QueueHandle};
 use sctk::registry::{ProvidesRegistryState, RegistryState};
 use sctk::seat::pointer::{CursorIcon, PointerEvent, PointerEventKind, PointerHandler, ThemeSpec, ThemedPointer};
+use sctk::reexports::client::protocol::wl_keyboard::WlKeyboard;
+use sctk::seat::keyboard::{KeyEvent, KeyboardHandler, Keysym, Modifiers, RawModifiers};
 use sctk::seat::touch::TouchHandler;
 use sctk::seat::{Capability, SeatHandler, SeatState};
 use sctk::shell::WaylandSurface;
-use sctk::shell::wlr_layer::{Anchor, Layer, LayerShell, LayerShellHandler, LayerSurface, LayerSurfaceConfigure};
+use sctk::shell::wlr_layer::{Anchor, KeyboardInteractivity, Layer, LayerShell, LayerShellHandler, LayerSurface, LayerSurfaceConfigure};
 use sctk::shm::slot::{Buffer, SlotPool};
 use sctk::shm::{Shm, ShmHandler};
 use wayland_protocols::ext::background_effect::v1::client::ext_background_effect_manager_v1::{self, ExtBackgroundEffectManagerV1};
@@ -37,12 +39,13 @@ pub struct Etats {
     pub sorties: OutputState,
     pub compositeur: CompositorState,
     pub shm: Shm,
-    couches: LayerShell,
+    pub couches: LayerShell,
     echelles: Option<WpFractionalScaleManagerV1>,
-    vues: Option<WpViewporter>,
+    pub vues: Option<WpViewporter>,
     effets: Option<ExtBackgroundEffectManagerV1>,
     souris: Option<ThemedPointer>,
     tactile: Option<wl_touch::WlTouch>,
+    clavier: Option<WlKeyboard>,
     /// un seul doigt compte : (numéro, surface, dernier point)
     doigt: Option<(i32, wl_surface::WlSurface, LogicalPosition)>,
 }
@@ -62,6 +65,7 @@ impl Etats {
             effets: g.bind(qh, 1..=1, GlobalData).ok(),
             souris: None,
             tactile: None,
+            clavier: None,
             doigt: None,
         })
     }
@@ -77,10 +81,13 @@ pub struct Place {
     /// en points ; 0 : toute la largeur ou toute la hauteur
     pub taille: (u32, u32),
     pub flou: bool,
+    /// reçoit tout le clavier tant qu'elle est ouverte
+    pub clavier: bool,
 }
 
 pub struct Surface {
-    pub sortie: wl_output::WlOutput,
+    /// None : l'écran choisi par le compositeur (celui qui sert)
+    pub sortie: Option<wl_output::WlOutput>,
     pub toile: Toile,
     couche: LayerSurface,
     vue: Option<WpViewport>,
@@ -107,24 +114,45 @@ impl Drop for Surface {
 }
 
 impl Surface {
-    pub fn new(e: &Etats, qh: &QueueHandle<Bureau>, sortie: &wl_output::WlOutput, toile: Toile, p: Place) -> Option<Surface> {
+    pub fn new(e: &Etats, qh: &QueueHandle<Bureau>, sortie: Option<&wl_output::WlOutput>, toile: Toile, p: Place) -> Option<Surface> {
         let s = e.compositeur.create_surface(qh);
         let fraction = e.echelles.as_ref().map(|m| m.get_fractional_scale(&s, qh, s.clone()));
         let vue = e.vues.as_ref().map(|m| m.get_viewport(&s, qh, GlobalData));
         let effet = e.effets.as_ref().filter(|_| p.flou).map(|m| m.get_background_effect(&s, qh, GlobalData));
-        let couche = e.couches.create_layer_surface(qh, s, p.couche, Some(p.nom), Some(sortie));
+        let couche = e.couches.create_layer_surface(qh, s, p.couche, Some(p.nom), sortie);
         couche.set_anchor(p.ancres);
         couche.set_exclusive_zone(p.reserve);
         couche.set_size(p.taille.0, p.taille.1);
+        couche.set_keyboard_interactivity(if p.clavier { KeyboardInteractivity::Exclusive } else { KeyboardInteractivity::None });
         couche.commit();
         Some(Surface {
-            sortie: sortie.clone(), toile, couche, vue, fraction, effet,
+            sortie: sortie.cloned(), toile, couche, vue, fraction, effet,
             reserve: SlotPool::new(4096, &e.shm).ok()?,
             tampons: Vec::new(), dernier: 0, taille: p.taille, echelle: 1.0, configuree: false, attend: false,
         })
     }
 
-    fn est(&self, s: &wl_surface::WlSurface) -> bool {
+    /// Nouvelle taille demandée ; elle vaut quand le compositeur répond.
+    pub fn demander_taille(&self, l: u32, h: u32) {
+        if (l, h) != self.taille {
+            self.couche.set_size(l, h);
+            self.couche.commit();
+        }
+    }
+
+    pub fn marge(&self, m: i32) {
+        self.couche.set_margin(m, m, m, m);
+        self.couche.commit();
+    }
+
+    /// Le toucher passe au travers.
+    pub fn traverser(&self, compositeur: &CompositorState) {
+        if let Ok(r) = Region::new(compositeur) {
+            self.couche.set_input_region(Some(r.wl_region()));
+        }
+    }
+
+    pub fn est(&self, s: &wl_surface::WlSurface) -> bool {
         self.couche.wl_surface() == s
     }
 
@@ -196,14 +224,14 @@ impl Surface {
         });
     }
 
-    fn envoyer(&self, e: WindowEvent) {
+    pub fn envoyer(&self, e: WindowEvent) {
         self.toile.dispatch_event(e);
     }
 }
 
 impl Bureau {
     fn surface(&mut self, s: &wl_surface::WlSurface) -> Option<&mut Surface> {
-        self.barres.iter_mut().map(|b| &mut b.surface).find(|x| x.est(s))
+        self.surfaces().find(|x| x.est(s))
     }
 }
 
@@ -244,9 +272,14 @@ impl Dispatch<WpFractionalScaleV1, wl_surface::WlSurface> for Bureau {
 impl LayerShellHandler for Bureau {
     /// Écran retiré : sa barre s'en va avec lui.
     fn closed(&mut self, _: &Connection, _: &QueueHandle<Self>, c: &LayerSurface) {
-        self.barres.retain(|b| !b.surface.est(c.wl_surface()));
+        self.retirer(c.wl_surface());
     }
     fn configure(&mut self, _: &Connection, _: &QueueHandle<Self>, c: &LayerSurface, conf: LayerSurfaceConfigure, _: u32) {
+        if let Some(f) = self.fonds.iter_mut().find(|f| f.est(c.wl_surface())) {
+            f.configurer(conf.new_size);
+            f.peindre(&self.etats.shm, self.beast);
+            return;
+        }
         let compositeur = self.etats.compositeur.clone();
         let Some(x) = self.surface(c.wl_surface()) else { return };
         let voulue = |n: u32, avant: u32| if n == 0 { avant.max(1) } else { n };
@@ -269,7 +302,8 @@ impl OutputHandler for Bureau {
     }
     fn update_output(&mut self, _: &Connection, _: &QueueHandle<Self>, _: wl_output::WlOutput) {}
     fn output_destroyed(&mut self, _: &Connection, _: &QueueHandle<Self>, o: wl_output::WlOutput) {
-        self.barres.retain(|b| b.surface.sortie != o);
+        self.barres.retain(|b| b.surface.sortie.as_ref() != Some(&o));
+        self.fonds.retain(|f| f.sortie != o);
     }
 }
 
@@ -341,6 +375,56 @@ impl TouchHandler for Bureau {
     }
 }
 
+/// Texte de Slint pour une touche.
+fn touche(e: &KeyEvent) -> Option<slint::SharedString> {
+    use slint::platform::Key;
+    let k = match e.keysym {
+        Keysym::Return | Keysym::KP_Enter => Key::Return,
+        Keysym::Escape => Key::Escape,
+        Keysym::BackSpace => Key::Backspace,
+        Keysym::Delete => Key::Delete,
+        Keysym::Tab => Key::Tab,
+        Keysym::ISO_Left_Tab => Key::Backtab,
+        Keysym::Up => Key::UpArrow,
+        Keysym::Down => Key::DownArrow,
+        Keysym::Left => Key::LeftArrow,
+        Keysym::Right => Key::RightArrow,
+        Keysym::Home => Key::Home,
+        Keysym::End => Key::End,
+        Keysym::Shift_L | Keysym::Shift_R => Key::Shift,
+        Keysym::Control_L | Keysym::Control_R => Key::Control,
+        Keysym::Alt_L | Keysym::Meta_L => Key::Alt,
+        _ => return e.utf8.as_deref().filter(|t| !t.is_empty() && !t.chars().any(char::is_control)).map(Into::into),
+    };
+    Some(k.into())
+}
+
+/// Le clavier ne va qu'au panneau ouvert, seule surface qui le demande. Une touche tenue n'est pas répétée.
+impl KeyboardHandler for Bureau {
+    fn enter(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &WlKeyboard, s: &wl_surface::WlSurface, _: u32, _: &[u32], _: &[Keysym]) {
+        if let Some(x) = self.surface(s) {
+            x.envoyer(WindowEvent::WindowActiveChanged(true));
+        }
+    }
+    fn leave(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &WlKeyboard, s: &wl_surface::WlSurface, _: u32) {
+        if let Some(x) = self.surface(s) {
+            x.envoyer(WindowEvent::WindowActiveChanged(false));
+        }
+    }
+    fn press_key(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &WlKeyboard, _: u32, e: KeyEvent) {
+        if let (Some(text), Some((_, x))) = (touche(&e), &self.panneau) {
+            x.envoyer(WindowEvent::KeyPressed { text });
+        }
+    }
+    fn repeat_key(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &WlKeyboard, _: u32, _: KeyEvent) {}
+    fn release_key(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &WlKeyboard, _: u32, e: KeyEvent) {
+        if let (Some(text), Some((_, x))) = (touche(&e), &self.panneau) {
+            x.envoyer(WindowEvent::KeyReleased { text });
+        }
+    }
+    fn update_modifiers(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &WlKeyboard, _: u32, _: Modifiers, _: RawModifiers, _: u32) {}
+}
+
 impl SeatHandler for Bureau {
     fn seat_state(&mut self) -> &mut SeatState {
         &mut self.etats.sieges
@@ -353,6 +437,7 @@ impl SeatHandler for Bureau {
                 let s = e.compositeur.create_surface(qh);
                 e.souris = e.sieges.get_pointer_with_theme(qh, &siege, e.shm.wl_shm(), s, ThemeSpec::System).ok();
             }
+            Capability::Keyboard if e.clavier.is_none() => e.clavier = e.sieges.get_keyboard(qh, &siege, None).ok(),
             Capability::Touch if e.tactile.is_none() => e.tactile = e.sieges.get_touch(qh, &siege).ok(),
             _ => {}
         }
@@ -361,6 +446,9 @@ impl SeatHandler for Bureau {
         // clavier du Z13 détaché : sa souris s'en va
         match c {
             Capability::Pointer => self.etats.souris = None,
+            Capability::Keyboard => {
+                self.etats.clavier.take().inspect(|c| if c.version() >= 3 { c.release() });
+            }
             Capability::Touch => {
                 self.etats.doigt = None;
                 self.etats.tactile.take().inspect(|t| if t.version() >= 3 { t.release() });
@@ -405,6 +493,7 @@ sctk::delegate_output!(Bureau);
 sctk::delegate_shm!(Bureau);
 sctk::delegate_seat!(Bureau);
 sctk::delegate_pointer!(Bureau);
+sctk::delegate_keyboard!(Bureau);
 sctk::delegate_touch!(Bureau);
 sctk::delegate_layer!(Bureau);
 sctk::delegate_registry!(Bureau);

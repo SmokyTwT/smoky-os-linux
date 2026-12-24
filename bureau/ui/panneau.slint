@@ -1,0 +1,145 @@
+import { Theme, Texte, Titre, Icone, Icones, Actionnable, Bouton, Champ } from "@smoky";
+import { CarteAvis, LigneAvis } from "avis.slint";
+
+export struct LigneAppli { nom: string, initiale: string, icone: image, avec-icone: bool }
+
+component Tuile inherits Actionnable {
+    in property <LigneAppli> a;
+    in property <bool> choisie;
+    nom: a.nom;
+    au-clavier: false;
+    background: choisie ? Theme.glacier.with-alpha(0.16) : self.survol || self.appui ? Theme.ink.with-alpha(0.08) : transparent;
+    border-width: choisie ? 1px : 0px;
+    border-color: Theme.glacier.with-alpha(0.55);
+    if a.avec-icone : Image { x: (root.width - 48px) / 2; y: 12px; width: 48px; height: 48px; source: root.a.icone; image-fit: contain; }
+    if !a.avec-icone : Rectangle {
+        x: (root.width - 48px) / 2; y: 12px; width: 48px; height: 48px;
+        border-radius: 14px; background: Theme.raised; border-width: 1px; border-color: Theme.stroke;
+        Titre { text: root.a.initiale; color: Theme.silver; horizontal-alignment: center; }
+    }
+    Texte { x: 4px; y: 66px; width: root.width - 8px; height: 36px; text: root.a.nom; font-size: 12px; wrap: word-wrap; overflow: elide; horizontal-alignment: center; vertical-alignment: top; accessible-role: none; }
+}
+
+// Tout l'écran sous la barre : toucher à côté ferme. 0 : applis et extinction ; 1 : avis reçus.
+export component Panneau inherits Window {
+    in property <bool> classique <=> Theme.classique;
+    in property <int> genre;
+    in property <[LigneAppli]> applis;
+    in property <[LigneAvis]> avis;
+    in property <bool> silence;
+    in-out property <int> choisie;
+    in-out property <string> demande <=> recherche.texte;
+    // touché une fois, à confirmer : "deconnecter", "redemarrer", "eteindre"
+    property <string> a-confirmer;
+    callback fermer();
+    callback chercher(string);
+    callback ouvrir(int);
+    callback sortir(string);
+    callback agir(int, int);
+    callback ecarter(int);
+    callback tout-ecarter();
+    title: "Panneau SMOKY";
+    background: Theme.bg.with-alpha(0.45);
+    forward-focus: clavier;
+
+    property <length> large: min(720px, root.width - 32px);
+    property <int> colonnes: max(1, floor((root.large - 32px) / 108px));
+    property <length> pas: (root.large - 32px) / root.colonnes;
+
+    function aller(i: int) {
+        root.choisie = max(0, min(root.applis.length - 1, i));
+        // la ligne choisie reste visible
+        if (floor(root.choisie / root.colonnes) * 112px + liste.content-y < 0px) { liste.content-y = -floor(root.choisie / root.colonnes) * 112px; }
+        if ((floor(root.choisie / root.colonnes) + 1) * 112px + liste.content-y > liste.height) { liste.content-y = liste.height - (floor(root.choisie / root.colonnes) + 1) * 112px; }
+    }
+
+    changed demande => { root.a-confirmer = ""; root.chercher(root.demande); }
+    public function commencer() { if (root.genre == 0) { recherche.prendre-focus(); } else { clavier.focus(); } }
+
+    clavier := FocusScope {
+        capture-key-pressed(e) => {
+            if (e.text == Key.Escape) { root.fermer(); return accept; }
+            if (root.genre == 0 && recherche.focalise) {
+                if (e.text == Key.DownArrow) { root.aller(root.choisie + root.colonnes); return accept; }
+                if (e.text == Key.UpArrow) { root.aller(root.choisie - root.colonnes); return accept; }
+                if (e.text == Key.RightArrow) { root.aller(root.choisie + 1); return accept; }
+                if (e.text == Key.LeftArrow) { root.aller(root.choisie - 1); return accept; }
+            }
+            return reject;
+        }
+    }
+    TouchArea { clicked => { root.fermer(); } }
+
+    menu := Rectangle {
+        visible: root.genre == 0;
+        x: root.width > 1100px ? 12px : (root.width - self.width) / 2; y: 12px;
+        width: root.large;
+        height: 148px + max(1, min(5, floor((root.height - 172px) / 112px))) * 112px;   // rangées entières
+        border-radius: Theme.radiusLg;
+        border-width: 1px;
+        border-color: Theme.strokeStrong;
+        background: Theme.surface.with-alpha(0.97);
+        TouchArea { }
+        recherche := Champ {
+            x: 16px; y: 16px; width: parent.width - 32px;
+            nom: "Chercher une appli"; exemple: "Chercher une appli";
+            valide => { if (root.applis.length > 0) { root.ouvrir(root.choisie); } }
+        }
+        liste := Flickable {
+            x: 16px; y: 72px; width: parent.width - 32px; height: parent.height - 72px - 76px;
+            content-height: ceil(root.applis.length / root.colonnes) * 112px;
+            for a[i] in root.applis : Tuile {
+                x: mod(i, root.colonnes) * root.pas; y: floor(i / root.colonnes) * 112px;
+                width: root.pas - 4px; height: 108px;
+                a: a; choisie: i == root.choisie;
+                clique => { root.ouvrir(i); }
+            }
+        }
+        if root.applis.length == 0 : Texte { x: 16px; y: 88px; width: parent.width - 32px; text: "Aucune appli à ce nom."; color: Theme.dim; }
+        Rectangle { x: 16px; y: parent.height - 76px; width: parent.width - 32px; height: 1px; background: Theme.stroke; }
+        HorizontalLayout {
+            x: 16px; y: parent.height - 60px; width: parent.width - 32px; height: 44px;
+            spacing: 8px;
+            Bouton { texte: "Verrouiller"; min-width: 0; horizontal-stretch: 1; clique => { root.sortir("verrouiller"); } }
+            Bouton { texte: "Veille"; min-width: 0; horizontal-stretch: 1; clique => { root.sortir("veille"); } }
+            for s in [{ cle: "deconnecter", nom: "Déconnecter" }, { cle: "redemarrer", nom: "Redémarrer" }, { cle: "eteindre", nom: "Éteindre" }] : Bouton {
+                texte: root.a-confirmer == s.cle ? "Confirmer" : s.nom;
+                danger: root.a-confirmer == s.cle;
+                min-width: 0; horizontal-stretch: 1;
+                clique => { if (root.a-confirmer == s.cle) { root.sortir(s.cle); } else { root.a-confirmer = s.cle; } }
+            }
+        }
+    }
+
+    recus := Rectangle {
+        visible: root.genre == 1;
+        x: root.width - self.width - 12px; y: 12px;
+        width: min(432px, root.width - 24px);
+        height: min(root.height - 24px, max(140px, l.preferred-height + 76px));
+        border-radius: Theme.radiusLg;
+        border-width: 1px;
+        border-color: Theme.strokeStrong;
+        background: Theme.surface.with-alpha(0.97);
+        TouchArea { }
+        HorizontalLayout {
+            x: 16px; y: 12px; width: parent.width - 32px; height: 44px;
+            VerticalLayout {
+                horizontal-stretch: 1;
+                alignment: center;
+                Titre { text: "Avis"; font-size: 15px; }
+                if root.silence : Texte { text: "Silence demandé (jeu, cours)"; font-size: 12px; color: Theme.dim; }
+            }
+            if root.avis.length > 0 : Bouton { texte: "Tout écarter"; clique => { root.tout-ecarter(); } }
+        }
+        if root.avis.length == 0 : Texte { x: 16px; y: 72px; width: parent.width - 32px; text: "Aucun avis."; color: Theme.dim; }
+        Flickable {
+            x: 12px; y: 64px; width: parent.width - 24px; height: parent.height - 76px;
+            content-height: l.preferred-height;
+            l := VerticalLayout {
+                x: 0; y: 0; width: parent.width;
+                spacing: 8px;
+                for a in root.avis : CarteAvis { a: a; agir(i) => { root.agir(a.id, i); } ecarter => { root.ecarter(a.id); } }
+            }
+        }
+    }
+}

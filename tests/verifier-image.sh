@@ -748,6 +748,10 @@ print(b.csv(None, True), end=\"\")" >$d/ancien.csv && smoky-budget --csv >$d/nou
 check "v1.30 : barre du bureau léger, bibliothèques présentes" bash -c '/usr/bin/smoky-bureau --version | grep -q "^smoky-bureau [0-9]" && l=$(ldd /usr/bin/smoky-bureau) && ! grep "not found" <<<"$l"'
 check "v1.30 : barre du bureau léger, dessinée en paysage et en portrait" bash -c 'd=$(mktemp -d) && for e in silent beast secours; do for t in 1536x38 960x38; do HOME=$d timeout 60 smoky-bureau --capture $d/$e-$t.png $e $t && test $(stat -c %s $d/$e-$t.png) -gt 3000 || exit 1; done; done; rm -rf $d'
 
+check "v1.30 : lanceur, avis et volume du bureau léger, dessinés avec les applis de l'image" bash -c 'd=$(mktemp -d) && for e in applis:1536x922 applis:960x1498 recus:1536x922 avis:400x1 osd:280x72; do HOME=$d timeout 60 smoky-bureau --capture $d/x.png ${e%:*} ${e#*:} && test $(stat -c %s $d/x.png) -gt 2500 || exit 1; done; rm -rf $d'
+check "v1.30 : session légère complète (cible, services de KDE gardés, secours)" bash -c 'cd /usr/lib/systemd/user && for u in smoky-leger.target smoky-bureau.service smoky-leger-abandon.service plasma-kwin_wayland.service plasma-kded6.service plasma-powerdevil.service plasma-polkit-agent.service; do test -e $u || { echo "$u absent"; exit 1; }; done; command -v startplasma-wayland systemd-run dbus-update-activation-environment notify-send >/dev/null'
+check "v1.30 : la session Plasma reste la première proposée" bash -c 'cd /usr/share/wayland-sessions && test "$(ls *.desktop | head -1)" = plasma.desktop && test -e smoky-leger.desktop && ! grep -rqs "Session=smoky-leger" /etc/sddm.conf /etc/sddm.conf.d /usr/lib/sddm/sddm.conf.d'
+
 # Informations (ne bloquent pas) : l'unité de bootupd existe-t-elle dans la base, et qui signe le shim de l'image ?
 echo "  info  bootloader-update.service dans la base : $([ -e /usr/lib/systemd/system/bootloader-update.service ] && echo oui || echo 'non (drop-in sans effet)')"
 SMOKY_EFIVARS=/nulle-part /usr/libexec/smoky/unites-connues etat 2>/dev/null | grep "^shim de l'image" | sed 's/^/  info  /'

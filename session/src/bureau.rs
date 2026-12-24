@@ -66,8 +66,16 @@ fn chemin(image: &str) -> &str {
     image.strip_prefix("file://").unwrap_or(image).trim_end_matches('/')
 }
 
+/// Session « SMOKY (léger) » : smoky-bureau change lui-même son fond, et plasmashell n'est pas là pour répondre.
+fn session_legere() -> bool {
+    var("SMOKY_LEGER").is_some()
+}
+
 /// Fond de chaque bureau assorti au mode. true s'il a été changé.
 pub fn fond(mode: &str) -> bool {
+    if session_legere() {
+        return false;
+    }
     let d = fonds();
     let noms: Vec<Option<String>> = lire_kde(&ecrit::config().join("plasma-org.kde.plasma.desktop-appletsrc"),
         |g| g.ends_with("[Wallpaper][org.kde.image][General]"), "Image").iter()
@@ -93,6 +101,9 @@ pub fn verrouillage(mode: &str) -> Option<&'static str> {
 
 /// Barre et dock en braise en BEAST, chrome sinon ; seulement si un des deux thèmes SMOKY est actif.
 pub fn theme(mode: &str) -> Option<&'static str> {
+    if session_legere() {
+        return None;
+    }
     let voulu = if mode == "BEAST" { "smoky-braise" } else { "smoky" };
     let actuel = lire_kde(&ecrit::config().join("plasmarc"), |g| g == "[Theme]", "name").into_iter().next().unwrap_or_else(|| "smoky".into());
     if !["smoky", "smoky-braise"].contains(&actuel.as_str()) || actuel == voulu {

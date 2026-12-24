@@ -38,19 +38,15 @@ async fn suivre(dire: &impl Fn(Reseau)) -> zbus::Result<()> {
     Ok(())
 }
 
-pub fn surveiller(dire: impl Fn(Reseau) + Send + 'static) {
-    let _ = std::thread::Builder::new().name("dbus".into()).spawn(move || {
-        let Ok(rt) = tokio::runtime::Builder::new_current_thread().enable_all().build() else { return };
-        rt.block_on(async {
-            for attente in [2, 5, 15, 60, 300] {
-                if let Err(e) = suivre(&dire).await {
-                    eprintln!("SMOKY bureau : NetworkManager : {e}");
-                }
-                dire(Reseau::Inconnu);
-                tokio::time::sleep(Duration::from_secs(attente)).await;
-            }
-        });
-    });
+pub async fn suivre_toujours(dire: impl Fn(Reseau)) {
+    // le bureau peut démarrer avant NetworkManager ; ensuite, cinq minutes entre deux essais
+    for attente in [2, 5, 15, 60].into_iter().chain(std::iter::repeat(300)) {
+        if let Err(e) = suivre(&dire).await {
+            eprintln!("SMOKY bureau : NetworkManager : {e}");
+        }
+        dire(Reseau::Inconnu);
+        tokio::time::sleep(Duration::from_secs(attente)).await;
+    }
 }
 
 #[test]

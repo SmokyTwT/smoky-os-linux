@@ -1,0 +1,80 @@
+import { Theme, Texte, Titre, Icone, Icones, Actionnable, Bouton, BoutonIcone } from "@smoky";
+
+export struct LigneAvis { id: int, appli: string, titre: string, texte: string, heure: string, critique: bool, defaut: bool, boutons: [string] }
+
+export component CarteAvis inherits Rectangle {
+    in property <LigneAvis> a;
+    callback agir(int);          // rang du bouton ; -1 : l'avis lui-même
+    callback ecarter();
+    border-radius: Theme.radiusLg;
+    border-width: 1px;
+    border-color: a.critique ? Theme.ember.with-alpha(0.55) : Theme.strokeStrong;
+    background: Theme.surface.with-alpha(0.96);
+    clip: true;
+    if a.defaut : Actionnable { nom: "Ouvrir : " + root.a.titre; rayon: root.border-radius; background: self.survol ? Theme.ink.with-alpha(0.05) : transparent; clique => { root.agir(-1); } }
+    VerticalLayout {
+        padding-left: 16px; padding-right: 6px; padding-top: 4px; padding-bottom: 12px;
+        HorizontalLayout {
+            spacing: 8px;
+            Texte { text: (root.a.appli != "" ? root.a.appli : "Avis") + "  ·  " + root.a.heure; font-size: 12px; color: root.a.critique ? Theme.emberSoft : Theme.dim; horizontal-stretch: 1; }
+            BoutonIcone { nom: "Écarter"; icone: Icones.croix; clique => { root.ecarter(); } }
+        }
+        VerticalLayout {
+            padding-right: 10px;
+            spacing: 4px;
+            Texte { text: root.a.titre; font-weight: 600; wrap: word-wrap; }
+            if root.a.texte != "" : Texte { text: root.a.texte; font-size: 13px; color: Theme.silver; wrap: word-wrap; }
+            if root.a.boutons.length > 0 : HorizontalLayout {
+                padding-top: 8px;
+                spacing: 8px;
+                for b[i] in root.a.boutons : Bouton { texte: b; principal: i == 0; horizontal-stretch: 1; min-width: 0; clique => { root.agir(i); } }
+            }
+        }
+    }
+}
+
+// Avis affichés, sous la barre, à droite. La fenêtre prend la hauteur de son contenu.
+export component AvisAffiches inherits Window {
+    in property <bool> classique <=> Theme.classique;
+    in property <[LigneAvis]> avis;
+    callback agir(int, int);
+    callback ecarter(int);
+    out property <length> voulue: c.preferred-height;
+    background: transparent;
+    title: "Avis SMOKY";
+    c := VerticalLayout {
+        x: 0; y: 0; width: 400px;
+        spacing: 8px;
+        for a in root.avis : CarteAvis { a: a; agir(i) => { root.agir(a.id, i); } ecarter => { root.ecarter(a.id); } }
+    }
+}
+
+// Volume, luminosité : montré un instant, ne prend jamais le toucher.
+export component Osd inherits Window {
+    in property <bool> classique <=> Theme.classique;
+    in property <string> texte;
+    in property <int> valeur: -1;
+    background: transparent;
+    title: "Réglage SMOKY";
+    Rectangle {
+        border-radius: Theme.radiusLg;
+        border-width: 1px;
+        border-color: Theme.strokeStrong;
+        background: Theme.surface.with-alpha(0.94);
+        VerticalLayout {
+            padding: 14px; padding-left: 20px; padding-right: 20px;
+            alignment: center;
+            spacing: 8px;
+            HorizontalLayout {
+                Texte { text: root.texte; horizontal-stretch: 1; horizontal-alignment: root.valeur < 0 ? center : left; }
+                if root.valeur >= 0 : Texte { text: root.valeur + " %"; color: Theme.silver; overflow: clip; }
+            }
+            if root.valeur >= 0 : Rectangle {
+                height: 4px;
+                border-radius: 2px;
+                background: Theme.ink.with-alpha(0.14);
+                Rectangle { x: 0; width: parent.width * min(root.valeur, 100) / 100; border-radius: 2px; background: root.valeur > 100 ? Theme.ember : Theme.silver; }
+            }
+        }
+    }
+}

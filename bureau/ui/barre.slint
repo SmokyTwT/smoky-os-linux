@@ -26,6 +26,9 @@ export component Barre inherits Window {
     in property <EtatReseau> reseau;
     in property <string> son;                // vide : aucune sortie son
     in property <bool> muet;
+    in property <int> avis-gardes;           // dans l’historique
+    callback menu();
+    callback historique();
     callback helper();
     callback couper-son();
     callback reglages();
@@ -40,8 +43,20 @@ export component Barre inherits Window {
 
     HorizontalLayout {
         x: 0; y: 0; width: root.width; height: root.height;
-        padding-left: 16px; padding-right: 8px;
-        Titre { text: "smoky"; font-size: 15px; font-weight: 700; color: Theme.silver; overflow: clip; }
+        padding-left: 4px; padding-right: 8px;
+        Actionnable {
+            nom: "Ouvrir une appli, éteindre";
+            au-clavier: false;
+            rayon: 10px;
+            width: l.preferred-width;
+            background: self.survol || self.appui ? Theme.ink.with-alpha(0.10) : transparent;
+            clique => { root.menu(); }
+            l := HorizontalLayout {
+                x: 0; y: 0; height: parent.height;
+                padding-left: 12px; padding-right: 12px;
+                Titre { text: "smoky"; font-size: 15px; font-weight: 700; color: Theme.silver; overflow: clip; accessible-role: none; }
+            }
+        }
         Rectangle { horizontal-stretch: 1; }
 
         pastille := Actionnable {
@@ -94,7 +109,21 @@ export component Barre inherits Window {
                 Texte { text: root.muet ? "coupé" : root.son; font-size: 13px; overflow: clip; color: root.muet ? Theme.dim : Theme.silver; accessible-role: none; }
             }
         }
-        Texte { text: "  " + root.heure + "  "; font-size: 13px; font-weight: 500; overflow: clip; }
+        Actionnable {
+            nom: root.heure + (root.avis-gardes > 0 ? ", " + root.avis-gardes + " avis" : ", aucun avis");
+            au-clavier: false;
+            rayon: 10px;
+            width: h.preferred-width;
+            background: self.survol || self.appui ? Theme.ink.with-alpha(0.10) : transparent;
+            clique => { root.historique(); }
+            h := HorizontalLayout {
+                x: 0; y: 0; height: parent.height;
+                padding-left: 10px; padding-right: 10px;
+                spacing: 8px;
+                Texte { text: root.heure; font-size: 13px; font-weight: 500; overflow: clip; accessible-role: none; }
+                if root.avis-gardes > 0 : VerticalLayout { alignment: center; Rectangle { width: 7px; height: 7px; border-radius: 3.5px; background: Theme.glacier; } }
+            }
+        }
         Case { nom: "Paramètres"; icone: @image-url("icones/centre.svg"); clique => { root.reglages(); } }
     }
 }
