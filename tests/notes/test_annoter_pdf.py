@@ -611,7 +611,8 @@ class DeFichiersANotes(Base):
         p.start()
         self.addCleanup(p.stop)
         os.environ.pop("SMOKY_MULTI_INSTANCE", None)
-        self.addCleanup(lambda: (Path(str(journal) + ".fin").touch(), time.sleep(1.0)))
+        lances = []
+        self.addCleanup(lambda: (Path(str(journal) + ".fin").touch(), [p.wait(20) for p in lances]))
         a = fab.fabriquer(self.cours / "L'été \"cité\" $(x) 100%.pdf", VARIEES)
         b = fab.fabriquer(self.cours / "autre.pdf", VARIEES[:2], moderne=True)
         self.assertEqual((commande[0], len(commande), commande[-1][0]), ("smoky-notes", 2, "%"))
@@ -624,8 +625,6 @@ class DeFichiersANotes(Base):
                     return [x.split(" ") for x in l]
                 QTest.qWait(50)
             self.fail(f"Notes n'a pas répondu : {l}")
-        lances = []
-        self.addCleanup(lambda: [p.wait(20) for p in lances])
         for n, f in enumerate((a, b, a), 1):                  # Notes fermé, puis déjà ouvert, puis PDF déjà annoté
             lances.append(subprocess.Popen([commande[0], str(f)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL))
             vu = lignes(n)

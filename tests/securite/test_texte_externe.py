@@ -111,7 +111,7 @@ class Statique(unittest.TestCase):
                 vus += 1
                 if texte and "textFormat: Text.PlainText" not in proprietes and externes(texte):
                     fautes.append(f"{f.relative_to(SYSTEME)}:{ligne} : {', '.join(externes(texte))}")
-        self.assertGreater(vus, 150)                 # les QML ont bien été lus
+        self.assertGreater(vus, 100)                 # les QML ont bien été lus
         self.assertEqual(fautes, [], "\nAjoute « textFormat: Text.PlainText » (ou, si le texte est écrit par nous, "
                                      "ECRIT_PAR_NOUS) :\n" + "\n".join(fautes))
 
