@@ -9,6 +9,7 @@ SMOKY Budget : dépenses, revenus, comptes, budgets et épargne
 
   smoky-budget               ouvre l'appli
   smoky-budget --ouvrir PAGE mois, comptes, fixes, budgets, epargne ou graphiques
+  smoky-budget --csv         toutes les opérations et les virements, sur la sortie
   smoky-budget --demo        un budget inventé, jamais enregistré chez toi
   smoky-budget --capture FICHIER.png [ÉCRAN] [LARGEURxHAUTEUR]
                              dessine un écran de démonstration, sans bureau
@@ -21,6 +22,11 @@ fn main() -> ExitCode {
         [] | ["--ouvrir", ..] => lancer(false, ouvrir::demande(&args)),
         ["--demo"] => lancer(true, String::new()),
         ["--capture", fichier, ref reste @ ..] => return demo::capturer(fichier, reste),
+        // l'export sur la sortie, sans rien ouvrir ni écrire (virements compris)
+        ["--csv"] => {
+            print!("{}", modele::Budget::charger(modele::dossier()).csv(None, true));
+            return ExitCode::SUCCESS;
+        }
         ["--version"] => {
             println!("smoky-budget {}", env!("CARGO_PKG_VERSION"));
             return ExitCode::SUCCESS;

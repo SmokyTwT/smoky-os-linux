@@ -1,26 +1,16 @@
 """SMOKY BUDGET : fiche d'une opération (corriger sens, montant, date, libellé, catégorie, compte ; virement : comptes,
 montant, libellé), retour arrière ostree, export CSV (mois ou tout, colonne Compte, virements sur demande, cellules
-neutralisées contre les formules), fenêtres.
-    QT_QPA_PLATFORM=offscreen python3 -m unittest discover -s tests/budget
+neutralisées contre les formules).
+    python3 -m unittest discover -s tests/budget
 """
-import csv, io, json, os, subprocess, sys, tempfile, textwrap, unittest
+import csv, io, json, os, sys, tempfile, unittest
 from pathlib import Path
-from unittest import mock
 LIB = os.environ.get("SMOKY_BUDGET_LIB", str(Path(__file__).resolve().parents[2] / "system/usr/lib/smoky-budget"))
 sys.path.insert(0, LIB)
 os.environ["SMOKY_BUDGET_TODAY"] = "2026-12-08"
-from smoky_budget import model as m
-# dépôt : system/usr/lib/smoky-ui ; dans l'image (verifier-image.sh) : /usr/lib/smoky-ui
-UI = next((str(d) for d in (Path(__file__).resolve().parents[2] / "system/usr/lib/smoky-ui", Path("/usr/lib/smoky-ui"))
-           if (d / "smoky_ui/capture.py").is_file()), str(Path(__file__).resolve().parents[2] / "system/usr/lib/smoky-ui"))
-sys.path.insert(0, UI)
-from smoky_ui.capture import DEFAUTS          # tronqué, déborde, hors cadre, cible < 44
+from smoky_budget import model as m  # noqa: E402
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from parallele import lancer_tous            # plusieurs fenêtres de capture à la fois
-from test_comptes import AncienneOperation, ancien_load, ancien_save   # le code de Budget d'avant les comptes
-
-_FONTS = Path(__file__).resolve().parents[2] / "system/usr/share/fonts/smoky"
-POLICES = {"SMOKY_FONTS_DIR": str(_FONTS), "SMOKY_POLICE": "maquette"} if _FONTS.is_dir() else {}
+from test_comptes import AncienneOperation, ancien_load, ancien_save  # noqa: E402  (Budget d'avant les comptes)
 
 
 def fresh():
@@ -187,158 +177,6 @@ class Export(unittest.TestCase):
     def test_nom_du_fichier(self):
         self.assertEqual(m.export_path("2026-12").name, "budget-2026-12.csv")
         self.assertEqual(m.export_path(None).name, "budget-tout-2026-12-08.csv")
-
-
-class LienQml(unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
-        from PySide6.QtCore import QCoreApplication
-        cls.qapp = QCoreApplication.instance() or QCoreApplication([])
-        from smoky_budget import app
-        cls.app = app
-
-    def test_fiche_d_une_operation(self):
-        b, livret, especes, ordi, loyer, vir = jeu(fresh())
-        k = self.app.Backend(b)
-        self.assertEqual(k.operationDetail(ordi.id), {
-            "id": ordi.id, "transfer": False, "income": False, "category": "Shopping", "amount": "1\u202f234,56",
-            "label": "Ordinateur de remplacement pour les cours", "date": "03/12/2026", "account": especes.id,
-            "fixed": False})
-        self.assertEqual(k.operationDetail("inconnu"), {})
-        self.assertFalse(k.updateOperation(ordi.id, "depense", "beaucoup", "Shopping", "", "03/12/2026", especes.id))
-        self.assertIn("Montant illisible", k.message)
-        self.assertFalse(k.updateOperation(ordi.id, "depense", "999", "Shopping", "", "31/02", especes.id))
-        self.assertIn("Date illisible", k.message)
-        self.assertFalse(k.updateOperation(loyer.id, "depense", "650", "Loyer", "", "05/01/2027", livret.id))
-        self.assertEqual(k.message, "Opération d'une dépense fixe : elle reste en décembre 2026")
-        self.assertTrue(k.updateOperation(ordi.id, "depense", "999", "Études", "Ordi", "2/12", m.PRINCIPAL))
-        self.assertEqual(k.message, "Dépense de 999,00 € enregistrée")
-        self.assertEqual((ordi.date, ordi.amount, b.account_of(ordi)), ("2026-12-02", 99900, m.PRINCIPAL))
-        self.assertTrue(k.updateOperation(ordi.id, "revenu", "20", "Job", "", "30/11/2026", "supprime"))
-        self.assertEqual(k.message, "Revenu de 20,00 € enregistré (déplacée en novembre 2026)")
-        self.assertEqual(m.Budget.load(b.path).find_operation(ordi.id).date, "2026-11-30")   # enregistré
-        self.assertFalse(k.updateOperation("inconnu", "depense", "1", "Courses", "", "01/12/2026", m.PRINCIPAL))
-        self.assertEqual(k.message, "Cette opération n'existe plus")
-
-    def test_fiche_d_un_virement(self):
-        b, livret, especes, ordi, loyer, vir = jeu(fresh())
-        k = self.app.Backend(b)
-        self.assertEqual(k.operationDetail(vir.id), {"id": vir.id, "transfer": True, "amount": "150,00",
-                                                     "label": "Épargne du mois", "source": m.PRINCIPAL,
-                                                     "dest": livret.id, "when": "le 7 décembre 2026"})
-        self.assertFalse(k.updateTransfer(vir.id, livret.id, livret.id, "10", ""))
-        self.assertEqual(k.message, "Choisis deux comptes différents")
-        self.assertFalse(k.updateTransfer(vir.id, livret.id, especes.id, "dix", ""))
-        self.assertIn("Montant illisible", k.message)
-        self.assertTrue(k.updateTransfer(vir.id, livret.id, especes.id, "20", "Retrait"))
-        self.assertEqual(k.message, "Virement de 20,00 € enregistré : Livret A jeune de la Banque Postale → Espèces")
-
-    def test_export(self):
-        b, livret, especes, ordi, loyer, vir = jeu(fresh())
-        k = self.app.Backend(b)
-        dossier = Path(tempfile.mkdtemp())
-        with mock.patch.object(m, "export_path", lambda key: dossier / f"budget-{key or 'tout'}.csv"):
-            chemin = Path(k.exportCsv("mois", False))
-            brut = chemin.read_bytes()
-            self.assertTrue(brut.startswith(b"\xef\xbb\xbf"))                  # BOM : accents justes dans Excel
-            self.assertEqual(chemin.name, "budget-2026-12.csv")
-            self.assertEqual(len(brut.decode("utf-8-sig").splitlines()), 1 + 3)
-            chemin = Path(k.exportCsv("tout", True))
-            self.assertEqual(chemin.name, "budget-tout.csv")
-            self.assertEqual(len(chemin.read_text(encoding="utf-8-sig").splitlines()), 1 + 4 + 2)
-            self.assertEqual(k.message, f"Exporté : {chemin}")
-
-
-# Toucher une opération ouvre sa fiche ; on corrige le montant, on enregistre : la fiche se ferme, le fichier change.
-TOUCHER = textwrap.dedent('''
-    import json, sys
-    from PySide6.QtCore import QPoint, QPointF, Qt
-    from PySide6.QtGui import QGuiApplication
-    from PySide6.QtTest import QTest
-    qapp = QGuiApplication([])
-    from smoky_budget import app, model as m
-    from smoky_ui import capture
-    k = app.Backend(m.Budget.load())
-    moteur = app.moteur(k)
-    racine = moteur.rootObjects()[0]
-    racine.setProperty("width", 1180)
-    racine.setProperty("height", 1000)          # la liste montre la plus ancienne en entier (pas coupée par le bas)
-    w = capture.fenetre(racine)
-    QTest.qWaitForWindowExposed(w)
-    QTest.qWait(400)
-
-    def tous(nom):
-        return [it for it in capture._tous(w.contentItem()) if it.objectName() == nom and it.isVisible()]
-
-    def toucher(it):
-        p = it.mapToScene(QPointF(it.width() / 2, it.height() / 2))
-        QTest.mouseClick(w, Qt.LeftButton, Qt.NoModifier, QPoint(round(p.x()), round(p.y())))
-        QTest.qWait(100)
-
-    sortie = {}
-    ligne = sorted(tous("ligneOperation"), key=lambda it: it.mapToScene(QPointF(0, 0)).y())[-1]   # la plus ancienne
-    toucher(ligne)
-    sortie["fiche"] = w.property("fiche")      # « racine » n'est plus valable après capture.fenetre()
-    sortie["ouverte"] = tous("fiche") != []
-    montant = tous("ficheMontant")[0]
-    sortie["montant"] = montant.property("text")
-    montant.setProperty("text", "999")
-    toucher(tous("ficheEnregistrer")[0])
-    sortie["apres"] = w.property("fiche")
-    print("RESULTAT " + json.dumps(sortie, ensure_ascii=False))
-''')
-
-
-class FenetreFiche(unittest.TestCase):
-    QUOI = ("op", "fixe", "vir", "export")
-    LARGEURS = (760, 960, 1180)                   # 760 : largeur minimale de la fenêtre (tablette, onglets en haut)
-
-    @staticmethod
-    def env(d, fiche, largeur, police, hauteur=None):
-        return {**os.environ, "SMOKY_MULTI_INSTANCE": "1", "SMOKY_BUDGET_DIR": d, "QT_QPA_PLATFORM": "offscreen",
-                "SMOKY_BUDGET_SCREENSHOT": str(Path(d) / "b.png"), "SMOKY_BUDGET_FICHE": fiche,
-                "SMOKY_BUDGET_WIDTH": str(largeur), "PYTHONPATH": LIB, "HOME": d, **POLICES,
-                **({"SMOKY_POLICE": police} if POLICES else {}),
-                **({"SMOKY_BUDGET_HEIGHT": str(hauteur)} if hauteur else {})}
-
-    @classmethod
-    def setUpClass(cls):
-        """Les 4 fiches (opération, opération fixe, virement, export) à 3 largeurs × 2 polices, et à 760 × 560 (la
-        plus petite fenêtre : la fiche défile) ; un seul lot, plusieurs fenêtres à la fois."""
-        cls.cas = [(q, l, f, None) for q in cls.QUOI for l in cls.LARGEURS for f in ("maquette", "classique")]
-        cls.cas += [(q, 760, "maquette", 560) for q in cls.QUOI]
-        envs = []
-        for quoi, largeur, police, hauteur in cls.cas:
-            d = tempfile.mkdtemp()
-            b, livret, especes, ordi, loyer, vir = jeu(m.Budget.load(Path(d) / "budget.json"))
-            b.save()
-            fiche = {"op": ordi.id, "fixe": loyer.id, "vir": vir.id, "export": "export"}[quoi]
-            envs.append(cls.env(d, fiche, largeur, police, hauteur))
-        cls.res = lancer_tous(envs)
-
-    def test_rien_de_coupe(self):
-        for (quoi, largeur, police, hauteur), r in zip(self.cas, self.res):
-            with self.subTest(fiche=quoi, largeur=largeur, police=police, hauteur=hauteur):
-                log = "\n".join(l for l in r.stderr.splitlines() if "propagateSizeHints" not in l)
-                self.assertEqual(r.returncode, 0, log)
-                self.assertNotRegex(log, r"qml.*(Error|Unable)|TypeError|ReferenceError|Invalid|Cannot", log)
-                coupes = [l for l in r.stderr.splitlines() if l.startswith(DEFAUTS)]
-                self.assertEqual(coupes, [], f"défauts sur la fiche {quoi} à {largeur} px ({police})")
-
-    def test_toucher_une_operation(self):
-        d = tempfile.mkdtemp()
-        b, livret, especes, ordi, loyer, vir = jeu(m.Budget.load(Path(d) / "budget.json"))
-        b.save()
-        env = {**os.environ, "SMOKY_MULTI_INSTANCE": "1", "SMOKY_BUDGET_DIR": d, "QT_QPA_PLATFORM": "offscreen",
-               "PYTHONPATH": os.pathsep.join((LIB, UI)), "HOME": d}
-        r = subprocess.run([sys.executable, "-c", TOUCHER], env=env, capture_output=True, text=True, timeout=90)
-        ligne = next((l for l in r.stdout.splitlines() if l.startswith("RESULTAT ")), None)
-        self.assertIsNotNone(ligne, r.stdout + r.stderr)
-        res = json.loads(ligne[len("RESULTAT "):])
-        self.assertEqual((res["fiche"], res["ouverte"], res["montant"]), (ordi.id, True, "1\u202f234,56"))
-        self.assertEqual(res["apres"], "")                                      # enregistré : fiche fermée
-        self.assertEqual(m.Budget.load(b.path).find_operation(ordi.id).amount, 99900)
 
 
 if __name__ == "__main__":

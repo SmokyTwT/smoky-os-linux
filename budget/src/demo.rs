@@ -75,7 +75,10 @@ pub fn remplir(b: &mut Budget, ecran: &str) -> Result<(), Refus> {
         b.budgets.insert(c.into(), if ecran == "depasse" { v / 2 } else { v }.into());
     }
     if ecran == "depasse" {
-        b.ajouter(DEPENSE, 1_234_567, "Shopping", "Ordinateur", "2026-12-08", PRINCIPAL)?;
+        // de très gros montants : jamais coupés
+        b.ajouter(REVENU, 123_456_789, "Job", "Vente", "2026-12-07", PRINCIPAL)?;
+        b.ajouter(DEPENSE, 234_567_891, "Shopping", "Achat", "2026-12-08", PRINCIPAL)?;
+        b.ajouter_objectif("Appartement", 345_678_912, "2028-06", 123_456_789)?;
     }
     b.ajouter_objectif("Vacances d'été en Grèce", 80_000, "2027-06", 23_000)?;
     b.ajouter_objectif("Permis de conduire", 120_000, "2026-11", 64_050)?;

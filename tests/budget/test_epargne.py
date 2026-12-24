@@ -1,21 +1,12 @@
 """SMOKY BUDGET : objectifs d'épargne (création, versements, retraits, progression, mensualité, fichier, fenêtre).
-    QT_QPA_PLATFORM=offscreen python3 -m unittest discover -s tests/budget
+    python3 -m unittest discover -s tests/budget
 """
-import json, os, subprocess, sys, tempfile, unittest
+import json, os, sys, tempfile, unittest
 from pathlib import Path
 LIB = os.environ.get("SMOKY_BUDGET_LIB", str(Path(__file__).resolve().parents[2] / "system/usr/lib/smoky-budget"))
 sys.path.insert(0, LIB)
 os.environ["SMOKY_BUDGET_TODAY"] = "2026-12-08"
 from smoky_budget import model as m
-# dépôt : system/usr/lib/smoky-ui ; dans l'image (verifier-image.sh) : /usr/lib/smoky-ui
-sys.path.insert(0, next((str(d) for d in (Path(__file__).resolve().parents[2] / "system/usr/lib/smoky-ui", Path("/usr/lib/smoky-ui"))
-                         if (d / "smoky_ui/capture.py").is_file()), str(Path(__file__).resolve().parents[2] / "system/usr/lib/smoky-ui")))
-from smoky_ui.capture import DEFAUTS          # tronqué, déborde, hors cadre, cible < 44
-sys.path.insert(0, str(Path(__file__).resolve().parent))
-from parallele import lancer_tous            # plusieurs fenêtres de capture à la fois
-
-_FONTS = Path(__file__).resolve().parents[2] / "system/usr/share/fonts/smoky"
-POLICES = {"SMOKY_FONTS_DIR": str(_FONTS), "SMOKY_POLICE": "maquette"} if _FONTS.is_dir() else {}
 
 
 def fresh():
@@ -243,90 +234,6 @@ class FichierEpargne(unittest.TestCase):
                          ["Date;Type;Catégorie;Libellé;Montant (€);Compte",
                           "2026-12-03;Dépense;Courses;Leclerc;-12,50;Compte courant"])
 
-
-class LienQml(unittest.TestCase):
-    """Le Backend (sans fenêtre) : messages et textes envoyés à la page Épargne."""
-    @classmethod
-    def setUpClass(cls):
-        os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
-        from PySide6.QtCore import QCoreApplication
-        cls.qapp = QCoreApplication.instance() or QCoreApplication([])
-        from smoky_budget import app
-        cls.app = app
-
-    def backend(self):
-        return self.app.Backend(fresh())
-
-    def test_creer_verser_retirer(self):
-        k = self.backend()
-        self.assertFalse(k.addGoal("", "100", "", ""))
-        self.assertIn("nom", k.message)
-        self.assertFalse(k.addGoal("Permis", "beaucoup", "", ""))
-        self.assertFalse(k.addGoal("Permis", "1 000", "juin", ""))
-        self.assertIn("Date limite illisible", k.message)
-        self.assertTrue(k.addGoal("Permis", "1 000", "2027-06", "100"))
-        self.assertEqual(k.message, f"Objectif « Permis » créé : {m.euros(100000)}")
-        gid = k.goals[0]["id"]
-        self.assertFalse(k.moveGoal(gid, "200", True))                        # plus que les 100 € de côté
-        self.assertIn("il n'y a que 100,00 €", k.message)
-        self.assertTrue(k.moveGoal(gid, "50", True))
-        self.assertTrue(k.moveGoal(gid, "950", False))
-        self.assertEqual(k.message, "Objectif « Permis » atteint !")
-        g = k.goals[0]
-        self.assertEqual((g["progress"], g["percent"], g["reached"]), (f"{m.euros(100000)} sur {m.euros(100000)}", "100 %", True))
-        self.assertTrue(m.Budget.load(k.b.path).goals)                        # enregistré (epargne.json)
-        self.assertTrue(k.b.goals_path.is_file())
-        k.removeGoal(gid)
-        self.assertEqual(k.goals, [])
-
-    def test_conseils(self):
-        k = self.backend()
-        jeu_d_objectifs(k.b)
-        conseils = [g["advice"] for g in k.goals]
-        self.assertEqual(conseils[0], "Encore 854,50 € : 122,08 € par mois jusqu'à fin juin 2027 (7 mois)")
-        self.assertEqual(conseils[1], f"Encore {m.euros(137655)} à mettre de côté, sans date limite")
-        self.assertEqual(conseils[2], "Objectif atteint")
-        self.assertEqual(k.goalsSummary["saved"], m.euros(34550 + 12345 + 89900))
-        self.assertEqual(k.goalsSummary["perMonth"], "122,08 €")
-        g = k.b.add_goal("Concert", 5000, "2026-10")
-        self.assertIn("Date limite dépassée (octobre 2026) : il manque encore 50,00 €",
-                      [x["advice"] for x in k.goals])
-
-
-class FenetreEpargne(unittest.TestCase):
-    def env(self, d, page, largeur, police, shot=None):
-        return {**os.environ, "SMOKY_MULTI_INSTANCE": "1", "SMOKY_BUDGET_DIR": d, "QT_QPA_PLATFORM": "offscreen",
-                "SMOKY_BUDGET_SCREENSHOT": shot or str(Path(d) / "b.png"), "SMOKY_BUDGET_PAGE": page,
-                "SMOKY_BUDGET_WIDTH": str(largeur), "PYTHONPATH": LIB, "HOME": d, **POLICES,
-                **({"SMOKY_POLICE": police} if POLICES else {})}
-
-    def test_rien_de_coupe_avec_des_objectifs(self):
-        # Largeurs du Z13 à 125 % (770 : tablette, onglets en haut ; 960 ; 1180) et les deux polices
-        cas = [(l, f) for l in (770, 960, 1180) for f in ("maquette", "classique")]
-        envs, shots = [], []
-        for largeur, police in cas:
-            d = tempfile.mkdtemp()
-            b = jeu_d_objectifs(m.Budget.load(Path(d) / "budget.json"))
-            b.save()
-            shot = os.environ.get("SMOKY_BUDGET_EPARGNE_CAPTURE") if (largeur, police) == (1180, "maquette") else None
-            shots.append(shot or str(Path(d) / "b.png"))
-            envs.append(self.env(d, "epargne", largeur, police, shot))
-        for (largeur, police), shot, r in zip(cas, shots, lancer_tous(envs)):
-            with self.subTest(largeur=largeur, police=police):
-                log = "\n".join(l for l in r.stderr.splitlines() if "propagateSizeHints" not in l)
-                self.assertEqual(r.returncode, 0, log)
-                self.assertNotRegex(log, r"qml.*(Error|Unable)|TypeError|ReferenceError", log)
-                self.assertTrue(Path(shot).is_file(), log[-1500:])
-                coupes = [l for l in r.stderr.splitlines() if l.startswith(DEFAUTS)]
-                self.assertEqual(coupes, [], f"défauts à {largeur} px sur la page Épargne ({police})")
-
-    def test_page_vide(self):
-        largeurs = (770, 1180)
-        for largeur, r in zip(largeurs, lancer_tous([self.env(tempfile.mkdtemp(), "epargne", l, "maquette") for l in largeurs])):
-            with self.subTest(largeur=largeur):
-                self.assertEqual(r.returncode, 0, r.stderr)
-                coupes = [l for l in r.stderr.splitlines() if l.startswith(DEFAUTS)]
-                self.assertEqual(coupes, [], f"défauts à {largeur} px sur la page Épargne vide")
 
 if __name__ == "__main__":
     unittest.main()

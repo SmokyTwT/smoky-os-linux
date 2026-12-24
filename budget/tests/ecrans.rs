@@ -228,6 +228,17 @@ fn ecrans() {
         }
     }
 
+    // disque en panne : l'opération reste affichée et on le dit
+    let panne = banc.0.join("budget.json.tmp");
+    std::fs::create_dir(&panne).unwrap();
+    i.aller("mois");
+    stabiliser(&e);
+    d.jusqu_a("Montant");
+    d.ecrire("7,77");
+    d.touche(Key::Return);
+    assert!(d.voit("Enregistrement impossible : ") && d.voit("−7,77\u{a0}€"));
+    std::fs::remove_dir(&panne).unwrap();
+
     // export
     let docs = banc.0.join("maison");
     // SAFETY : aucun autre fil ne lit l'environnement
@@ -244,4 +255,12 @@ fn ecrans() {
     let csv = std::fs::read_to_string(docs.join("Documents/budget-2026-12.csv")).unwrap();
     assert!(csv.starts_with("\u{feff}Date;Type;Catégorie") && csv.contains("Virement vers Livret"));
     assert!(d.voit("Exporté : ") && i.pont().get_fiche() == "");
+    // impossible : l'export précédent reste entier, la fiche reste ouverte
+    std::fs::create_dir(docs.join("Documents/.budget-2026-12.csv.tmp")).unwrap();
+    i.ouvrir("export");
+    stabiliser(&e);
+    d.jusqu_a("Exporter");
+    d.touche(Key::Return);
+    assert!(d.voit("Export impossible : ") && i.pont().get_fiche() == "export");
+    assert_eq!(std::fs::read_to_string(docs.join("Documents/budget-2026-12.csv")).unwrap(), csv);
 }
