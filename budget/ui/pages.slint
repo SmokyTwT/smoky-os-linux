@@ -1,0 +1,687 @@
+import { ListView } from "std-widgets.slint";
+import { Theme, Texte, Titre, Paragraphe, Legende, Tuile, Jauge, Puce, BoutonConfirme, Defilante } from "@smoky";
+import { Pont, Categorie, Operation, Fixe, Plafond, Compte, Objectif } from "pont.slint";
+import { Carte, Etiquette, Trait, Rond, GrandMontant, Sens, ChoixCategorie, ChoixCompte, Saisie } from "briques.slint";
+
+// Page à deux colonnes : la liste à gauche, la saisie à droite
+component Colonnes inherits Defilante {
+    HorizontalLayout {
+        vertical-stretch: 1;
+        spacing: Theme.space4;
+        @children
+    }
+}
+
+component Ligne inherits Rectangle {
+    in property <string> titre;
+    in property <string> detail;
+    in property <color> teinte;
+    in property <bool> anneau;
+    out property <bool> survol: zone.has-hover;
+    callback touchee();
+    border-radius: Theme.radiusMd;
+    accessible-role: list-item;
+    accessible-action-default => { root.touchee(); }
+    zone := TouchArea { mouse-cursor: pointer; clicked => { root.touchee(); } }
+    HorizontalLayout {
+        x: 0; y: 0;
+        width: root.width; height: root.height;
+        padding-left: 10px; padding-right: 12px;
+        spacing: Theme.space3;
+        Trait { teinte: root.teinte; }
+        VerticalLayout {
+            alignment: center;
+            spacing: 2px;
+            horizontal-stretch: 1;
+            Texte { text: root.titre; min-width: 0px; accessible-role: none; }
+            Texte { text: root.detail; color: Theme.faint; font-size: Theme.sizeCaption; min-width: 0px; accessible-role: none; }
+        }
+        @children
+    }
+    if root.anneau : Rectangle {
+        x: 1px; y: 1px;
+        width: root.width - 2px; height: root.height - 2px;
+        border-radius: Theme.radiusMd - 1px;
+        border-width: 2px;
+        border-color: Theme.ink;
+    }
+}
+
+// Liste au clavier : un seul arrêt de Tab, flèches pour choisir, Entrée ou Espace pour agir. L'anneau ne se voit qu'au clavier.
+component ListeClavier inherits FocusScope {
+    in property <int> n;
+    in property <string> dit;
+    in-out property <int> choix;
+    out property <bool> anneau: self.has-focus && au-clavier;
+    property <bool> au-clavier;
+    callback agir(bool);
+    callback echap() -> bool;
+    callback montrer(int);
+    public function souris() { root.au-clavier = false; }
+    public function revenir() { root.focus(); root.au-clavier = true; }
+    function aller(i: int) { root.au-clavier = true; root.choix = max(0, min(root.n - 1, i)); root.montrer(root.choix); }
+    enabled: n > 0;
+    focus-on-click: false;
+    accessible-role: button;
+    accessible-label: dit;
+    accessible-action-default => { root.agir(false); }
+    changed n => { root.choix = max(0, min(root.n - 1, root.choix)); }
+    focus-gained(raison) => { root.au-clavier = raison == FocusReason.tab-navigation || root.au-clavier; if (raison == FocusReason.tab-navigation) { root.montrer(root.choix); } }
+    key-pressed(e) => {
+        if (e.text == Key.DownArrow) { root.aller(root.choix + 1); return accept; }
+        if (e.text == Key.UpArrow) { root.aller(root.choix - 1); return accept; }
+        if (e.text == Key.PageDown) { root.aller(root.choix + 8); return accept; }
+        if (e.text == Key.PageUp) { root.aller(root.choix - 8); return accept; }
+        if (e.text == Key.Home) { root.aller(0); return accept; }
+        if (e.text == Key.End) { root.aller(root.n - 1); return accept; }
+        // une touche gardée enfoncée n'est pas un second appui
+        if (e.text == Key.Return || e.text == " ") { if (!e.repeat) { root.au-clavier = true; root.agir(true); } return accept; }
+        if (e.text == Key.Escape) { return root.echap() ? accept : reject; }
+        return reject;
+    }
+}
+
+// ================================================================ Mois
+
+component Reste inherits Carte {
+    titre: Pont.bilan.avec-budget ? "RESTE DANS LE BUDGET" : "RESTE CE MOIS";
+    ecart: 10px;
+    vertical-stretch: 0;
+    GrandMontant { texte: Pont.bilan.reste; encre: Pont.bilan.manque ? Theme.ember : Theme.ink; }
+    if Pont.bilan.jours > 0 : Paragraphe {
+        text: Pont.bilan.manque ? "Budget dépassé : on lève le pied" : "≈ " + Pont.bilan.par-jour + " par jour · " + Pont.bilan.jours + (Pont.bilan.jours > 1 ? " jours restants" : " jour restant");
+        color: Pont.bilan.manque ? Theme.emberSoft : Theme.dim;
+    }
+    if Pont.bilan.a-venir != "" : Paragraphe { text: "dont " + Pont.bilan.a-venir + " de dépenses fixes encore à venir"; font-size: Theme.sizeCaption; }
+    if Pont.bilan.avec-budget : Jauge { nom: "Part du budget utilisée"; valeur: Pont.bilan.part; }
+    HorizontalLayout {
+        padding-top: 6px;
+        spacing: 10px;
+        Tuile { nom: "Revenus"; valeur: Pont.bilan.revenus; encre: Theme.mint; preferred-width: 0px; }
+        Tuile { nom: "Dépenses"; valeur: Pont.bilan.depenses; preferred-width: 0px; }
+    }
+    Tuile { nom: "Solde"; valeur: Pont.bilan.solde; encre: Pont.bilan.solde-negatif ? Theme.ember : Theme.ink; }
+}
+
+component ParCategorie inherits Carte {
+    titre: "PAR CATÉGORIE";
+    vertical-stretch: 1;
+    min-height: 152px;
+    if Pont.categories.length == 0 : Paragraphe {
+        text: "Aucune dépense ce mois-ci. Fixe des budgets dans l'onglet Budgets pour suivre chaque poste.";
+        vertical-stretch: 1;
+    }
+    if Pont.categories.length > 0 : ListView {
+        vertical-stretch: 1;
+        for c in Pont.categories : Rectangle {
+            height: 40px;
+            accessible-role: list-item;
+            accessible-label: c.nom + " : " + c.montant;
+            VerticalLayout {
+                padding-right: 8px;
+                spacing: 6px;
+                alignment: start;
+                HorizontalLayout {
+                    spacing: Theme.space2;
+                    Rond { teinte: c.teinte; cote: 8px; }
+                    Texte { text: c.nom; min-width: 0px; horizontal-stretch: 1; accessible-role: none; }
+                    Texte { text: c.montant; color: c.depasse ? Theme.ember : Theme.dim; font-size: 13px; overflow: clip; accessible-role: none; }
+                }
+                Jauge { nom: c.nom; valeur: c.depasse ? 2 : c.part; teinte: c.teinte; }
+            }
+        }
+    }
+}
+
+component Ajout inherits Carte {
+    property <string> compte: Pont.dernier-compte;
+    titre: "AJOUTER";
+    vertical-stretch: 0;
+    function valider() {
+        if (Pont.ajouter(sens.revenu, montant.texte, categorie.valide, libelle.texte, Pont.compte-valide(compte, Pont.comptes))) {
+            montant.texte = "";
+            libelle.texte = "";
+        }
+    }
+    sens := Sens { }
+    HorizontalLayout {
+        spacing: 10px;
+        montant := Saisie { width: 150px; exemple: "0,00 €"; nom: "Montant"; valide => { root.valider(); } }
+        libelle := Saisie { exemple: sens.revenu ? "Libellé (facultatif)" : "Libellé : Leclerc, ciné…"; nom: "Libellé"; valide => { root.valider(); } }
+    }
+    categorie := ChoixCategorie { revenu: sens.revenu; }
+    if Pont.plusieurs-comptes : ChoixCompte { courant <=> root.compte; }
+    HorizontalLayout {
+        spacing: Theme.space3;
+        Etiquette { text: Pont.mois-courant ? "Date : aujourd'hui" : "Date : 1er " + Pont.mois.to-lowercase(); horizontal-stretch: 1; min-width: 0px; }
+        Puce {
+            texte: sens.revenu ? "+ Ajouter le revenu" : "+ Ajouter la dépense";
+            active: true;
+            teinte: sens.revenu ? Theme.mint : Theme.ember;
+            clique => { root.valider(); }
+        }
+    }
+}
+
+// Une rangée qui défile : la liste seule est filtrée, le bilan du mois reste global
+component Filtre inherits Rectangle {
+    horizontal-stretch: 1;
+    height: Theme.touch;
+    clip: true;
+    f := Flickable {
+        content-width: max(self.width, puces.preferred-width);
+        content-height: self.height;
+        puces := HorizontalLayout {
+            spacing: Theme.space2;
+            alignment: start;
+            function vers(x: length, l: length) {
+                f.content-x = max(f.width - max(f.width, puces.preferred-width), min(0px, max(f.width - x - l - 8px, min(f.content-x, 8px - x))));
+            }
+            Puce { texte: "Tous"; nom: "Opérations de tous les comptes"; choix: true; active: Pont.filtre == ""; clique => { Pont.filtrer(""); } changed focalise => { if (self.focalise) { puces.vers(self.x, self.width); } } }
+            for c in Pont.comptes : Puce {
+                texte: c.nom;
+                nom: "Opérations du compte " + c.nom;
+                max-width: 240px;
+                choix: true;
+                active: Pont.filtre == c.id;
+                clique => { Pont.filtrer(c.id); }
+                changed focalise => { if (self.focalise) { puces.vers(self.x, self.width); } }
+            }
+        }
+    }
+    // d'autres puces attendent plus loin
+    if f.content-x > f.width - f.content-width + 1px : Rectangle {
+        x: parent.width - 36px; width: 36px;
+        background: @linear-gradient(90deg, Theme.surface.with-alpha(0) 0%, Theme.surface 100%);
+    }
+}
+
+component Operations inherits Carte {
+    in property <bool> exporter;
+    ecart: 6px;
+    vertical-stretch: 1;
+    min-height: 220px;
+    callback ouvrir(string, bool);
+    public function revenir() { portee.revenir(); }
+    HorizontalLayout {
+        vertical-stretch: 0;
+        spacing: Theme.space3;
+        min-height: Theme.touch;
+        Legende { text: "OPÉRATIONS"; wrap: no-wrap; overflow: clip; horizontal-stretch: 0; }
+        if Pont.plusieurs-comptes && !root.exporter : Filtre { }
+        if root.exporter : Rectangle { horizontal-stretch: 1; }
+        if root.exporter : Puce { texte: "Exporter"; nom: "Exporter en CSV"; clique => { root.ouvrir("export", self.focalise); } }
+    }
+    if Pont.plusieurs-comptes && root.exporter : Filtre { }
+    if Pont.operations.length == 0 : Paragraphe { text: "Rien ce mois-ci."; vertical-stretch: 1; }
+    portee := ListeClavier {
+        vertical-stretch: Pont.operations.length > 0 ? 1 : 0;
+        n: Pont.operations.length;
+        property <Operation> la: Pont.operations[self.choix];
+        dit: "Modifier : " + la.libelle + ", " + la.montant + ", " + la.detail;
+        agir(clavier) => { root.ouvrir(self.la.id, clavier); }
+        echap => { return false; }
+        montrer(i) => { vue.ensure-row-visible(i, ScrollBehavior.instant); }
+        vue := ListView {
+            for o[i] in Pont.operations : HorizontalLayout {
+                height: 52px;
+                Texte { width: 50px; text: o.jour; color: Theme.faint; font-size: Theme.sizeCaption; overflow: clip; accessible-role: none; }
+                Ligne {
+                    background: self.survol ? Theme.raised : transparent;
+                    anneau: portee.anneau && i == portee.choix;
+                    titre: o.libelle;
+                    detail: o.detail;
+                    teinte: o.teinte;
+                    accessible-label: "Modifier : " + o.libelle + ", " + o.montant + ", " + o.detail;
+                    touchee => { portee.souris(); root.ouvrir(o.id, false); }
+                    Texte { text: o.montant; color: o.encre; font-size: 15px; font-weight: 600; overflow: clip; horizontal-stretch: 0; accessible-role: none; }
+                }
+            }
+        }
+    }
+}
+
+export component PageMois inherits Colonnes {
+    in property <bool> etroit;
+    in property <bool> exporter;
+    callback ouvrir(string, bool);
+    public function revenir() { ops.revenir(); }
+    VerticalLayout {
+        width: root.etroit ? 330px : 400px;
+        spacing: Theme.space4;
+        Reste { }
+        ParCategorie { }
+    }
+    VerticalLayout {
+        horizontal-stretch: 1;
+        min-width: 0px;
+        spacing: Theme.space4;
+        Ajout { }
+        ops := Operations { exporter: root.exporter; ouvrir(id, clavier) => { root.ouvrir(id, clavier); } }
+    }
+}
+
+// ================================================================ Fixes
+
+export component PageFixes inherits Colonnes {
+    in property <bool> etroit;
+    Carte {
+        titre: "CHAQUE MOIS";
+        horizontal-stretch: 1;
+        min-height: 240px;
+        Paragraphe { text: "Loyer, abonnements, bourse, APL… comptés automatiquement le jour prévu. Toucher deux fois pour arrêter."; vertical-stretch: 0; }
+        if Pont.fixes.length == 0 : Paragraphe { text: "Aucune pour l'instant."; vertical-stretch: 1; }
+        portee := ListeClavier {
+            property <string> armee;
+            property <Fixe> la: Pont.fixes[self.choix];
+            function toucher(id: string) {
+                if (self.armee == id) { self.armee = ""; Pont.arreter-fixe(id); } else { self.armee = id; }
+            }
+            vertical-stretch: Pont.fixes.length > 0 ? 1 : 0;
+            n: Pont.fixes.length;
+            dit: self.armee != "" && self.armee == la.id ? "Activer encore pour arrêter " + la.libelle : "Arrêter : " + la.libelle + ", " + la.montant + ", le " + la.jour;
+            accessible-description: self.armee == la.id ? "Échap pour annuler" : "Action à confirmer : activer deux fois de suite";
+            agir(clavier) => { self.toucher(self.la.id); }
+            echap => { if (self.armee != "") { self.armee = ""; return true; } return false; }
+            montrer(i) => { vue.ensure-row-visible(i, ScrollBehavior.instant); }
+            Timer { interval: 4s; running: portee.armee != ""; triggered => { portee.armee = ""; } }
+            vue := ListView {
+                for f[i] in Pont.fixes : Rectangle {
+                    property <bool> arme: portee.armee == f.id;
+                    height: 60px;
+                    Ligne {
+                        y: 0;
+                        height: 54px;
+                        anneau: portee.anneau && i == portee.choix;
+                        border-width: 1px;
+                        border-color: arme ? Theme.ember : Theme.strokeStrong;
+                        background: arme ? Theme.dangerFill : Theme.raised;
+                        titre: f.libelle;
+                        detail: f.detail;
+                        teinte: f.teinte;
+                        accessible-label: (arme ? "Activer encore pour arrêter " : "Arrêter : ") + f.libelle + ", " + f.montant;
+                        touchee => { portee.souris(); portee.toucher(f.id); }
+                        Texte { text: arme ? "Toucher encore pour arrêter" : f.montant; color: arme ? Theme.emberSoft : f.encre; font-size: arme ? 13px : 15px; font-weight: 600; overflow: clip; horizontal-stretch: 0; accessible-role: none; }
+                    }
+                }
+            }
+        }
+    }
+    saisie := Carte {
+        width: root.etroit ? 340px : 420px;
+        titre: "NOUVELLE DÉPENSE FIXE";
+        property <string> compte: Pont.dernier-compte;
+        function valider() {
+            if (Pont.ajouter-fixe(sens.revenu, montant.texte, categorie.valide, libelle.texte, quand.jour, Pont.compte-valide(self.compte, Pont.comptes))) {
+                montant.texte = "";
+                libelle.texte = "";
+            }
+        }
+        sens := Sens { }
+        libelle := Saisie { exemple: sens.revenu ? "Bourse CROUS, APL…" : "Loyer, forfait, Spotify…"; nom: "Libellé"; valide => { saisie.valider(); } }
+        quand := HorizontalLayout {
+            property <int> jour: 5;
+            spacing: 10px;
+            montant := Saisie { exemple: "0,00 €"; nom: "Montant"; valide => { saisie.valider(); } }
+            Texte { text: "le"; color: Theme.dim; overflow: clip; }
+            Puce { texte: "−"; nom: "Un jour plus tôt"; accessible-description: "Le " + quand.jour + " du mois"; clique => { quand.jour = max(1, quand.jour - 1); } }
+            Texte { width: 30px; text: quand.jour; font-size: 18px; font-weight: 600; horizontal-alignment: center; accessible-label: "Le " + quand.jour + " du mois"; }
+            Puce { texte: "+"; nom: "Un jour plus tard"; accessible-description: "Le " + quand.jour + " du mois"; clique => { quand.jour = min(28, quand.jour + 1); } }
+        }
+        categorie := ChoixCategorie { revenu: sens.revenu; defaut: "Loyer"; }
+        if Pont.plusieurs-comptes : ChoixCompte { courant <=> saisie.compte; }
+        Rectangle { vertical-stretch: 1; }
+        Puce { texte: "+ Ajouter"; active: true; teinte: sens.revenu ? Theme.mint : Theme.ember; horizontal-stretch: 1; clique => { saisie.valider(); } }
+    }
+}
+
+// ================================================================ Budgets
+
+component Poste inherits HorizontalLayout {
+    in property <Plafond> p;
+    spacing: Theme.space3;
+    horizontal-stretch: 1;
+    preferred-width: 0px;
+    Rond { teinte: root.p.teinte; }
+    Texte { text: root.p.nom; font-size: 15px; horizontal-stretch: 1; min-width: 0px; }
+    Rectangle {
+        width: 150px;
+        height: Theme.touch;
+        c := Saisie {
+            width: 100%;
+            texte: root.p.valeur;
+            exemple: "—";
+            unite: "€";
+            nom: "Budget par mois : " + root.p.nom;
+            valide => { if (self.texte != root.p.valeur) { Pont.plafonner(root.p.nom, self.texte); } }
+            changed focalise => { if (!self.focalise && self.texte != root.p.valeur) { Pont.plafonner(root.p.nom, self.texte); } }
+        }
+        property <string> connu: root.p.valeur;
+        changed connu => { c.texte = self.connu; }
+    }
+}
+
+export component PageBudgets inherits Defilante {
+    in property <bool> etroit;
+    Carte {
+        titre: "BUDGET PAR MOIS";
+        vertical-stretch: 1;
+        Paragraphe { text: "Un plafond mensuel par poste. Laisse vide pour ne pas suivre une catégorie. Le total sert à calculer ce qu'il te reste par jour."; vertical-stretch: 0; }
+        for i in root.etroit ? 10 : 5 : HorizontalLayout {
+            spacing: Theme.space6;
+            vertical-stretch: 0;
+            Poste { p: Pont.plafonds[root.etroit ? i : 2 * i]; }
+            if !root.etroit : Poste { p: Pont.plafonds[2 * i + 1]; }
+        }
+        Rectangle { vertical-stretch: 1; }
+        Texte { text: Pont.bilan.avec-budget ? "Total : " + Pont.bilan.budget + " par mois" : "Aucun plafond pour l'instant"; color: Pont.bilan.avec-budget ? Theme.ink : Theme.dim; font-size: 15px; font-weight: 600; vertical-stretch: 0; }
+    }
+}
+
+// ================================================================ Comptes
+
+component Edition inherits VerticalLayout {
+    in property <string> id;
+    in property <string> nom;
+    in property <string> depart;
+    callback finie();
+    function enregistrer() { if (Pont.corriger-compte(id, n.texte, d.texte)) { root.finie(); } }
+    init => { n.texte = root.nom; d.texte = root.depart; n.focus(); }
+    spacing: Theme.space2;
+    Etiquette { text: "Nom"; }
+    n := Saisie { exemple: "Nom du compte"; nom: "Nouveau nom du compte"; valide => { root.enregistrer(); } }
+    Etiquette { text: "Solde de départ (négatif : découvert)"; }
+    d := Saisie { exemple: "0,00 €"; nom: "Solde de départ"; valide => { root.enregistrer(); } }
+    HorizontalLayout {
+        spacing: Theme.space2;
+        alignment: end;
+        Puce { texte: "Annuler"; clique => { root.finie(); } }
+        Puce { texte: "Enregistrer"; active: true; clique => { root.enregistrer(); } }
+    }
+}
+
+component CarteCompte inherits Rectangle {
+    in property <Compte> c;
+    property <bool> edition;
+    border-radius: Theme.radiusMd;
+    background: Theme.raised;
+    border-width: 1px;
+    border-color: edition ? Theme.glacier.with-alpha(0.5) : Theme.strokeStrong;
+    vertical-stretch: 0;
+    VerticalLayout {
+        padding: 14px;
+        spacing: Theme.space2;
+        HorizontalLayout {
+            spacing: 10px;
+            Texte { text: root.c.nom; font-size: Theme.sizeTitle; font-weight: 600; horizontal-stretch: 1; min-width: 0px; }
+            Texte { text: root.c.solde; color: root.c.negatif ? Theme.ember : Theme.ink; font-size: Theme.sizeTitle; font-weight: 600; overflow: clip; }
+        }
+        Paragraphe { text: root.c.infos; }
+        if !root.edition : HorizontalLayout {
+            spacing: Theme.space2;
+            alignment: end;
+            Puce { texte: "Modifier"; nom: "Modifier le compte " + root.c.nom; clique => { root.edition = true; } }
+            if !root.c.principal : BoutonConfirme { texte: "Supprimer"; confirmation: "Toucher encore pour supprimer"; nom: "Supprimer le compte " + root.c.nom; confirme => { Pont.supprimer-compte(root.c.id); } }
+        }
+        if root.edition : Edition {
+            id: root.c.id;
+            nom: root.c.nom;
+            depart: root.c.depart;
+            finie => { root.edition = false; }
+        }
+    }
+}
+
+component Virement inherits VerticalLayout {
+    function valider() { if (Pont.virer(de.valide, vers.valide, montant.texte, libelle.texte)) { montant.texte = ""; libelle.texte = ""; } }
+    vertical-stretch: 0;
+    spacing: Theme.space3;
+    de := ChoixCompte { nom: "De"; }
+    // d'ordinaire vers le deuxième compte
+    vers := ChoixCompte { nom: "Vers"; courant: Pont.comptes.length > 1 ? Pont.comptes[1].id : ""; }
+    montant := Saisie { exemple: "Montant : 0,00 €"; nom: "Montant du virement"; valide => { root.valider(); } }
+    libelle := Saisie { exemple: "Libellé (facultatif)"; nom: "Libellé du virement"; valide => { root.valider(); } }
+    Puce { texte: "Faire le virement"; active: true; horizontal-stretch: 1; clique => { root.valider(); } }
+}
+
+export component PageComptes inherits Colonnes {
+    in property <bool> etroit;
+    Carte {
+        titre: "COMPTES";
+        horizontal-stretch: 1;
+        Tuile {
+            grande: true;
+            nom: Pont.plusieurs-comptes ? "Total des " + Pont.comptes.length + " comptes, aujourd'hui" : "Solde aujourd'hui";
+            valeur: Pont.total;
+            encre: Pont.total-negatif ? Theme.ember : Theme.ink;
+        }
+        for c in Pont.cartes-comptes : CarteCompte { c: c; }
+        nouveau := Rectangle {
+            border-radius: Theme.radiusMd;
+            border-width: 1px;
+            border-color: Theme.strokeStrong;
+            vertical-stretch: 0;
+            function creer() { if (Pont.ajouter-compte(nom.texte, depart.texte)) { nom.texte = ""; depart.texte = ""; } }
+            VerticalLayout {
+                padding: 14px;
+                spacing: 10px;
+                Legende { text: "NOUVEAU COMPTE"; }
+                nom := Saisie { exemple: "Nom : Livret A, espèces…"; nom: "Nom du nouveau compte"; valide => { nouveau.creer(); } }
+                HorizontalLayout {
+                    spacing: Theme.space2;
+                    depart := Saisie { exemple: "Solde de départ"; valide => { nouveau.creer(); } }
+                    Puce { texte: "+ Créer"; nom: "Créer le compte"; active: true; clique => { nouveau.creer(); } }
+                }
+            }
+        }
+        Rectangle { vertical-stretch: 1; }
+    }
+    Carte {
+        width: root.etroit ? 340px : 420px;
+        titre: "VIREMENT";
+        Paragraphe {
+            text: Pont.plusieurs-comptes ? "D'un compte à l'autre : ni dépense ni revenu, le bilan du mois et les budgets ne bougent pas." : "Crée un deuxième compte (livret, espèces…) pour y virer de l'argent.";
+            vertical-stretch: 0;
+        }
+        if Pont.plusieurs-comptes : Virement { }
+        Rectangle { vertical-stretch: 1; }
+    }
+}
+
+// ================================================================ Épargne
+
+component CarteObjectif inherits Rectangle {
+    in property <Objectif> o;
+    border-radius: Theme.radiusMd;
+    background: Theme.raised;
+    border-width: 1px;
+    border-color: o.atteint ? Theme.mint.with-alpha(0.5) : Theme.strokeStrong;
+    vertical-stretch: 0;
+    VerticalLayout {
+        padding: 14px;
+        spacing: Theme.space2;
+        HorizontalLayout {
+            spacing: 10px;
+            Texte { text: root.o.nom; font-size: Theme.sizeTitle; font-weight: 600; horizontal-stretch: 1; min-width: 0px; }
+            BoutonConfirme { texte: "Supprimer"; confirmation: "Toucher encore pour supprimer"; nom: "Supprimer l'objectif " + root.o.nom; confirme => { Pont.supprimer-objectif(root.o.id); } }
+        }
+        Jauge { nom: "Progression : " + root.o.nom; valeur: root.o.part; teinte: root.o.atteint ? Theme.mint : root.o.depasse ? Theme.ember : Theme.glacier; }
+        HorizontalLayout {
+            spacing: 10px;
+            Paragraphe { text: root.o.avancement; color: Theme.ink; font-size: Theme.sizeBody; horizontal-stretch: 1; }
+            Texte { text: root.o.pourcent; color: root.o.atteint ? Theme.mint : Theme.dim; font-weight: 600; overflow: clip; }
+        }
+        Paragraphe { text: root.o.conseil; color: root.o.atteint ? Theme.mint : root.o.depasse ? Theme.emberSoft : Theme.dim; }
+        HorizontalLayout {
+            spacing: Theme.space2;
+            montant := Saisie { exemple: "0,00 €"; nom: "Montant pour " + root.o.nom; valide => { if (Pont.bouger-objectif(root.o.id, self.texte, false)) { self.texte = ""; } } }
+            Puce { texte: "+ Verser"; nom: "Verser pour " + root.o.nom; active: true; teinte: Theme.mint; clique => { if (Pont.bouger-objectif(root.o.id, montant.texte, false)) { montant.texte = ""; } } }
+            Puce { texte: "− Retirer"; nom: "Retirer de " + root.o.nom; actif: root.o.a-retirer; clique => { if (Pont.bouger-objectif(root.o.id, montant.texte, true)) { montant.texte = ""; } } }
+        }
+    }
+}
+
+export component PageEpargne inherits Colonnes {
+    in property <bool> etroit;
+    Carte {
+        titre: "OBJECTIFS D'ÉPARGNE";
+        horizontal-stretch: 1;
+        if Pont.objectifs.length > 0 : HorizontalLayout {
+            spacing: 10px;
+            Tuile { nom: "Mis de côté"; valeur: Pont.epargne; encre: Theme.mint; preferred-width: 0px; }
+            Tuile { nom: "À verser par mois"; valeur: Pont.epargne-par-mois; preferred-width: 0px; }
+        }
+        if Pont.objectifs.length == 0 : Paragraphe { text: "Aucun objectif pour l'instant. Vacances, permis, ordinateur… crée un objectif à droite : SMOKY Budget calcule combien mettre de côté chaque mois."; }
+        for o in Pont.objectifs : CarteObjectif { o: o; }
+        Rectangle { vertical-stretch: 1; }
+    }
+    saisie := Carte {
+        width: root.etroit ? 340px : 420px;
+        titre: "NOUVEL OBJECTIF";
+        function valider() {
+            if (Pont.ajouter-objectif(nom.texte, vise.texte, limite.texte, deja.texte)) {
+                nom.texte = ""; vise.texte = ""; limite.texte = ""; deja.texte = "";
+            }
+        }
+        nom := Saisie { exemple: "Nom : vacances, permis, ordi…"; nom: "Nom de l'objectif"; valide => { saisie.valider(); } }
+        vise := Saisie { exemple: "Montant visé : 1 200 €"; nom: "Montant visé"; valide => { saisie.valider(); } }
+        limite := Saisie { exemple: "Date limite : 2027-06 (facultatif)"; valide => { saisie.valider(); } }
+        deja := Saisie { exemple: "Déjà mis de côté (facultatif)"; valide => { saisie.valider(); } }
+        Paragraphe { text: "Avec une date limite, SMOKY Budget calcule ce qu'il faut verser chaque mois, ce mois-ci compris."; vertical-stretch: 0; }
+        Rectangle { vertical-stretch: 1; }
+        Puce { texte: "+ Créer l'objectif"; active: true; horizontal-stretch: 1; clique => { saisie.valider(); } }
+    }
+}
+
+// ================================================================ Graphiques
+
+component Colonnade inherits Rectangle {
+    property <int> n: Pont.colonnes.length;
+    property <length> gouttiere: mesure.preferred-width + 16px;
+    property <length> bas: self.height - 42px;
+    property <length> barres: bas - 8px;            // la graduation du haut garde son texte
+    property <length> pas: (self.width - gouttiere) / max(1, n);
+    function choisir(i: int) { Pont.colonne = max(0, min(root.n - 1, i)); }
+    min-height: 200px;
+    vertical-stretch: 1;
+    accessible-role: image;
+    accessible-label: "Revenus et dépenses, " + Pont.colonnes[Pont.colonne].long + " : revenus " + Pont.colonnes[Pont.colonne].revenus + ", dépenses " + Pont.colonnes[Pont.colonne].depenses + ", solde " + Pont.colonnes[Pont.colonne].solde;
+    mesure := Texte { visible: false; text: Pont.graduation-large; font-size: Theme.sizeCaption; overflow: clip; accessible-role: none; }
+    for g[i] in Pont.graduations : Rectangle {
+        x: 0; y: root.bas - g.part * root.barres;
+        height: 1px;
+        Rectangle { x: root.gouttiere; width: parent.width - root.gouttiere; background: i == 0 ? Theme.strokeStrong : Theme.stroke; }
+        Texte { x: 0; y: -10px; width: root.gouttiere - 10px; height: 20px; text: g.texte; color: Theme.faint; font-size: Theme.sizeCaption; horizontal-alignment: right; overflow: clip; accessible-role: none; }
+    }
+    for c[i] in Pont.colonnes : Rectangle {
+        property <bool> choisie: i == Pont.colonne;
+        property <length> barre: max(4px, min(22px, (self.width - 16px) / 2));
+        x: root.gouttiere + i * root.pas; y: 0;
+        width: root.pas; height: root.height;
+        Rectangle { x: 2px; y: 0; width: parent.width - 4px; height: root.bas + 2px; border-radius: Theme.radiusSm; background: choisie ? Theme.ink.with-alpha(0.06) : transparent; }
+        for r[k] in [c.part-revenus, c.part-depenses] : Rectangle {
+            x: parent.width / 2 + (k == 0 ? -barre - 1px : 1px);
+            y: root.bas - self.height;
+            width: barre;
+            height: r > 0 ? max(2px, r * root.barres) : 0px;
+            border-top-left-radius: min(4px, barre / 2);
+            border-top-right-radius: min(4px, barre / 2);
+            background: (k == 0 ? Theme.mint : Theme.silver).with-alpha(choisie ? 1 : 0.55);
+            animate height { duration: Theme.base; easing: cubic-bezier(0.22, 1, 0.36, 1); }
+        }
+        Texte { y: root.bas + 6px; height: 16px; width: parent.width; horizontal-alignment: center; text: c.court; color: choisie ? Theme.ink : Theme.dim; font-size: Theme.sizeCaption; font-weight: choisie ? 600 : 400; overflow: clip; accessible-role: none; }
+        Texte { y: root.bas + 23px; height: 16px; width: parent.width; horizontal-alignment: center; text: c.annee; color: Theme.faint; font-size: Theme.sizeCaption; overflow: clip; accessible-role: none; }
+    }
+    portee := FocusScope {
+        focus-on-click: false;
+        key-pressed(e) => {
+            if (e.text == Key.LeftArrow) { root.choisir(Pont.colonne - 1); return accept; }
+            if (e.text == Key.RightArrow) { root.choisir(Pont.colonne + 1); return accept; }
+            return reject;
+        }
+        // une seule zone : une colonne de 12 mois peut être plus étroite que 44 px, le doigt glisse de l'une à l'autre
+        TouchArea {
+            x: root.gouttiere;
+            width: parent.width - root.gouttiere;
+            changed pressed => { if (self.pressed) { root.choisir(floor(self.mouse-x / root.pas)); } }
+            moved => { if (self.pressed) { root.choisir(floor(self.mouse-x / root.pas)); } }
+        }
+    }
+    if portee.has-focus : Rectangle { x: -6px; y: -6px; width: parent.width + 12px; height: parent.height + 12px; border-radius: Theme.radiusSm; border-width: 2px; border-color: Theme.ink; }
+}
+
+component PartRangee inherits HorizontalLayout {
+    in property <int> i;
+    property <bool> la: i < Pont.repartition.length;
+    spacing: 10px;
+    height: 32px;
+    horizontal-stretch: 1;
+    preferred-width: 0px;
+    if root.la : Rond { teinte: Pont.repartition[root.i].teinte; }
+    Texte { text: root.la ? Pont.repartition[root.i].nom : ""; horizontal-stretch: 1; min-width: 0px; }
+    if root.la : Texte { width: 48px; text: Pont.repartition[root.i].pourcent; color: Theme.dim; horizontal-alignment: right; overflow: clip; }
+    if root.la : Texte { width: m.preferred-width + 6px; text: Pont.repartition[root.i].montant; font-weight: 600; horizontal-alignment: right; overflow: clip; m := Texte { visible: false; text: Pont.repartition-large; font-weight: 600; overflow: clip; accessible-role: none; } }
+}
+
+export component PageGraphiques inherits Defilante {
+    property <bool> deux: self.width >= 700px;
+    property <bool> rien: Pont.graduations.length == 0;
+    Carte {
+        titre: "";
+        ecart: 10px;
+        vertical-stretch: 1;
+        HorizontalLayout {
+            spacing: Theme.space2;
+            vertical-stretch: 0;
+            Legende { text: "REVENUS ET DÉPENSES"; horizontal-stretch: 1; }
+            Puce { texte: "6 mois"; nom: "Montrer 6 mois"; choix: true; active: Pont.periode == 6; clique => { Pont.choisir-periode(6); } }
+            Puce { texte: "12 mois"; nom: "Montrer 12 mois"; choix: true; active: Pont.periode == 12; clique => { Pont.choisir-periode(12); } }
+        }
+        HorizontalLayout {
+            spacing: 6px;
+            vertical-stretch: 0;
+            Rond { teinte: Theme.mint; }
+            Etiquette { text: "Revenus"; }
+            Rectangle { width: 10px; }
+            Rond { teinte: Theme.silver; }
+            Etiquette { text: "Dépenses"; }
+            Etiquette { text: Pont.plage; horizontal-stretch: 1; horizontal-alignment: right; }
+        }
+        if !root.rien : Colonnade { }
+        if root.rien : Paragraphe {
+            text: "Aucun revenu ni aucune dépense de " + Pont.plage + ". Les graphiques se remplissent avec ce que tu ajoutes dans l'onglet Mois.";
+            vertical-stretch: 1; min-height: 120px; vertical-alignment: center;
+        }
+        if !root.rien : HorizontalLayout {
+            spacing: Theme.space3;
+            vertical-stretch: 0;
+            Texte { text: Pont.colonnes[Pont.colonne].long; font-size: Theme.sizeTitle; font-weight: 600; overflow: clip; }
+            Paragraphe { text: "Touche une colonne pour voir un autre mois"; color: Theme.faint; font-size: Theme.sizeCaption; horizontal-alignment: right; vertical-alignment: center; horizontal-stretch: 1; }
+        }
+        if !root.rien : HorizontalLayout {
+            spacing: 10px;
+            vertical-stretch: 0;
+            Tuile { nom: "Revenus"; valeur: Pont.colonnes[Pont.colonne].revenus; encre: Theme.mint; preferred-width: 0px; }
+            Tuile { nom: "Dépenses"; valeur: Pont.colonnes[Pont.colonne].depenses; preferred-width: 0px; }
+            Tuile { nom: "Solde"; valeur: Pont.colonnes[Pont.colonne].solde; encre: Pont.colonnes[Pont.colonne].negatif ? Theme.ember : Theme.ink; preferred-width: 0px; }
+        }
+    }
+    Carte {
+        titre: "DÉPENSES PAR CATÉGORIE";
+        vertical-stretch: 0;
+        Paragraphe { text: Pont.repartition-texte; }
+        if Pont.repartition.length > 0 : HorizontalLayout {
+            height: 12px;
+            spacing: 2px;
+            for p in Pont.repartition : Rectangle { preferred-width: 0px; min-width: 0px; horizontal-stretch: p.fraction * 1000; border-radius: 3px; background: p.teinte; }
+        }
+        VerticalLayout {
+            spacing: 2px;
+            for i in root.deux ? ceil(Pont.repartition.length / 2) : Pont.repartition.length : HorizontalLayout {
+                spacing: 28px;
+                PartRangee { i: root.deux ? 2 * i : i; }
+                if root.deux : PartRangee { i: 2 * i + 1; }
+            }
+        }
+    }
+}

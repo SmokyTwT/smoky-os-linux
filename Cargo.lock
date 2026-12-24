@@ -5231,6 +5231,8 @@ version = "1.0.157"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "debc07d7854b58dfc9e9b75c1ed833dbc8fa7e5a1458fc0c7e33d217567eb9cc"
 dependencies = [
+ "foldhash",
+ "indexmap",
  "itoa",
  "memchr",
  "serde",
@@ -5568,6 +5570,19 @@ dependencies = [
  "libc",
  "smithay-client-toolkit 0.20.0",
  "wayland-backend",
+]
+
+[[package]]
+name = "smoky-budget"
+version = "0.1.0"
+dependencies = [
+ "rustix 1.1.7",
+ "serde",
+ "serde_json",
+ "sha1",
+ "slint",
+ "slint-build",
+ "smoky-socle",
 ]
 
 [[package]]

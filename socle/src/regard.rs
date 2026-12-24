@@ -3,6 +3,7 @@
 //!
 //! Slint ne donne pas l'arbre d'une fenêtre par son interface publique : `i-slint-core` est figé à la version exacte.
 
+use i_slint_core::accessibility::AccessibleStringProperty;
 use i_slint_core::item_tree::{ItemRc, ParentItemTraversalMode};
 use i_slint_core::items::{ComplexText, InputType, Opacity, Orientation, SimpleText, TextInput};
 use i_slint_core::window::WindowInner;
@@ -59,6 +60,18 @@ pub fn texte(w: &Window) -> String {
         if lignes.len() >= LIGNES_MAX { ControlFlow::Break(()) } else { ControlFlow::Continue(()) }
     });
     lignes.join("\n")
+}
+
+/// Pour les tests : le nom que le lecteur d'écran dit pour l'élément qui a le focus, vide s'il n'en a pas.
+pub fn nom_du_focus(w: &Window) -> String {
+    let mut i = WindowInner::from_pub(w).focus_item.borrow().upgrade();
+    while let Some(e) = i {
+        if let Some(nom) = e.accessible_string_property(AccessibleStringProperty::Label).filter(|n| !n.is_empty()) {
+            return nom.into();
+        }
+        i = e.parent_item(ParentItemTraversalMode::StopAtPopups);
+    }
+    String::new()
 }
 
 /// Pour les tests : les textes montrés qui ne tiennent pas dans leur place ou sortent de la fenêtre.

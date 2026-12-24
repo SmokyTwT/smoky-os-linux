@@ -37,6 +37,8 @@ export component Tuile inherits Rectangle {
     accessible-label: nom + " : " + valeur;
     mesure := Text { visible: false; text: root.valeur; font-family: v.font-family; font-weight: v.font-weight; font-size: root.taille; accessible-role: none; }
     VerticalLayout {
+        x: 0; y: 0;
+        width: root.width; height: root.height;
         padding-left: 14px; padding-right: 14px;
         alignment: center;
         spacing: 2px;
@@ -111,6 +113,7 @@ export component BoutonConfirme inherits Rectangle {
     in property <string> nom: texte;
     out property <bool> arme;
     callback confirme();
+    forward-focus: portee;
     function appuyer() {
         if (arme) { arme = false; root.confirme(); } else { arme = true; }
     }

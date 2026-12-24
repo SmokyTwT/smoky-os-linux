@@ -1,0 +1,112 @@
+import { Theme, BarreTitre, EntreeNav, Puce, Toast } from "@smoky";
+import { Pont, Choix, Bilan, Categorie, Operation, Fixe, Plafond, Compte, Objectif, Colonne, Graduation, PartDepense, Detail } from "pont.slint";
+import { PageMois, PageFixes, PageBudgets, PageComptes, PageEpargne, PageGraphiques } from "pages.slint";
+import { Fiche } from "fiche.slint";
+
+export { Pont, Theme, Choix, Bilan, Categorie, Operation, Fixe, Plafond, Compte, Objectif, Colonne, Graduation, PartDepense, Detail }
+
+component Onglets {
+    in property <bool> couche;
+    property <[{id: string, nom: string, icone: image}]> pages: [
+        { id: "mois", nom: "Mois", icone: @image-url("icones/mois.svg") },
+        { id: "comptes", nom: "Comptes", icone: @image-url("icones/comptes.svg") },
+        { id: "fixes", nom: "Fixes", icone: @image-url("icones/fixes.svg") },
+        { id: "budgets", nom: "Budgets", icone: @image-url("icones/budgets.svg") },
+        { id: "epargne", nom: "Épargne", icone: @image-url("icones/epargne.svg") },
+        { id: "graphiques", nom: "Graphiques", icone: @image-url("icones/graphiques.svg") },
+    ];
+    callback exporter(bool);
+    if couche : Rectangle {
+        background: Theme.bar;
+        Rectangle { y: parent.height - 1px; height: 1px; background: Theme.stroke; }
+        HorizontalLayout {
+            padding-left: Theme.space2; padding-right: Theme.space2;
+            for p in root.pages : EntreeNav { couche: true; texte: p.nom; choisie: Pont.page == p.id; clique => { Pont.page = p.id; } }
+        }
+    }
+    if !couche : Rectangle {
+        background: Theme.bar;
+        Rectangle { x: parent.width - 1px; width: 1px; background: Theme.stroke; }
+        VerticalLayout {
+            padding: Theme.space2;
+            spacing: Theme.space1;
+            for p in root.pages : EntreeNav { texte: p.nom; icone: p.icone; choisie: Pont.page == p.id; clique => { Pont.page = p.id; } }
+            Rectangle { vertical-stretch: 1; }
+            EntreeNav { texte: "Exporter"; nom: "Exporter en CSV"; icone: @image-url("icones/exporter.svg"); clique => { root.exporter(self.focalise); } }
+        }
+    }
+}
+
+export component Fenetre inherits Window {
+    title: "SMOKY Budget";
+    icon: @image-url("../../system/usr/share/icons/hicolor/scalable/apps/smoky-budget.svg");
+    background: Theme.bg;
+    default-font-family: Theme.text;
+    default-font-size: Theme.sizeBody;
+    preferred-width: 1180px;
+    preferred-height: 820px;
+    min-width: 760px;
+    min-height: 420px;
+    property <bool> large: self.width >= 900px;
+    property <bool> etroit: self.width < 1000px;
+    // une page est créée à sa première visite puis gardée, saisie en cours comprise
+    property <string> page: Pont.page;
+    property <bool> vu-comptes;
+    property <bool> vu-fixes;
+    property <bool> vu-budgets;
+    property <bool> vu-epargne;
+    property <bool> vu-graphiques;
+    property <bool> au-clavier;
+    property <string> fiche: Pont.fiche;
+    changed page => { root.visiter(); Pont.fermer(); }
+    init => { root.visiter(); }
+    function visiter() {
+        vu-comptes = vu-comptes || page == "comptes";
+        vu-fixes = vu-fixes || page == "fixes";
+        vu-budgets = vu-budgets || page == "budgets";
+        vu-epargne = vu-epargne || page == "epargne";
+        vu-graphiques = vu-graphiques || page == "graphiques";
+    }
+    function ouvrir(id: string, clavier: bool) { root.au-clavier = clavier; Pont.ouvrir(id); }
+    changed fiche => {
+        if (fiche == "") { if (root.au-clavier && page == "mois") { mois.revenir(); } else { clavier.focus(); } }
+    }
+    forward-focus: clavier;
+
+    clavier := FocusScope {
+        focus-on-tab-navigation: false;
+        focus-on-click: false;
+        VerticalLayout {
+            x: 0; y: 0;
+            width: root.width;
+            height: root.height;
+            BarreTitre {
+                property <bool> par-mois: Pont.page != "epargne" && Pont.page != "comptes";
+                titre: "Budget";
+                contexte: (Pont.demo ? "Démonstration" : "") + (Pont.demo && self.par-mois ? " · " : "") + (self.par-mois ? Pont.mois : "");
+                claude: true;
+                demander => { Pont.demander(); }
+                if self.par-mois && !Pont.mois-courant : Puce { texte: "Ce mois"; nom: "Revenir au mois en cours"; clique => { Pont.ce-mois(); } }
+                if self.par-mois : Puce { texte: "‹"; nom: "Mois précédent"; clique => { Pont.decaler-mois(-1); } }
+                if self.par-mois : Puce { texte: "›"; nom: "Mois suivant"; clique => { Pont.decaler-mois(1); } }
+            }
+            if !root.large : Onglets { couche: true; height: 48px; }
+            HorizontalLayout {
+                vertical-stretch: 1;
+                if root.large : Onglets { width: Theme.navWidth; exporter(c) => { root.ouvrir("export", c); } }
+                Rectangle {
+                    horizontal-stretch: 1;
+                    clip: true;
+                    mois := PageMois { visible: page == "mois"; etroit: root.etroit; exporter: !root.large; ouvrir(id, c) => { root.ouvrir(id, c); } }
+                    if vu-comptes : PageComptes { visible: page == "comptes"; etroit: root.etroit; }
+                    if vu-fixes : PageFixes { visible: page == "fixes"; etroit: root.etroit; }
+                    if vu-budgets : PageBudgets { visible: page == "budgets"; etroit: root.etroit; }
+                    if vu-epargne : PageEpargne { visible: page == "epargne"; etroit: root.etroit; }
+                    if vu-graphiques : PageGraphiques { visible: page == "graphiques"; }
+                }
+            }
+        }
+    }
+    if root.fiche != "" : Fiche { width: root.width; height: root.height; clavier: root.au-clavier; }
+    Toast { texte: Pont.message; largeur-fenetre: root.width; y: root.height - self.height - Theme.space6; }
+}
