@@ -135,6 +135,24 @@ class Copier(Base):
             docs.faire()
         self.assertEqual([n for n in self.contenu() if n.startswith(docs.ANCIENNES)], [f"{docs.ANCIENNES}/{intrus.name}"])
 
+    def test_fichier_change_sur_la_cle_garde_en_ancienne_version(self):
+        """La copie se lit partout : un devoir corrigé directement sur la clé, à la fac, n'existe nulle part ailleurs."""
+        self.brancher()
+        docs.faire()
+        self.poser(self.copie / "Documents/Fac/TD 1.txt", "td un, corrigé à la fac", mtime=1_790_100_000)
+        self.poser(self.copie / "Documents/Ressources.pdf", "annotées !", mtime=1_790_100_000)      # même taille
+        self.poser(self.copie / "Documents/exposé.txt", "écrit sur la clé", mtime=1_790_100_000)
+        self.poser(self.doc / "exposé.txt", "écrit sur le PC")
+        self.poser(self.doc / "Ressources.pdf", "nouvelle version")
+        docs.faire()
+        c = self.contenu()
+        self.assertEqual((c["Documents/Fac/TD 1.txt"], c["Documents/exposé.txt"]), ("td un", "écrit sur le PC"))
+        self.assertEqual({v for r, v in c.items() if r.startswith(docs.ANCIENNES)},
+                         {"td un, corrigé à la fac", "annotées !", "écrit sur la clé"})
+        trouve = [x for x in docs.chercher("td 1") if x["ancienne"]]
+        self.assertEqual(docs.remettre(trouve[0]["ref"])["resultat"], "à côté")
+        self.assertEqual(docs.faire()["copies"], 1)                  # le fichier remis à côté, rien d'autre
+
     def test_dossier_absent_n_est_pas_un_dossier_vide(self):
         """Disque de Documents pas monté, ou sous-dossier illisible : la copie ne croit pas que tout a été supprimé."""
         self.brancher()
