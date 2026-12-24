@@ -75,6 +75,26 @@ class Materiel(unittest.TestCase):
         self.assertEqual(err, "")
         self.assertIn("fréquence variable (VRR) : incapable\n", une_rubrique(self.d, "Écran")[0])
 
+    def test_qui_tient_la_carte_nvidia(self):
+        # v1.28 : RTX éveillée 97 % du temps (24 déc.) : prise vidéo câblée dessus, son audio, ou un programme ? Jamais nvidia-smi ici
+        self.poser("pci/0000:01:00.0", vendor="0x10de", power_state="D0", **{"class": "0x030000"})
+        self.poser("pci/0000:01:00.0/power", runtime_status="resuming", control="auto", runtime_active_time=870000, runtime_suspended_time=61000)
+        self.poser("pci/0000:01:00.1", **{"class": "0x040300"}); self.poser("pci/0000:01:00.1/power", runtime_status="active", control="on")
+        for carte, v, prise, etat in (("card0", "0x10de", "DP-1", "connected"), ("card1", "0x8086", "eDP-1", "connected")):
+            self.poser(f"drm/{carte}/device", vendor=v); self.poser(f"drm/{carte}-{prise}", status=etat, enabled="enabled")
+        self.poser("drm/renderD128/device", vendor="0x10de")
+        for pid, nom, liens in ((10, "kwin_wayland", ["/dev/dri/card0", "/dev/nvidia0", "/dev/nvidia0"]), (11, "firefox", ["/dev/dri/card1", "/tmp/a"])):
+            self.poser(f"proc/{pid}", comm=nom); (self.d / f"proc/{pid}/fd").mkdir()
+            for i, l in enumerate(liens):
+                (self.d / f"proc/{pid}/fd/{i}").symlink_to(l)
+        (self.d / "bin/nvidia-smi").write_text(f"#!/bin/sh\ntouch {self.d}/reveillee\n"); (self.d / "bin/nvidia-smi").chmod(0o755)
+        out, err = une_rubrique(self.d, "Cartes graphiques", SMOKY_PCI=str(self.d / "pci"), SMOKY_DRM=str(self.d / "drm"), SMOKY_PROC=str(self.d / "proc"))
+        for l in ("éveillée 14 min, endormie 1 min", "0000:01:00.1 classe 0x040300 : runtime=active gestion=on", "DP-1 : NVIDIA (card0) · connected · enabled",
+                  "eDP-1 : Intel (card1)", "kwin_wayland  /dev/dri/card0 ×1", "kwin_wayland  /dev/nvidia0 ×2"):
+            self.assertIn(l, out)
+        self.assertNotIn("firefox", out); self.assertEqual(err, "")
+        self.assertFalse((self.d / "reveillee").exists())
+
     def test_controle_du_disque(self):
         (self.d / "scrub.json").write_text(json.dumps({"fini": {"quand": "2026-12-24T10:00:00+01:00", "octets": 302e9, "erreurs": 0, "perdus": 0}}))
         self.poser("btrfs/u/allocation/data/single", total_bytes=1); self.poser("btrfs/u/allocation/metadata/dup", total_bytes=1)

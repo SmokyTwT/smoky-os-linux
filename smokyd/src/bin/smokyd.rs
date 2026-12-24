@@ -523,6 +523,10 @@ fn boot(root: &Path) {
     if let Some(c) = s.charge {
         match asus::set_charge_limit(root, c) {
             Ok(()) => lines.push(format!("limite de charge : {} %", c)),
+            // si tôt, la batterie n'a souvent pas encore son pilote (24 déc.) : la boucle de smokyd pose la limite dès qu'il est là
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                lines.push(format!("limite de charge : batterie pas encore prête, {} % posés par smokyd ensuite", c))
+            }
             Err(e) => lines.push(format!("limite de charge : {}", e)),
         }
     }

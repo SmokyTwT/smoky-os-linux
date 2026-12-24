@@ -338,7 +338,29 @@ print(f'{int((time.time()-max(r))//86400)} j' if r else 'aucune réussie')" "${X
     st=$(cat "$d/power/runtime_status" 2>/dev/null); ps=$(cat "$d/power_state" 2>/dev/null)
     printf '%s  runtime=%s  état=%s  gestion=%s\n' "${d##*/}" "${st:-?}" "${ps:-?}" "$(cat "$d/power/control" 2>/dev/null)"
     [ "$st" = "active" ] && eveillee=1
+    # v1.28 : depuis le démarrage (compteurs du noyau, en ms) ; et son audio HDMI/DP, qui peut la tenir éveillée à lui seul
+    a=$(cat "$d/power/runtime_active_time" 2>/dev/null); s=$(cat "$d/power/runtime_suspended_time" 2>/dev/null)
+    [ -n "$a" ] && echo "  éveillée $((a / 60000)) min, endormie $((${s:-0} / 60000)) min depuis le démarrage"
+    for f in "${d%.*}".[1-9]; do
+      [ -r "$f/class" ] && echo "  ${f##*/} classe $(cat "$f/class") : runtime=$(cat "$f/power/runtime_status" 2>/dev/null) gestion=$(cat "$f/power/control" 2>/dev/null)"
+    done
   done
+  # Quelle carte pilote chaque prise vidéo : un écran sur une prise de la RTX la garde éveillée (normal). États gardés par le noyau.
+  echo "-- prises vidéo : carte qui les pilote --"
+  for c in "${SMOKY_DRM:-/sys/class/drm}"/card*-*; do
+    [ -r "$c/status" ] || continue
+    n=${c##*/}; v=$(cat "${c%/*}/${n%%-*}/device/vendor" 2>/dev/null)
+    case "$v" in 0x10de) v="NVIDIA" ;; 0x8086) v="Intel" ;; esac
+    echo "${n#*-} : $v (${n%%-*}) · $(cat "$c/status" 2>/dev/null) · $(cat "$c/enabled" 2>/dev/null)"
+  done
+  echo "-- programmes qui tiennent la carte NVIDIA (/dev/nvidia*, et ses /dev/dri) --"
+  noeuds="$(for n in "${SMOKY_DRM:-/sys/class/drm}"/card[0-9]* "${SMOKY_DRM:-/sys/class/drm}"/renderD*; do
+    case "${n##*/}" in *-*) continue ;; esac
+    [ "$(cat "$n/device/vendor" 2>/dev/null)" = 0x10de ] && printf '|/dev/dri/%s' "${n##*/}"; done)"
+  timeout 10 find "${SMOKY_PROC:-/proc}"/[0-9]*/fd -maxdepth 1 -type l -printf '%h %l\n' 2>/dev/null \
+    | grep -E " (/dev/nvidia[^ ]*$noeuds)\$" | sort | uniq -c | while read -r nb p f; do
+      echo "$(cat "${p%/fd}/comm" 2>/dev/null || echo '?')  $f ×$nb"; done | sort | uniq | head -40 | grep . || echo "aucun programme de ce compte"
+  echo "(ceux des autres comptes ne se voient qu'en administrateur)"
   echo "NVreg_DynamicPowerManagement=$(grep -o 'DynamicPowerManagement: [0-9a-fx]*' /proc/driver/nvidia/params 2>/dev/null | cut -d' ' -f2 || echo ?)"
   echo "nvidia-powerd : $(systemctl is-active nvidia-powerd 2>/dev/null) (arrêté par SMOKY depuis la v1.07 : Dynamic Boost refusé par le BIOS ; /etc/smoky/nvidia-powerd le relance)"
   echo "-- nvidia-smi --"
@@ -347,7 +369,7 @@ print(f'{int((time.time()-max(r))//86400)} j' if r else 'aucune réussie')" "${X
     echo "(limite relevée par SMOKY en BEAST : $([ -e /run/smoky/rtx_relevee ] && echo oui || echo non))"
     [ -e /run/smoky/rtx_refusee ] && echo "(refus du pilote noté par smokyd, plus d'essai avant le redémarrage : $(cat /run/smoky/rtx_refusee))"
   else
-    echo "(pas interrogée : la carte dort, nvidia-smi la réveillerait)"
+    echo "(pas interrogée : la carte dort ou change d'état, nvidia-smi la réveillerait)"
   fi
 
   rubrique "Jeux (réglages du système, dernières mesures)"
