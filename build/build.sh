@@ -124,7 +124,7 @@ update-desktop-database /usr/share/applications 2>/dev/null || true
 update-mime-database /usr/share/mime 2>/dev/null || true      # v1.20 : fichiers .eap-config (Wi-Fi eduroam)
 
 # 3. Services : smoky-boot (mode graphique au démarrage) et smokyd (moteur de SMOKY Helper)
-systemctl enable smoky-boot.service smokyd.service smoky-grub.service
+systemctl enable smoky-boot.service smokyd.service smoky-grub.service smoky-veille-calme.service
 # Mises à jour : SMOKY télécharge et prépare (smoky-maj-auto.timer), mais ne redémarre jamais tout seul.
 # bootc-fetch-apply-updates redémarre le PC sans prévenir : désactivé.
 systemctl enable smoky-maj-auto.timer
@@ -139,6 +139,13 @@ systemctl enable smoky-applis.timer      # lance smoky-applis.service 2 min apr�
 # v1.18 : pare-feu, zone « Smoky » par défaut (celle de Fedora laisse entrer les ports 1025 à 65535). Dans /etc : ostree garde
 # un choix de Smoky (firewall-cmd --set-default-zone=…) et n'applique cette valeur que si le fichier n'a jamais été changé.
 sed -i 's/^DefaultZone=.*/DefaultZone=Smoky/' /etc/firewalld/firewalld.conf
+
+# v1.28 : tuned (profils d'énergie) garde une boucle qui se réveille chaque seconde pour rien. Son fichier de réglages le dit : « higher number means
+# lower overhead but longer response time ». Cette attente ne sert qu'aux réglages dynamiques, coupés par défaut
+# (dynamic_tuning = 0) : un changement de profil l'interrompt tout de suite. Dans /etc : un choix de Smoky y est gardé.
+if [[ -f /etc/tuned/tuned-main.conf ]]; then
+  sed -i -E 's/^(sleep_interval|update_interval)[[:space:]]*=.*/\1 = 60/' /etc/tuned/tuned-main.conf
+fi
 
 # 4. Nom du système : le menu de démarrage et « À propos » afficheront SMOKY OS.
 #    ID=fedora est gardé exprès : les outils de Fedora en dépendent.

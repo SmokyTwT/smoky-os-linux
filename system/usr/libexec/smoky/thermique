@@ -130,8 +130,10 @@ def mesure(duree: float, depuis: float = 0.0) -> dict:
     pilotage = {}
     if asus:
         for fi in sorted(glob.glob(f"{SYS}{asus}/pwm*_enable")):
-            pilotage["asus " + Path(fi).name.split("_")[0]] = {0: "pleine vitesse", 1: "manuel", 2: "auto"}.get(
-                lire(fi[len(SYS):], int), "?")
+            nom = Path(fi).name.split("_")[0]
+            # asus-wmi ne remplit au démarrage que le mode de pwm1 : 0 sur pwm2 et pwm3 veut dire « jamais écrit », pas à fond
+            zero = "pleine vitesse" if nom == "pwm1" else "non réglé (0 : valeur de départ du noyau)"
+            pilotage["asus " + nom] = {0: zero, 1: "manuel", 2: "auto"}.get(lire(fi[len(SYS):], int), "?")
     courbe = hwmon("asus_custom_fan_curve")
     if courbe:
         for fi in sorted(glob.glob(f"{SYS}{courbe}/pwm*_enable")):

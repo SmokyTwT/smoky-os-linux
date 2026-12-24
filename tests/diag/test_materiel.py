@@ -56,6 +56,46 @@ class Materiel(unittest.TestCase):
         self.assertEqual(err, "")
         self.assertIn("(aucune limite lisible)", une_rubrique(self.d, "Énergie", SMOKY_POWERCAP=str(self.d / "x"), SMOKY_ALIM=str(self.d / "x"))[0])
 
+    def test_profil_et_liaisons(self):
+        # v1.28 : gouverneur et bornes posés par tuned, repos des liaisons PCIe (jamais celle d'une carte NVIDIA), Wi-Fi, écran
+        cpu = "sys/devices/system/cpu"
+        self.poser(f"{cpu}/cpu0/cpufreq", scaling_governor="performance")
+        self.poser(f"{cpu}/intel_pstate", min_perf_pct=100, max_perf_pct=100, no_turbo=0)
+        for a, v, l1 in (("0000:01:00.0", "0x10de", 0), ("0000:02:00.0", "0x144d", 1)):
+            self.poser(f"pci/{a}", vendor=v, **{"class": "0x010802"}); self.poser(f"pci/{a}/link", l1_aspm=l1, l1_2_aspm=0)
+        (self.d / "net/wlp1s0/phy80211").mkdir(parents=True)
+        for nom, corps in (("iw", "echo 'Power save: on'"), ("kscreen-doctor", "printf '\\tScale: 1.25\\n\\t\\033[01;33mVrr: \\033[0;0mincapable\\n'")):
+            (self.d / "bin" / nom).write_text(f"#!/bin/sh\n{corps}\n"); (self.d / "bin" / nom).chmod(0o755)
+        out, err = une_rubrique(self.d, "Énergie", SMOKY_SYS=str(self.d / "sys"), SMOKY_PCI=str(self.d / "pci"), SMOKY_NET=str(self.d / "net"),
+                                SMOKY_TUNED=str(self.d / "rien"))
+        self.assertIn("gouverneur performance, entre 100 et 100 % de sa fréquence maximale, turbo permis · tuned", out)
+        self.assertIn("0000:02:00.0 classe 0x010802 : L1 1 · L1.2 0\n", out)
+        self.assertNotIn("0000:01:00.0", out)
+        self.assertIn("Wi-Fi, économie d'énergie : on", out)
+        self.assertEqual(err, "")
+        self.assertIn("fréquence variable (VRR) : incapable\n", une_rubrique(self.d, "Écran")[0])
+
+    def test_qui_tient_la_carte_nvidia(self):
+        # v1.28 : RTX éveillée 97 % du temps (24 déc.) : prise vidéo câblée dessus, son audio, ou un programme ? Jamais nvidia-smi ici
+        self.poser("pci/0000:01:00.0", vendor="0x10de", power_state="D0", **{"class": "0x030000"})
+        self.poser("pci/0000:01:00.0/power", runtime_status="resuming", control="auto", runtime_active_time=870000, runtime_suspended_time=61000)
+        self.poser("pci/0000:01:00.1", **{"class": "0x040300"}); self.poser("pci/0000:01:00.1/power", runtime_status="active", control="on")
+        for carte, v, prise, etat in (("card0", "0x10de", "DP-1", "connected"), ("card1", "0x8086", "eDP-1", "connected")):
+            self.poser(f"drm/{carte}/device", vendor=v); self.poser(f"drm/{carte}-{prise}", status=etat, enabled="enabled")
+        self.poser("drm/renderD128/device", vendor="0x10de")
+        self.poser("typec/port0", orientation="normal"); self.poser("typec/port1"); self.poser("typec/port0-partner/port0-partner.0", svid="ff01")
+        for pid, nom, liens in ((10, "kwin_wayland", ["/dev/dri/card0", "/dev/nvidia0", "/dev/nvidia0"]), (11, "firefox", ["/dev/dri/card1", "/tmp/a"])):
+            self.poser(f"proc/{pid}", comm=nom); (self.d / f"proc/{pid}/fd").mkdir()
+            for i, l in enumerate(liens):
+                (self.d / f"proc/{pid}/fd/{i}").symlink_to(l)
+        (self.d / "bin/nvidia-smi").write_text(f"#!/bin/sh\ntouch {self.d}/reveillee\n"); (self.d / "bin/nvidia-smi").chmod(0o755)
+        out, err = une_rubrique(self.d, "Cartes graphiques", SMOKY_PCI=str(self.d / "pci"), SMOKY_DRM=str(self.d / "drm"), SMOKY_TYPEC=str(self.d / "typec"), SMOKY_PROC=str(self.d / "proc"))
+        for l in ("éveillée 14 min, endormie 1 min", "0000:01:00.1 classe 0x040300 : runtime=active gestion=on", "DP-1 : NVIDIA (card0) · connected · enabled",
+                  "eDP-1 : Intel (card1)", "USB-C port0 : occupé · image (DisplayPort) : oui", "USB-C port1 : libre", "kwin_wayland  /dev/dri/card0 ×1", "kwin_wayland  /dev/nvidia0 ×2"):
+            self.assertIn(l, out)
+        self.assertNotIn("firefox", out); self.assertEqual(err, "")
+        self.assertFalse((self.d / "reveillee").exists())
+
     def test_controle_du_disque(self):
         (self.d / "scrub.json").write_text(json.dumps({"fini": {"quand": "2026-12-24T10:00:00+01:00", "octets": 302e9, "erreurs": 0, "perdus": 0}}))
         self.poser("btrfs/u/allocation/data/single", total_bytes=1); self.poser("btrfs/u/allocation/metadata/dup", total_bytes=1)

@@ -72,6 +72,11 @@ class Thermique(unittest.TestCase):
         self.assertEqual(m["ventilateurs_pilotage"], {"asus pwm1": "auto", "courbe pwm1": "usine", "courbe pwm2": "personnalisée"})
         out = self.lancer(s, "0").stdout
         self.assertIn("pilotage : asus pwm1 auto, courbe pwm1 usine", out)
+        # 24 déc. : pwm2_enable à 0 (jamais écrit par le pilote) annoncé « pleine vitesse », courbe SMOKY pourtant en place
+        for n in (1, 2):
+            ecrire(s, f"/sys/class/hwmon/hwmon5/pwm{n}_enable", 0)
+        p = json.loads(self.lancer(s, "--json", "0").stdout)["ventilateurs_pilotage"]
+        self.assertEqual(p["asus pwm1"], "pleine vitesse"); self.assertTrue(p["asus pwm2"].startswith("non réglé"), p)
         self.assertIn("0 tr/min malgré la chaleur", out)
         self.assertNotIn("0 tr/min malgré", self.lancer(self.faux_sys(), "0").stdout)   # 4200 tr/min : rien à dire
 
