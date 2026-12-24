@@ -20,7 +20,7 @@ ICI = Path(__file__).resolve().parent
 DEPOT = ICI.parents[1] / "system"
 SYSTEME = DEPOT if (DEPOT / "usr/lib/smoky-ui").is_dir() else Path("/")      # dépôt, ou fichiers installés (image)
 LIBS = SYSTEME / "usr/lib"
-APPLIS = ("campus", "fichiers", "planner", "visionneuse")
+APPLIS = ("campus", "fichiers", "planner")
 sys.path.insert(0, str(ICI))
 from lecture_qml import blocs, expression, feuilles  # noqa: E402
 
@@ -261,14 +261,6 @@ class Dynamique(unittest.TestCase):
                 self.s.demandes.clear()
                 self.ecrire("cfg/smoky-fichiers.json", {"view": vue, "pins": [str(doc / noms[0])]})
                 self.assertEqual(self.lancer("fichiers", doc, PATH=f"{self.d / 'bin'}:{os.environ.get('PATH', '/usr/bin')}"), [])
-
-    def test_visionneuse_nom_de_photo(self):
-        from PySide6.QtGui import QImage
-        im = QImage(64, 64, QImage.Format_RGB32)
-        im.fill(0)
-        f = self.d / f'<img src="{self.s.adresse.replace("/", "&#47;")}&#47;photo">.png'
-        self.assertTrue(im.save(str(f)))
-        self.assertEqual(self.lancer("visionneuse", f), [])
 
 
 class HorsQml(unittest.TestCase):

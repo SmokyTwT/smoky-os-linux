@@ -20,7 +20,7 @@ dnf5 -y install python3-pyside6 plymouth-plugin-script
 dnf5 -y install python3-gobject-base
 # Pas de maliit-keyboard : KWin lance plasma-keyboard (kwinrc, InputMethod), SDDM Qt Virtual Keyboard ; il amenait
 # environ 85 autres paquets Qt5/KF5 (≈ 186 Mio) dans la couche SMOKY, téléchargés à chaque version pour rien.
-dnf5 -y install --skip-unavailable powertop grub2-tools-extra efibootmgr usbutils pciutils qt6-qtvirtualkeyboard poppler-utils qt6-qtpdf
+dnf5 -y install --skip-unavailable powertop grub2-tools-extra efibootmgr usbutils pciutils qt6-qtvirtualkeyboard poppler-utils qt6-qtpdf libheif-tools
 # v1.01 : dictionnaire français du clavier tactile de Plasma (plasma-keyboard : « Hunspell dictionary is missing
 # for fr_FR » mesuré sur le Z13 le 20 déc.) → suggestions de mots en français en mode tablette
 dnf5 -y install --skip-unavailable hunspell-fr
@@ -113,7 +113,7 @@ chmod 0755 /usr/libexec/smoky/grub-sync /usr/libexec/smoky/animations /usr/libex
 
 # 2. Droits : la fenêtre et le lanceur sont exécutables
 chmod 0755 /usr/bin/smoky-eduroam /usr/bin/smoky-sauvegarde /usr/libexec/smoky/recherche
-chmod 0755 /usr/bin/smoky-visionneuse /usr/bin/smoky-fichiers /usr/bin/smoky-campus /usr/bin/smoky-planner /usr/bin/smoky-notes /usr/bin/smoky-helper /usr/libexec/smoky-helper/smoky_helper.py
+chmod 0755 /usr/bin/smoky-fichiers /usr/bin/smoky-campus /usr/bin/smoky-planner /usr/bin/smoky-notes /usr/bin/smoky-helper /usr/libexec/smoky-helper/smoky_helper.py
 gtk-update-icon-cache -f /usr/share/icons/hicolor 2>/dev/null || true
 gtk-update-icon-cache -f /usr/share/icons/Smoky 2>/dev/null || true
 fc-cache -f /usr/share/fonts/smoky   # typo SMOKY : Inter + Unbounded (maquette), Nunito (classique), OFL

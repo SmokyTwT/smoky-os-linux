@@ -1,0 +1,29 @@
+# SMOKY Visionneuse : photos et PDF. Les fichiers sont décodés dans un processus à part, borné en mémoire et en temps.
+[package]
+name = "smoky-visionneuse"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.95"
+description = "SMOKY OS : photos et PDF, au doigt"
+license = "MIT"
+publish = false
+
+[dependencies]
+smoky-socle = { path = "../socle", default-features = false }
+slint = { version = "=1.19.1", default-features = false, features = ["std", "compat-1-18", "unstable-winit-030"] }
+serde_json = { version = "1", features = ["preserve_order", "float_roundtrip"] }
+rustix = { version = "1", features = ["event", "fs", "process"] }
+# PDF : tout en Rust, sans code « unsafe ». Comparé à Qt PDF et à poppler sur 1 218 fichiers avant d'être choisi.
+hayro = "0.10.0"
+image = { version = "0.25", default-features = false, features = ["jpeg", "png", "gif", "webp", "bmp", "tiff"] }
+# SVG : la version que Slint contient déjà
+resvg = { version = "0.49", default-features = false, features = ["text", "system-fonts", "raster-images"] }
+# Écran gardé éveillé : la version que Slint contient déjà
+zbus = { version = "5.19", default-features = false, features = ["async-io", "blocking-api"] }
+
+[build-dependencies]
+slint-build = "=1.19.1"
+
+[dev-dependencies]
+# deux doigts : slint ne sait pas les simuler par son interface publique ; même version exacte.
+i-slint-core = { version = "=1.19.1", default-features = false }

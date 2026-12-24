@@ -18,10 +18,10 @@ const NOMS: [(&str, &str); 20] = [
     ("smoky-moniteur", "SMOKY Moniteur"), ("smoky-budget", "SMOKY Budget"), ("smoky-jeux", "SMOKY Jeux"), ("smoky-musique", "SMOKY Musique"),
     ("smoky-nas", "SMOKY NAS"),
 ];
-const SMOKY: [(&str, &str); 8] = [
+const SMOKY: [(&str, &str); 9] = [
     ("smoky_notes", "SMOKY Notes"), ("smoky_planner", "SMOKY Planner"), ("smoky_campus", "SMOKY Campus"),
     ("smoky_budget", "SMOKY Budget"), ("smoky_fichiers", "SMOKY Fichiers"), ("smoky_visionneuse", "SMOKY Visionneuse"),
-    ("smoky_helper", "SMOKY Helper"), ("smoky-helper", "SMOKY Helper"),
+    ("smoky-visionneuse", "SMOKY Visionneuse"), ("smoky_helper", "SMOKY Helper"), ("smoky-helper", "SMOKY Helper"),
 ];
 
 #[repr(C)]

@@ -93,7 +93,7 @@ class Applis(unittest.TestCase):
         racine = ROOT / "system/usr/lib"
         if not racine.is_dir():
             self.skipTest("sources des applis absentes (image)")
-        for appli in ("fichiers", "planner", "campus", "visionneuse"):
+        for appli in ("fichiers", "planner", "campus"):
             with self.subTest(appli=appli):
                 qml = (racine / f"smoky-{appli}/smoky_{appli}/main.qml").read_text()
                 self.assertRegex(qml, r"\bToast\s*\{")

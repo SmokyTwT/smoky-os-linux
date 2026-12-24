@@ -1,0 +1,287 @@
+// SMOKY Visionneuse : la photo ou les pages en plein cadre, une barre qui s'efface au toucher.
+import { Theme, Texte, Titre, Legende, Verre, Puce, Champ, BoutonConfirme, Toast } from "@smoky";
+import { Pont } from "pont.slint";
+
+export { Pont, Theme }
+
+component Boutons inherits FlexboxLayout {
+    spacing: Theme.space2;
+    // le nom d'un bouton qui a le focus : la barre reste à l'écran
+    if Pont.plusieurs : Puce { texte: "‹"; nom: "Précédente"; clique => { Pont.fichier(-1); } }
+    if Pont.plusieurs : Puce { texte: "›"; nom: "Suivante"; clique => { Pont.fichier(1); } }
+    if Pont.pdf : Puce { texte: "−"; nom: "Dézoomer"; clique => { Pont.zoomer(1 / 1.2); } }
+    if Pont.pdf : Texte { text: Pont.zoom; color: Theme.dim; font-size: 13px; width: 48px; height: Theme.touch; horizontal-alignment: center; vertical-alignment: center; }
+    if Pont.pdf : Puce { texte: "+"; nom: "Zoomer"; clique => { Pont.zoomer(1.2); } }
+    if Pont.pdf : aller := Champ { width: 104px; nom: "Aller à la page"; exemple: "Aller p."; valide(t) => { Pont.aller(t); aller.texte = ""; } }
+    if Pont.pages-pretes : Puce { texte: Pont.ecran-externe ? "Présenter sur l'écran externe" : "Présenter"; clique => { Pont.presenter(true); } }
+    if Pont.pages-pretes && Pont.ecran-externe : Puce { texte: "Présenter ici"; clique => { Pont.presenter(false); } }
+    if !Pont.pdf : Puce { texte: "Pivoter"; clique => { Pont.pivoter(); } }
+    if !Pont.pdf && Pont.plusieurs-photos : Puce { texte: Pont.diaporama == "pause" ? "Reprendre" : "Diaporama"; active: Pont.diaporama == "pause"; clique => { Pont.diapo(); } }
+    if Pont.diaporama == "pause" : Puce { texte: "Arrêter"; clique => { Pont.arreter-diapo(); } }
+    Puce { texte: "Dossier"; nom: "Ouvrir le dossier"; clique => { Pont.dossier(); } }
+    Puce { texte: "✦ Claude"; nom: "Demander à Claude"; clique => { Pont.demander(); } }
+    BoutonConfirme { texte: "Corbeille"; confirme => { Pont.corbeille(); } }
+    Puce { texte: Pont.plein ? "Fenêtre" : "Plein écran"; clique => { Pont.plein-ecran(); } }
+}
+
+component Nom inherits VerticalLayout {
+    alignment: center;
+    spacing: 2px;
+    Texte { text: Pont.nom; font-size: Theme.sizeTitle; font-weight: 600; overflow: elide; min-width: 0px; }
+    Texte { text: Pont.infos; color: Theme.dim; font-size: Theme.sizeCaption; min-width: 0px; }
+}
+
+component Barre inherits Rectangle {
+    // 300 px au moins pour le nom ; sinon il passe au-dessus des boutons
+    property <bool> deux-lignes: mesure.preferred-width + 332px + 2 * Theme.space4 > root.width;
+    out property <length> haut: max(64px, deux-lignes ? deux.preferred-height : 64px);
+    background: Theme.bar.with-alpha(0.94);
+    Rectangle { y: parent.height - 1px; height: 1px; background: Theme.stroke; }
+    // un toucher sur le fond de la barre ne traverse pas jusqu'à la photo
+    TouchArea {}
+    mesure := HorizontalLayout {
+        visible: false;
+        width: 0px;
+        height: 0px;
+        spacing: Theme.space2;
+        if Pont.plusieurs : Rectangle { width: 96px; }
+        if Pont.pdf : Rectangle { width: 308px; }
+        if Pont.pages-pretes : Rectangle { width: Pont.ecran-externe ? 370px : 108px; }
+        if !Pont.pdf : Rectangle { width: 84px; }
+        if !Pont.pdf && Pont.plusieurs-photos : Rectangle { width: 112px; }
+        if Pont.diaporama == "pause" : Rectangle { width: 88px; }
+        Rectangle { width: 460px; }
+    }
+    if !root.deux-lignes : HorizontalLayout {
+        padding-left: Theme.space4;
+        padding-right: Theme.space4;
+        padding-top: 10px;
+        padding-bottom: 10px;
+        spacing: Theme.space3;
+        Nom { horizontal-stretch: 1; }
+        Boutons { width: mesure.preferred-width + 24px; flex-wrap: no-wrap; alignment: end; }
+    }
+    deux := VerticalLayout {
+        visible: root.deux-lignes;
+        padding: 10px;
+        padding-left: Theme.space4;
+        padding-right: Theme.space4;
+        spacing: 6px;
+        if root.deux-lignes : Nom {}
+        if root.deux-lignes : Boutons {}
+    }
+}
+
+// ‹ page › écran noir, terminer
+component Commandes inherits FlexboxLayout {
+    in property <bool> compte;
+    spacing: Theme.space2;
+    alignment: center;
+    Puce { width: 64px; texte: "‹"; nom: "Page précédente"; actif: Pont.page > 0; clique => { Pont.tourner(-1); } }
+    if compte : Texte { text: (Pont.page + 1) + " / " + Pont.pages; width: 84px; height: Theme.touch; horizontal-alignment: center; vertical-alignment: center; }
+    Puce { width: 64px; texte: "›"; nom: "Page suivante"; actif: Pont.page < Pont.pages - 1; clique => { Pont.tourner(1); } }
+    Puce { texte: "Écran noir"; active: Pont.noir; clique => { Pont.ecran-noir(); } }
+    Puce { texte: "Terminer"; clique => { Pont.finir(); } }
+}
+
+component Chiffre inherits Verre {
+    in property <string> titre;
+    in property <string> valeur;
+    height: 92px;
+    horizontal-stretch: 1;
+    accessible-role: text;
+    accessible-label: titre + " : " + valeur;
+    VerticalLayout {
+        padding: Theme.space4;
+        spacing: Theme.space1;
+        alignment: center;
+        Texte { text: root.titre; color: Theme.dim; font-size: Theme.sizeCaption; accessible-role: none; }
+        Titre { text: root.valeur; font-size: 24px; font-weight: 300; accessible-role: none; }
+    }
+}
+
+component EnCours inherits VerticalLayout {
+    spacing: Theme.space2;
+    Legende { text: "PAGE " + (Pont.page + 1) + " SUR " + Pont.pages; }
+    Rectangle {
+        vertical-stretch: 1;
+        opacity: Pont.noir ? 0.35 : 1;
+        init => { Pont.cours-l = self.width; Pont.cours-h = self.height; }
+        changed width => { Pont.cours-l = self.width; }
+        changed height => { Pont.cours-h = self.height; }
+        Image { width: 100%; height: 100%; source: Pont.page-en-cours; image-fit: contain; }
+    }
+}
+
+component Ensuite inherits VerticalLayout {
+    spacing: Theme.space3;
+    Legende { text: Pont.page < Pont.pages - 1 ? "SUIVANTE" : "DERNIÈRE PAGE"; }
+    Rectangle {
+        vertical-stretch: 1;
+        init => { Pont.suivante-l = self.width; Pont.suivante-h = self.height; }
+        changed width => { Pont.suivante-l = self.width; }
+        changed height => { Pont.suivante-h = self.height; }
+        if Pont.page < Pont.pages - 1 : Image { width: 100%; height: 100%; source: Pont.page-suivante; image-fit: contain; }
+    }
+    if Pont.etat-projection != "" : Texte { text: Pont.etat-projection; color: Theme.emberSoft; wrap: word-wrap; }
+    HorizontalLayout {
+        spacing: Theme.space3;
+        Chiffre { titre: "Temps écoulé"; valeur: Pont.ecoule; }
+        Chiffre { titre: "Heure"; valeur: Pont.heure; }
+    }
+    Commandes {}
+}
+
+// Ce que le PC montre pendant que la page est projetée
+component VuePC inherits Rectangle {
+    background: Theme.bg;
+    if root.width < root.height * 1.1 : VerticalLayout {        // tablette en portrait : l'un sous l'autre
+        padding: Theme.space5;
+        spacing: Theme.space4;
+        EnCours { height: (root.height - 56px) * 0.55; }
+        Ensuite {}
+    }
+    if root.width >= root.height * 1.1 : HorizontalLayout {
+        padding: Theme.space5;
+        spacing: Theme.space5;
+        EnCours { width: (root.width - 60px) * 0.62; }
+        Ensuite {}
+    }
+}
+
+export component Fenetre inherits Window {
+    title: (Pont.nom != "" ? Pont.nom : "SMOKY VISIONNEUSE") + " — SMOKY VISIONNEUSE";
+    icon: @image-url("../../system/usr/share/icons/hicolor/scalable/apps/smoky-visionneuse.svg");
+    preferred-width: 1200px;
+    preferred-height: 820px;
+    min-width: 400px;
+    min-height: 420px;
+    background: Theme.bg;
+    default-font-family: Theme.text;
+    default-font-size: Theme.sizeBody;
+
+    property <bool> en-marche: Pont.presentation && !Pont.sur-externe;
+    out property <length> hauteur-barre: barre.haut;
+    changed width => { Pont.geometrie(); }
+    changed height => { Pont.geometrie(); }
+    changed hauteur-barre => { Pont.geometrie(); }
+    // sorti de la barre ou d'un champ : les touches reviennent à la photo
+    changed en-marche => { clavier.focus(); }
+    public function prendre-focus() { clavier.focus(); }
+
+    forward-focus: clavier;
+    clavier := FocusScope {
+        key-pressed(e) => { Pont.touche(e.text, e.modifiers.control, e.modifiers.shift) ? accept : reject }
+        changed has-focus => { Pont.focus-barre(!self.has-focus); }
+
+        gestes := ScaleRotateGestureHandler {
+            enabled: !Pont.presentation && !Pont.vide;
+            started => { Pont.pince(0, self.scale, self.center.x, self.center.y); }
+            updated => { Pont.pince(1, self.scale, self.center.x, self.center.y); }
+            ended => { Pont.pince(2, self.scale, self.center.x, self.center.y); }
+            cancelled => { Pont.pince(2, self.scale, self.center.x, self.center.y); }
+            zone := TouchArea {
+                mouse-cursor: Pont.diaporama == "lecture" || (root.en-marche && !Pont.commandes) ? none : default;
+                pointer-event(e) => {
+                    if (e.kind == PointerEventKind.down && e.button == PointerEventButton.left) {
+                        clavier.focus();
+                        Pont.appui(self.mouse-x, self.mouse-y, e.touch-finger-id);
+                    } else if (e.kind == PointerEventKind.up && e.button == PointerEventButton.left) {
+                        Pont.leve(self.mouse-x, self.mouse-y, e.touch-finger-id);
+                    } else if (e.kind == PointerEventKind.cancel) {
+                        Pont.annule();
+                    }
+                }
+                moved => { Pont.bouge(self.mouse-x, self.mouse-y); }
+                scroll-event(e) => { Pont.molette(self.mouse-x, self.mouse-y, e.delta-x, e.delta-y, e.modifiers.control); accept }
+                Image {
+                    width: 100%;
+                    height: 100%;
+                    source: Pont.toile;
+                    image-fit: fill;
+                    accessible-role: image;
+                    accessible-label: Pont.nom;
+                }
+            }
+        }
+
+        if Pont.vide : Titre {
+            width: root.width - 48px;
+            text: "Ouvre une photo ou un PDF depuis SMOKY FICHIERS";
+            color: Theme.dim;
+            font-size: Theme.sizeTitle;
+            font-weight: 400;
+            horizontal-alignment: center;
+            wrap: word-wrap;
+            overflow: clip;
+        }
+
+        if Pont.pdf && !Pont.presentation && Pont.ascenseur-taille < 1 : ascenseur := Rectangle {
+            property <length> course: root.height - root.hauteur-barre - 16px;
+            property <length> poignee: max(44px, course * Pont.ascenseur-taille);
+            x: root.width - 16px;
+            y: root.hauteur-barre + 8px;
+            width: 16px;
+            height: course;
+            prise := TouchArea {
+                property <length> debut;
+                changed pressed => { if (self.pressed) { self.debut = Pont.ascenseur-haut * (ascenseur.course - ascenseur.poignee); } }
+                moved => { Pont.defiler-a(max(0, min(1, (self.debut + self.mouse-y - self.pressed-y) / (ascenseur.course - ascenseur.poignee)))); }
+            }
+            Rectangle {
+                x: 6px;
+                width: 6px;
+                height: ascenseur.poignee;
+                y: Pont.ascenseur-haut * (ascenseur.course - ascenseur.poignee);
+                border-radius: 3px;
+                background: prise.has-hover || prise.pressed ? Theme.silver : Theme.faint;
+            }
+        }
+
+        if Pont.presentation && Pont.sur-externe : VuePC { width: 100%; height: 100%; }
+        if root.en-marche && Pont.commandes : panneau := Verre {
+            y: root.height - self.height - 20px;
+            width: min(root.width - 24px, 480px);
+            height: self.width >= 480px ? 68px : 120px;
+            TouchArea {}
+            rang := VerticalLayout { padding: Theme.space3; Commandes { compte: true; } }
+        }
+
+        barre := Barre {
+            x: 0;
+            width: 100%;
+            height: self.haut;
+            y: Pont.barre && !Pont.presentation ? 0px : -self.height - 2px;
+            visible: (Pont.barre && !Pont.presentation) || self.y > -self.height;
+            animate y { duration: Theme.base; easing: cubic-bezier(0.22, 1, 0.36, 1); }
+        }
+    }
+
+    if Pont.attente != "" && Pont.message == "" : Toast { y: root.height - self.height - 24px; texte: Pont.attente; largeur-fenetre: root.width; }
+    Toast { y: root.height - self.height - 24px; texte: Pont.message; largeur-fenetre: root.width; }
+}
+
+// La page seule, sur l'écran externe
+export component Projection inherits Window {
+    in property <image> page;
+    in property <length> page-l;
+    in property <length> page-h;
+    callback touche(string, bool, bool) -> bool;
+    callback balaye(int);
+    title: "Présentation — SMOKY VISIONNEUSE";
+    icon: @image-url("../../system/usr/share/icons/hicolor/scalable/apps/smoky-visionneuse.svg");
+    background: Theme.bg;
+    forward-focus: clavier;
+    clavier := FocusScope {
+        key-pressed(e) => { root.touche(e.text, e.modifiers.control, e.modifiers.shift) ? accept : reject }
+        zone := TouchArea {
+            mouse-cursor: none;
+            changed pressed => {
+                if (!self.pressed && abs(self.mouse-x - self.pressed-x) > 60px && abs(self.mouse-x - self.pressed-x) > abs(self.mouse-y - self.pressed-y)) {
+                    root.balaye(self.mouse-x < self.pressed-x ? 1 : -1);
+                }
+            }
+        }
+        Image { width: root.page-l; height: root.page-h; source: root.page; image-fit: fill; }
+    }
+}

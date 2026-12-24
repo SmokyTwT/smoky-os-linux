@@ -1,0 +1,61 @@
+// Ce que la fenêtre montre et ce qu'elle demande. Les calculs sont en Rust (vue.rs, interface.rs).
+export global Pont {
+    in property <image> toile;                      // la photo ou les pages, à la taille exacte de la fenêtre
+    in property <string> nom;
+    in property <string> infos;
+    in property <string> message;
+    in property <string> attente;                   // une page se fait attendre
+    in property <bool> vide: true;
+    in property <bool> pdf;
+    in property <bool> pages-pretes;                // un PDF dont on connaît les pages
+    in property <bool> plusieurs;                   // d'autres fichiers dans le dossier
+    in property <bool> plusieurs-photos;
+    in property <string> zoom: "100 %";
+    in property <bool> barre: true;
+    in property <bool> plein;
+    in property <string> diaporama;                 // "", "lecture" ou "pause"
+    in property <float> ascenseur-haut;             // fractions du document
+    in property <float> ascenseur-taille: 1;
+
+    in property <bool> presentation;
+    in property <bool> ecran-externe;               // il y en a un
+    in property <bool> sur-externe;                 // on y présente
+    in property <string> etat-projection;
+    in property <bool> noir;
+    in property <bool> commandes;
+    in property <int> page;                         // présentée, depuis 0
+    in property <int> pages;
+    in property <image> page-en-cours;
+    in property <image> page-suivante;
+    in property <string> ecoule;
+    in property <string> heure;
+    in-out property <length> cours-l;
+    in-out property <length> cours-h;
+    in-out property <length> suivante-l;
+    in-out property <length> suivante-h;
+
+    callback geometrie();                           // la fenêtre ou la barre ont changé de taille
+    callback focus-barre(bool);
+    callback touche(string, bool, bool) -> bool;
+    callback appui(length, length, int);
+    callback bouge(length, length);
+    callback leve(length, length, int);
+    callback annule();
+    callback molette(length, length, length, length, bool);
+    callback pince(int, float, length, length);     // 0 début, 1 suite, 2 fin
+    callback defiler-a(float);
+    callback fichier(int);
+    callback zoomer(float);
+    callback aller(string);
+    callback presenter(bool);
+    callback pivoter();
+    callback diapo();
+    callback arreter-diapo();
+    callback dossier();
+    callback demander();
+    callback corbeille();
+    callback plein-ecran();
+    callback tourner(int);
+    callback ecran-noir();
+    callback finir();
+}
