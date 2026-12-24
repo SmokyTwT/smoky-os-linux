@@ -2,6 +2,7 @@
 //!
 //!   smoky-jeu                    le préréglage choisi
 //!   smoky-jeu regler <nom>       jeu (le jeu décide), qualite, equilibre ou perf : pour les prochains lancements
+//!   smoky-jeu regler-jeu <numéro> <nom|commun>   préréglage propre à un jeu Steam ; commun = comme les autres
 //!   smoky-jeu steam [arguments]  prépare les jeux Steam (Steam fermé), puis ouvre Steam
 //!   smoky-jeu epic               règle les jeux Unreal d'Epic et affiche les variables, pour smoky-epic
 //!   smoky-jeu <commande…>        lance ce jeu avec le préréglage (option de lancement de Steam)
@@ -48,6 +49,12 @@ fn lancer(cmd: &[OsString], p: Prereglage) -> ! {
     exit(127)
 }
 
+/// Numéro du jeu lancé par Steam : dans sa commande (« SteamLaunch AppId=… »), sinon dans l'environnement qu'il donne.
+fn id_du_jeu(args: &[OsString]) -> Option<String> {
+    let commande = args.windows(2).find(|p| p[0] == "SteamLaunch").and_then(|p| p[1].to_str()?.strip_prefix("AppId=").map(String::from));
+    commande.or_else(|| std::env::var("SteamAppId").ok()).filter(|i| prereglage::id_steam(i))
+}
+
 fn main() {
     let args: Vec<OsString> = std::env::args_os().skip(1).collect();
     let maison = env_dossier("HOME").unwrap_or_else(|| PathBuf::from("/"));
@@ -66,10 +73,26 @@ fn main() {
             }
             println!("{}\t{}", n.nom(), n.libelle());
         }
+        Some("regler-jeu") => {
+            let mot = |i: usize| args.get(i).and_then(|a| a.to_str()).unwrap_or("");
+            let choix = Prereglage::lire(mot(2));
+            if !prereglage::id_steam(mot(1)) || (choix.is_none() && mot(2) != "commun") {
+                dire("attendu : regler-jeu <numéro Steam> <jeu|qualite|equilibre|perf|commun>");
+                exit(2)
+            }
+            if let Err(e) = prereglage::enregistrer_pour(&conf, mot(1), choix) {
+                dire(&format!("choix non enregistré : {}", e));
+                exit(1)
+            }
+        }
         Some("steam") => {
-            if p != Prereglage::Jeu && !steam::ouvert(&maison, Path::new("/proc")) {
+            let propres: Vec<String> =
+                prereglage::particuliers(&conf).into_iter().filter(|(_, p)| *p != Prereglage::Jeu).map(|(i, _)| i).collect();
+            // choix commun : tous les jeux ; sinon seulement ceux qui ont le leur
+            let seulement = (p == Prereglage::Jeu).then_some(&propres[..]);
+            if seulement.is_none_or(|s| !s.is_empty()) && !steam::ouvert(&maison, Path::new("/proc")) {
                 if let Some(d) = steam::dossier(&maison) {
-                    match steam::preparer(&d) {
+                    match steam::preparer(&d, seulement) {
                         Ok(0) => {}
                         Ok(_) => dire("préréglage ajouté aux jeux Steam sans option de lancement"),
                         Err(e) => dire(&format!("jeux Steam non préparés : {}", e)),
@@ -98,6 +121,7 @@ fn main() {
             }
         }
         _ => {
+            let p = id_du_jeu(&args).map_or(p, |i| prereglage::choisi_pour(&conf, &i));
             if let Some(d) = env_dossier("STEAM_COMPAT_DATA_PATH") {
                 prereglage::appliquer_unreal(&d.join("pfx"), p, grosse_carte());
             }

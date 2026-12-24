@@ -25,7 +25,7 @@ from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 NOMS = {"notes": "Notes", "budget": "Budget", "planner": "Planner", "campus": "Campus", "reglages": "Réglages"}
 REGLAGES = ("smoky/nas.json", "smoky/essais.json", "smoky/nouveautes-vues", "smoky/hz-auto", "smoky/effets-auto",
-            "smoky/jeu.conf", "smoky-fichiers.json")
+            "smoky/jeu.conf", "smoky/jeu-par-jeu.conf", "smoky/jeux.json", "smoky-fichiers.json")
 FORMES = {
     "notes": re.compile(r"(?:[^/]+/)?[^/]+\.(?:json(?:\.bak)?|pdf)"),
     "budget": re.compile(r"[^/]+\.json(?:\.bak)?"),
