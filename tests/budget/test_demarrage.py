@@ -76,6 +76,38 @@ class Demarrage(unittest.TestCase):
         self.assertEqual((s["fiche"], s["fiche_fermee"], s["cachee"]), (1, 0, 0))
         self.assertEqual(s["retour"], ["Forfait mobi", 120.0, 1, True])
 
+    def test_bilan_et_soldes_calcules_une_fois(self):
+        """Le bilan du mois était refait 36 fois à l'ouverture et les soldes des comptes 5 fois : une par « budget.xxx » lu."""
+        d = tempfile.mkdtemp()
+        b = m.Budget.load(Path(d) / "budget.json")
+        b.add(m.EXPENSE, 1250, "Courses", "Courses", "2026-12-03")
+        b.add_account("Livret A", 5000)
+        b.save()
+        code = textwrap.dedent('''
+            import collections, os
+            from PySide6.QtGui import QGuiApplication
+            qapp = QGuiApplication([])
+            from smoky_budget import app, model as m
+            n = collections.Counter()
+            def compter(nom):
+                vrai = getattr(m.Budget, nom)
+                setattr(m.Budget, nom, lambda self, *a, **k: (n.update([nom]), vrai(self, *a, **k))[1])
+            compter("summary"); compter("account_usage")
+            k = app.Backend(m.Budget.load())
+            moteur = app.moteur(k)
+            ouverture = dict(n); n.clear()
+            k.changed.emit()
+            print("RESULTAT", ouverture["summary"], ouverture["account_usage"], n["summary"], n["account_usage"], flush=True)
+            os._exit(0)
+        ''')
+        env = {**os.environ, "SMOKY_BUDGET_DIR": d, "HOME": d, "QT_QPA_PLATFORM": "offscreen", "PYTHONPATH": os.pathsep.join((LIB, UI))}
+        r = subprocess.run([sys.executable, "-c", code], env=env, capture_output=True, text=True, timeout=90)
+        ligne = next((l for l in r.stdout.splitlines() if l.startswith("RESULTAT ")), "")
+        self.assertTrue(ligne, r.stdout + r.stderr)
+        nombres = list(map(int, ligne.split()[1:]))
+        # Qt peut relire une propriété une fois de plus ; deux comptes : account_usage passe deux fois par lecture
+        self.assertTrue(1 <= nombres[0] <= 2 and nombres[1] <= 4 and 1 <= nombres[2] <= 2 and nombres[3] <= 4, nombres)
+
 
 if __name__ == "__main__":
     unittest.main()
