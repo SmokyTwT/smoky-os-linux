@@ -151,6 +151,43 @@ class Demarrage(unittest.TestCase):
         s = lancer(self, "demarrage", None)
         self.assertEqual((s["avant_image"], s["apres_image"]), ([True, 1], [True, 1]))
 
+    def test_ecran_muet_ne_retient_pas_la_fenetre(self):
+        """kscreen-doctor, police et animations étaient lancés l'un après l'autre avant la fenêtre. Ceux du test ne répondent
+        qu'une fois l'objet Helper prêt ; les valeurs arrivent ensuite, chacune annoncée."""
+        code = """
+import os, pathlib, sys
+sys.path[:0] = [sys.argv[1]]
+from PySide6.QtCore import QCoreApplication
+q = QCoreApplication([])
+import smoky_helper as h
+helper = h.Helper()
+vus = []
+for nom in ("police", "animations", "display"):
+    getattr(helper, nom + "Changed").connect(lambda nom=nom: vus.append(nom))
+avant = [helper.police, helper.animations, helper.display["rates"]]
+helper.attendre(0.05)                                   # délai dépassé : on n'attend pas plus
+avant.append(list(vus))
+pathlib.Path(sys.argv[2]).touch()
+helper.attendre(20)
+q.processEvents()
+print("RESULTAT", avant, [helper.police, helper.animations, helper.display["rates"], helper.display["current"]], sorted(vus), flush=True)
+os._exit(0)
+"""
+        d = Path(tempfile.mkdtemp())
+        ecran = json.dumps({"outputs": [{"name": "eDP-1", "connected": True, "enabled": True, "currentModeId": "1", "modes": [
+            {"id": "1", "refreshRate": 59.9, "size": {"width": 1920}}, {"id": "2", "refreshRate": 120, "size": {"width": 1920}}]}]})
+        (d / "bin").mkdir()
+        for nom, reponse in (("kscreen-doctor", ecran), ("police", "maquette"), ("animations", "reduites")):
+            f = d / "bin" / nom
+            f.write_text(f"#!/bin/sh\nwhile [ ! -e {d}/pret ]; do sleep 0.02; done\necho '{reponse}'\n")
+            f.chmod(0o755)
+        env = dict(os.environ, HOME=str(d), XDG_CONFIG_HOME=str(d / "cfg"), SMOKY_RUN_DIR=str(d), SMOKY_ESSAIS=CAT,
+                   PATH=f"{d}/bin:{os.environ['PATH']}", SMOKY_POLICE_CMD=f"{d}/bin/police",
+                   SMOKY_ANIMATIONS_CMD=f"{d}/bin/animations")
+        r = subprocess.run([sys.executable, "-c", code, str(DIR), str(d / "pret")], env=env, capture_output=True, text=True, timeout=60)
+        self.assertIn("RESULTAT ['classique', 'normales', [], []] ['maquette', 'reduites', [60, 120], 60] "
+                      "['animations', 'display', 'police']", r.stdout, r.stderr[-1500:])
+
 
 class Clavier(unittest.TestCase):
     @classmethod
