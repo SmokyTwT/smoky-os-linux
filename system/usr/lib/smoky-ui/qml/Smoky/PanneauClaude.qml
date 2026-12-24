@@ -16,7 +16,16 @@ ApplicationWindow {
         assistant.demander(q)
         if (assistant.erreur === "") champ.text = ""
     }
+    // une page de la conversation, au clavier (le champ garde le focus)
+    function defiler(sens) {
+        fil.contentY = Math.max(fil.originY, Math.min(fil.contentY + sens * fil.height * 0.8,
+                                                     fil.originY + Math.max(0, fil.contentHeight - fil.height)))
+        fil.suivre = fil.atYEnd
+    }
     Shortcut { sequence: "Escape"; onActivated: win.close() }
+    Shortcut { sequence: "PgUp"; onActivated: win.defiler(-1) }
+    Shortcut { sequence: "PgDown"; onActivated: win.defiler(1) }
+    Connections { target: assistant; function onRendue(question) { if (champ.text === "") champ.text = question } }
 
     header: TitleBar {
         title: "Claude"

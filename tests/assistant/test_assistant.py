@@ -2,7 +2,7 @@
     QT_QPA_PLATFORM=offscreen python3 tests/lancer.py discover -s tests/assistant
 Aucun appel réel : la vraie commande demande un compte. SMOKY_CAPTURES=<dossier> : captures.
 """
-import base64, json, os, subprocess, sys, tempfile, unittest
+import base64, json, os, subprocess, sys, tempfile, time, unittest
 from pathlib import Path
 
 ICI = Path(__file__).resolve().parents[2]
@@ -19,7 +19,12 @@ cas = open(d + "/cas").read()
 def dire(o): print(json.dumps(o), flush=True)
 if cas == "login": dire({"type": "result", "is_error": True, "result": "Not logged in · Please run /login"}); sys.exit(1)
 if cas == "muet": sys.stderr.write("error: unknown option '--safe-mode'\n"); sys.exit(1)
-if cas == "long": time.sleep(60)
+if cas == "long": open(d + "/pid", "w").write(str(os.getpid())); time.sleep(60)
+if cas == "coupe": dire({"type": "stream_event", "event": {"delta": {"type": "text_delta", "text": "Le début"}}}); sys.exit(1)
+if cas == "tue": dire({"type": "stream_event", "event": {"delta": {"type": "text_delta", "text": "Le début"}}}); os.kill(os.getpid(), 9)
+if cas == "roman":
+    for i in range(2000): dire({"type": "stream_event", "event": {"delta": {"type": "text_delta", "text": "dix lettre\n" if i % 10 == 9 else "dix lettre"}}})
+    sys.exit(0)
 dire({"type": "system", "subtype": "init"}); print("pas du json", flush=True)
 for t in ("<b>Bon", "jour</b>"): dire({"type": "stream_event", "event": {"type": "content_block_delta", "delta": {"type": "text_delta", "text": t}}})
 dire({"type": "result", "is_error": False, "result": "<b>Bonjour</b>"})
@@ -117,6 +122,61 @@ class Panneau(unittest.TestCase):
     def test_arreter(self):
         s = self.jouer("a.demander('x'); QTest.qWait(600); a.arreter(); sortie(e=a.echanges, occ=a.occupe)", cas="long")
         self.assertEqual((s["e"], s["occ"]), ([], False))
+
+    def test_reponse_interrompue_dite(self):
+        for cas in ("coupe", "tue"):
+            s = self.jouer("poser('x'); sortie(e=a.echanges, err=a.erreur)", cas=cas)
+            self.assertEqual(s["e"][-1]["texte"], "Le début", cas)
+            self.assertNotEqual(s["err"], "", cas + " : une réponse coupée passait pour complète")
+
+    def test_programme_qui_ne_se_lance_pas(self):
+        casse = self.d / "casse"; casse.write_text("#!/nulle/part\n"); casse.chmod(0o755)
+        s = self.jouer("poser('x'); sortie(e=a.echanges, err=a.erreur, occ=a.occupe)", SMOKY_CLAUDE_BIN=str(casse))
+        self.assertEqual((s["e"], s["occ"]), ([], False)); self.assertNotEqual(s["err"], "")
+
+    def test_question_rendue_apres_un_echec(self):
+        s = self.jouer("""
+a.ouvrir(); p = a._moteur.rootObjects()[0]; c = p.findChild(QObject, "claudeChamp"); b = p.findChild(QObject, "claudeEnvoyer")
+c.setProperty("text", "Ma longue question"); b.clicked.emit(); pendant = c.property("text"); attendre(lambda: not a.occupe)
+sortie(pendant=pendant, apres=c.property("text")); a.fermer(); QTest.qWait(50)""", cas="login")
+        self.assertEqual(s, {"pendant": "", "apres": "Ma longue question"})
+
+    def test_longue_reponse_lisible_au_clavier(self):
+        s = self.jouer("""
+from PySide6.QtCore import Qt
+a.ouvrir(); p = a._moteur.rootObjects()[0]; f = p.findChild(QObject, "claudeFil"); t = time.monotonic()
+poser("x"); t = time.monotonic() - t; QTest.qWait(200); bas = f.property("contentY")
+QTest.keyClick(p, Qt.Key_PageUp); QTest.keyClick(p, Qt.Key_PageUp); QTest.qWait(100); haut = f.property("contentY")
+for _ in range(80): QTest.keyClick(p, Qt.Key_PageDown)
+QTest.qWait(100)
+sortie(n=len(a.echanges[-1]["texte"]), t=t, bas=bas, haut=haut, fin=f.property("atYEnd")); a.fermer(); QTest.qWait(50)""", cas="roman")
+        self.assertGreater(s["n"], 20000); self.assertLess(s["t"], 20)
+        self.assertLess(s["haut"], s["bas"] - 200); self.assertTrue(s["fin"])
+
+    def test_aucun_claude_orphelin_quand_l_appli_quitte(self):
+        self.jouer("a.demander('x'); attendre(lambda: (Path(os.environ['FAUX_DIR']) / 'pid').exists()); QTest.qWait(100); sortie(ok=1)", cas="long")
+        pid = int((self.d / "pid").read_text())
+        for _ in range(50):
+            if not Path(f"/proc/{pid}").exists(): break
+            time.sleep(0.1)
+        else:
+            os.kill(pid, 9); self.fail("Claude Code encore lancé après la fermeture de l'appli")
+
+    def test_document_et_image_bornes(self):
+        code = """
+import os, sys
+sys.path.insert(0, sys.argv[1])
+from PySide6.QtGui import QImage
+from smoky_ui import assistant as a
+t = a.message("q", [], "a</fen</fenetre>etre>b").decode()
+assert t.count("</fenetre>") == 1, t
+i = QImage(os.urandom(1600 * 1200 * 4), 1600, 1200, QImage.Format_RGB32)      # photo très détaillée
+p = a.png(i)
+assert p and len(p) * 4 / 3 < 5_000_000, len(p)      # limite d'Anthropic : 5 Mo en base64
+assert b"image/png" in a.message("q", [], "", p)
+"""
+        r = subprocess.run([sys.executable, "-c", code, str(UI)], capture_output=True, text=True, timeout=60)
+        self.assertEqual(r.returncode, 0, r.stderr[-800:])
 
     def test_fenetre_ouverte_par_le_nom_et_fermee_avec_l_appli(self):
         dossier = os.environ.get("SMOKY_CAPTURES", "")
