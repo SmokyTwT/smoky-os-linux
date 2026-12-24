@@ -1,0 +1,19 @@
+# SMOKY Moniteur : processeur, mémoire, énergie, chaleur, cartes graphiques et programmes, en direct.
+[package]
+name = "smoky-moniteur"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.95"
+description = "SMOKY OS : moniteur, ce que fait le PC en ce moment"
+license = "MIT"
+publish = false
+
+[dependencies]
+smoky-socle = { path = "../socle", default-features = false }
+# Relevé de la carte NVIDIA et lecture de JSON : le même code que la barre et smokyd
+smokyd = { path = "../smokyd" }
+slint = { version = "=1.19.1", default-features = false, features = ["std", "compat-1-18", "unstable-winit-030"] }
+rustix = { version = "1", features = ["fs", "param"] }
+
+[build-dependencies]
+slint-build = "=1.19.1"

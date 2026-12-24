@@ -5231,6 +5231,8 @@ version = "1.0.157"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "debc07d7854b58dfc9e9b75c1ed833dbc8fa7e5a1458fc0c7e33d217567eb9cc"
 dependencies = [
+ "foldhash",
+ "indexmap",
  "itoa",
  "memchr",
  "serde",
@@ -5571,6 +5573,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "smoky-budget"
+version = "0.1.0"
+dependencies = [
+ "rustix 1.1.7",
+ "serde",
+ "serde_json",
+ "sha1",
+ "slint",
+ "slint-build",
+ "smoky-socle",
+]
+
+[[package]]
 name = "smoky-jeux"
 version = "0.1.0"
 dependencies = [
@@ -5581,6 +5596,17 @@ dependencies = [
  "smoky-socle",
  "smokyd",
  "zune-jpeg",
+]
+
+[[package]]
+name = "smoky-moniteur"
+version = "0.1.0"
+dependencies = [
+ "rustix 1.1.7",
+ "slint",
+ "slint-build",
+ "smoky-socle",
+ "smokyd",
 ]
 
 [[package]]
@@ -5611,13 +5637,27 @@ dependencies = [
 ]
 
 [[package]]
+name = "smoky-session"
+version = "0.1.0"
+dependencies = [
+ "libc",
+ "sha2 0.10.9",
+ "smokyd",
+]
+
+[[package]]
 name = "smoky-socle"
 version = "0.1.0"
 dependencies = [
+ "base64 0.22.1",
  "blocking",
+ "i-slint-core",
  "png",
+ "rustix 1.1.7",
  "secret-service",
+ "serde_json",
  "slint",
+ "slint-build",
  "tokio",
 ]
 

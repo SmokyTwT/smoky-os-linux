@@ -1,0 +1,97 @@
+export struct Choix { id: string, nom: string, teinte: color }
+export struct Bilan {
+    reste: string, manque: bool, avec-budget: bool, budget: string, part: float,
+    par-jour: string, jours: int, a-venir: string,
+    revenus: string, depenses: string, solde: string, solde-negatif: bool,
+}
+export struct Categorie { nom: string, montant: string, teinte: color, part: float, depasse: bool }
+export struct Operation { id: string, jour: string, libelle: string, detail: string, montant: string, teinte: color, encre: color }
+export struct Fixe { id: string, libelle: string, detail: string, jour: int, montant: string, teinte: color, encre: color }
+export struct Plafond { nom: string, valeur: string, teinte: color }
+export struct Compte { id: string, nom: string, solde: string, negatif: bool, principal: bool, infos: string, depart: string }
+export struct Objectif {
+    id: string, nom: string, avancement: string, pourcent: string, part: float,
+    atteint: bool, depasse: bool, conseil: string, a-retirer: bool,
+}
+export struct Colonne {
+    court: string, annee: string, long: string, part-revenus: float, part-depenses: float,
+    revenus: string, depenses: string, solde: string, negatif: bool,
+}
+export struct Graduation { part: float, texte: string }
+export struct PartDepense { nom: string, teinte: color, montant: string, pourcent: string, fraction: float }
+// Fiche ouverte : une opération ou un virement
+export struct Detail {
+    revenu: bool, categorie: string, montant: string, libelle: string, date: string, compte: string,
+    fixe: bool, vers: string, quand: string,
+}
+
+export global Pont {
+    in-out property <string> page: "mois";
+    in property <bool> demo;
+    in property <string> message;
+
+    in property <string> mois;
+    in property <bool> mois-courant;
+    in property <Bilan> bilan;
+    in property <[Categorie]> categories;
+    in property <[Operation]> operations;
+    in property <[Choix]> comptes;
+    in property <bool> plusieurs-comptes;
+    in property <string> filtre;
+    in property <string> dernier-compte;
+    in property <[Choix]> choix-depenses;
+    in property <[Choix]> choix-revenus;
+
+    in property <[Fixe]> fixes;
+    in property <[Plafond]> plafonds;
+
+    in property <[Compte]> cartes-comptes;
+    in property <string> total;
+    in property <bool> total-negatif;
+
+    in property <[Objectif]> objectifs;
+    in property <string> epargne;
+    in property <string> epargne-par-mois;
+
+    in-out property <int> periode: 6;
+    in property <string> plage;
+    in property <[Colonne]> colonnes;
+    in property <[Graduation]> graduations;
+    in property <string> graduation-large;
+    in-out property <int> colonne;           // celle qui est détaillée
+    in property <[PartDepense]> repartition;
+    in property <string> repartition-texte;
+    in property <string> repartition-large;
+
+    // "" (fermée), « operation », « virement » ou « export »
+    in-out property <string> fiche;
+    in property <string> fiche-id;
+    in property <Detail> detail;
+
+    callback demander();
+    callback decaler-mois(int);
+    callback ce-mois();
+    callback filtrer(string);
+    callback choisir-periode(int);
+    callback ouvrir(string);
+    callback fermer();
+    // l'identifiant s'il est encore dans la liste, sinon le premier
+    pure callback compte-valide(string, [Choix]) -> string;
+    pure callback categorie-valide(string, string, [Choix]) -> string;
+    // Vrai : fait, les champs peuvent se vider
+    callback ajouter(bool, string, string, string, string) -> bool;
+    callback corriger(bool, string, string, string, string, string) -> bool;
+    callback supprimer();
+    callback virer(string, string, string, string) -> bool;
+    callback corriger-virement(string, string, string, string) -> bool;
+    callback ajouter-fixe(bool, string, string, string, int, string) -> bool;
+    callback arreter-fixe(string);
+    callback plafonner(string, string);
+    callback ajouter-compte(string, string) -> bool;
+    callback corriger-compte(string, string, string) -> bool;
+    callback supprimer-compte(string);
+    callback ajouter-objectif(string, string, string, string) -> bool;
+    callback bouger-objectif(string, string, bool) -> bool;
+    callback supprimer-objectif(string);
+    callback exporter(bool, bool) -> bool;
+}

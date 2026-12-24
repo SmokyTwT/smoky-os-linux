@@ -5,12 +5,15 @@ Aucun réseau ni bus réel : faux /proc, faux busctl, faux téléchargement.
 """
 import contextlib, io, os, stat, sys, tempfile, time, unittest
 from datetime import date
+from datetime import datetime
 from pathlib import Path
 from unittest import mock
 
 LIB = os.environ.get("SMOKY_PLANNER_LIB", str(Path(__file__).resolve().parents[2] / "system/usr/lib/smoky-planner"))
 sys.path.insert(0, LIB)
 from smoky_planner import ics, model as m, reminders as r  # noqa: E402
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "session"))
+import pont  # noqa: E402
 
 PRIVEE = "https://ade.exemple.fr/private-0123456789abcdef/basic.ics"
 ENTETE = "Iface\tDestination\tGateway \tFlags\tRefCnt\tUse\tMetric\tMask\t\tMTU\tWindow\tIRTT\n"
@@ -41,6 +44,8 @@ class Base(unittest.TestCase):
         p.start()
         self.addCleanup(p.stop)
         time.tzset()
+        self.pont = pont.Pont()
+        self.addCleanup(self.pont.fermer)
         self.notifs = []
         p = mock.patch.object(r, "notify", lambda *a: self.notifs.append(a))
         p.start()
@@ -228,18 +233,20 @@ class Reseau(Base):
     def test_sans_reseau_rien_n_est_telecharge_puis_tout_de_suite(self):
         self.importer(cal(ALLEMAND))
         self.a("2026-12-08T08:30")
-        vus, essais, la = [], {}, [False]
-        fetch = lambda url: (vus.append(url), cal(ALLEMAND))[1]
-        for _ in range(5):
-            self.assertIsNone(r.actualiser(m.Planner(), fetch, essais, lambda: la[0]))
-        self.assertEqual((vus, essais), ([], {}))
-        la[0] = True
-        self.assertEqual(r.actualiser(m.Planner(), fetch, essais, lambda: la[0]), [])
-        self.assertEqual(len(vus), 1)
+        f = self.d / "systemctl"
+        f.write_text(f'#!/bin/sh\necho "$*" >> {self.d}/lances\n'); f.chmod(0o755)
+        with mock.patch.dict(os.environ, PATH=f"{self.d}:{os.environ['PATH']}"):
+            for _ in range(5):
+                self.assertTrue(self.pont("planner", False))     # demandé, absent : ce n'est pas un échec
+            self.assertFalse((self.d / "lances").exists())
+            self.pont("planner", True); self.pont("planner_attendre")
+        self.assertEqual((self.d / "lances").read_text().splitlines(), ["--user start smoky-planner-actualiser.service"])
 
     def test_reseau_pas_demande_si_rien_n_est_du(self):
         self.importer(cal(ALLEMAND))
-        self.assertIsNone(self.relire(cal(ALLEMAND), "2026-12-07T12:00", reseau=lambda: self.fail("demandé pour rien")))
+        self.a("2026-12-07T12:00")
+        self.assertFalse(self.pont("planner", True))
+        self.assertIsNone(self.relire(cal(ALLEMAND), "2026-12-07T12:00"))
 
 
 class RappelsFiables(Base):
@@ -250,19 +257,19 @@ class RappelsFiables(Base):
         p.add_homework("Déjà passé", "", "2026-12-09T06:00")
         sent = {}
         self.a("2026-12-09T06:30")
-        self.assertEqual(r.check(p, sent), [])
+        self.assertEqual(self.pont.check(p, sent, r.notify), [])
         self.a("2026-12-09T07:40")
-        self.assertEqual(r.check(p, sent), ["devoirs:2026-12-09"])
+        self.assertEqual(self.pont.check(p, sent, r.notify), ["devoirs:2026-12-09"])
         self.assertEqual(self.notifs[0][:2], ("Pour aujourd'hui : 1 devoir", "• Compte rendu (TP Physique)"))
-        self.assertEqual(r.check(p, sent), [])
+        self.assertEqual(self.pont.check(p, sent, r.notify), [])
 
     def test_pas_de_repetition_au_matin(self):
         p, sent = m.Planner(), {}
         p.add_homework("Compte rendu", "", "2026-12-09")
         self.a("2026-12-08T19:00")
-        self.assertEqual(len(r.check(p, sent)), 1)
+        self.assertEqual(len(self.pont.check(p, sent, r.notify)), 1)
         self.a("2026-12-09T08:00")
-        self.assertEqual(r.check(p, sent), [])
+        self.assertEqual(self.pont.check(p, sent, r.notify), [])
 
     def test_fuseau_change_pendant_que_le_service_tourne(self):
         """La libc garde le fuseau du démarrage : les rappels restaient décalés jusqu'à la reconnexion."""
@@ -270,6 +277,8 @@ class RappelsFiables(Base):
         avant = m.now()
         os.environ["TZ"] = "Asia/Tokyo"
         self.assertGreater((m.now() - avant).total_seconds(), 6 * 3600)
+        paris, tokyo = [(os.environ.update(TZ=z), datetime.fromisoformat(self.pont("maintenant")))[1] for z in ("Europe/Paris", "Asia/Tokyo")]
+        self.assertGreater((tokyo - paris).total_seconds(), 6 * 3600)
 
     def test_nouveau_fuseau_relu_sans_fausse_annonce(self):
         """Heures enregistrées dans l'ancien fuseau : relues sans attendre 12 h, et l'université n'a rien changé."""
@@ -290,6 +299,7 @@ class RappelsFiables(Base):
     def test_heure_d_ete_meme_fuseau(self):
         from smoky_planner import changements as c
         self.assertEqual(c.fuseau(), "-3600 CET/CEST")       # le même toute l'année
+        self.assertEqual(self.pont("fuseau"), c.fuseau())
         p = m.Planner()
         hiver = ev("s", "TD", "20270322T080000Z", "20270322T100000Z")          # 9 h à Paris avant…
         ete = ev("t", "TD", "20270329T070000Z", "20270329T090000Z")            # … et après le changement d'heure
@@ -301,14 +311,18 @@ class LanceurCampus(Base):
     """Le programme de Campus : lancé rarement, jamais attendu, jamais deux à la fois."""
     def setUp(self):
         super().setUp()
-        from smoky_planner import campus
-        self.campus = campus
-        lib = self.d / "lib/smoky_campus"
-        lib.mkdir(parents=True)
-        (lib / "__init__.py").touch()
-        (lib / "auto.py").write_text(f"import os, sys\nopen({str(self.d / 'lances')!r}, 'a').write('x')\n"
-                                     "sys.exit(int(os.environ.get('CODE', '0')))\n")
-        os.environ["SMOKY_CAMPUS_LIB"] = str(self.d / "lib")
+        # systemd d'essai : « restart » lance (un code prévu par SuccessExitStatus est une réussite), « show » rend le code
+        prevus = next(l for l in (pont.UNITES / "smoky-campus-echeances.service").read_text().splitlines() if l.startswith("SuccessExitStatus="))
+        self.assertEqual(prevus, "SuccessExitStatus=1 3 4")
+        f = self.d / "systemctl"
+        f.write_text(f"""#!/bin/sh
+case "$*" in
+ "--user restart smoky-campus-echeances.service") printf x >> {self.d}/lances;;
+ "--user show -p ExecMainStatus --value smoky-campus-echeances.service") echo $CODE;;
+ *) exit 9;;
+esac
+"""); f.chmod(0o755)
+        os.environ.update(PATH=f"{self.d}:{os.environ['PATH']}", CODE="0")
         (self.d / "campus").mkdir()
         self.t = 1000.0
 
@@ -318,14 +332,12 @@ class LanceurCampus(Base):
 
     def heure(self, c, reseau=lambda: True):
         for _ in range(60):                                  # une heure, un passage par minute
-            with mock.patch.object(self.campus.time, "monotonic", lambda: self.t):
+            with mock.patch.object(self.pont.time, "monotonic", lambda: self.t):
                 c.passe(reseau)
-            if c.proc is not None:
-                c.proc.wait(20)
             self.t += 60
 
     def test_jamais_sans_campus_ni_sans_reseau(self):
-        c = self.campus.Campus()
+        c = pont.Campus(self.pont)
         self.heure(c, lambda: self.fail("réseau demandé pour rien"))
         (self.d / "campus/cache.json").write_text("{}")
         self.heure(c, lambda: False)
@@ -336,16 +348,16 @@ class LanceurCampus(Base):
         for code, maxi in (("0", 1), ("3", 1), ("4", 2), ("1", 4)):
             os.environ["CODE"] = code
             (self.d / "lances").unlink(missing_ok=True)
-            self.heure(self.campus.Campus())
+            self.heure(pont.Campus(self.pont))
             self.assertTrue(1 <= self.lances() <= maxi, f"code {code} : {self.lances()} lancements en une heure")
 
     def test_echeances_recentes(self):
         (self.d / "campus/cache.json").write_text("{}")
         f = self.d / "campus/echeances.json"
         f.write_text("{}")
-        self.assertFalse(self.campus.Campus().due())
+        self.assertFalse(pont.Campus(self.pont).due())
         os.utime(f, (time.time() - 13 * 3600,) * 2)
-        self.assertTrue(self.campus.Campus().due())
+        self.assertTrue(pont.Campus(self.pont).due())
 
 
 if __name__ == "__main__":

@@ -116,7 +116,8 @@ pub enum Evenement {
     SortieAudio,
     Listes(Vec<Liste>),
     EchecListes(Raison),
-    Contenu { uri: String, titre: String, morceaux: Vec<Morceau>, fini: bool },
+    /// `depuis` : rang du premier de ces titres dans la liste
+    Contenu { uri: String, titre: String, depuis: u32, morceaux: Vec<Morceau>, fini: bool },
     EchecContenu { uri: String, raison: Raison },
     RechercheAutorisee(AccesRecherche),
     EchecAutorisation(Raison),

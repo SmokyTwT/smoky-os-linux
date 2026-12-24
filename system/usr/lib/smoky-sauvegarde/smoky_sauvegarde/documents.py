@@ -311,14 +311,24 @@ def _present(p: Path, x: dict) -> bool:
     return stat.S_ISREG(s.st_mode) and s.st_size == x["taille"]
 
 
-def _mettre_de_cote(m: Path, index: dict, ref: str, jour: str):
-    """La copie actuelle de `ref` devient une ancienne version."""
-    x = index["fichiers"].pop(ref)
+def _mettre_de_cote(m: Path, index: dict, ref: str, jour: str, sha=""):
+    """La copie actuelle de `ref` devient une ancienne version, même si l'index ne la connaît pas : un fichier écrit ou
+    corrigé directement sur la clé, depuis un autre PC, n'existe nulle part ailleurs. `sha` : contenu qui prend sa place."""
+    x = index["fichiers"].pop(ref, None)
     p = _sur(m, ref)
-    if not _present(p, x) or abs(os.lstat(p).st_mtime - x["mtime_ns"] / 1e9) > 7300:     # FAT : 2 s, ou l'heure d'été
-        p.unlink(missing_ok=True)            # pas ce que dit l'index (coupure, fichier touché sur la clé) : rien à garder
-    else:
-        os.replace(p, _sur(m, f"{ANCIENNES}/{jour}/{ref}", creer=True))
+    try:
+        s = os.lstat(p)
+    except FileNotFoundError:
+        return
+    if not x or not _present(p, x) or abs(s.st_mtime - x["mtime_ns"] / 1e9) > 7300:      # FAT : 2 s, ou l'heure d'été
+        x = None                             # pas ce que dit l'index : coupure, ou fichier touché sur la clé
+        with contextlib.suppress(OSError):   # illisible : gardé quand même, sans fiche
+            if stat.S_ISREG(s.st_mode):
+                x = {"taille": s.st_size, "mtime_ns": max(0, s.st_mtime_ns), "sha256": _empreinte(p)}
+        if x and x["sha256"] == sha:
+            return
+    os.replace(p, _sur(m, f"{ANCIENNES}/{jour}/{ref}", creer=True))
+    if x:
         index["anciennes"][f"{jour}/{ref}"] = x
     _elaguer(p.parent, m)
 
@@ -471,8 +481,7 @@ def _faire(cles, auto: bool) -> dict:
             if _empreinte(tmp) != sha:
                 raise Erreur("un fichier relu sur la clé n'est pas le bon : elle est sans doute abîmée. Essaie une autre clé")
         for tmp, f, sha in lot:
-            if f.ref in index["fichiers"]:
-                _mettre_de_cote(m, index, f.ref, jour)
+            _mettre_de_cote(m, index, f.ref, jour, sha)
             os.replace(tmp, _sur(m, f.ref, creer=True))
             index["fichiers"][f.ref] = {"taille": f.taille, "mtime_ns": f.mtime_ns, "sha256": sha}
             copies += 1

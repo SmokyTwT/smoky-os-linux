@@ -1,0 +1,22 @@
+# SMOKY Budget : dépenses, revenus, comptes, budgets et épargne. Mêmes fichiers que l'ancienne appli en Python, dans les deux sens.
+[package]
+name = "smoky-budget"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.95"
+description = "SMOKY OS : budget étudiant"
+license = "MIT"
+publish = false
+
+[dependencies]
+smoky-socle = { path = "../socle", default-features = false }
+slint = { version = "=1.19.1", default-features = false, features = ["std", "compat-1-18", "unstable-winit-030"] }
+# preserve_order : les fichiers gardent leur ordre, comme avec Python
+serde = "1"
+serde_json = { version = "1", features = ["preserve_order"] }
+# Identifiant d'une opération fixe (uuid5) : le même que celui de l'ancienne appli
+sha1 = "0.10"
+rustix = { version = "1", features = ["fs", "rand"] }
+
+[build-dependencies]
+slint-build = "=1.19.1"

@@ -1,10 +1,11 @@
-"""Fond d'écran qui suit le mode (smoky_notify.sync_wallpaper) sans toucher un fond personnel.
+"""Fond d'écran qui suit le mode (smoky-session, session/src/bureau.rs) sans toucher un fond personnel.
     python3 -m unittest discover -s tests/notify
 """
-import importlib.util, os, stat, tempfile, unittest
+import os, stat, sys, tempfile, unittest
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "session"))
+from pont import Pont  # noqa: E402
 
 
 class Fond(unittest.TestCase):
@@ -18,9 +19,7 @@ class Fond(unittest.TestCase):
         os.environ["PATH"] = f"{self.tmp / 'bin'}:{os.environ['PATH']}"
         os.environ["XDG_CONFIG_HOME"] = str(self.tmp)
         os.environ["SMOKY_WALLPAPERS"] = "/usr/share/wallpapers"
-        spec = importlib.util.spec_from_file_location("smoky_notify", os.environ.get("SMOKY_NOTIFY", str(ROOT / "system/usr/libexec/smoky-helper/smoky_notify.py")))
-        self.m = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(self.m)
+        self.m = Pont()
 
     def config(self, *images):
         txt = ""
@@ -87,9 +86,7 @@ class Frequence(unittest.TestCase):
         k.write_text(FAKE_KSCREEN); k.chmod(k.stat().st_mode | stat.S_IEXEC)
         os.environ.update(XDG_CONFIG_HOME=str(self.tmp), FAKE_KS=str(self.tmp / "mode"),
                           SMOKY_KSCREEN_CMD=str(k), XDG_RUNTIME_DIR=str(self.tmp))
-        spec = importlib.util.spec_from_file_location("smoky_notify", os.environ.get("SMOKY_NOTIFY", str(ROOT / "system/usr/libexec/smoky-helper/smoky_notify.py")))
-        self.m = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(self.m)
+        self.m = Pont()
 
     def commandes(self):
         f = self.tmp / "mode.log"
@@ -118,9 +115,7 @@ class Effets(unittest.TestCase):
         q.chmod(0o755)
         os.environ.update(XDG_CONFIG_HOME=str(self.tmp), SMOKY_QDBUS_CMD=str(q), FAKE_QDBUS_LOG=str(self.tmp / "log"),
                           XDG_RUNTIME_DIR=str(self.tmp))
-        spec = importlib.util.spec_from_file_location("smoky_notify", os.environ.get("SMOKY_NOTIFY", str(ROOT / "system/usr/libexec/smoky-helper/smoky_notify.py")))
-        self.m = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(self.m)
+        self.m = Pont()
 
     def appels(self):
         f = self.tmp / "log"
@@ -169,13 +164,11 @@ class Effets(unittest.TestCase):
 
 class Indexation(unittest.TestCase):
     def setUp(self):
-        import importlib.util, stat
         self.d = Path(tempfile.mkdtemp())
         self.log = self.d / "log"
         self.faux = self.d / "balooctl6"
         os.environ["SMOKY_BALOOCTL"] = str(self.faux)
-        spec = importlib.util.spec_from_file_location("sn", os.environ.get("SMOKY_NOTIFY", str(ROOT / "system/usr/libexec/smoky-helper/smoky_notify.py")))
-        self.m = importlib.util.module_from_spec(spec); spec.loader.exec_module(self.m)
+        self.m = Pont()
 
     def baloo(self, statut):
         self.faux.write_text(f'#!/bin/sh\necho "$1" >> {self.log}\n[ "$1" = status ] && echo "{statut}"\nexit 0\n')

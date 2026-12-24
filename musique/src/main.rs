@@ -66,7 +66,7 @@ fn ouvrir(demo: bool) -> Result<(), slint::PlatformError> {
     if !demo {
         let _ = bus.send(mpris::Demande::LireTrousseau);
     }
-    i.relier_bus(bus);
+    i.relier_bus(bus.clone());
     if demo {
         i.agir(smoky_musique::appli::Action::SeConnecter);
     }
@@ -80,6 +80,10 @@ fn ouvrir(demo: bool) -> Result<(), slint::PlatformError> {
     let r = slint::ComponentHandle::run(&i.fenetre);
     drop(i);
     interface::fermer();
+    // une déconnexion ou une première connexion faite juste avant de fermer : laisser le trousseau finir, sans l'attendre longtemps
+    let (fait, fini) = std::sync::mpsc::channel();
+    let _ = bus.send(mpris::Demande::Finir(fait));
+    let _ = fini.recv_timeout(std::time::Duration::from_secs(2));
     r
 }
 

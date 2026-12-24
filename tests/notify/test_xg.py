@@ -4,6 +4,10 @@
 import os, socket, subprocess, sys, tempfile, threading, unittest
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from unittest import mock
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "session"))
+from pont import Pont  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[2]
 DIR = Path(os.environ.get("SMOKY_HELPER_DIR", ROOT / "system/usr/libexec/smoky-helper"))
@@ -109,13 +113,10 @@ class Fenetre(unittest.TestCase):
 
 
 class Repli(unittest.TestCase):
-    """Sans fenêtre possible, smoky-notify garde la notification classique."""
+    """Sans fenêtre possible, le service garde la notification classique."""
     def test_fenetre_absente(self):
-        sys.path.insert(0, str(DIR))
-        os.environ["SMOKY_XG_FENETRE"] = "/nulle/part.py"
-        import importlib, smoky_notify
-        importlib.reload(smoky_notify)
-        self.assertFalse(smoky_notify.fenetre_beast())
+        with mock.patch.dict(os.environ, SMOKY_XG_FENETRE="/nulle/part.py"):
+            self.assertFalse(Pont().fenetre_beast())
 
 
 if __name__ == "__main__":

@@ -1,9 +1,9 @@
 #!/usr/bin/python3
-"""Fenêtre « XG Mobile détecté » (lancée par smoky-notify quand le XG Mobile est branché sans être activé).
+"""Fenêtre « XG Mobile détecté » (lancée par le service de session quand le XG Mobile est branché sans être activé).
 
 « Passer en BEAST » envoie « gpu xg » à smokyd (comme Helper), puis propose de redémarrer.
 Code de sortie : 0 = la fenêtre s'est affichée (quel que soit le choix) ; autre = pas d'affichage,
-smoky-notify retombe alors sur la notification classique.
+le service retombe alors sur la notification classique.
 
 Tests : SMOKY_XG_SCREENSHOT=fichier.png capture la fenêtre et liste les défauts d'ergonomie (smoky_ui.capture) ;
 SMOKY_XG_WIDTH / _HEIGHT imposent sa taille ; SMOKY_XG_ETAPE force l'étape affichée ; SMOKY_XG_CLIC=beast|plus-tard simule le clic ; SMOKY_XG_REBOOT remplace « systemctl reboot ».
@@ -11,6 +11,7 @@ SMOKY_XG_WIDTH / _HEIGHT imposent sa taille ; SMOKY_XG_ETAPE force l'étape affi
 
 import os
 import shlex
+import socket
 import subprocess
 import sys
 from pathlib import Path
@@ -21,14 +22,27 @@ from PySide6.QtQml import QQmlApplicationEngine
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
-import smoky_notify  # noqa: E402  (send() : parler à smokyd)
+
+RUN_DIR = Path(os.environ.get("SMOKY_RUN_DIR", "/run/smoky"))
+
+
+def send(command):
+    """Une commande de smokyd ; sa réponse, ou « err … »."""
+    try:
+        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as s:
+            s.settimeout(5)
+            s.connect(str(RUN_DIR / "control.sock"))
+            s.sendall((command + "\n").encode())
+            return s.makefile().readline().strip()
+    except OSError as e:
+        return f"err {e}"
 
 
 class _Envoi(QThread):
     fini = Signal(str)
 
     def run(self):
-        self.fini.emit(smoky_notify.send("gpu xg"))
+        self.fini.emit(send("gpu xg"))
 
 
 class Xg(QObject):

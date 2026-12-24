@@ -75,6 +75,15 @@ pub struct Lancement {
     enfant: Option<Child>,
 }
 
+impl Drop for Lancement {
+    /// On ne suit plus ce lancement, mais sa commande peut tourner encore : un fil attend sa fin, sans processus fantôme.
+    fn drop(&mut self) {
+        if let Some(mut c) = self.enfant.take() {
+            std::thread::spawn(move || c.wait());
+        }
+    }
+}
+
 struct Etage {
     lieux: Lieux,
     prefs: Prefs,
@@ -269,6 +278,8 @@ impl Interface {
         geste!(on_steam, |i, n| i.page_steam(n));
         geste!(on_epic, |i| i.ouvrir_lanceur(&lancer::ouvrir_epic(), "Epic"));
         geste!(on_relire, |i| i.relire());
+        let claude = smoky_socle::assistant::Assistant::pour("Jeux", &self.fenetre);
+        p.on_demander(move || claude.ouvrir());
         geste!(on_fleche, |i, sens| {
             // après l'évènement en cours : la flèche devient Tab ou Maj+Tab
             let f = i.fenetre.as_weak();
@@ -527,6 +538,9 @@ impl Interface {
         if let Some(l) = l {
             p.set_lance(l.cle.as_str().into());
             self.etage.borrow_mut().lancement = Some(l);
+        }
+        if p.get_au_clavier() && p.get_phase() != phase {
+            self.fenetre.invoke_reprendre(); // « Jouer » ou « Ne plus attendre » va disparaître
         }
         p.set_phase(phase);
         p.set_lance_texte(texte.into());
@@ -787,6 +801,7 @@ impl Interface {
                 let pages = [Page::Accueil, Page::Bibliotheque, Page::Reglages];
                 let ici = pages.iter().position(|x| *x == p.get_page()).unwrap_or(1);
                 let n = if g == Geste::PageSuivante { ici + 1 } else { ici + pages.len() - 1 };
+                self.fenetre.invoke_reprendre(); // la page quittée emporte l'élément choisi
                 p.set_page(pages[n % pages.len()]);
                 return;
             }

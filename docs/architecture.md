@@ -41,8 +41,8 @@ reste la référence pour les choix de fond ; deux décisions ont changé depuis
 | `smoky-grub` (système) | démarrage | copie l'entrée Windows et le thème dans `/boot/grub2/custom.cfg` (atomique) |
 | `smoky-maj-auto.timer` (système) | 20 min après l'allumage puis toutes les 6 h, sur secteur | télécharge et prépare la nouvelle image (`bootc upgrade`, sans `--apply`) → `/run/smoky/update.json` |
 | `smoky-sante.timer` (système) | 3 min après l'allumage | vérifie que la version attendue a démarré (écran de connexion actif, services SMOKY sans échec) → `/run/smoky/sante.json` |
-| `smoky-notify` (utilisateur) | session graphique | XG Mobile détecté → BEAST ; mise à jour prête → redémarrer ; retour arrière effectué |
-| `smoky-planner-rappels` (utilisateur) | session graphique | rappel 15 min avant les cours, devoirs du lendemain à 18 h |
+| `smoky-notify` (utilisateur, `/usr/bin/smoky-session`, Rust) | session graphique, dort entre deux événements | avis (XG Mobile, BEAST, mise à jour, retour arrière, ventilateur, sauvegarde, disque) ; fond, thème, fréquence d'écran et effets selon le mode ; silence, son et tâches de fond en jeu et en cours ; rappels de cours, partiels et devoirs |
+| `smoky-planner-actualiser`, `smoky-campus-echeances` (utilisateur) | lancés par `smoky-session`, 12 h au moins entre deux | emplois du temps en ligne et échéances Moodle relus, puis fin |
 
 ## Les modes
 

@@ -264,7 +264,7 @@ def _commandes() -> list[list[str]]:
 
 def applis_ouvertes(chemins) -> list[str]:
     """Noms des applis à fermer avant de remplacer ces (appli, rel) : elles réécriraient leur fichier en mémoire.
-    Les rappels de Planner (smoky_planner.reminders) relisent le fichier et prennent son verrou : ils ne gênent pas."""
+    L'actualisation de Planner (smoky_planner.reminders) relit le fichier et prend son verrou : elle ne gêne pas."""
     voulus = {}
     for appli, rel in chemins:
         if appli in MODULES:
@@ -273,7 +273,7 @@ def applis_ouvertes(chemins) -> list[str]:
             module, nom = MODULES_REGLAGES[rel]
             voulus[module] = nom
     trouves = set()
-    # v1.21 : lancées sans fenêtre par les rappels (smoky_campus.auto), elles écrivent les fichiers de Campus et de Planner
+    # v1.21 : lancées sans fenêtre par le service de session (smoky_campus.auto), elles écrivent les fichiers de Campus et de Planner
     fond = {"smoky_campus.auto"} if {"smoky_campus", "smoky_planner"} & set(voulus) else set()
     for argv in _commandes():
         for avant, arg in zip(argv, argv[1:]):

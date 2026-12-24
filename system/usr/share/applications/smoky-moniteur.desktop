@@ -9,3 +9,4 @@ Terminal=false
 Categories=System;Monitor;
 Keywords=moniteur;système;processeur;cpu;mémoire;ram;batterie;watts;température;ventilateur;gpu;rtx;
 StartupNotify=true
+StartupWMClass=smoky-moniteur

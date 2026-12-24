@@ -1,15 +1,17 @@
 """v1.25 : contrôle mensuel du disque (/usr/libexec/smoky/scrub) avec un faux btrfs : rythme, secteur, jeu, reprise, erreurs.
     python3 -m unittest discover -s tests/scrub
 """
-import importlib.util, json, os, shutil, signal, subprocess, sys, tempfile, time, unittest
+import json, os, shutil, signal, subprocess, sys, tempfile, time, unittest
 from datetime import datetime, timedelta
 from pathlib import Path
 from unittest import mock
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "session"))
+from pont import Pont  # noqa: E402
+
 R = Path(__file__).resolve().parents[2] / "system"
 SYSTEME = R if R.exists() else Path("/")
 SCRUB = SYSTEME / "usr/libexec/smoky/scrub"
-NOTIFY = SYSTEME / "usr/libexec/smoky-helper/smoky_notify.py"
 UNITES = SYSTEME / "usr/lib/systemd/system"
 
 # Le faux garde son état comme le vrai (/var/lib/btrfs) ; textes et codes de sortie : btrfs-progs 6.17, cmds/scrub.c
@@ -198,10 +200,8 @@ class Avis(unittest.TestCase):
         p = mock.patch.dict(os.environ, {"XDG_STATE_HOME": str(self.d / "e"), "SMOKY_SCRUB_ETAT": str(self.d / "scrub.json"),
                                          "XDG_RUNTIME_DIR": str(self.d)})
         p.start(); self.addCleanup(p.stop)
-        spec = importlib.util.spec_from_file_location("smoky_notify", NOTIFY)
-        self.m = importlib.util.module_from_spec(spec)
-        with mock.patch.object(sys, "path", [str(NOTIFY.parent), *sys.path]):
-            spec.loader.exec_module(self.m)
+        self.m = Pont()
+        self.addCleanup(self.m.fermer)
 
     def fini(self, quand, erreurs, perdus):
         (self.d / "scrub.json").write_text(json.dumps({"fini": {"quand": quand, "erreurs": erreurs, "perdus": perdus}}))
@@ -218,9 +218,11 @@ class Avis(unittest.TestCase):
     def test_textes(self):
         for args, attendu in (((0, 4), "rien n'est perdu"), ((1, 1), "1 endroit du disque ne se relit pas"),
                               ((2, 2), "2 endroits du disque ne se relisent pas")):
-            with mock.patch.object(self.m, "notify", return_value=None) as n:
-                self.m.alerte_disque(*args)
-            self.assertIn(attendu, n.call_args[0][1])
+            f = self.d / "notify-send"
+            f.write_text(f'#!/bin/sh\nshift $(($# - 1)); echo "$1" > {self.d}/corps\n'); f.chmod(0o755)
+            with mock.patch.dict(os.environ, PATH=f"{self.d}:{os.environ['PATH']}"):
+                self.m("alerte_disque", *args)
+            self.assertIn(attendu, (self.d / "corps").read_text())
 
 
 if __name__ == "__main__":

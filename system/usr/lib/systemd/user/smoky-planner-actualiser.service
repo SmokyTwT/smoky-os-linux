@@ -1,0 +1,15 @@
+[Unit]
+Description=SMOKY PLANNER : emplois du temps en ligne relus (lancé par le service de session, 12 h au moins entre deux)
+
+[Service]
+Type=oneshot
+Environment=PYTHONPATH=/usr/lib/smoky-planner
+# -P : jamais de module pris dans le dossier personnel (« json.py », « random.py » d'un TP), dossier courant du service
+ExecStart=/usr/bin/python3 -P -m smoky_planner.reminders
+TimeoutStartSec=300
+# Réseau ordinaire seulement ; AF_NETLINK pour la résolution des noms (glibc)
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
+NoNewPrivileges=yes
+LockPersonality=yes
+RestrictRealtime=yes
+SystemCallArchitectures=native

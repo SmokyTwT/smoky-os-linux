@@ -1,6 +1,7 @@
 //! Trousseau du système (Secret Service : KWallet chez SMOKY). Le secret voyage chiffré sur le bus.
 
-use secret_service::{EncryptionType, Error, SecretService};
+pub use secret_service::Error;
+use secret_service::{EncryptionType, SecretService};
 use std::collections::HashMap;
 
 fn attributs<'a>(appli: &'a str, cle: &'a str) -> HashMap<&'a str, &'a str> {

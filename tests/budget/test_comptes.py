@@ -1,7 +1,7 @@
-"""SMOKY BUDGET : comptes (courant, livret, espèces…), soldes, virements, fichier comptes.json, retour arrière, fenêtre.
-    QT_QPA_PLATFORM=offscreen python3 -m unittest discover -s tests/budget
+"""SMOKY BUDGET : comptes (courant, livret, espèces…), soldes, virements, fichier comptes.json, retour arrière.
+    python3 -m unittest discover -s tests/budget
 """
-import json, os, subprocess, sys, tempfile, unittest
+import json, os, sys, tempfile, unittest
 from dataclasses import asdict, dataclass
 from datetime import date
 from pathlib import Path
@@ -9,15 +9,6 @@ LIB = os.environ.get("SMOKY_BUDGET_LIB", str(Path(__file__).resolve().parents[2]
 sys.path.insert(0, LIB)
 os.environ["SMOKY_BUDGET_TODAY"] = "2026-12-08"
 from smoky_budget import model as m
-# dépôt : system/usr/lib/smoky-ui ; dans l'image (verifier-image.sh) : /usr/lib/smoky-ui
-sys.path.insert(0, next((str(d) for d in (Path(__file__).resolve().parents[2] / "system/usr/lib/smoky-ui", Path("/usr/lib/smoky-ui"))
-                         if (d / "smoky_ui/capture.py").is_file()), str(Path(__file__).resolve().parents[2] / "system/usr/lib/smoky-ui")))
-from smoky_ui.capture import DEFAUTS          # tronqué, déborde, hors cadre, cible < 44
-sys.path.insert(0, str(Path(__file__).resolve().parent))
-from parallele import lancer_tous            # plusieurs fenêtres de capture à la fois
-
-_FONTS = Path(__file__).resolve().parents[2] / "system/usr/share/fonts/smoky"
-POLICES = {"SMOKY_FONTS_DIR": str(_FONTS), "SMOKY_POLICE": "maquette"} if _FONTS.is_dir() else {}
 
 
 def fresh():
@@ -356,136 +347,6 @@ class FichierComptes(unittest.TestCase):
             self.assertIsNone(m.parse_signed(bad), bad)
         self.assertEqual(m.month_short("2026-09"), "sept. 2026")
 
-
-class LienQml(unittest.TestCase):
-    """Le Backend (sans fenêtre) : textes et messages envoyés aux pages Comptes et Mois."""
-    @classmethod
-    def setUpClass(cls):
-        os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
-        from PySide6.QtCore import QCoreApplication
-        cls.qapp = QCoreApplication.instance() or QCoreApplication([])
-        from smoky_budget import app
-        cls.app = app
-
-    def test_creer_modifier_supprimer(self):
-        k = self.app.Backend(fresh())
-        self.assertEqual(k.accountsTotal["count"], 1)
-        self.assertFalse(k.addAccount("  ", ""))
-        self.assertIn("Donne un nom", k.message)
-        self.assertFalse(k.addAccount("Livret A", "beaucoup"))
-        self.assertIn("Solde de départ illisible", k.message)
-        self.assertTrue(k.addAccount("Livret A", "1 200"))
-        self.assertEqual(k.message, "Compte « Livret A » créé")
-        self.assertFalse(k.addAccount("livret a", ""))
-        self.assertEqual(k.message, "Un compte s'appelle déjà « livret a »")
-        livret = k.accounts[1]
-        self.assertEqual((livret["name"], livret["balance"], livret["initial"], livret["principal"]),
-                         ("Livret A", m.euros(120000), m.euros(120000).replace(" €", ""), False))
-        self.assertEqual(livret["info"], "aucune opération · départ\u00a01\u202f200,00\u00a0€")
-        self.assertTrue(k.updateAccount(livret["id"], "Livret jeune", "-5"))
-        self.assertEqual((k.accounts[1]["name"], k.accounts[1]["negative"]), ("Livret jeune", True))
-        self.assertFalse(k.updateAccount(livret["id"], "", "0"))
-        self.assertIn("ne peut pas être vide", k.message)
-        k.removeAccount(m.PRINCIPAL)
-        self.assertIn("compte principal : il ne se supprime pas", k.message)
-        self.assertTrue(k.addOperation("depense", "12", "Courses", "", "", livret["id"]))
-        self.assertEqual(k.lastAccount, livret["id"])                           # proposé à la prochaine saisie
-        k.removeAccount(livret["id"])
-        self.assertEqual(k.message, "Impossible de supprimer « Livret jeune » : il a encore 1 opération, supprime-les d'abord")
-        self.assertEqual(len(k.accounts), 2)
-        k.removeOperation(k.operations[0]["id"])
-        k.removeAccount(livret["id"])
-        self.assertEqual(k.message, "Compte « Livret jeune » supprimé")
-        self.assertEqual((len(k.accounts), k.lastAccount), (1, m.PRINCIPAL))
-        self.assertTrue(m.Budget.load(k.b.path).accounts_path.is_file())       # enregistré
-
-    def test_suppression_refusee_avec_fixe(self):
-        k = self.app.Backend(fresh())
-        k.addAccount("Livret A", "")
-        lid = k.accounts[1]["id"]
-        self.assertTrue(k.addRecurring("revenu", "200", "Parents", "Parents", 2, lid))
-        k.removeAccount(lid)
-        self.assertEqual(k.message, "Impossible de supprimer « Livret A » : il a encore 1 opération et "
-                                    "1 dépense fixe, supprime-les ou arrête-les d'abord")
-        self.assertEqual(k.recurring[0]["category"], "Parents · Livret A")
-
-    def test_virement_et_liste_du_mois(self):
-        k = self.app.Backend(fresh())
-        k.addAccount("Livret A", "")
-        lid = k.accounts[1]["id"]
-        self.assertFalse(k.addTransfer(m.PRINCIPAL, m.PRINCIPAL, "10", ""))
-        self.assertEqual(k.message, "Choisis deux comptes différents")
-        self.assertFalse(k.addTransfer(m.PRINCIPAL, lid, "dix", ""))
-        self.assertIn("Montant illisible", k.message)
-        self.assertTrue(k.addTransfer(m.PRINCIPAL, lid, "150", "Épargne"))
-        self.assertEqual(k.message, "Virement de 150,00 € : Compte courant → Livret A")
-        self.assertTrue(k.addOperation("depense", "12", "Courses", "Leclerc", "", m.PRINCIPAL))
-        self.assertEqual(k.summary["expense"], m.euros(1200))                   # le virement n'est pas une dépense
-        ops = k.operations
-        vir = next(o for o in ops if o["transfer"])
-        self.assertEqual((vir["label"], vir["category"], vir["amount"]),
-                         ("Virement : Épargne", "Compte courant → Livret A", "150,00 €"))
-        self.assertEqual(next(o for o in ops if not o["transfer"])["category"], "Courses · Compte courant")
-        self.assertEqual([o["day"] != "" for o in ops], [True, False])         # même jour : un seul en-tête
-        k.setAccountFilter(lid)
-        self.assertEqual(k.accountFilter, lid)
-        self.assertEqual([(o["label"], o["amount"]) for o in k.operations], [("Virement : Épargne", "+150,00 €")])
-        k.setAccountFilter(m.PRINCIPAL)
-        self.assertEqual(sorted(o["amount"] for o in k.operations), ["−12,00 €", "−150,00 €"])
-        self.assertEqual(next(o for o in k.operations if not o["transfer"])["category"], "Courses")   # filtré : le compte va de soi
-        k.setAccountFilter("inconnu")
-        self.assertEqual((k.accountFilter, len(k.operations)), ("", 2))
-        k.removeOperation(vir["id"])
-        self.assertEqual(k.message, "Virement supprimé")
-        self.assertEqual(k.accountsTotal["total"], m.euros(-1200))
-
-    def test_compte_inconnu_a_la_saisie(self):
-        k = self.app.Backend(fresh())
-        self.assertTrue(k.addOperation("depense", "5", "Courses", "", "", "supprime"))
-        self.assertEqual(k.b.account_of(k.b.operations[0]), m.PRINCIPAL)
-        self.assertEqual(k.monthShort, "déc. 2026")
-
-
-class FenetreComptes(unittest.TestCase):
-    def env(self, d, page, largeur, police, shot=None, mois=""):
-        return {**os.environ, "SMOKY_MULTI_INSTANCE": "1", "SMOKY_BUDGET_DIR": d, "QT_QPA_PLATFORM": "offscreen",
-                "SMOKY_BUDGET_SCREENSHOT": shot or str(Path(d) / "b.png"), "SMOKY_BUDGET_PAGE": page,
-                "SMOKY_BUDGET_WIDTH": str(largeur), "PYTHONPATH": LIB, "HOME": d, **POLICES,
-                **({"SMOKY_POLICE": police} if POLICES else {}), **({"SMOKY_BUDGET_MONTH": mois} if mois else {})}
-
-    def test_rien_de_coupe_avec_trois_comptes(self):
-        # Largeurs du Z13 à 125 % (770 : tablette, onglets en haut ; 960 ; 1180), deux polices ; pages Comptes et
-        # Mois (choix du compte, filtre, virement dans la liste) ; Fixes en fenêtre étroite ; un autre mois à 770 px
-        # (« Ce mois » devient « ↺ », le mois s'abrège : la barre de titre a un onglet de plus)
-        cas = [(p, l, f, "") for p in ("comptes", "mois") for l in (770, 960, 1180) for f in ("maquette", "classique")]
-        cas += [("fixes", 770, f, "") for f in ("maquette", "classique")]
-        cas += [("mois", 770, f, "2026-09") for f in ("maquette", "classique")]
-        envs, shots = [], []
-        for page, largeur, police, mois in cas:
-            d = tempfile.mkdtemp()
-            b, _, _ = jeu_de_comptes(m.Budget.load(Path(d) / "budget.json"))
-            b.save()
-            shot = (os.environ.get("SMOKY_BUDGET_COMPTES_CAPTURE")
-                    if (page, largeur, police, mois) == ("comptes", 1180, "maquette", "") else None)
-            shots.append(shot or str(Path(d) / "b.png"))
-            envs.append(self.env(d, page, largeur, police, shot, mois))
-        for (page, largeur, police, mois), shot, r in zip(cas, shots, lancer_tous(envs)):
-            with self.subTest(page=page, largeur=largeur, police=police, mois=mois):
-                log = "\n".join(l for l in r.stderr.splitlines() if "propagateSizeHints" not in l)
-                self.assertEqual(r.returncode, 0, log)
-                self.assertNotRegex(log, r"qml.*(Error|Unable)|TypeError|ReferenceError|Invalid", log)
-                self.assertTrue(Path(shot).is_file(), log[-1500:])
-                coupes = [l for l in r.stderr.splitlines() if l.startswith(DEFAUTS)]
-                self.assertEqual(coupes, [], f"défauts à {largeur} px sur la page {page} ({police}, {mois or 'ce mois'})")
-
-    def test_page_comptes_avec_le_seul_compte_principal(self):
-        # ce que tout le monde voit d'abord (anciens fichiers compris) : un compte, pas de virement possible
-        largeurs = (770, 1180)
-        for largeur, r in zip(largeurs, lancer_tous([self.env(tempfile.mkdtemp(), "comptes", l, "maquette") for l in largeurs])):
-            with self.subTest(largeur=largeur):
-                self.assertEqual(r.returncode, 0, r.stderr)
-                coupes = [l for l in r.stderr.splitlines() if l.startswith(DEFAUTS)]
-                self.assertEqual(coupes, [], f"défauts à {largeur} px sur la page Comptes d'un seul compte")
 
 if __name__ == "__main__":
     unittest.main()

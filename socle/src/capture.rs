@@ -23,6 +23,20 @@ impl Platform for Plateforme {
     }
 }
 
+/// Tests et captures : les polices du dépôt, comme dans l'image. À appeler avant tout le reste.
+pub fn polices_du_depot() {
+    let polices = Path::new(env!("CARGO_MANIFEST_DIR")).join("../system/usr/share/fonts/smoky");
+    if !polices.is_dir() || std::env::var_os("FONTCONFIG_FILE").is_some() {
+        return;
+    }
+    let conf = std::env::temp_dir().join(format!("smoky-polices-{}.conf", std::process::id()));
+    let texte = format!("<?xml version=\"1.0\"?><fontconfig><dir>{}</dir><dir>/usr/share/fonts</dir></fontconfig>", polices.display());
+    if std::fs::write(&conf, texte).is_ok() {
+        // SAFETY : premier geste du programme, aucun autre fil
+        unsafe { std::env::set_var("FONTCONFIG_FILE", conf) };
+    }
+}
+
 /// À appeler avant de créer la fenêtre, une fois par fil. `echelle` : 1.25 comme l'écran du Z13.
 pub fn sans_ecran(echelle: f32) -> SansEcran {
     let fenetre = MinimalSoftwareWindow::new(RepaintBufferType::NewBuffer);
@@ -67,4 +81,11 @@ impl SansEcran {
         e.write_header()?.write_image_data(i.as_bytes())?;
         Ok(())
     }
+}
+
+/// « 1180x760 », dans des bornes raisonnables
+pub fn lire_taille(t: &str) -> Option<(u32, u32)> {
+    let (l, h) = t.split_once('x')?;
+    let n = |v: &str| v.parse().ok().filter(|n| (200..=4000).contains(n));
+    Some((n(l)?, n(h)?))
 }

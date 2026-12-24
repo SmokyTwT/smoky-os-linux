@@ -120,30 +120,35 @@ fn validite(g: &str) -> Duration {
     if g.starts_with('{') && charge.unwrap_or(0.0) < 1.0 { AU_REPOS } else { EN_CHARGE }
 }
 
-/// `{"gpu": …}` : la carte, « RTX en veille », ou null sans carte NVIDIA.
+/// Dernière réponse, partagée par la barre, le panneau Énergie et SMOKY Moniteur : une carte au repos n'est interrogée qu'une fois.
+pub fn garde() -> Option<PathBuf> {
+    std::env::var_os("XDG_RUNTIME_DIR").filter(|v| !v.is_empty()).map(|d| PathBuf::from(d).join("smoky-carte.json"))
+}
+
+/// La carte, « RTX en veille », ou null sans carte NVIDIA.
+pub fn releve(pci: &Path) -> String {
+    let (eveillees, toutes) = cartes(pci);
+    if eveillees.is_empty() {
+        return if toutes > 0 { VEILLE } else { "null" }.to_string();
+    }
+    let garde = garde();
+    let recente = garde.as_ref().and_then(|f| {
+        let age = fs::metadata(f).ok()?.modified().ok()?.elapsed().ok()?;
+        fs::read_to_string(f).ok().filter(|g| !g.is_empty() && age < validite(g))
+    });
+    recente.unwrap_or_else(|| {
+        let g = interroger(&eveillees).as_deref().and_then(lire).unwrap_or_else(|| "null".to_string());
+        if let Some(f) = garde {
+            let _ = crate::write_atomic(&f, &g);
+        }
+        g
+    })
+}
+
+/// `{"gpu": …}`
 pub fn json() -> String {
     let pci = PathBuf::from(std::env::var("SMOKY_PCI").unwrap_or_else(|_| "/sys/bus/pci/devices".into()));
-    let (eveillees, toutes) = cartes(&pci);
-    let g = if eveillees.is_empty() {
-        (toutes > 0).then(|| VEILLE.to_string())
-    } else {
-        let garde = std::env::var_os("XDG_RUNTIME_DIR").filter(|v| !v.is_empty()).map(|d| PathBuf::from(d).join("smoky-carte.json"));
-        let recente = garde.as_ref().and_then(|f| {
-            let age = fs::metadata(f).ok()?.modified().ok()?.elapsed().ok()?;
-            fs::read_to_string(f).ok().filter(|g| !g.is_empty() && age < validite(g))
-        });
-        match recente {
-            Some(g) => Some(g),
-            None => {
-                let g = interroger(&eveillees).as_deref().and_then(lire);
-                if let Some(f) = garde {
-                    let _ = crate::write_atomic(&f, g.as_deref().unwrap_or("null"));
-                }
-                g
-            }
-        }
-    };
-    format!("{{\"gpu\":{}}}", g.as_deref().unwrap_or("null"))
+    format!("{{\"gpu\":{}}}", releve(&pci))
 }
 
 #[cfg(test)]

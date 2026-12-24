@@ -1,18 +1,16 @@
-"""v1.12 : avis « BEAST arrêté sur batterie » (smoky_notify.avis_beast_relache), une seule fois.
+"""v1.12 : avis « BEAST arrêté sur batterie » (smoky-session, session/src/avis.rs), une seule fois.
     python3 -m unittest discover -s tests/notify
 """
-import importlib.util, os, unittest
+import sys, unittest
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[2]
-NOTIFY = os.environ.get("SMOKY_NOTIFY", str(ROOT / "system/usr/libexec/smoky-helper/smoky_notify.py"))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "session"))
+from pont import Pont  # noqa: E402
 
 
 class AvisBeastRelache(unittest.TestCase):
     def setUp(self):
-        spec = importlib.util.spec_from_file_location("smoky_notify", NOTIFY)
-        self.m = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(self.m)
+        self.m = Pont()
         self.st = {"mode": "SILENT", "hint": "beast_released",
                    "hint_message": "Sur batterie, BEAST est arrêté pour l'autonomie : mode automatique (SILENT). "
                                    "Pour le reprendre : « smokyctl profil beast »"}

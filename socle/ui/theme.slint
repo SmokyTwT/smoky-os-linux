@@ -17,6 +17,7 @@ export global Theme {
     out property <color> ember: #FF6A45;
     out property <color> emberSoft: #FF8A6B;
     out property <color> mint: #6FD3A0;
+    out property <color> amber: #F0B46E;
     out property <color> dangerFill: #2A1712;
 
     // Police choisie dans Helper → Apparence : « classique » = Nunito partout
@@ -42,6 +43,8 @@ export global Theme {
     out property <length> titleBar: 44px;
     out property <length> navWidth: 168px;
 
-    out property <duration> fast: 150ms;
-    out property <duration> base: 250ms;
+    // « Moins d'animations » (Helper → Apparence)
+    in property <bool> calme;
+    out property <duration> fast: calme ? 0ms : 150ms;
+    out property <duration> base: calme ? 0ms : 250ms;
 }

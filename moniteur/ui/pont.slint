@@ -1,0 +1,34 @@
+export struct Chiffre {
+    titre: string,
+    valeur: string,
+    unite: string,
+    detail: string,
+    courbe: string,      // sur 2 min, dans un cadre de 119 × 100
+    aire: string,
+    teinte: color,
+}
+export struct Ligne { nom: string, valeur: string, teinte: color }
+export struct Programme { nom: string, cpu: string, memoire: string, part: float, fort: bool }
+
+export global Pont {
+    in property <bool> demo;
+    in property <string> mode;
+    in property <bool> beast;
+    in property <string> alimentation;
+    in property <[Chiffre]> chiffres;
+    in property <[Ligne]> cartes;
+    in property <string> note-cartes;
+    in property <[Ligne]> capteurs;
+    in property <string> disque;
+    in property <float> disque-part;
+    in property <string> sante;
+    in property <[Ligne]> pilotage;
+    in property <bool> smokyd;
+    in property <string> avis;
+    in property <string> avis-detail;
+    in property <bool> avis-alerte;
+    in property <[Programme]> programmes;
+    // la fenêtre montre au moins une ligne de la liste des programmes
+    in-out property <bool> programmes-vus: true;
+    callback demander();
+}

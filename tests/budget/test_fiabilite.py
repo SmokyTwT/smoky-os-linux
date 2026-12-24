@@ -1,5 +1,5 @@
 """SMOKY BUDGET, fiabilité (audit v1.18) : coupure pendant une écriture, fichiers abîmés, disque plein.
-    QT_QPA_PLATFORM=offscreen python3 -m unittest discover -s tests/budget
+    python3 -m unittest discover -s tests/budget
 """
 import json, os, sys, tempfile, unittest
 from pathlib import Path
@@ -8,10 +8,7 @@ from unittest import mock
 LIB = os.environ.get("SMOKY_BUDGET_LIB", str(Path(__file__).resolve().parents[2] / "system/usr/lib/smoky-budget"))
 sys.path.insert(0, LIB)
 os.environ["SMOKY_BUDGET_TODAY"] = "2026-12-08"
-os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
-from PySide6.QtGui import QGuiApplication  # noqa: E402
-APP = QGuiApplication.instance() or QGuiApplication([])
-from smoky_budget import app as a, model as m  # noqa: E402
+from smoky_budget import model as m  # noqa: E402
 
 
 class Base(unittest.TestCase):
@@ -76,28 +73,6 @@ class Fichier(Base):
         d["operations"][0]["photo"] = "ticket.jpg"
         self.f.write_text(json.dumps(d))
         self.assertEqual(len(m.Budget.load(self.f).operations), 1)
-
-
-class DisquePlein(Base):
-    plein = mock.patch.object(m.Budget, "_write", side_effect=OSError(28, "Aucun espace disponible"))
-
-    def test_l_appli_s_ouvre(self):
-        """Une dépense fixe due à l'ouverture était enregistrée hors de tout « try » : Budget ne s'ouvrait plus."""
-        b = self.rempli()
-        b.recurring.append(m.Recurring(id="r1", kind=m.EXPENSE, amount=5000, category=m.EXPENSE_CATEGORIES[0][0], label="Loyer",
-                                       day=1, start="2026-12"))
-        with self.plein:
-            back = a.Backend(b)
-        self.assertIn("Enregistrement impossible", back.message)
-
-    def test_l_operation_reste_affichee(self):
-        """Gardée en mémoire mais pas montrée, elle était saisie une deuxième fois : doublon."""
-        back, vus = a.Backend(self.rempli()), []
-        back.changed.connect(lambda: vus.append(1))
-        with self.plein:
-            back._commit("ajoutée")
-        self.assertTrue(vus)
-        self.assertIn("Enregistrement impossible", back.message)
 
 
 if __name__ == "__main__":

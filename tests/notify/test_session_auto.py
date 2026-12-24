@@ -1,4 +1,4 @@
-"""La session s'adapte seule en jeu et en cours (smoky_auto.py) : silence demandé à Plasma, tâches de fond reportées,
+"""La session s'adapte seule en jeu et en cours (smoky-session) : silence demandé à Plasma, tâches de fond reportées,
 retour à la normale même après un plantage, choix de Smoky respectés.
 Le vrai service tourne contre un faux smokyd, de fausses commandes et, si dbus-daemon est là, un vrai bus D-Bus privé
 avec un faux Plasma (org.freedesktop.Notifications : Inhibit lié à la connexion, comme libnotificationmanager).
@@ -10,12 +10,12 @@ from pathlib import Path
 from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).parent))
-from test_avis_repetes import NOTIFY, Scene
+sys.path.insert(1, str(Path(__file__).resolve().parents[1] / "session"))
+import pont  # noqa: E402
+from pont import SYSTEME, UNITES  # noqa: E402
+from test_avis_repetes import Scene  # noqa: E402
 
-AUTO = Path(NOTIFY).with_name("smoky_auto.py")
-USR = Path(NOTIFY).parents[2]
-PLANNER = str(USR / "lib/smoky-planner")
-UNITES = USR / "lib/systemd/user"
+AUTO = SYSTEME / "usr/libexec/smoky-helper/smoky_auto.py"
 
 PLASMA = '''
 import sys
@@ -83,7 +83,6 @@ class VraiBus(unittest.TestCase):
         s = self.s = Scene()
         self.addCleanup(s.arreter)
         (s.d / "bin/busctl").unlink()
-        s.env["SMOKY_PLANNER_LIB"] = PLANNER
         d = subprocess.Popen([BUS, "--session", "--nofork", "--print-address", f"--address=unix:path={s.d}/bus"],
                              stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
         self.addCleanup(lambda: (d.kill(), d.wait(), d.stdout.close()))
@@ -285,27 +284,13 @@ class VraiBus(unittest.TestCase):
         """Silence rendu par Smoky depuis Plasma : la lecture « Inhibited » le voit."""
         s = self.scene()
         s.etat(**self.JEU); s.demarrer(); s.attendre(self.silences)
-        lire = f"import sys; sys.path.insert(0, {str(Path(NOTIFY).parent)!r}); import smoky_notify as m; print(m.inhibe())"
-        dit = lambda: subprocess.run([sys.executable, "-c", lire], env=s.env, capture_output=True, text=True).stdout.strip()
-        self.assertEqual(dit(), "True")
+        def dit():
+            with mock.patch.dict(os.environ, s.env, clear=True):
+                return pont.Pont().inhibe()
+        self.assertIs(dit(), True)
         subprocess.run(["busctl", "--user", "call", "org.freedesktop.Notifications", "/org/freedesktop/Notifications",
                         "org.freedesktop.Notifications", "ToutRendre"], env=s.env, check=True)
-        self.assertEqual(dit(), "False")
-
-
-class FauxSilence:
-    def __init__(self):
-        self.bus, self.journal = None, []
-
-    def prendre(self, raison):
-        self.bus = 1; self.journal.append("pris"); return True
-
-    def rendre(self):
-        if self.bus:
-            self.bus = None; self.journal.append("rendu")
-
-    def perdu(self):
-        return False
+        self.assertIs(dit(), False)
 
 
 WPCTL = """#!/bin/sh
@@ -341,30 +326,28 @@ class Logique(unittest.TestCase):
         self.addCleanup(shutil.rmtree, self.d, True)
         # SMOKY_SYSFS_ROOT : sans lui, un écran branché à la machine qui teste (vu sur GitHub) changeait les échéances
         env = {"HOME": str(self.d), "XDG_CONFIG_HOME": str(self.d / "cfg"), "XDG_STATE_HOME": str(self.d / "etat"),
-               "XDG_RUNTIME_DIR": str(self.d), "SMOKY_SYSFS_ROOT": str(self.d), "SMOKY_PLANNER_DIR": str(self.d / "planner"),
-               "SMOKY_PLANNER_LIB": PLANNER}
+               "XDG_RUNTIME_DIR": str(self.d), "SMOKY_SYSFS_ROOT": str(self.d), "SMOKY_PLANNER_DIR": str(self.d / "planner")}
         p = mock.patch.dict(os.environ, env); p.start(); self.addCleanup(p.stop)
         os.environ.pop("SMOKY_PLANNER_NOW", None)
         (self.d / "etat/smoky").mkdir(parents=True)
         (self.d / "etat/smoky/auto-annonce").touch()
-        self.m = charger()
+        self.r = charger()                                              # les interrupteurs (Helper)
+        self.m = pont.Pont()
+        self.addCleanup(self.m.fermer)
         self.inhibe = True
-        self.a = self.m.Auto(lambda: self.inhibe)
-        self.a.silence = FauxSilence()
+        self.a = pont.Auto(self.m, lambda: self.inhibe)
 
     def seances(self, liste, minutes=0):
-        """Les séances sont lues à la date du jour choisi : le modèle travaille par dates, la lecture est faite ici."""
         self.a.minutes = minutes
-        self.a.seances = [(datetime.fromisoformat(b), datetime.fromisoformat(e), k in self.m.COURS) for b, e, k in liste]
-        self.a._relire = lambda n: None
+        self.a.seances = [(datetime.fromisoformat(b), datetime.fromisoformat(e), k in ("CM", "TD", "TP", "Examen")) for b, e, k in liste]
 
     def a_l_heure(self, h, **st):
         Horloge.ici = datetime.fromisoformat(f"2027-01-12T{h}")
-        with mock.patch.object(self.m, "datetime", Horloge), mock.patch.object(self.m, "reprendre", lambda d: None):
+        with mock.patch.object(self.m, "datetime", Horloge):
             return self.a.passer({"on_ac": True, **st})
 
     def pris(self):
-        return self.a.silence.bus is not None
+        return self.a.pris
 
     def test_rappel_du_cours_suivant_passe(self):
         self.seances([("2027-01-12T08:00", "2027-01-12T10:00", "CM"), ("2027-01-12T10:00", "2027-01-12T12:00", "TD")], 15)
@@ -378,13 +361,13 @@ class Logique(unittest.TestCase):
         self.a_l_heure("10:00:00"); self.assertTrue(self.pris())        # cours enchaînés : pas de coupure
         self.assertIsNone(self.a_l_heure("12:00:00"))
         self.assertFalse(self.pris())
-        self.assertEqual(self.a.silence.journal, ["pris", "rendu", "pris", "rendu"])
+        self.assertEqual(self.a.journal, ["pris", "rendu", "pris", "rendu"])
 
     def test_pas_de_trou_en_jeu(self):
         self.seances([("2027-01-12T08:00", "2027-01-12T10:00", "CM"), ("2027-01-12T10:15", "2027-01-12T12:00", "TD")], 30)
         self.a_l_heure("09:00:00", game={"active": True})
         self.a_l_heure("09:45:01", game={"active": True})
-        self.assertEqual(self.a.silence.journal, ["pris"])
+        self.assertEqual(self.a.journal, ["pris"])
 
     def test_silence_rendu_par_smoky_pas_remis_apres_le_rappel(self):
         self.seances([("2027-01-12T08:00", "2027-01-12T10:00", "CM"), ("2027-01-12T10:00", "2027-01-12T12:00", "TD"),
@@ -418,11 +401,11 @@ class Logique(unittest.TestCase):
         self.a.passer({}); self.assertFalse(self.pris())
 
     def test_plasma_muet_quelques_essais_puis_rien(self):
-        self.a.silence.prendre = lambda r: False
+        self.a.muet = True
         for _ in range(30):
             self.a.apres = 0.0
             self.a_l_heure("08:00:00", game={"active": True})
-        self.assertEqual(self.a.essais, self.m.ESSAIS)
+        self.assertEqual(self.a.essais, 10)
         self.a.apres = 0.0
         self.assertIsNone(self.a_l_heure("08:00:00", game={"active": True}))
 
@@ -455,10 +438,9 @@ class Logique(unittest.TestCase):
 
     def relancer(self):
         """smoky-notify planté ou session rouverte : plus rien en mémoire."""
-        relire = self.a._relire
         minutes, seances = self.a.minutes, self.a.seances
-        self.a = self.m.Auto(lambda: self.inhibe)
-        self.a.silence, self.a._relire, self.a.minutes, self.a.seances = FauxSilence(), relire, minutes, seances
+        self.a = pont.Auto(self.m, lambda: self.inhibe)
+        self.a.minutes, self.a.seances = minutes, seances
 
     def test_son_coupe_pendant_le_cours_et_rendu(self):
         self.pipewire(s57="hp 0", s60="hdmi 0")
@@ -517,10 +499,10 @@ class Logique(unittest.TestCase):
 
     def test_son_interrupteur(self):
         self.pipewire(s57="hp 0")
-        self.m.regler(son=False)
+        self.r.regler(son=False)
         self.a_l_heure("08:00:00"); self.assertEqual((self.sortie(57), self.pris()), ("hp 0", True))
-        self.m.regler(son=True); self.a_l_heure("08:10:00"); self.assertEqual(self.sortie(57), "hp 1")
-        self.m.regler(cours=False); self.a_l_heure("08:20:00"); self.assertEqual((self.sortie(57), self.pris()), ("hp 0", False))
+        self.r.regler(son=True); self.a_l_heure("08:10:00"); self.assertEqual(self.sortie(57), "hp 1")
+        self.r.regler(cours=False); self.a_l_heure("08:20:00"); self.assertEqual((self.sortie(57), self.pris()), ("hp 0", False))
 
     def test_son_annonce_une_fois_avant_le_silence(self):
         self.pipewire(s57="hp 0")
@@ -566,39 +548,42 @@ class Logique(unittest.TestCase):
         self.assertEqual(photo(), avant)
 
     def test_sans_planner_aucun_processus(self):
-        with mock.patch.object(self.m.subprocess, "run", side_effect=AssertionError):
+        (self.d / "bin").mkdir()
+        for nom in ("busctl", "wpctl", "kscreen-doctor", "notify-send", "systemctl", "python3"):
+            (self.d / "bin" / nom).write_text(f'#!/bin/sh\necho {nom} >> {self.d}/lances\n'); (self.d / "bin" / nom).chmod(0o755)
+        with mock.patch.dict(os.environ, PATH=str(self.d / "bin")):
             self.assertIsNone(self.a.passer({"on_ac": False}))
+        self.assertFalse((self.d / "lances").exists())
 
     def test_seances_relues_seulement_si_le_fichier_ou_le_jour_change(self):
         n = datetime.now()
         self.lues({"sessions": [seance(n + timedelta(hours=1), n + timedelta(hours=2))]})
-        with mock.patch.object(self.m, "lire_seances", return_value=(0, [])) as lire:
-            for _ in range(5):
-                self.a.passer({"on_ac": True})
-            self.assertEqual(lire.call_count, 1)
-            os.utime(self.d / "planner/planner.json", ns=(1, 1))
+        for _ in range(5):
             self.a.passer({"on_ac": True})
-            self.assertEqual(lire.call_count, 2)
+        self.assertEqual(self.a.lectures, 1)
+        os.utime(self.d / "planner/planner.json", ns=(1, 1))
+        self.a.passer({"on_ac": True})
+        self.assertEqual(self.a.lectures, 2)
 
     # ---- interrupteur
     def test_interrupteur(self):
         f = self.d / "cfg/smoky/auto.json"
-        self.assertEqual(self.m.reglages(), {"jeu": True, "cours": True})
-        self.m.regler(cours=False)
+        self.assertEqual(self.r.reglages(), {"jeu": True, "cours": True})
+        self.r.regler(cours=False)
         self.assertEqual(json.loads(f.read_text()), {"jeu": True, "cours": False})
         f.write_text('{"jeu": false, "plus_tard": 3}')
-        self.assertEqual(self.m.regler(cours=False), {"jeu": False, "cours": False})
+        self.assertEqual(self.r.regler(cours=False), {"jeu": False, "cours": False})
         self.assertEqual(json.loads(f.read_text())["plus_tard"], 3)     # réglage d'une version plus récente gardé
         for abime in ("", "{", "[]", '{"jeu": "peut-être"}'):
             f.write_text(abime)
-            self.assertEqual(self.m.reglages(), {"jeu": True, "cours": True})
+            self.assertEqual(self.r.reglages(), {"jeu": True, "cours": True})
         f.write_text('{"cours": "non"}')
-        self.assertEqual(self.m.reglages(), {"jeu": True, "cours": False})
+        self.assertEqual(self.r.reglages(), {"jeu": True, "cours": False})
         self.assertEqual([p.name for p in f.parent.iterdir()], ["auto.json"])
 
     def test_reglages_coupes_rien_ne_change(self):
         self.seances([("2027-01-12T08:00", "2027-01-12T10:00", "CM")])
-        self.m.regler(jeu=False, cours=False)
+        self.r.regler(jeu=False, cours=False)
         self.assertIsNone(self.a_l_heure("09:00:00", on_ac=False, game={"active": True}))
         self.assertFalse(self.pris())
         self.assertFalse((self.d / "smoky-notify/pause").exists())
@@ -606,8 +591,9 @@ class Logique(unittest.TestCase):
 
 class Unites(unittest.TestCase):
     def test_taches_de_fond_sautees_pendant_la_pause(self):
-        m = charger()
-        for u in m.UNITES:
+        unites = pont.Pont()("unites")
+        self.assertEqual(len(unites), 3)
+        for u in unites:
             f = next(f for f in (UNITES / u, UNITES / f"{u}.d/10-smoky.conf") if f.exists() and "pause" in f.read_text())
             self.assertIn("ConditionPathExists=!%t/smoky-notify/pause", f.read_text().splitlines(), u)
         # le vidage du cache QML n'a lieu qu'à l'ouverture de session, avant Plasma : le sauter garderait l'ancien code

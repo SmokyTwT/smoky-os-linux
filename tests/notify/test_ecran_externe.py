@@ -1,6 +1,6 @@
 """Vidéoprojecteur : silence seulement quand les notifications iraient sur l'écran externe, choix de Smoky retenu,
 retour à la normale au débranchement (même en veille ou après un plantage), écran du PC à la bonne fréquence ensuite.
-Le vrai smoky_notify tourne contre un faux /sys/class/drm, un faux KWin (kscreen-doctor et kwinoutputconfig.json) et un
+Le vrai smoky-session tourne contre un faux /sys/class/drm, un faux KWin (kscreen-doctor et kwinoutputconfig.json) et un
 vrai bus D-Bus privé avec un faux Plasma.
     python3 -m unittest discover -s tests/notify
 """

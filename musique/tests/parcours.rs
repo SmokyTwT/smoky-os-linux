@@ -254,3 +254,140 @@ fn deconnexion_oublie_tout_sauf_les_reglages() {
     assert!(b.a.file.courant().is_none() && b.a.listes.is_empty() && b.a.nom.is_empty());
     assert_eq!((b.a.connexion, b.a.reglages.volume), (Connexion::Deconnecte, 33));
 }
+
+fn lot(de: usize, a: usize, fini: bool) -> Evenement {
+    Evenement::Contenu { uri: AIMES.into(), titre: "T".into(), depuis: de as u32, morceaux: morceaux(a)[de..].to_vec(), fini }
+}
+
+/// Banc connecté dont la liste ouverte n'a reçu qu'un premier lot
+fn a_moitie_chargee() -> Banc {
+    let mut b = Banc::connecte();
+    b.agir(Action::FermerListe);
+    b.a.agir(Action::OuvrirListe(AIMES.into()), b.t); // la commande n'est pas suivie : les lots arrivent à la main
+    b.recevoir(lot(0, 10, false));
+    b
+}
+
+#[test]
+fn rouvrir_la_liste_en_lecture_ne_double_pas_la_file() {
+    let mut b = Banc::connecte();
+    b.agir(Action::LireContenu(0));
+    assert_eq!(b.a.file.a_venir().count(), 63);
+    b.agir(Action::FermerListe);
+    b.agir(Action::OuvrirListe(AIMES.into()));
+    assert_eq!(b.a.file.a_venir().count(), 63);
+}
+
+#[test]
+fn file_complete_malgre_une_coupure_ou_une_reouverture() {
+    // coupure au milieu du chargement : la liste est redemandée depuis le début
+    let mut b = a_moitie_chargee();
+    b.agir(Action::LireContenu(0));
+    b.passer(90);
+    b.recevoir(Evenement::SessionPerdue);
+    assert_eq!(b.a.contenu.as_ref().unwrap().morceaux.len(), 64);
+    assert_eq!(b.a.file.a_venir().count(), 63);
+    // liste fermée pendant qu'elle se charge : la file reçoit quand même la suite
+    let mut b = a_moitie_chargee();
+    b.agir(Action::LireContenu(0));
+    b.agir(Action::FermerListe);
+    b.recevoir(lot(10, 20, false));
+    b.recevoir(lot(20, 30, true));
+    assert_eq!(b.a.file.a_venir().count(), 29);
+    // rouverte aussitôt : un lot de la première demande est encore en route
+    let mut b = Banc::connecte();
+    b.agir(Action::FermerListe);
+    b.a.agir(Action::OuvrirListe(AIMES.into()), b.t);
+    for e in [lot(0, 10, false), lot(0, 10, false), lot(10, 20, true)] {
+        b.recevoir(e);
+    }
+    assert_eq!(b.a.contenu.as_ref().unwrap().morceaux.len(), 20);
+}
+
+/// Session perdue en lecture (réveil de veille), reconnexion pas encore faite
+fn en_reconnexion() -> Banc {
+    let mut b = Banc::connecte();
+    b.agir(Action::LireContenu(2));
+    b.passer(90);
+    b.a.recevoir(Evenement::SessionPerdue, b.t);
+    assert_eq!(b.a.connexion, Connexion::EnCours);
+    b
+}
+
+fn revenue(b: &mut Banc) {
+    b.recevoir(Evenement::Connecte(Identifiants { nom: "camille.demo".into(), donnees: Secret("faux".into()) }));
+}
+
+#[test]
+fn pause_ou_arret_pendant_la_reconnexion_ne_se_perd_pas() {
+    let mut b = en_reconnexion();
+    b.agir(Action::Pause);
+    revenue(&mut b);
+    assert_eq!((b.a.etat, b.a.position(b.t)), (Etat::Pause, 90_000));
+    let mut b = en_reconnexion();
+    b.agir(Action::Arreter);
+    revenue(&mut b);
+    assert_eq!(b.a.etat, Etat::Arret);
+    // et « lire » non plus
+    let mut b = en_reconnexion();
+    b.agir(Action::Pause);
+    b.agir(Action::Lire);
+    revenue(&mut b);
+    assert_eq!(b.a.etat, Etat::Lecture);
+    // « suivant » au bout de la file : plus rien à reprendre
+    let mut b = en_reconnexion();
+    b.agir(Action::ViderFile);
+    b.agir(Action::Suivant);
+    revenue(&mut b);
+    assert_eq!(b.a.etat, Etat::Arret);
+}
+
+#[test]
+fn moteur_qui_tombe_apres_chaque_debut_de_lecture() {
+    let mut b = Banc::connecte();
+    b.agir(Action::LireContenu(0));
+    let n = b.m.recu.len();
+    for _ in 0..10 {
+        b.passer(2);
+        b.recevoir(Evenement::MoteurArrete);
+    }
+    let relances = b.m.recu[n..].iter().filter(|c| matches!(c, Commande::ConnecterAvec(_))).count();
+    assert_eq!((relances, b.a.connexion), (1, Connexion::HorsLigne), "jamais relancé en boucle");
+}
+
+#[test]
+fn recherche_et_autorisation_debloquees_quand_le_moteur_tombe() {
+    let id = "0123456789abcdef0123456789abcdef";
+    let mut b = Banc::connecte();
+    b.agir(Action::AutoriserRecherche(id.into()));
+    b.agir(Action::Chercher("x".into()));
+    b.a.agir(Action::PlusDeResultats, b.t);
+    b.a.agir(Action::AutoriserRecherche(id.into()), b.t);
+    assert!(b.a.recherche.en_cours && b.a.autorisation_en_cours);
+    b.passer(90);
+    b.recevoir(Evenement::MoteurArrete);
+    assert!(!b.a.recherche.en_cours && !b.a.autorisation_en_cours);
+    assert!(!b.a.recherche.erreur.is_empty());
+    b.agir(Action::PlusDeResultats);
+    assert_eq!(b.a.recherche.morceaux.len(), 20);
+}
+
+#[test]
+fn trousseau_muet_puis_reponse_tardive() {
+    let garde = || Action::IdentifiantsLus(Ok(Some(Identifiants { nom: "ancien".into(), donnees: Secret("x".into()) })));
+    let mut b = Banc::nouveau();
+    b.agir(Action::Annuler);
+    assert_eq!(b.a.connexion, Connexion::Deconnecte, "on n'attend pas le trousseau pour toujours");
+    b.a.agir(Action::SeConnecter, b.t);
+    b.agir(garde());
+    assert_eq!(b.a.connexion, Connexion::Navigateur, "la réponse tardive ne remplace pas la connexion en cours");
+    assert!(!b.m.recu.iter().any(|c| matches!(c, Commande::ConnecterAvec(_))));
+}
+
+#[test]
+fn annuler_l_autorisation_ne_deconnecte_pas() {
+    let mut b = en_reconnexion();
+    b.a.agir(Action::AutoriserRecherche("0123456789abcdef0123456789abcdef".into()), b.t);
+    b.agir(Action::Annuler);
+    assert_eq!((b.a.connexion, b.a.autorisation_en_cours), (Connexion::EnCours, false));
+}

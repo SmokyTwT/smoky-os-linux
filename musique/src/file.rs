@@ -14,6 +14,8 @@ pub enum Repetition {
 pub struct File {
     /// Liste d'où vient la file (les titres suivants s'y ajoutent pendant qu'elle se charge)
     pub source: String,
+    /// Combien de titres de cette liste sont déjà passés par la file : rouverte ou rechargée, elle ne s'ajoute pas deux fois
+    recus: usize,
     morceaux: Vec<Morceau>,
     /// Ordre de lecture : indices de `morceaux`
     ordre: Vec<usize>,
@@ -33,6 +35,7 @@ impl File {
     pub fn remplacer(&mut self, source: &str, morceaux: Vec<Morceau>, debut: usize) {
         self.source = source.to_string();
         self.ordre = (0..morceaux.len()).collect();
+        self.recus = morceaux.len();
         self.morceaux = morceaux;
         self.ajoutes = 0;
         self.place = debut.min(self.ordre.len().saturating_sub(1));
@@ -41,11 +44,13 @@ impl File {
         }
     }
 
-    /// La suite de la même liste vient d'arriver.
-    pub fn completer(&mut self, source: &str, morceaux: &[Morceau]) {
-        if source != self.source || source.is_empty() {
+    /// Des titres de la même liste viennent d'arriver ; `depuis` : rang du premier dans la liste.
+    pub fn completer(&mut self, source: &str, depuis: usize, morceaux: &[Morceau]) {
+        if source != self.source || source.is_empty() || depuis > self.recus {
             return;
         }
+        let Some(morceaux) = morceaux.get(self.recus - depuis..).filter(|m| !m.is_empty()) else { return };
+        self.recus += morceaux.len();
         let n = self.morceaux.len();
         self.morceaux.extend_from_slice(morceaux);
         self.ordre.extend(n..self.morceaux.len());
@@ -240,10 +245,10 @@ mod tests {
         f.regler_aleatoire(true);
         f.avancer(false);
         let en_cours = uri(f.courant()).to_string();
-        f.completer("l", &(5..100).map(m).collect::<Vec<_>>());
+        f.completer("l", 5, &(5..100).map(m).collect::<Vec<_>>());
         assert_eq!(uri(f.courant()), en_cours);
         assert_eq!(f.a_venir().count(), 98);
-        f.completer("autre", &[m(200)]);
+        f.completer("autre", 0, &[m(200)]);
         assert_eq!(f.a_venir().count(), 98);
     }
 

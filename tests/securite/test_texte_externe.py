@@ -13,13 +13,14 @@ taille de police trompaient le lecteur. Trois familles de tests :
 import html, http.server, json, os, re, subprocess, sys, tempfile, threading, time, unittest
 from datetime import datetime, timedelta
 from pathlib import Path
+from unittest import mock
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 ICI = Path(__file__).resolve().parent
 DEPOT = ICI.parents[1] / "system"
 SYSTEME = DEPOT if (DEPOT / "usr/lib/smoky-ui").is_dir() else Path("/")      # dépôt, ou fichiers installés (image)
 LIBS = SYSTEME / "usr/lib"
-APPLIS = ("budget", "campus", "fichiers", "moniteur", "nas", "planner", "visionneuse")
+APPLIS = ("campus", "fichiers", "nas", "planner", "visionneuse")
 sys.path.insert(0, str(ICI))
 from lecture_qml import blocs, expression, feuilles  # noqa: E402
 
@@ -38,7 +39,7 @@ ECRIT_PAR_NOUS = {
         r"(\w+\.)*(when|quand|due|day|date|last|time|year|month(Short|Label.*)|weekYear|range|long)|colonne\.modelData\.label"
         r"|planner\.(hm|dueLabel|untilFor|dateLabel)\(.*\)",
     "montants et tailles écrits par nos applis":
-        r"(win\.bilan|budget\.repartition)\.\w+|modelData\.(amount|size|spentText|budgetText)"
+        r"modelData\.(amount|size)"
         r"|(compte|carte)\.modelData\.(balance|progress|percent|advice|info)|viewer\.info|files\.undoText",
     "étiquettes fixes passées par le même fichier":
         r"(ap|af|ts|mi|dlg)\.(label|text|heading)|value|t\.unite|modelData\.(t|kind|sens)|ech\.modelData\.etatTexte|details\.ev\.kind",
@@ -96,8 +97,8 @@ class Statique(unittest.TestCase):
         self.assertEqual(externes("win.prochain.title"), ["win.prochain.title"])
 
     def test_noms_courts_de_la_liste_blanche(self):
-        """« win.bilan » et « win.partiel » sont dans la liste blanche : ils ne désignent que ces deux propriétés-là."""
-        for appli, nom, source in (("budget", "bilan", "budget.summary"), ("planner", "partiel", "planner.nextExam")):
+        """« win.partiel » est dans la liste blanche : il ne désigne que cette propriété-là."""
+        for appli, nom, source in (("planner", "partiel", "planner.nextExam"),):
             s = (LIBS / f"smoky-{appli}/smoky_{appli}/main.qml").read_text()
             self.assertEqual(re.findall(rf"property \w+ {nom}\b(.*)", s), [": " + source])
 
@@ -110,7 +111,7 @@ class Statique(unittest.TestCase):
                 vus += 1
                 if texte and "textFormat: Text.PlainText" not in proprietes and externes(texte):
                     fautes.append(f"{f.relative_to(SYSTEME)}:{ligne} : {', '.join(externes(texte))}")
-        self.assertGreater(vus, 200)                 # les QML ont bien été lus
+        self.assertGreater(vus, 150)                 # les QML ont bien été lus
         self.assertEqual(fautes, [], "\nAjoute « textFormat: Text.PlainText » (ou, si le texte est écrit par nous, "
                                      "ECRIT_PAR_NOUS) :\n" + "\n".join(fautes))
 
@@ -281,29 +282,6 @@ class Dynamique(unittest.TestCase):
                     f"          -1 2026-01-01 00:00:00        -1 {p('nas-liste')}\nFIN\n;; *) exit 1;; esac\n").chmod(0o755)
         self.assertEqual(self.lancer("nas", SMOKY_RCLONE=self.d / "bin/rclone", SMOKY_SECRET_TOOL=self.d / "bin/secret"), [])
 
-    def test_moniteur_noms_de_programmes(self):
-        self.ecrire("proc/404/stat", f"404 ({self.p('moniteur-programme')}) S 1 1 1 0 -1 0 0 0 0 0 900 0 0 0 20 0 1 0 0 0 25000 0")
-        self.ecrire("proc/stat", "cpu  100 0 100 800 0 0 0 0 0 0\n")
-        self.ecrire("run/smoky/state.json", {"mode": "SILENT", "hint": "x", "hint_message": self.p("moniteur-avis")})
-        self.assertEqual(self.lancer("moniteur", SMOKY_RACINE=self.d, SMOKY_MONITEUR_DELAY=1500), [])
-
-    def test_budget_libelles(self):
-        p = self.p
-        code = ("import sys, json; from pathlib import Path; from smoky_budget import model as m; n = json.loads(sys.argv[2])\n"
-                "b = m.Budget.load(Path(sys.argv[1])); l = b.add_account(n[0], 100); b.add(m.EXPENSE, 100, 'Courses', n[1], '2026-12-05')\n"
-                "b.add_recurring(n[2], 100, m.EXPENSE, 'Loyer', 5, '2026-11'); b.add_goal(n[3], 9000)\n"
-                "b.transfer(m.PRINCIPAL, l.id, 50, '2026-12-06', n[4]); b.save()")
-        noms = json.dumps([p("budget-" + x) for x in ("compte", "libelle", "fixe", "objectif", "virement")])
-        r = subprocess.run([sys.executable, "-c", code, self.d / "budget.json", noms], capture_output=True, text=True, timeout=60,
-                           env=self.env(PYTHONPATH=LIBS / "smoky-budget", SMOKY_BUDGET_TODAY="2026-12-08"))
-        self.assertEqual(r.returncode, 0, r.stderr)
-        for page in ("mois", "comptes"):          # toutes les pages sont créées dès l'ouverture
-            with self.subTest(page=page):
-                self.s.demandes.clear()
-                self.assertEqual(self.lancer("budget", SMOKY_BUDGET_DIR=self.d, SMOKY_BUDGET_TODAY="2026-12-08",
-                                             SMOKY_BUDGET_PAGE=page), [])
-
-
 class HorsQml(unittest.TestCase):
     """Notifications, Notes (Qt Widgets), liens et fichiers de Campus."""
     PIEGE = '<b>B204</b> <a href="http://exemple.fr">ici</a> & <img src="http://exemple.fr/x">'
@@ -327,6 +305,24 @@ class HorsQml(unittest.TestCase):
                 self.assertEqual(cmd[-2], "Titre & <b>")
                 self.assertNotRegex(cmd[-1], "[<>]")
                 self.assertEqual(html.unescape(cmd[-1]), self.PIEGE)
+
+    def test_corps_des_rappels_de_cours(self):
+        """Les mêmes règles pour les rappels, envoyés par le service de session : le vrai programme, jusqu'à notify-send."""
+        sys.path.insert(0, str(ICI.parent / "session"))
+        from pont import Pont
+        with tempfile.TemporaryDirectory() as t:
+            d = Path(t)
+            (d / "planner.json").write_text(json.dumps({"sessions": [{"id": "1", "title": "TD & <b>", "kind": "TD", "room": self.PIEGE,
+                                                                      "start": "2026-12-08T10:15", "end": "2026-12-08T12:15"}]}))
+            f = d / "notify-send"
+            f.write_text(f"#!{sys.executable}\nimport json, sys\nopen({str(d / 'vu')!r}, 'w').write(json.dumps(sys.argv))\n"); f.chmod(0o755)
+            env = {"SMOKY_PLANNER_DIR": t, "SMOKY_PLANNER_NOW": "2026-12-08T10:05", "PATH": f"{t}:{os.environ['PATH']}"}
+            with mock.patch.dict(os.environ, env):
+                p = Pont(); p("rappels", {}, True); p.fermer()
+            cmd = json.loads((d / "vu").read_text())
+        self.assertEqual(cmd[-2], "Dans 10 min : TD & <b>")
+        self.assertNotRegex(cmd[-1], "[<>]")
+        self.assertEqual(html.unescape(cmd[-1]), f"10:15 · {self.PIEGE}")
 
     def test_notes_cahier_au_nom_balise(self):
         """Cahier créé depuis un PDF « <b>….pdf » : titre, dialogue des dossiers et infobulles montrent le nom exact."""

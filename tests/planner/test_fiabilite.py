@@ -7,7 +7,11 @@ from pathlib import Path
 from unittest import mock
 
 sys.path.insert(0, os.environ.get("SMOKY_PLANNER_LIB", str(Path(__file__).resolve().parents[2] / "system/usr/lib/smoky-planner")))
-from smoky_planner import ics, model as m, reminders as r
+from smoky_planner import ics, model as m, reminders as r  # noqa: E402
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "session"))
+from pont import UNITES, Pont  # noqa: E402
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "notify"))
+from test_avis_repetes import Scene  # noqa: E402
 
 COURS = ("BEGIN:VCALENDAR\nBEGIN:VEVENT\nUID:1\nSUMMARY:TD Allemand\nDTSTART:20261210T080000\nDTEND:20261210T100000\n"
          "END:VEVENT\nBEGIN:VEVENT\nUID:2\nSUMMARY:CM Maths\nDTSTART:20261211T080000\nDTEND:20261211T100000\nEND:VEVENT\n"
@@ -21,6 +25,8 @@ class Base(unittest.TestCase):
         os.environ["SMOKY_PLANNER_DIR"] = str(self.d)
         os.environ["SMOKY_PLANNER_NOW"] = "2026-12-08T08:30"
         self.f = self.d / "planner.json"
+        self.pont = Pont()
+        self.addCleanup(self.pont.fermer)
         self.notifs = []
         p = mock.patch.object(r, "notify", lambda *a: self.notifs.append(a[0]))
         p.start()
@@ -116,16 +122,19 @@ class Actualisation(Base):
         self.assertEqual(len(m.Planner().sessions), 2)
 
     def test_sans_reseau_les_essais_s_espacent(self):
-        p, appels, essais = self.planner(), [], {}
-
-        def fetch(url):
-            appels.append(url)
-            raise OSError("pas de réseau")
-        with mock.patch.object(r.time, "monotonic", lambda: t[0]):
+        """Le service de session lance l'actualisation ; ici elle échoue à chaque fois (l'agenda reste à relire)."""
+        self.planner()
+        f = self.d / "systemctl"
+        f.write_text(f'#!/bin/sh\necho "$*" >> {self.d}/appels\n'); f.chmod(0o755)
+        with mock.patch.dict(os.environ, PATH=f"{self.d}:{os.environ['PATH']}"), \
+             mock.patch.object(self.pont.time, "monotonic", lambda: t[0]):
             t = [0.0]
             while t[0] < 3600:                                       # une heure, un passage toutes les 30 s
-                r.actualiser(p, fetch, essais)
+                self.pont("planner", True)
+                self.pont("planner_attendre")
                 t[0] += 30
+        appels = (self.d / "appels").read_text().splitlines()
+        self.assertEqual(set(appels), {"--user start smoky-planner-actualiser.service"})
         self.assertGreaterEqual(len(appels), 3)
         self.assertLessEqual(len(appels), 8)                         # 120 avant
 
@@ -136,29 +145,31 @@ class Actualisation(Base):
         self.assertEqual(len(appels), 1)
         self.assertEqual(m.Planner().sources[0].last_import, "2026-12-08T08:30")
 
-    def test_service_de_rappels_a_le_droit_au_reseau(self):
+    def test_actualisation_a_le_droit_au_reseau(self):
         """v1.18 : « RestrictAddressFamilies=AF_UNIX » coupait l'actualisation toutes les 12 h, sans un mot."""
-        u = Path(os.environ.get("SMOKY_UNITES_UTILISATEUR",
-                                Path(m.__file__).resolve().parents[2] / "systemd/user")) / "smoky-planner-rappels.service"
-        ligne = next(l for l in u.read_text().splitlines() if l.startswith("RestrictAddressFamilies="))
-        self.assertLessEqual({"AF_UNIX", "AF_INET", "AF_INET6"}, set(ligne.split("=", 1)[1].split()))
+        for u in ("smoky-planner-actualiser.service", "smoky-campus-echeances.service"):
+            ligne = next(l for l in (UNITES / u).read_text().splitlines() if l.startswith("RestrictAddressFamilies="))
+            self.assertLessEqual({"AF_UNIX", "AF_INET", "AF_INET6"}, set(ligne.split("=", 1)[1].split()))
 
 
 class Rappels(Base):
     def test_disque_plein_ne_repete_pas_le_rappel(self):
-        p = self.planner()
-        os.environ["SMOKY_PLANNER_NOW"] = "2026-12-10T07:50"
-        os.environ["SMOKY_PLANNER_ONCE"] = "1"
-        self.addCleanup(os.environ.pop, "SMOKY_PLANNER_ONCE", None)
-        with mock.patch.object(Path, "write_text", side_effect=OSError(28, "Aucun espace disponible")), \
-             mock.patch.object(r, "actualiser", return_value=None):
-            r.main()                                                 # le service plantait, puis redémarrait : boucle
-        self.assertEqual(len(self.notifs), 1)
+        """Le vrai service, et un fichier des rappels impossible à écrire : un seul avis, et il continue."""
+        self.planner()
+        (self.d / "rappels.json").mkdir()                            # le remplacer échoue, comme sur un disque plein (même en root)
+        s = Scene(SMOKY_PLANNER_DIR=str(self.d), SMOKY_PLANNER_NOW="2026-12-10T07:50")
+        self.addCleanup(s.arreter)
+        s.etat(); s.demarrer()
+        for _ in range(4):
+            s.etat()
+        s.calme()
+        self.assertEqual(len(s.avis("Dans 10 min : TD Allemand")), 1)
+        self.assertIsNone(s.p.poll())
 
     def test_etat_des_rappels_abime(self):
         for contenu in ("[]", "3", '{"cours:a:b": 5}', '{"cours:a:b": "demain"}'):
             (self.d / "rappels.json").write_text(contenu)
-            self.assertEqual(r.load_sent(self.d / "rappels.json"), {}, contenu)
+            self.assertEqual(self.pont("rappels_lus"), {}, contenu)
 
 
 class Serveur(http.server.BaseHTTPRequestHandler):

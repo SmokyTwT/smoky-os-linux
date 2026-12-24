@@ -38,6 +38,7 @@ export component Actionnable inherits Rectangle {
     out property <bool> appui: zone.pressed;
     out property <bool> focalise: portee.has-focus;   // actionné au clavier : l'écran suivant peut prendre le focus
     callback clique();
+    forward-focus: portee;
     border-radius: rayon;
     accessible-role: button;
     accessible-label: nom;
@@ -181,6 +182,8 @@ export component Champ inherits Rectangle {
     in property <string> nom;
     in property <string> exemple;
     in-out property <string> texte <=> saisie.text;
+    in property <string> unite;              // après la valeur, alignée à droite
+    out property <bool> focalise: saisie.has-focus;
     callback valide(string);
     public function prendre-focus() { saisie.focus(); }
     height: Theme.touch;
@@ -190,16 +193,20 @@ export component Champ inherits Rectangle {
     border-color: saisie.has-focus ? Theme.ink : Theme.strokeStrong;
     forward-focus: saisie;
     clip: true;
+    property <length> droite: unite == "" ? 16px : 36px;
+    if root.unite != "" : Texte { x: root.width - 28px; width: 14px; height: 100%; text: root.unite; color: Theme.dim; overflow: clip; accessible-role: none; }
     if root.texte == "" : Texte {
         x: 16px;
-        width: root.width - 32px; height: 100%;
+        width: root.width - 16px - root.droite; height: 100%;
+        horizontal-alignment: root.unite == "" ? left : right;
         text: root.exemple;
         color: Theme.faint;
         accessible-role: none;
     }
     saisie := TextInput {
         x: 16px;
-        width: root.width - 32px; height: 100%;
+        width: root.width - 16px - root.droite; height: 100%;
+        horizontal-alignment: root.unite == "" ? left : right;
         single-line: true;
         vertical-alignment: center;
         color: Theme.ink;
@@ -283,13 +290,31 @@ export component Curseur inherits Rectangle {
 export component BarreTitre inherits Rectangle {
     in property <string> titre;
     in property <string> contexte;
+    in property <bool> claude;               // le nom de l'appli ouvre le panneau Claude
+    callback demander();
     height: Theme.titleBar + 8px;
     background: Theme.bar;
     Rectangle { y: parent.height - 1px; height: 1px; background: Theme.stroke; }
     HorizontalLayout {
-        padding-left: Theme.space4; padding-right: Theme.space3;
+        padding-left: root.claude ? Theme.space2 : Theme.space4; padding-right: Theme.space3;
         spacing: Theme.space3;
-        Titre { text: root.titre; font-size: Theme.sizeAppName; overflow: clip; horizontal-stretch: 0; }
+        if !root.claude : Titre { text: root.titre; font-size: Theme.sizeAppName; overflow: clip; horizontal-stretch: 0; }
+        if root.claude : VerticalLayout {
+            alignment: center;
+            Actionnable {
+                nom: "Demander à Claude";
+                width: nom-appli.preferred-width;
+                height: Theme.touch;
+                background: self.survol || self.appui ? Theme.glacier.with-alpha(0.12) : transparent;
+                clique => { root.demander(); }
+                nom-appli := HorizontalLayout {
+                    padding-left: Theme.space2; padding-right: Theme.space2;
+                    spacing: Theme.space2;
+                    Titre { text: root.titre; font-size: Theme.sizeAppName; overflow: clip; }
+                    VerticalLayout { alignment: center; Icone { source: @image-url("icones/etoile.svg"); teinte: Theme.glacier; width: 14px; height: 14px; } }
+                }
+            }
+        }
         Texte { text: root.contexte; color: Theme.dim; font-size: Theme.sizeCaption; horizontal-stretch: 1; min-width: 0px; }
         VerticalLayout { alignment: center; HorizontalLayout { spacing: Theme.space2; @children } }
     }

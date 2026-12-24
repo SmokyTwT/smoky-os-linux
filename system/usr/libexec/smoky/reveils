@@ -82,7 +82,7 @@ def powerdevil() -> str:
 
 
 def nom_python(cmdline: str) -> str:
-    """« python3 smoky_helper.py », « python3 -m smoky_moniteur.app » : le script, jamais ses arguments. Un script hors
+    """« python3 smoky_helper.py », « python3 -m smoky_planner.app » : le script, jamais ses arguments. Un script hors
     de /usr est personnel : son nom n'est pas donné."""
     args = cmdline.split("\0")[1:]
     while args and args[0].startswith("-"):

@@ -113,11 +113,13 @@ struct Moteur {
     courant: Option<SpotifyUri>,
     demande: u64,
     connexion: Option<JoinHandle<()>>,
+    /// À part : elle peut durer des minutes (navigateur), et une reconnexion ne doit ni l'annuler ni être annulée par elle
+    autorisation: Option<JoinHandle<()>>,
     contenu: Option<JoinHandle<()>>,
     recherche: Option<JoinHandle<()>>,
     images: Arc<Semaphore>,
     http: Arc<HttpClient>,
-    jeton_recherche: Arc<tokio::sync::Mutex<Option<(String, String, Instant)>>>,
+    jeton_recherche: Arc<Garde>,
     tx: mpsc::UnboundedSender<Interne>,
     rx: mpsc::UnboundedReceiver<Interne>,
 }
@@ -134,6 +136,7 @@ impl Moteur {
             courant: None,
             demande: 0,
             connexion: None,
+            autorisation: None,
             contenu: None,
             recherche: None,
             images: Arc::new(Semaphore::new(4)),
@@ -179,7 +182,10 @@ impl Moteur {
         match c {
             Commande::ConnecterNavigateur => {
                 let http = self.http.clone();
+                // les deux attendent le navigateur sur le même port
+                let port_libre = abandonner(self.autorisation.take());
                 self.connecter(async move {
+                    port_libre.await;
                     let client = SessionConfig::default().client_id;
                     // « streaming » suffit pour ouvrir la session : aucun autre droit n'est demandé
                     let jetons = navigateur(&http, &client, "streaming").await?;
@@ -194,7 +200,8 @@ impl Moteur {
                 })
             }),
             Commande::AnnulerConnexion => {
-                if let Some(t) = self.connexion.take() {
+                let autorisation = self.autorisation.take().filter(|t| !t.is_finished());
+                if let Some(t) = autorisation.or_else(|| self.connexion.take()) {
                     t.abort();
                 }
             }
@@ -251,13 +258,14 @@ impl Moteur {
                 }
             }
             Commande::AutoriserRecherche { client_id } => {
-                let (http, tx) = (self.http.clone(), self.tx.clone());
-                self.annuler_puis(async move {
+                let (http, tx, port_libre) = (self.http.clone(), self.tx.clone(), abandonner(self.autorisation.take()));
+                self.autorisation = Some(tokio::spawn(async move {
+                    port_libre.await;
                     // aucun droit demandé : la recherche n'en a pas besoin
                     let r = navigateur(&http, &client_id, "").await;
                     let r = r.and_then(|j| Ok(AccesRecherche { client_id, jeton: Secret(j.refresh_token.ok_or(Raison::Autre)?) }));
                     let _ = tx.send(Interne::Autorisation(r));
-                });
+                }));
             }
             Commande::Rechercher { texte, depuis, acces } => {
                 if let Some(t) = self.recherche.take() {
@@ -283,21 +291,11 @@ impl Moteur {
         }
     }
 
-    fn annuler_puis(&mut self, tache: impl Future<Output = ()> + Send + 'static) {
-        let ancienne = self.connexion.take();
-        self.connexion = Some(tokio::spawn(async move {
-            if let Some(a) = ancienne {
-                a.abort();
-                let _ = a.await; // libère le port avant de le reprendre
-            }
-            tache.await;
-        }));
-    }
-
     fn connecter(&mut self, identifiants: impl Future<Output = Result<Credentials, Raison>> + Send + 'static) {
         self.fermer();
-        let tx = self.tx.clone();
-        self.annuler_puis(async move {
+        let (tx, finie) = (self.tx.clone(), abandonner(self.connexion.take()));
+        self.connexion = Some(tokio::spawn(async move {
+            finie.await;
             let r = async {
                 let session = Session::new(configuration(), None);
                 let temps = Duration::from_secs(30);
@@ -314,7 +312,7 @@ impl Moteur {
                 Ok((session, i))
             };
             let _ = tx.send(Interne::Session(r.await));
-        });
+        }));
     }
 
     fn retour(&mut self, i: Interne) {
@@ -375,6 +373,16 @@ impl Moteur {
                 }
             }
             _ => {}
+        }
+    }
+}
+
+/// Arrête une tâche tout de suite ; ce qui est rendu attend sa fin : le port du navigateur est libre avant d'être repris.
+fn abandonner(tache: Option<JoinHandle<()>>) -> impl Future<Output = ()> + Send + 'static {
+    tache.iter().for_each(|t| t.abort());
+    async {
+        if let Some(t) = tache {
+            let _ = t.await;
         }
     }
 }
@@ -445,27 +453,37 @@ async fn navigateur(http: &HttpClient, client: &str, droits: &str) -> Result<api
 
 type Garde = tokio::sync::Mutex<Option<(String, String, Instant)>>;
 
-async fn rechercher(http: &HttpClient, garde: &Garde, texte: &str, depuis: u32, acces: AccesRecherche) -> Result<(Vec<Morceau>, bool), Raison> {
-    let mut g = garde.lock().await;
-    let valable = g.as_ref().filter(|(c, _, fin)| *c == acces.client_id && Instant::now() < *fin).map(|(_, j, _)| j.clone());
-    let jeton = match valable {
-        Some(j) => j,
-        None => {
-            let j = jetons(http, oauth::renouvellement(&acces.client_id, &acces.jeton.0)).await?;
-            // Spotify donne un nouveau jeton de renouvellement à chaque fois : le garder, l'ancien peut ne plus servir
-            if let Some(nouveau) = j.refresh_token {
-                dire(Evenement::RechercheAutorisee(AccesRecherche { client_id: acces.client_id.clone(), jeton: Secret(nouveau) }));
-            }
-            let fin = Instant::now() + Duration::from_secs(j.expires_in.saturating_sub(60));
-            *g = Some((acces.client_id, j.access_token.clone(), fin));
-            j.access_token
+/// Jeton encore valable, ou renouvelé par `demande`.
+async fn jeton<F>(garde: &Arc<Garde>, client_id: String, demande: F, dire: fn(Evenement)) -> Result<String, Raison>
+where
+    F: Future<Output = Result<api::Jetons, Raison>> + Send + 'static,
+{
+    let mut g = garde.clone().lock_owned().await;
+    if let Some((_, j, _)) = g.as_ref().filter(|(c, _, fin)| *c == client_id && Instant::now() < *fin) {
+        return Ok(j.clone());
+    }
+    // tâche à part : une recherche abandonnée en route ne doit pas perdre la réponse
+    let renouveler = tokio::spawn(async move {
+        let j = demande.await?;
+        // Spotify donne un nouveau jeton de renouvellement à chaque fois : le garder, l'ancien peut ne plus servir
+        if let Some(nouveau) = j.refresh_token {
+            dire(Evenement::RechercheAutorisee(AccesRecherche { client_id: client_id.clone(), jeton: Secret(nouveau) }));
         }
-    };
+        let fin = Instant::now() + Duration::from_secs(j.expires_in.saturating_sub(60));
+        *g = Some((client_id, j.access_token.clone(), fin));
+        Ok(j.access_token)
+    });
+    renouveler.await.unwrap_or(Err(Raison::Autre))
+}
+
+async fn rechercher(http: &Arc<HttpClient>, garde: &Arc<Garde>, texte: &str, depuis: u32, acces: AccesRecherche) -> Result<(Vec<Morceau>, bool), Raison> {
+    let (h, corps) = (http.clone(), oauth::renouvellement(&acces.client_id, &acces.jeton.0));
+    let jeton = jeton(garde, acces.client_id, async move { jetons(&h, corps).await }, dire).await?;
     let r = http::Request::get(api::adresse(texte, depuis)).header("authorization", format!("Bearer {jeton}"));
     match demander(http, r, String::new()).await? {
         (200, o) => api::lire(&o),
         (code, _) => {
-            *g = None;
+            *garde.lock().await = None;
             Err(api::raison(code))
         }
     }
@@ -522,12 +540,15 @@ async fn contenu(s: &Session, uri: &str) -> Result<(), librespot_core::Error> {
     };
     titres.truncate(LISTE_MAX);
     if titres.is_empty() {
-        dire(Evenement::Contenu { uri: uri.into(), titre: titre.clone(), morceaux: vec![], fini: true });
+        dire(Evenement::Contenu { uri: uri.into(), titre: titre.clone(), depuis: 0, morceaux: vec![], fini: true });
     }
     let n = titres.len().div_ceil(LOT);
+    let mut depuis = 0;
     for (i, lot) in titres.chunks(LOT).enumerate() {
         let morceaux = details(s, lot).await?;
-        dire(Evenement::Contenu { uri: uri.into(), titre: titre.clone(), morceaux, fini: i + 1 == n });
+        let suivant = depuis + morceaux.len() as u32;
+        dire(Evenement::Contenu { uri: uri.into(), titre: titre.clone(), depuis, morceaux, fini: i + 1 == n });
+        depuis = suivant;
     }
     Ok(())
 }
@@ -627,6 +648,66 @@ mod tests {
         let rev = include_str!("../../Cargo.toml").split("rev = \"").nth(1)?.get(..7)?;
         let cargo = std::env::var_os("CARGO_HOME").map(Into::into).or_else(|| Some(std::path::PathBuf::from(std::env::var_os("HOME")?).join(".cargo")))?;
         std::fs::read_dir(cargo.join("git/checkouts")).ok()?.flatten().map(|d| d.path().join(rev)).find(|p| p.join("core/src/session.rs").exists())
+    }
+
+    /// Autoriser la recherche pendant une reconnexion abandonnait la reconnexion sans un mot (« Connexion… » pour toujours),
+    /// et l'inverse. Une tâche qui dort tient lieu de connexion : ni réseau, ni compte.
+    #[test]
+    fn connexion_et_autorisation_ne_s_annulent_pas() {
+        let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+        rt.block_on(async {
+            let id = || Commande::AutoriserRecherche { client_id: "0".repeat(32) };
+            let respirer = || tokio::time::sleep(Duration::from_millis(50));
+            let mut m = Moteur::nouveau();
+            m.connexion = Some(tokio::spawn(std::future::pending()));
+            let connexion = m.connexion.as_ref().unwrap().abort_handle();
+            m.obeir(id());
+            respirer().await;
+            assert!(!connexion.is_finished(), "l'autorisation a coupé la connexion");
+            // annuler l'autorisation : la connexion continue (tâche qui dort : le port 8898 peut être pris par un autre test)
+            m.autorisation = Some(tokio::spawn(std::future::pending()));
+            m.obeir(Commande::AnnulerConnexion);
+            respirer().await;
+            assert!(!connexion.is_finished());
+            m.obeir(Commande::AnnulerConnexion);
+            respirer().await;
+            assert!(connexion.is_finished());
+            // deux demandes coup sur coup, avant que la première ait commencé : aucune tâche oubliée en vie
+            let ancienne = tokio::spawn(std::future::pending());
+            let vie = ancienne.abort_handle();
+            m.autorisation = Some(ancienne);
+            m.obeir(id());
+            m.obeir(id());
+            respirer().await;
+            assert!(vie.is_finished(), "tâche orpheline");
+        });
+    }
+
+    /// Une deuxième recherche abandonne la première. Si celle-ci était en train de renouveler le jeton, le nouveau se
+    /// perdait et l'ancien ne servait plus : il fallait tout autoriser de nouveau.
+    #[test]
+    fn jeton_renouvele_garde_meme_si_la_recherche_est_abandonnee() {
+        static GARDES: std::sync::Mutex<Vec<Evenement>> = std::sync::Mutex::new(vec![]);
+        fn noter(e: Evenement) {
+            GARDES.lock().unwrap().push(e);
+        }
+        let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+        rt.block_on(async {
+            let garde: Arc<Garde> = Arc::default();
+            let g = garde.clone();
+            let premiere = tokio::spawn(async move {
+                let demande = async {
+                    tokio::time::sleep(Duration::from_millis(80)).await; // Spotify a reçu la demande, sa réponse arrive
+                    Ok(api::Jetons { access_token: "acces".into(), refresh_token: Some("nouveau".into()), expires_in: 3600 })
+                };
+                jeton(&g, "c".into(), demande, noter).await
+            });
+            tokio::time::sleep(Duration::from_millis(20)).await;
+            premiere.abort();
+            let seconde = jeton(&garde, "c".into(), async { Err(Raison::Expiree) }, noter).await;
+            assert_eq!(seconde, Ok("acces".into()), "l'ancien jeton ne sert plus");
+            assert_eq!(GARDES.lock().unwrap().len(), 1);
+        });
     }
 
     #[test]

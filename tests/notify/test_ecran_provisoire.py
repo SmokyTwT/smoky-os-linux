@@ -1,13 +1,15 @@
 """Tuile Écran : 60 ou 120 Hz jusqu'au prochain branchement ou débranchement, puis l'automatique revient seul.
-Vrai « smokyctl centre » et vrai smoky_notify, faux kscreen-doctor ; un choix fait dans Helper reste permanent.
+Vrai « smokyctl centre » et vrai smoky-session, faux kscreen-doctor ; un choix fait dans Helper reste permanent.
     python3 -m unittest discover -s tests/notify
 """
-import importlib.util, json, os, shutil, subprocess, tempfile, unittest
+import json, os, shutil, subprocess, sys, tempfile, unittest
 from pathlib import Path
 from unittest import mock
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "session"))
+from pont import UNITES, Pont  # noqa: E402
+
 ROOT = Path(__file__).resolve().parents[2]
-NOTIFY = os.environ.get("SMOKY_NOTIFY", str(ROOT / "system/usr/libexec/smoky-helper/smoky_notify.py"))
 _construits = [ROOT / "smokyd/target" / p / "smokyctl" for p in ("debug", "release")]
 SMOKYCTL = os.environ.get("SMOKY_CTL") or max((str(p) for p in _construits if p.is_file()), default=None,
                                               key=os.path.getmtime) or shutil.which("smokyctl")
@@ -37,9 +39,7 @@ class EcranProvisoire(unittest.TestCase):
         self.demarrer()
 
     def demarrer(self):
-        spec = importlib.util.spec_from_file_location("smoky_notify", NOTIFY)
-        self.m = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(self.m)
+        self.m = Pont()
 
     def alimentation(self, secteur, mode=None):
         """smokyd publie le nouvel état, smoky-notify accorde l'écran."""
@@ -99,7 +99,7 @@ class EcranProvisoire(unittest.TestCase):
 
     def test_nouvelle_session_ramene_l_automatique(self):
         """systemd efface le dossier du service à la fin de la session, pas quand il le relance après une panne."""
-        unite = Path(NOTIFY).parents[2] / "lib/systemd/user/smoky-notify.service"
+        unite = UNITES / "smoky-notify.service"
         lignes = unite.read_text().splitlines()
         self.assertIn("RuntimeDirectory=smoky-notify", lignes)
         self.assertIn("RuntimeDirectoryPreserve=restart", lignes)
@@ -133,14 +133,12 @@ class EcranProvisoire(unittest.TestCase):
 
     def test_ecran_muet_n_arrete_pas_le_service(self):
         """kscreen-doctor lit l'écran puis ne répond plus au réglage : smoky-notify plantait, avec ses questions en cours."""
-        vrai = self.m.subprocess.run
-
-        def run(cmd, **k):
-            if cmd[-1].startswith("output."):
-                raise subprocess.TimeoutExpired(cmd, k["timeout"])
-            return vrai(cmd, **k)
-        with mock.patch.object(self.m.subprocess, "run", run):
+        k = self.d / "bin/kscreen-doctor"
+        bon = k.read_text()
+        k.write_text(bon.replace("#!/bin/sh\n", '#!/bin/sh\ncase $1 in output.*) exec sleep 60;; esac\n'))
+        with mock.patch.dict(os.environ, SMOKY_SESSION_DELAI="0.5"):
             self.alimentation(False)
+        k.write_text(bon)
         self.assertEqual(self.hz(), 120)
         self.alimentation(False)
         self.assertEqual(self.hz(), 60)

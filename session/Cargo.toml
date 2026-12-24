@@ -1,0 +1,16 @@
+# Le service de session de SMOKY OS (smoky-notify.service) : le seul programme SMOKY qui reste en mémoire dans la session.
+# Dépendances réduites au strict nécessaire : appels système (libc) et empreinte des écrans externes (sha2).
+[package]
+name = "smoky-session"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.95"
+description = "SMOKY OS : service de session (avis, modes, écran, jeu, cours, rappels)"
+license = "MIT"
+publish = false
+
+[dependencies]
+# Lecture de JSON et écriture atomique : le même code que smokyd
+smokyd = { path = "../smokyd" }
+libc = "0.2"
+sha2 = "0.10"
