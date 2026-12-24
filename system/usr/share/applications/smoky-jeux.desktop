@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=SMOKY JEUX
+GenericName=Bibliothèque de jeux
+Comment=Tous tes jeux Steam, Epic et autres au même endroit ; lancés par leur lanceur officiel
+Exec=smoky-jeux
+Icon=smoky-jeux
+Terminal=false
+Categories=Game;
+Keywords=jeux;jeu;steam;epic;fortnite;bibliothèque;lanceur;launcher;manette;
+StartupNotify=true
+StartupWMClass=smoky-jeux

@@ -1,0 +1,379 @@
+import { ListView, ScrollView } from "std-widgets.slint";
+import { Theme, Texte, Titre, Icone, Icones, Actionnable, Bouton, BoutonIcone, Pastille, Champ, Verre } from "@smoky";
+import { Pont, Page, Carte, Rangee, Fait, Choix } from "pont.slint";
+import { Mesures, Signes, Paragraphe, CarteJeu, Affiche, TitreSection } from "composants.slint";
+
+// Page qui défile ; largeur bornée pour rester lisible sur un grand écran
+component Defilante inherits Rectangle {
+    in property <length> marge: root.width < 620px ? Theme.space4 : Theme.space6;
+    out property <length> utile: root.width - 2 * marge;
+    ScrollView {
+        width: 100%; height: 100%;
+        horizontal-scrollbar-policy: always-off;
+        content-width: self.visible-width;
+        content-height: max(self.visible-height, colonne.preferred-height);
+        colonne := VerticalLayout {
+            x: 0; y: 0;
+            width: root.width;
+            height: self.preferred-height;
+            padding: root.marge;
+            spacing: Theme.space5;
+            alignment: start;
+            @children
+        }
+    }
+}
+
+// Une rangée de jaquettes : autant qu'il en tient, un seul arrêt de Tab, flèches pour choisir
+component RangeeRecents inherits Rectangle {
+    in property <[Carte]> cartes;
+    property <int> place: max(1, floor((self.width + Mesures.ecart) / (Mesures.jaquette-l + Mesures.ecart)));
+    property <int> n: min(place, cartes.length);
+    property <int> choix;
+    height: Mesures.carte-h;
+    accessible-role: list;
+    accessible-label: "Joués récemment";
+    portee := FocusScope {
+        enabled: root.n > 0;
+        focus-on-click: false;
+        key-pressed(e) => {
+            if (e.text == Key.RightArrow && root.choix < root.n - 1) { root.choix += 1; return accept; }
+            if (e.text == Key.LeftArrow && root.choix > 0) { root.choix -= 1; return accept; }
+            if (e.text == Key.Return || e.text == " ") { Pont.au-clavier = true; Pont.ouvrir(root.cartes[root.choix].cle); return accept; }
+            return reject;
+        }
+    }
+    for i in root.n : CarteJeu {
+        x: i * (Mesures.jaquette-l + Mesures.ecart); y: 0;
+        c: root.cartes[i];
+        choisie: portee.has-focus && i == root.choix;
+        ouvrir => { Pont.ouvrir(root.cartes[i].cle); }
+    }
+}
+
+component Lanceur inherits Actionnable {
+    in property <string> titre;
+    in property <string> detail;
+    nom: titre + ", " + detail;
+    rayon: Theme.radiusMd;
+    height: 72px;
+    horizontal-stretch: 1;
+    min-width: 0px;
+    background: root.survol || root.appui ? Theme.hover : Theme.surface;
+    border-width: 1px;
+    border-color: Theme.stroke;
+    VerticalLayout {
+        padding-left: Theme.space5; padding-right: Theme.space4;
+        alignment: center;
+        spacing: 3px;
+        Texte { text: root.titre; font-weight: 600; min-width: 0px; accessible-role: none; }
+        Texte { text: root.detail; color: Theme.dim; font-size: Theme.sizeCaption; min-width: 0px; accessible-role: none; }
+    }
+}
+
+component Lanceurs inherits VerticalLayout {
+    in property <bool> etroit;
+    spacing: Theme.space3;
+    TitreSection { text: "Boutiques et lanceurs"; }
+    if !root.etroit : HorizontalLayout {
+        spacing: Theme.space3;
+        Lanceur { titre: "Bibliothèque Steam"; detail: "Installer un autre jeu"; clique => { Pont.steam(0); } }
+        Lanceur { titre: "Boutique Steam"; detail: "Dans Steam"; clique => { Pont.steam(1); } }
+        Lanceur { titre: "Epic Games"; detail: "Fortnite, boutique, installations"; clique => { Pont.epic(); } }
+    }
+    if root.etroit : VerticalLayout {
+        spacing: Theme.space2;
+        Lanceur { titre: "Bibliothèque Steam"; detail: "Installer un autre jeu"; clique => { Pont.steam(0); } }
+        Lanceur { titre: "Boutique Steam"; detail: "Dans Steam"; clique => { Pont.steam(1); } }
+        Lanceur { titre: "Epic Games"; detail: "Fortnite, boutique, installations"; clique => { Pont.epic(); } }
+    }
+}
+
+export component Accueil inherits Defilante {
+    if Pont.prete && Pont.total == 0 : Verre {
+        VerticalLayout {
+            padding: 32px;
+            spacing: Theme.space3;
+            Titre { text: "Aucun jeu installé pour l'instant"; wrap: word-wrap; overflow: clip; }
+            Paragraphe { text: "Installe un jeu avec Steam ou Epic : il apparaîtra ici tout seul. Les jeux ajoutés à la main dans Steam aussi."; }
+        }
+    }
+    if Pont.total > 0 : Affiche {
+        c: Pont.dernier;
+        sur: Pont.dernier-sur;
+        note: Pont.alerte;
+        cliquable: true;
+        ouvrir => { Pont.ouvrir(Pont.dernier.cle); }
+    }
+    if Pont.recents.length > 0 : VerticalLayout {
+        spacing: Theme.space3;
+        TitreSection { text: "Récents"; }
+        RangeeRecents { cartes: Pont.recents; }
+    }
+    if Pont.prete : Lanceurs { etroit: root.width < 620px; }
+}
+
+// Seules les rangées visibles existent. Au clavier, la grille compte pour un seul arrêt de Tab.
+component Grille inherits Rectangle {
+    in property <length> marge;
+    property <length> pas-y: Mesures.carte-h + Theme.space3;
+    property <length> dispo: self.width - 2 * marge;
+    property <int> colonnes: max(1, floor((dispo + 16px) / (Mesures.jaquette-l + 16px)));
+    // la dernière colonne touche la marge droite, sauf si l'écart devenait trop grand
+    property <length> ecart: colonnes < 2 ? 0px : min(60px, (dispo - colonnes * Mesures.jaquette-l) / (colonnes - 1));
+    changed colonnes => { Pont.colonnes(root.colonnes); }
+    init => { Pont.colonnes(root.colonnes); }
+    function aller(i: int) {
+        Pont.choix = max(0, min(Pont.nombre - 1, i));
+        let haut = floor(Pont.choix / root.colonnes) * root.pas-y;
+        if (haut < -vue.content-y) { vue.content-y = -haut; }
+        if (haut + root.pas-y > -vue.content-y + vue.visible-height) { vue.content-y = vue.visible-height - haut - root.pas-y; }
+    }
+    accessible-role: list;
+    accessible-label: "Jeux";
+    forward-focus: portee;
+    property <int> vise: Pont.viser;
+    changed vise => { portee.focus(); }
+    portee := FocusScope {
+        enabled: Pont.nombre > 0;
+        focus-on-click: false;
+        key-pressed(e) => {
+            if (e.text == Key.RightArrow && Pont.choix < Pont.nombre - 1) { root.aller(Pont.choix + 1); return accept; }
+            if (e.text == Key.LeftArrow && Pont.choix > 0) { root.aller(Pont.choix - 1); return accept; }
+            if (e.text == Key.DownArrow && floor(Pont.choix / root.colonnes) < floor((Pont.nombre - 1) / root.colonnes)) { root.aller(Pont.choix + root.colonnes); return accept; }
+            if (e.text == Key.UpArrow && Pont.choix >= root.colonnes) { root.aller(Pont.choix - root.colonnes); return accept; }
+            if (e.text == Key.PageDown) { root.aller(Pont.choix + 2 * root.colonnes); return accept; }
+            if (e.text == Key.PageUp) { root.aller(Pont.choix - 2 * root.colonnes); return accept; }
+            if (e.text == Key.Home) { root.aller(0); return accept; }
+            if (e.text == Key.End) { root.aller(Pont.nombre - 1); return accept; }
+            if (e.text == Key.Return || e.text == " ") {
+                Pont.au-clavier = true;
+                Pont.ouvrir(Pont.rangees[floor(Pont.choix / root.colonnes)].cartes[mod(Pont.choix, root.colonnes)].cle);
+                return accept;
+            }
+            return reject;
+        }
+        vue := ListView {
+            for r[y] in Pont.rangees : Rectangle {
+                height: root.pas-y;
+                for c[x] in r.cartes : CarteJeu {
+                    x: root.marge + x * (Mesures.jaquette-l + root.ecart);
+                    y: 6px;
+                    c: c;
+                    choisie: portee.has-focus && Pont.choix == y * root.colonnes + x;
+                    ouvrir => { Pont.choix = y * root.colonnes + x; Pont.ouvrir(c.cle); }
+                }
+            }
+        }
+    }
+}
+
+component Filtres inherits HorizontalLayout {
+    alignment: start;
+    spacing: Theme.space2;
+    for n[i] in ["Tous", "Favoris", "Steam", "Epic", "Applis"] : Pastille { texte: n; choisie: Pont.filtre == i; clique => { Pont.filtre = i; Pont.filtrer(); } }
+}
+
+component Tris inherits HorizontalLayout {
+    alignment: start;
+    spacing: Theme.space2;
+    for n[i] in ["Récents", "Nom", "Temps", "Taille"] : Pastille { texte: n; choisie: Pont.tri == i; clique => { Pont.tri = i; Pont.filtrer(); } }
+}
+
+component Glissante inherits Flickable {
+    in property <length> marge;
+    height: Theme.touch;
+    content-width: max(self.width, contenu.preferred-width);
+    contenu := HorizontalLayout { padding-left: root.marge; padding-right: root.marge; @children }
+}
+
+export component Bibliotheque inherits Rectangle {
+    property <length> marge: root.width < 620px ? Theme.space4 : Theme.space6;
+    property <bool> large: root.width > 980px;
+    public function chercher() { champ.prendre-focus(); }
+    VerticalLayout {
+        padding-top: Theme.space4;
+        spacing: Theme.space3;
+        HorizontalLayout {
+            padding-left: root.marge; padding-right: root.marge;
+            spacing: Theme.space3;
+            champ := Champ {
+                nom: "Chercher un jeu";
+                exemple: "Chercher un jeu";
+                horizontal-stretch: 1;
+                max-width: 480px;
+                changed texte => { Pont.cherche = self.texte; Pont.filtrer(); }
+                init => { self.texte = Pont.cherche; }
+            }
+            if root.large : Rectangle { horizontal-stretch: 1; }
+            if root.large : Tris { }
+        }
+        if root.large : HorizontalLayout {
+            padding-left: root.marge; padding-right: root.marge;
+            spacing: Theme.space3;
+            Filtres { }
+            Texte { text: Pont.nombre + (Pont.nombre > 1 ? " jeux" : " jeu"); color: Theme.dim; horizontal-alignment: right; horizontal-stretch: 1; }
+        }
+        if !root.large : Glissante { marge: root.marge; Filtres { } }
+        if !root.large : Glissante { marge: root.marge; Tris { } }
+        if Pont.nombre > 0 : Grille { marge: root.marge; vertical-stretch: 1; init => { if (Pont.au-clavier) { self.focus(); } } }
+        if Pont.nombre == 0 : VerticalLayout {
+            vertical-stretch: 1;
+            alignment: center;
+            padding: root.marge;
+            spacing: Theme.space3;
+            Titre { horizontal-alignment: center; wrap: word-wrap; overflow: clip; text: !Pont.prete ? "Lecture de ta bibliothèque" : Pont.cherche != "" ? "Aucun jeu ne porte ce nom" : Pont.filtre == 1 ? "Pas encore de favori" : "Rien ici pour l'instant"; }
+            if Pont.prete : Paragraphe { horizontal-alignment: center; text: Pont.filtre == 1 && Pont.cherche == "" ? "Le cœur, sur la fiche d'un jeu, le range ici." : "Seuls les jeux installés sur ce PC sont montrés."; }
+        }
+    }
+}
+
+component Tuile inherits Rectangle {
+    in property <Fait> fait;
+    background: Theme.surface;
+    border-radius: Theme.radiusMd;
+    border-width: 1px;
+    border-color: Theme.stroke;
+    height: 76px;
+    horizontal-stretch: 1;
+    min-width: 0px;
+    accessible-role: text;
+    accessible-label: fait.nom + " : " + fait.valeur;
+    VerticalLayout {
+        padding-left: Theme.space4; padding-right: Theme.space3;
+        alignment: center;
+        spacing: Theme.space1;
+        Texte { text: root.fait.nom; color: Theme.dim; font-size: Theme.sizeCaption; min-width: 0px; accessible-role: none; }
+        Texte { text: root.fait.valeur; font-size: 16px; font-weight: 600; min-width: 0px; accessible-role: none; }
+    }
+}
+
+component Tuiles inherits Rectangle {
+    in property <[Fait]> faits;
+    property <int> par-ligne: self.width < 620px ? 2 : 4;
+    property <length> l: (self.width - (par-ligne - 1) * Theme.space3) / par-ligne;
+    height: ceil(faits.length / par-ligne) * 88px - 12px;
+    for f[i] in root.faits : Tuile {
+        fait: f;
+        x: mod(i, root.par-ligne) * (root.l + Theme.space3);
+        y: floor(i / root.par-ligne) * 88px;
+        width: root.l;
+    }
+}
+
+// Choix du préréglage. `commun` : la première case suit le réglage de tous les jeux.
+component Prereglages inherits FlexboxLayout {
+    in property <bool> commun;
+    in property <int> choisi;
+    callback choisir(int);
+    spacing: Theme.space2;
+    if root.commun : Pastille { texte: "Comme les autres"; choisie: root.choisi == 0; clique => { root.choisir(0); } }
+    for n[i] in ["Le jeu décide", "Qualité 60", "Équilibré 120", "Performance"] : Pastille {
+        texte: n;
+        choisie: root.choisi == i + (root.commun ? 1 : 0);
+        clique => { root.choisir(i + (root.commun ? 1 : 0)); }
+    }
+}
+
+export component Fiche inherits Rectangle {
+    property <length> marge: root.width < 620px ? Theme.space4 : Theme.space6;
+    VerticalLayout {
+        HorizontalLayout {
+            padding-left: root.marge; padding-top: Theme.space2;
+            alignment: start;
+            Bouton { texte: Pont.retour == Page.bibliotheque ? "Bibliothèque" : "Accueil"; avec-icone: true; icone: Icones.retour; clique => { Pont.fermer-fiche(); } }
+        }
+        Defilante {
+            vertical-stretch: 1;
+            Affiche { c: Pont.fiche; sur: ""; note: Pont.alerte; }
+            Tuiles { faits: Pont.faits; }
+            VerticalLayout {
+                spacing: Theme.space3;
+                TitreSection { text: "Image et fluidité"; }
+                if Pont.reglable : Prereglages { commun: true; choisi: Pont.reglage; choisir(n) => { Pont.regler(n); } }
+                Paragraphe { text: Pont.verite; }
+                if !Pont.reglable && Pont.fiche-epic : HorizontalLayout { alignment: start; Bouton { texte: "Ouvrir le réglage commun"; clique => { Pont.page = Page.reglages; } } }
+            }
+            VerticalLayout {
+                spacing: Theme.space3;
+                TitreSection { text: "Gérer"; }
+                FlexboxLayout {
+                    spacing: Theme.space2;
+                    if Pont.fiche-steam && Pont.fiche-maj : Bouton { principal: true; texte: "Mettre à jour"; clique => { Pont.steam(2); } }
+                    if Pont.fiche-steam && !Pont.fiche-maj : Bouton { texte: "Voir dans Steam"; clique => { Pont.steam(2); } }
+                    if Pont.fiche-steam : Bouton { texte: "Page de la boutique"; clique => { Pont.steam(3); } }
+                    if Pont.fiche-steam : Bouton { texte: "Vérifier les fichiers"; clique => { Pont.steam(4); } }
+                    if Pont.fiche-epic : Bouton { texte: "Ouvrir Epic"; clique => { Pont.epic(); } }
+                    Bouton { texte: "Masquer d'ici"; clique => { Pont.masquer(Pont.fiche.cle); } }
+                    if Pont.fiche-steam : Bouton { danger: true; texte: "Désinstaller"; clique => { Pont.steam(5); } }
+                }
+                Paragraphe {
+                    text: Pont.fiche-steam ? "Tout se fait dans Steam, sur la page du jeu. Avant de désinstaller, Steam demande confirmation."
+                        : Pont.fiche-epic ? "Mettre à jour, vérifier ou désinstaller se fait dans le lanceur d'Epic."
+                        : "Masquer ne désinstalle rien : le jeu revient depuis Réglages.";
+                }
+            }
+        }
+    }
+}
+
+component LigneChoix inherits Rectangle {
+    in property <Choix> c;
+    in property <string> geste;
+    callback clique();
+    height: 56px;
+    HorizontalLayout {
+        spacing: Theme.space3;
+        Texte { text: root.c.nom; horizontal-stretch: 1; min-width: 0px; }
+        VerticalLayout { alignment: center; Bouton { texte: root.geste; clique => { root.clique(); } } }
+    }
+    Rectangle { y: parent.height - 1px; height: 1px; background: Theme.stroke; }
+}
+
+export component Reglages inherits Defilante {
+    property <bool> applis-montrees;
+    Verre {
+        VerticalLayout {
+            padding: Theme.space5;
+            spacing: Theme.space3;
+            TitreSection { text: "Réglage commun des jeux"; }
+            Prereglages { choisi: Pont.reglage-commun; choisir(n) => { Pont.regler-commun(n); } }
+            Paragraphe { text: "Pour les jeux Windows de Steam et d'Epic, à leur prochaine ouverture. 60 et 120 sont des plafonds : un jeu lourd peut rester en dessous. Un jeu Linux natif n'est pas plafonné. C'est le même réglage que dans Helper."; }
+        }
+    }
+    Verre {
+        VerticalLayout {
+            padding: Theme.space5;
+            spacing: Theme.space3;
+            TitreSection { text: "Quand un jeu démarre"; }
+            FlexboxLayout {
+                spacing: Theme.space2;
+                Pastille { texte: "Fermer SMOKY Jeux"; choisie: !Pont.rester-ouverte; clique => { Pont.garder-ouverte(false); } }
+                Pastille { texte: "La laisser ouverte"; choisie: Pont.rester-ouverte; clique => { Pont.garder-ouverte(true); } }
+            }
+            Paragraphe { text: "Fermée, elle laisse toute sa mémoire au jeu. Ouverte, elle dort tant qu'elle est cachée."; }
+        }
+    }
+    if Pont.masques.length > 0 : Verre {
+        VerticalLayout {
+            padding: Theme.space5;
+            TitreSection { text: "Jeux masqués"; }
+            for c in Pont.masques : LigneChoix { c: c; geste: "Remettre"; clique => { Pont.masquer(c.cle); } }
+        }
+    }
+    Verre {
+        VerticalLayout {
+            padding: Theme.space5;
+            spacing: Theme.space3;
+            TitreSection { text: "Ajouter un jeu"; }
+            Paragraphe { text: "Un jeu Windows (.exe) s'ajoute dans Steam : Jeux, puis « Ajouter un jeu non-Steam ». Il apparaît ensuite ici. Une appli déjà installée peut être ajoutée directement."; }
+            HorizontalLayout {
+                alignment: start;
+                Bouton { texte: root.applis-montrees ? "Cacher les applis" : "Choisir une appli installée"; clique => { root.applis-montrees = !root.applis-montrees; } }
+            }
+            if root.applis-montrees : VerticalLayout {
+                for c in Pont.applis : LigneChoix { c: c; geste: c.choisi ? "Retirer" : "Ajouter"; clique => { Pont.ajouter(c.cle); } }
+            }
+        }
+    }
+}

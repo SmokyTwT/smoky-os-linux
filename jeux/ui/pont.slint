@@ -1,0 +1,93 @@
+// Ce que Rust donne à l'interface (propriétés) et ce que l'interface lui demande (rappels).
+export enum Page { accueil, bibliotheque, fiche, reglages }
+// Où en est le dernier lancement demandé
+export enum Phase { rien, preparation, en-cours, erreur, confirmer }
+
+export struct Carte {
+    cle: string,
+    nom: string,
+    detail: string,         // « 12 h · hier »
+    source: string,         // Steam, Epic, Appli
+    initiales: string,      // jaquette de secours
+    icone: image,           // appli du menu
+    illustree: bool,        // vraie jaquette
+    favori: bool,
+    marque: string,         // « Mise à jour », « Installation »… ou rien
+}
+export struct Rangee { cartes: [Carte] }
+export struct Fait { nom: string, valeur: string }
+export struct Choix { cle: string, nom: string, choisi: bool }
+
+export global Pont {
+    in-out property <Page> page: Page.accueil;
+    in-out property <Page> retour: Page.accueil;
+    // dernière main : clavier ou manette ; les pages y donnent alors le focus à leur premier bouton
+    in-out property <bool> au-clavier;
+    in-out property <int> viser;               // change : la grille prend le focus
+    in property <bool> demo;
+    in property <bool> prete;               // bibliothèque lue
+    in property <string> message;
+
+    // machine
+    in property <string> mode;
+    in property <string> carte;
+    in property <string> alimentation;
+    in property <string> temperature;
+    in property <string> en-jeu;            // jeu reconnu par smokyd
+
+    // accueil
+    in property <Carte> dernier;
+    in property <string> dernier-sur;       // « Reprendre », « Pour commencer »
+    in property <[Carte]> recents;
+    in property <bool> steam-present;
+
+    // bibliothèque
+    in property <[Rangee]> rangees;
+    in property <int> nombre;
+    in property <int> total;
+    in-out property <string> cherche;
+    in-out property <int> tri;              // 0 récents, 1 nom, 2 temps, 3 taille
+    in-out property <int> filtre;           // 0 tous, 1 favoris, 2 Steam, 3 Epic, 4 applis
+    in-out property <int> choix;            // carte choisie au clavier
+
+    // fiche
+    in property <Carte> fiche;
+    in property <[Fait]> faits;
+    in property <bool> fiche-steam;         // jeu du magasin Steam : gérable
+    in property <bool> fiche-epic;
+    in property <bool> fiche-maj;
+    in property <string> alerte;            // ce qui changera la partie : RTX coupée…
+    in property <bool> reglable;            // préréglage propre à ce jeu
+    in property <int> reglage;              // 0 commun, puis comme reglage-commun + 1
+    in property <string> verite;            // ce que le réglage fera ou ne fera pas
+
+    // lancement
+    in property <string> lance;             // clé du jeu
+    in property <Phase> phase;
+    in property <string> lance-texte;
+
+    // réglages
+    in property <int> reglage-commun;       // 0 le jeu décide, 1 qualité, 2 équilibré, 3 perf max
+    in-out property <bool> rester-ouverte;
+    in property <[Choix]> masques;
+    in property <[Choix]> applis;
+
+    in property <int> arrivages;            // change quand une image arrive
+    pure callback image(string, bool, length, length, length, float, int) -> image;  // clé, bandeau, l, h, rayon, échelle
+    callback colonnes(int);
+    callback filtrer();
+    callback ouvrir(string);
+    callback fermer-fiche();
+    callback jouer(string);
+    callback annuler();
+    callback favori(string);
+    callback masquer(string);
+    callback ajouter(string);
+    callback regler(int);
+    callback regler-commun(int);
+    callback garder-ouverte(bool);
+    callback steam(int);                    // 0 bibliothèque, 1 magasin, 2 fiche, 3 magasin du jeu, 4 vérifier, 5 désinstaller
+    callback epic();
+    callback relire();
+    callback fleche(int);                   // 1 : élément suivant, -1 : précédent (flèche dont personne n'a voulu)
+}
