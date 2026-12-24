@@ -1,0 +1,23 @@
+# SMOKY Planner : emploi du temps, devoirs, agendas en ligne. Même planner.json que l'ancienne appli en Python, dans les deux sens.
+[package]
+name = "smoky-planner"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.95"
+description = "SMOKY OS : emploi du temps étudiant"
+license = "MIT"
+publish = false
+
+[dependencies]
+smoky-socle = { path = "../socle", default-features = false }
+# Dates, répétitions, réseau, rappels, notifications : le même code que le service de session
+smoky-session = { path = "../session" }
+smokyd = { path = "../smokyd" }
+slint = { version = "=1.19.1", default-features = false, features = ["std", "compat-1-18", "unstable-winit-030"] }
+# preserve_order : le fichier garde son ordre, comme avec Python
+serde = "1"
+serde_json = { version = "1", features = ["preserve_order"] }
+rustix = { version = "1", features = ["fs", "rand"] }
+
+[build-dependencies]
+slint-build = "=1.19.1"

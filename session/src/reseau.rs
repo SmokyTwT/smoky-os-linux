@@ -1,5 +1,5 @@
 //! Le réseau est-il là, et peut-on s'en servir sans rien coûter ? Demandé seulement quand une actualisation est due (toutes les
-//! 12 h). Mêmes règles que smoky_planner/reseau.py, dont se sert la fenêtre de Planner (test d'équivalence : tests/session).
+//! 12 h). Sert à ce service et à la fenêtre de Planner.
 //! 1. pause posée par ce service (en jeu, en cours sur batterie) : on attend, comme la sauvegarde et la synchro NAS ;
 //! 2. aucune route par défaut (/proc/net) : hors ligne, aucun programme lancé ;
 //! 3. NetworkManager : portail de connexion pas encore passé, ou connexion limitée (partage du téléphone) : on attend.

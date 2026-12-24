@@ -49,8 +49,8 @@ impl Unite {
 }
 
 // ---------------------------------------------------------------- Planner
-/// Fuseau du PC au dernier import de chaque source (semaine.json, écrit par smoky_planner.changements).
-fn fuseaux() -> ecrit::Objet {
+/// Fuseau du PC au dernier import de chaque source (semaine.json, écrit par planner/src/changements.rs).
+pub fn fuseaux() -> ecrit::Objet {
     let f = emploi::dossier().join("semaine.json");
     [f.clone(), f.with_extension("json.bak")].iter().find_map(|f| match ecrit::objet(f).remove("fuseaux") {
         Some(Val::Objet(o)) => Some(o),
@@ -58,14 +58,19 @@ fn fuseaux() -> ecrit::Objet {
     }).unwrap_or_default()
 }
 
-/// Dernier import de plus de 12 h, illisible, ou fait avec une horloge fausse ou dans un autre fuseau. Même règle que
-/// smoky_planner.reminders.a_actualiser, qui l'applique source par source (test d'équivalence : tests/session).
+/// Dernier import de plus de 12 h, illisible, ou fait avec une horloge fausse ou dans un autre fuseau. Appliquée aussi par
+/// `smoky-planner --actualiser`, source par source.
 pub fn due(s: &Source, n: Quand) -> bool {
     let age = match Quand::locale(&s.importe) {
         Some(q) => n.0 - q.0,
         None => return true,
     };
-    !(0..AGE * HEURE).contains(&age) || fuseaux().get(&s.id).is_some_and(|f| f.texte() != Some(&fuseau()))
+    !(0..AGE * HEURE).contains(&age) || fuseau_change(&s.id)
+}
+
+/// Dernier import fait dans un autre fuseau. Inconnu (import d'une version plus ancienne) : non.
+pub fn fuseau_change(source: &str) -> bool {
+    fuseaux().get(source).is_some_and(|f| f.texte() != Some(&fuseau()))
 }
 
 pub struct Planner {
