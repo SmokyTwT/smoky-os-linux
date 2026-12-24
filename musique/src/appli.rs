@@ -593,7 +593,7 @@ impl Appli {
                 self.etat = Etat::Lecture;
                 self.position_ms = position_ms;
                 self.depuis = Some(t);
-                (self.essais, self.refus_suite, self.refus) = (0, 0, false);
+                (self.refus_suite, self.refus) = (0, false); // `essais` : seule une session qui a tenu l'efface
                 vec![]
             }
             EnPause { uri, position_ms } if courant(self, &uri) => {

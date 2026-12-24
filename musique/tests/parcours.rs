@@ -341,3 +341,16 @@ fn pause_ou_arret_pendant_la_reconnexion_ne_se_perd_pas() {
     revenue(&mut b);
     assert_eq!(b.a.etat, Etat::Arret);
 }
+
+#[test]
+fn moteur_qui_tombe_apres_chaque_debut_de_lecture() {
+    let mut b = Banc::connecte();
+    b.agir(Action::LireContenu(0));
+    let n = b.m.recu.len();
+    for _ in 0..10 {
+        b.passer(2);
+        b.recevoir(Evenement::MoteurArrete);
+    }
+    let relances = b.m.recu[n..].iter().filter(|c| matches!(c, Commande::ConnecterAvec(_))).count();
+    assert_eq!((relances, b.a.connexion), (1, Connexion::HorsLigne), "jamais relancé en boucle");
+}
