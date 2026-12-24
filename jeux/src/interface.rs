@@ -269,6 +269,8 @@ impl Interface {
         geste!(on_steam, |i, n| i.page_steam(n));
         geste!(on_epic, |i| i.ouvrir_lanceur(&lancer::ouvrir_epic(), "Epic"));
         geste!(on_relire, |i| i.relire());
+        let claude = smoky_socle::assistant::Assistant::pour("Jeux", &self.fenetre);
+        p.on_demander(move || claude.ouvrir());
         geste!(on_fleche, |i, sens| {
             // après l'évènement en cours : la flèche devient Tab ou Maj+Tab
             let f = i.fenetre.as_weak();
