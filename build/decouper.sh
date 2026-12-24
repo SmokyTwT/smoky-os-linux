@@ -3,7 +3,7 @@
 #
 # Sans ça, l'image = les couches de la base + une couche SMOKY : un fichier retiré ou remplacé reste dans la base, donc
 # téléchargé et gardé sur le disque du Z13. Ici, rpm-ostree relit l'arbre final et l'écrit en couches rangées par
-# paquets. Le plan de découpage de l'image publiée d'avant est repris : un paquet qui ne change pas garde sa couche.
+# paquets : un paquet seul dans sa couche et qui ne change pas n'est pas retéléchargé.
 #
 #   decouper.sh decouper IMAGE OUTIL REFERENCE oui|non    remplace IMAGE (podman) par sa version redécoupée
 #   decouper.sh publier  IMAGE DESTINATION FICHIER        envoie IMAGE, écrit l'empreinte publiée dans FICHIER
@@ -43,12 +43,12 @@ relever() { # image, fichier : empreinte de tous les fichiers, l'image montée e
 }
 
 decouper() {
-  local image=$1 base=$2 reference=$3 choix=$4 ancienne nouvelle empreinte option=() etiquette
+  local image=$1 base=$2 reference=$3 choix=$4 ancienne nouvelle option=() etiquette
   local etiquettes=()
   case "$choix" in oui | non) ;; *) erreur "DECOUPER doit valoir « oui » ou « non », pas « $choix »" ;; esac
   rm -rf "$TRAVAIL"; mkdir -p "$TRAVAIL/tmp"; chmod 1777 "$TRAVAIL/tmp"
 
-  # La version publiée d'avant : référence du découpage et de la mesure
+  # La version publiée d'avant : référence de la mesure
   if [[ "$choix" == non ]]; then
     manifeste "$reference" "$TRAVAIL/avant.json" || echo "::warning::$reference illisible : pas de mesure"
     echo "Redécoupage coupé (DECOUPER=non) : image publiée comme avant."; return 0
@@ -60,23 +60,18 @@ decouper() {
   podman image inspect "$image" > "$TRAVAIL/inspection.json"
   relever "$ancienne" "$TRAVAIL/fichiers-avant.json"
 
-  if outil reperes "$TRAVAIL/avant.json"; then
-    empreinte="sha256:$(sha256sum "$TRAVAIL/avant.json" | cut -d' ' -f1)"
-    option=(--previous-build "docker://${reference%:*}@$empreinte")
-    echo "Découpage repris de $reference ($empreinte)"
-  else
-    # Donnée quand même : sans elle, rpm-ostree cherche une image dans le dossier de sortie, encore vide
-    option=(--previous-build "docker://$reference")
-    echo "La version publiée d'avant n'est pas redécoupée : nouveau plan, le prochain téléchargement sera complet."
-  fi
+  # Toujours un nouveau plan. rpm-ostree 2026.3 sait reprendre celui de la version d'avant, mais il retrouve les paquets par
+  # leur seul nom : cairo ou le pilote NVIDIA, présents en 64 et en 32 bits, perdent leur second exemplaire et il s'arrête
+  # (« chunking.rs assertion », main du 24 déc. 2026 ; corrigé ensuite dans ostree-ext, bootc-dev/bootc). La base, jamais
+  # découpée, est donnée quand même : sans référence, rpm-ostree cherche une image dans le dossier de sortie, encore vide.
+  option=(--previous-build "docker://$base")
   while IFS= read -r etiquette; do
     if [[ -n "$etiquette" ]]; then etiquettes+=(--label "$etiquette"); fi
   done < <(outil etiquettes "$TRAVAIL/inspection.json")
 
   etape "Redécoupage"
   # --privileged et le stockage de podman : l'outil monte lui-même l'image (documentation de build-chunked-oci).
-  # Sortie en dossier OCI, pas dans le stockage : podman y perd les annotations des couches (containers/podman#27796),
-  # donc le plan que la version suivante doit reprendre.
+  # Sortie en dossier OCI, pas dans le stockage : podman y perd les annotations des couches (containers/podman#27796).
   podman run --rm --privileged --pull=never \
     -v "$STOCKAGE:$STOCKAGE" -v "$TRAVAIL:/sortie" -v "$TRAVAIL/tmp:/var/tmp" "$base" \
     rpm-ostree compose build-chunked-oci --bootc --format-version=2 --max-layers="$COUCHES" \

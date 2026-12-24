@@ -329,6 +329,12 @@ Source de vérité : `system/usr/lib/smoky-ui/qml/Smoky/Theme.qml` (Notes la rel
 - v1.23 : `smokyctl carte` (`smokyd/src/carte.rs`) remplace le script Python `stats` (supprimé) pour la barre et le panneau Énergie :
   2 ms au lieu de 79 ms par relevé (mesuré dans le conteneur, sans carte NVIDIA). Diag : régulateur thermique et réglage des jeux.
   Portage en Rust, suite possible : `smoky_notify` et les rappels de Planner (Python résidents).
+- v1.24 : contient la v1.23 (**jamais publiée seule** : la construction de main a échoué). **Découpage** : rpm-ostree 2026.3 ne
+  sait pas reprendre le plan d'une image qui contient des paquets en 64 et 32 bits ; `decouper.sh` refait donc un plan à chaque fois.
+  À réexaminer quand rpm-ostree contiendra le correctif d'ostree-ext (`name_to_components`). Leçon : une construction de branche
+  ne prouve pas celle de main si `latest` a changé entre-temps.
+- **Réveils (554/s, rapport du 23 déc.)** : non reproduits avec aucune appli SMOKY (v1.18 et v1.23, conteneur). « Moniteur ouvert puis
+  fermé » écarté. Il faut une mesure `reveils 10` chez Smoky, en jeu. Son disque **n'est pas chiffré** (`disques.txt`).
 - `/boot` en lecture seule : ne jamais lire `findmnt -no OPTIONS` (une ligne par montage empilé), demander au noyau (`statvfs`).
 - **`sudo tools/simuler-image.sh [suites]`** (et `--controles v1.N`, ou `v` pour tous) : lance ici les suites de `verifier-image.sh` comme dans
   l'image. À passer avant de pousser. La CI n'a que DejaVu : un test qui mesure du texte charge les polices du dépôt.
