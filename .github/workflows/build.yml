@@ -53,6 +53,11 @@ jobs:
             libdbus-1-3 fonts-dejavu-core gcc libva2 libva-drm2 libva-x11-2 libpulse0 libsndfile1 libx11-xcb1
           pip install -q PySide6 pillow
 
+      - name: Service de session (Rust), que les tests lancent pour de vrai
+        run: |
+          rustup toolchain install stable --profile minimal --no-self-update && rustup default stable
+          cargo build -p smoky-session --locked
+
       - name: Tests des applis
         env:
           QT_QPA_PLATFORM: offscreen
@@ -71,7 +76,7 @@ jobs:
           if-no-files-found: ignore
           retention-days: 30
 
-  # SMOKY Musique et SMOKY Jeux (Rust) : logique, écrans dessinés sans bureau, thème identique à Theme.qml. En parallèle
+  # SMOKY Musique, SMOKY Jeux et le service de session (Rust) : logique, écrans dessinés sans bureau, thème identique à Theme.qml. En parallèle
   # de « tests ».
   applis-rust:
     runs-on: ubuntu-24.04
@@ -87,7 +92,7 @@ jobs:
           sudo apt-get install -y -q --no-install-recommends libpulse-dev libfontconfig-dev pkg-config fontconfig
           mkdir -p ~/.local/share && ln -s "$PWD/system/usr/share/fonts" ~/.local/share/fonts
 
-      - name: Tests de SMOKY Musique et de SMOKY Jeux
+      - name: Tests de SMOKY Musique, de SMOKY Jeux et du service de session
         run: |
           rustup toolchain install stable --profile minimal --no-self-update && rustup default stable
           cargo test --workspace --locked

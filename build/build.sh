@@ -113,7 +113,7 @@ chmod 0755 /usr/libexec/smoky/grub-sync /usr/libexec/smoky/animations /usr/libex
 
 # 2. Droits : la fenêtre et le lanceur sont exécutables
 chmod 0755 /usr/bin/smoky-eduroam /usr/bin/smoky-sauvegarde /usr/libexec/smoky/recherche
-chmod 0755 /usr/bin/smoky-visionneuse /usr/bin/smoky-fichiers /usr/bin/smoky-budget /usr/bin/smoky-campus /usr/bin/smoky-planner /usr/bin/smoky-notes /usr/bin/smoky-nas /usr/bin/smoky-moniteur /usr/bin/smoky-helper /usr/libexec/smoky-helper/smoky_helper.py /usr/libexec/smoky-helper/smoky_notify.py
+chmod 0755 /usr/bin/smoky-visionneuse /usr/bin/smoky-fichiers /usr/bin/smoky-budget /usr/bin/smoky-campus /usr/bin/smoky-planner /usr/bin/smoky-session /usr/bin/smoky-notes /usr/bin/smoky-nas /usr/bin/smoky-moniteur /usr/bin/smoky-helper /usr/libexec/smoky-helper/smoky_helper.py
 gtk-update-icon-cache -f /usr/share/icons/hicolor 2>/dev/null || true
 gtk-update-icon-cache -f /usr/share/icons/Smoky 2>/dev/null || true
 fc-cache -f /usr/share/fonts/smoky   # typo SMOKY : Inter + Unbounded (maquette), Nunito (classique), OFL
@@ -134,7 +134,7 @@ systemctl enable smoky-sante.timer
 systemctl enable smoky-scrub.timer
 systemctl mask bootc-fetch-apply-updates.timer 2>/dev/null || true
 # Notifications (XG Mobile détecté → BEAST), lancées dans chaque session graphique
-systemctl --global enable smoky-notify.service smoky-planner-rappels.service smoky-qmlcache.service smoky-nas-sync.timer
+systemctl --global enable smoky-notify.service smoky-qmlcache.service smoky-nas-sync.timer
 systemctl enable smoky-applis.timer      # lance smoky-applis.service 2 min après le démarrage
 # v1.18 : pare-feu, zone « Smoky » par défaut (celle de Fedora laisse entrer les ports 1025 à 65535). Dans /etc : ostree garde
 # un choix de Smoky (firewall-cmd --set-default-zone=…) et n'applique cette valeur que si le fichier n'a jamais été changé.
