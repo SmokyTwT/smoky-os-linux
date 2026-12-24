@@ -88,6 +88,45 @@ pub fn json(v: &Val) -> String {
     s
 }
 
+/// Comme `json.dumps(…, ensure_ascii=False, indent=1)` : la forme des fichiers de réglage écrits par les versions en Python.
+pub fn json_indente(v: &Val) -> String {
+    fn poser(v: &Val, marge: usize, s: &mut String) {
+        let ligne = |s: &mut String, i: usize| {
+            s.push_str(if i > 0 { ",\n" } else { "\n" });
+            s.push_str(&" ".repeat(marge + 1));
+        };
+        let fin = |s: &mut String, c: char| {
+            s.push('\n');
+            s.push_str(&" ".repeat(marge));
+            s.push(c);
+        };
+        match v {
+            Val::Liste(l) if !l.is_empty() => {
+                s.push('[');
+                for (i, v) in l.iter().enumerate() {
+                    ligne(s, i);
+                    poser(v, marge + 1, s);
+                }
+                fin(s, ']');
+            }
+            Val::Objet(o) if !o.is_empty() => {
+                s.push('{');
+                for (i, (c, v)) in o.iter().enumerate() {
+                    ligne(s, i);
+                    ecrire_chaine(c, s);
+                    s.push_str(": ");
+                    poser(v, marge + 1, s);
+                }
+                fin(s, '}');
+            }
+            _ => ecrire_val(v, s),
+        }
+    }
+    let mut s = String::new();
+    poser(v, 0, &mut s);
+    s
+}
+
 fn ecrire_chaine(t: &str, s: &mut String) {
     s.push('"');
     for c in t.chars() {
@@ -169,6 +208,7 @@ mod tests {
         let brut = "{\"a\": [1, -2.5, true, null, \"é\\\"\\\\\\n\\u0001\"], \"b\": {}}";
         let v = json::lire(brut).unwrap();
         assert_eq!(json(&v), brut);
+        assert_eq!(json_indente(&v), "{\n \"a\": [\n  1,\n  -2.5,\n  true,\n  null,\n  \"é\\\"\\\\\\n\\u0001\"\n ],\n \"b\": {}\n}");
         assert_eq!(json::lire(&json(&v)), Some(v));
     }
 

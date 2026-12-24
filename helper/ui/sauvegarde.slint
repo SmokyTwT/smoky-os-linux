@@ -1,0 +1,191 @@
+import { Theme, Texte, Paragraphe } from "@smoky";
+import { Pont } from "pont.slint";
+import { Carte, Note, Alerte, Point, Geste, Confirme, Saisie } from "briques.slint";
+
+component Section inherits Paragraphe {
+    color: Theme.ink;
+    font-size: Theme.sizeBody;
+    font-weight: 600;
+}
+
+// Un geste, et sa légende dessous
+component Legendee inherits VerticalLayout {
+    in property <string> legende;
+    in property <color> encre: Theme.dim;
+    spacing: 4px;
+    @children
+    Note { text: root.legende; color: root.encre; horizontal-alignment: center; }
+}
+
+// Documents, Images et Bureau copiés sur une clé à chaque sauvegarde, et retour d'un fichier
+component Documents inherits VerticalLayout {
+    spacing: 10px;
+    Section { text: "Mes documents"; }
+    Note { text: Pont.s.docs-titre; color: Pont.s.docs-retard ? Theme.amber : Theme.dim; }
+    if Pont.s.docs-probleme != "" : Alerte { text: Pont.s.docs-probleme; }
+    Geste {
+        texte: Pont.s.occupe == "mesure" ? "Calcul de la taille…" : Pont.docs-ouverts ? "Fermer le choix" : "Choisir les dossiers";
+        dit: Pont.docs-ouverts ? "Fermer le choix des dossiers" : "Choisir les dossiers à sauvegarder";
+        actif: Pont.s.libre;
+        clique => { Pont.sauver("docs", "", ""); }
+    }
+    if Pont.docs-ouverts && Pont.s-dossiers.length > 0 : VerticalLayout {
+        spacing: Theme.space2;
+        for d in Pont.s-dossiers : Legendee {
+            legende: d.detail;
+            Geste {
+                texte: d.nom + (d.choisi ? " : oui" : " : non"); dit: "Sauvegarder le dossier " + d.nom;
+                choix: true; active: d.choisi; actif: Pont.s.libre && d.present;
+                clique => { Pont.sauver("basculer", d.cle, ""); }
+            }
+        }
+        if Pont.s.place != "" : Note { text: Pont.s.place; color: Pont.s.manque ? Theme.amber : Theme.dim; }
+        Note { text: "Copiés avec « Sauvegarder maintenant ». La première copie peut être longue : tu peux fermer cette fenêtre. Ensuite, seuls les fichiers modifiés sont copiés ; les anciennes versions restent 90 jours. La copie n'est pas chiffrée : garde la clé chez toi."; }
+        if Pont.s-laisses.length > 0 : Note { text: "Laissés de côté :"; color: Theme.ink; }
+        for x in Pont.s-laisses : Point { dit: x; font-size: Theme.sizeCaption; }
+        Note { text: "Jamais copiés :"; color: Theme.ink; }
+        for x in Pont.s-jamais : Point { dit: x; font-size: Theme.sizeCaption; }
+    }
+    if Pont.s.docs-faits : Geste {
+        texte: Pont.recherche ? "Fermer la recherche" : "Retrouver un fichier…";
+        dit: Pont.recherche ? "Fermer la recherche" : "Retrouver un fichier sauvegardé";
+        actif: Pont.s.occupe == "";
+        clique => { Pont.recherche = !Pont.recherche; }
+    }
+    if Pont.recherche && Pont.s.docs-faits : VerticalLayout {
+        spacing: Theme.space2;
+        Saisie { nom: "Nom du fichier"; exemple: "Nom du fichier"; texte <=> Pont.mot; valide(t) => { Pont.sauver("chercher", t, ""); } }
+        Geste {
+            texte: Pont.s.occupe == "chercher" ? "Recherche…" : "Chercher dans la copie";
+            actif: Pont.s.libre && Pont.mot != "";
+            clique => { Pont.sauver("chercher", Pont.mot, ""); }
+        }
+        if Pont.s.trouves != "" : Note { text: Pont.s.trouves; }
+        for f in Pont.s-trouves : Legendee {
+            legende: f.detail;
+            Geste {
+                texte: f.nom; dit: "Remettre " + f.nom + ", " + f.detail;
+                actif: Pont.s.libre;
+                clique => { Pont.sauver("remettre", f.reference, f.copie); }
+            }
+        }
+        Note { text: "Touche un fichier pour le remettre à sa place. Celui du PC n'est jamais remplacé : s'il est différent, la copie est posée à côté."; }
+        Confirme {
+            texte: Pont.s.occupe == "tout" ? "Retour des fichiers en cours…" : "PC neuf : remettre tout ce qui manque";
+            confirmation: "Toucher encore : remettre les fichiers absents";
+            actif: Pont.s.libre;
+            confirme => { Pont.sauver("tout", "", ""); }
+        }
+    }
+}
+
+// Copie locale des cours, du budget, de l'emploi du temps et des réglages
+export component Sauvegardes inherits Carte {
+    cle: "sauvegarde"; titre: "Sauvegarde"; paresseuse: true;
+    VerticalLayout {
+        spacing: 2px;
+        Paragraphe { text: Pont.s.titre; color: Pont.s.pret && Pont.s.retard ? Theme.amber : Theme.ink; font-size: Theme.sizeTitle; font-weight: 600; }
+        if Pont.s.detail != "" : Note { text: Pont.s.detail; }
+        if Pont.s.pret : Note { text: "Dans " + Pont.s.dossier; }
+    }
+    if Pont.s.probleme != "" : Alerte { text: Pont.s.probleme; }
+    // Après une restauration : ce que la sauvegarde ne contient pas, gardé à l'écran quelques jours
+    if Pont.s-rappels.length > 0 : VerticalLayout {
+        spacing: 4px;
+        Paragraphe { text: "Restauration faite. Il te reste à :"; color: Theme.ink; }
+        for x in Pont.s-rappels : Point { dit: x; }
+    }
+    Geste {
+        texte: Pont.s.occupe == "faire" ? "Sauvegarde en cours…" : "Sauvegarder maintenant";
+        actif: Pont.s.libre;
+        clique => { Pont.sauver("faire", "", ""); }
+    }
+    // Restauration annulable (ou interrompue) : en deux touchers, comme tout ce qui remplace des fichiers
+    if Pont.s.annuler != "" : Confirme {
+        texte: Pont.s.occupe == "annuler" ? "Annulation en cours…" : Pont.s.annuler;
+        confirmation: "Toucher encore : remettre les fichiers d'avant";
+        actif: Pont.s.libre;
+        confirme => { Pont.sauver("annuler", "", ""); }
+    }
+
+    Section { text: "Où sauvegarder"; }
+    Geste {
+        texte: "Ce PC"; dit: "Sauvegarder sur : ce PC, dossier Documents";
+        choix: true; active: Pont.s.defaut; actif: Pont.s.libre;
+        clique => { Pont.sauver("dossier", "", ""); }
+    }
+    for c in Pont.s-cles : Geste {
+        texte: c.nom; dit: "Sauvegarder sur : " + c.nom;
+        choix: true; active: c.choisi; actif: Pont.s.libre;
+        clique => { Pont.sauver("dossier", c.cle, ""); }
+    }
+    Geste {
+        texte: "Autre dossier…"; dit: "Sauvegarder dans un autre dossier";
+        choix: true; active: Pont.s.ailleurs; actif: Pont.s.libre;
+        clique => { Pont.sauver("ailleurs", "", ""); }
+    }
+    Note { text: Pont.s.note; }
+    Geste {
+        texte: "Sauvegarder chaque jour : " + (self.active ? "oui" : "non"); dit: "Sauvegarde automatique chaque jour";
+        choix: true; active: Pont.s.auto; actif: Pont.s.libre;
+        clique => { Pont.sauver("auto", self.active ? "non" : "oui", ""); }
+    }
+    Note { text: "Seulement si un fichier a changé, si la clé est là et si la batterie n'est pas basse. Les " + Pont.s.garder + " dernières sauvegardes sont gardées."; }
+
+    if Pont.s.pret : Documents { }
+
+    // Restaurer : choisir une sauvegarde, voir ce qui changerait, puis confirmer
+    if Pont.s.archives > 0 : Geste {
+        texte: Pont.choix-ouvert ? "Fermer la restauration" : "Restaurer les applis…";
+        dit: Pont.choix-ouvert ? "Fermer la restauration" : "Restaurer une sauvegarde";
+        actif: Pont.s.occupe == "";
+        clique => { Pont.sauver("choix", "", ""); }
+    }
+    if Pont.choix-ouvert && Pont.s.archives > 0 : VerticalLayout {
+        spacing: Theme.space2;
+        for a in Pont.s-archives : Legendee {
+            legende: a.detail;
+            encre: a.bonne ? Theme.dim : Theme.emberSoft;
+            Geste {
+                texte: a.date; dit: a.voix;
+                choix: true; active: Pont.apercu.nom == a.nom; actif: Pont.s.libre && a.bonne;
+                clique => { Pont.sauver("voir", a.nom, ""); }
+            }
+        }
+        if Pont.s.archives > 3 : Geste {
+            texte: Pont.toutes ? "Seulement les 3 dernières" : "Toutes les sauvegardes (" + Pont.s.archives + ")";
+            clique => { Pont.sauver("toutes", "", ""); }
+        }
+    }
+    if Pont.choix-ouvert && Pont.s.archives > 0 && Pont.apercu.nom != "" : VerticalLayout {
+        spacing: Theme.space2;
+        Section { text: Pont.apercu.titre; }
+        for x in Pont.a-lignes : Point { dit: x; }
+        if Pont.a-rappels.length > 0 : Note { text: "Ensuite, il restera à faire :"; }
+        for x in Pont.a-rappels : Point { dit: x; }
+        if Pont.apercu.change : Note { text: "L'état actuel est mis de côté : tu pourras annuler."; }
+        if Pont.apercu.ouvertes != "" : Alerte { text: "Ferme d'abord : " + Pont.apercu.ouvertes; }
+        if Pont.apercu.ouvertes != "" : Geste {
+            texte: "C'est fermé, continuer"; actif: Pont.s.libre;
+            clique => { Pont.sauver("voir", Pont.apercu.nom, ""); }
+        }
+        if Pont.apercu.change && Pont.apercu.ouvertes == "" : Confirme {
+            texte: Pont.s.occupe == "restaurer" ? "Restauration en cours…" : "Restaurer cette sauvegarde";
+            confirmation: "Toucher encore : remplacer les fichiers";
+            actif: Pont.s.libre;
+            confirme => { Pont.sauver("restaurer", Pont.apercu.nom, ""); }
+        }
+    }
+
+    Note { text: "L'archive n'est pas chiffrée : toute personne qui l'a peut la lire. Aucun mot de passe ni jeton n'y entre."; color: Theme.ink; }
+    Geste {
+        texte: Pont.details ? "Masquer le détail" : "Ce qui n'y est pas";
+        dit: Pont.details ? "Masquer ce qui n'est pas sauvegardé" : "Voir ce qui n'est pas sauvegardé";
+        actif: Pont.s.pret;
+        clique => { Pont.details = !Pont.details; }
+    }
+    if Pont.details : VerticalLayout {
+        spacing: 4px;
+        for x in Pont.s-exclus : Point { dit: x; font-size: Theme.sizeCaption; }
+    }
+}

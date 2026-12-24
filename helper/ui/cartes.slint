@@ -1,0 +1,227 @@
+import { Theme, Texte, Titre, Paragraphe, Legende, Jauge } from "@smoky";
+import { Pont, Mesure } from "pont.slint";
+import { Accent, Carte, Note, Alerte, Point, Geste, Commande, Confirme, Choix } from "briques.slint";
+
+export component HorsLigne inherits Carte {
+    Paragraphe { text: "Le service smokyd ne répond pas.\nVérifie dans un terminal : systemctl status smokyd"; color: Theme.ink; font-size: Theme.sizeBody; }
+}
+
+// Ce qui a changé depuis la dernière mise à jour lue. « Compris » reste à côté du titre, carte pliée ou dépliée.
+export component Nouveautes inherits Carte {
+    cle: "nouveautes";
+    HorizontalLayout {
+        spacing: Theme.space2;
+        Legende { text: "Nouveautés"; horizontal-stretch: 1; }
+        Commande { texte: "Compris"; horizontal-stretch: 0; clique => { Pont.agir("lues"); } }
+    }
+    for v in Pont.versions : VerticalLayout {
+        spacing: 4px;
+        Titre { text: "Version " + v.version; font-size: Theme.sizeBody; font-weight: 600; }
+        for p in v.points : Point { dit: p; }
+    }
+    if Pont.points > 3 : HorizontalLayout {
+        alignment: start;
+        Geste { texte: Pont.tout-voir ? "Réduire" : "Tout voir (" + Pont.points + ")"; clique => { Pont.agir("tout-voir"); } }
+    }
+}
+
+component Chiffre inherits VerticalLayout {
+    in property <Mesure> m;
+    horizontal-stretch: 1;
+    preferred-width: 0px;
+    min-width: 0px;
+    spacing: 2px;
+    accessible-role: text;
+    accessible-label: m.nom + " : " + m.valeur;
+    Texte { text: root.m.nom; color: Theme.dim; font-size: Theme.sizeCaption; min-width: 0px; accessible-role: none; }
+    Texte { text: root.m.valeur; font-size: Theme.sizeTitle; font-weight: 600; min-width: 0px; accessible-role: none; }
+}
+
+// Aucune animation ici : ces mesures changent toutes les 2 s
+export component Direct inherits Carte {
+    HorizontalLayout {
+        spacing: Theme.space3;
+        Titre { text: Pont.charge-lue + "\u{a0}%"; font-size: 42px; font-weight: 300; overflow: clip; }
+        VerticalLayout {
+            alignment: center;
+            spacing: 2px;
+            horizontal-stretch: 1;
+            Texte { text: Pont.alimentation; min-width: 0px; }
+            if Pont.alimentation-detail != "" : Note { text: Pont.alimentation-detail; }
+        }
+    }
+    Jauge { nom: "Batterie"; valeur: Pont.charge-part; teinte: Accent.teinte; }
+    HorizontalLayout {
+        padding-top: 4px;
+        spacing: Theme.space2;
+        for m in Pont.mesures : Chiffre { m: m; }
+    }
+}
+
+export component Mode inherits Carte {
+    cle: "mode"; titre: "Mode";
+    Choix { titre: "Mode"; carte: "mode"; options: Pont.o-mode; }
+    if Pont.note-mode != "" : Note { text: Pont.note-mode; }
+}
+
+export component Graphique inherits Carte {
+    cle: "gpu"; titre: "Carte graphique";
+    Choix { titre: "Carte graphique"; carte: "gpu"; options: Pont.o-gpu; }
+    if Pont.gpu-attente : HorizontalLayout {
+        spacing: Theme.space3;
+        Note { text: "Changement prêt : il se fera au prochain redémarrage, avant l'écran de connexion."; color: Accent.teinte; horizontal-stretch: 1; }
+        VerticalLayout {
+            alignment: center;
+            Commande { texte: "Redémarrer"; border-color: Accent.teinte; clique => { Pont.agir("redemarrer"); } }
+        }
+    }
+    if Pont.gpu-detecte : Note { text: "XG Mobile branché : choisis « XG Mobile » puis redémarre pour passer en BEAST."; color: Theme.emberSoft; }
+    // Débrancher proprement : jamais ouvrir le verrou du câble quand la RTX 3080 est active
+    if Pont.gpu-actif : Confirme {
+        texte: "Débrancher le XG Mobile…";
+        confirmation: "Toucher encore : préparer le débranchement";
+        confirme => { Pont.agir("debrancher"); }
+    }
+    if Pont.gpu-actif : Note { text: "N'ouvre pas le verrou du câble tant que la RTX 3080 est active : prépare d'abord le débranchement, puis redémarre."; }
+    if Pont.gpu-apres : Note { text: "Après le redémarrage, tu pourras ouvrir le verrou et débrancher le XG Mobile."; color: Accent.teinte; }
+}
+
+export component Ecran inherits Carte {
+    cle: "ecran"; titre: "Écran";
+    Choix { titre: "Écran"; carte: "ecran"; options: Pont.o-ecran; }
+}
+
+export component Clavier inherits Carte {
+    cle: "clavier"; titre: "Clavier";
+    Choix { titre: "Clavier"; carte: "clavier"; options: Pont.o-clavier; }
+    Note { text: "Rétroéclairage du clavier ASUS. Ton choix revient au démarrage."; }
+}
+
+export component Charge inherits Carte {
+    cle: "charge"; titre: "Limite de charge";
+    Choix { titre: "Limite de charge"; carte: "charge"; options: Pont.o-charge; }
+}
+
+// Un interrupteur et sa phrase, dite aussi par le lecteur d'écran
+component Interrupteur inherits VerticalLayout {
+    in property <string> cle;
+    in property <string> texte;
+    in property <string> dit;
+    in property <string> phrase;
+    in property <bool> oui;
+    spacing: 8px;
+    Geste {
+        texte: root.texte + " : " + (root.oui ? "oui" : "non");
+        dit: root.dit;
+        choix: true;
+        active: root.oui;
+        accessible-description: root.phrase;
+        clique => { Pont.regler-auto(root.cle, !root.oui); }
+    }
+    Note { text: root.phrase; }
+}
+
+// En jeu et en cours : ce que la session fait seule
+export component Automatismes inherits Carte {
+    cle: "automatique"; titre: "Automatique"; paresseuse: true;
+    VerticalLayout {
+        spacing: 2px;
+        Paragraphe { text: Pont.automatique.titre; color: Theme.ink; font-size: Theme.sizeTitle; font-weight: 600; }
+        if Pont.automatique.detail != "" : Note { text: Pont.automatique.detail; }
+    }
+    if Pont.automatique.erreur != "" : Alerte { text: Pont.automatique.erreur; }
+    Interrupteur {
+        cle: "jeu"; texte: "En jeu"; dit: "Automatique en jeu"; oui: Pont.automatique.jeu;
+        phrase: "Notifications en silence ; sauvegarde, synchro et indexation attendent la fin. La batterie basse s'affiche toujours.";
+    }
+    Interrupteur {
+        cle: "cours"; texte: "En cours"; dit: "Automatique en cours"; oui: Pont.automatique.cours;
+        phrase: "Pendant les CM, TD, TP et examens de SMOKY Planner : notifications en silence, sauf le rappel du cours suivant. Sur batterie, sauvegarde et synchro attendent.";
+    }
+    if Pont.automatique.cours : Interrupteur {
+        cle: "son"; texte: "Couper le son en cours"; dit: "Couper le son en cours"; oui: Pont.automatique.son;
+        phrase: "Coupé une fois, au début du cours. Si tu le remets, il reste ; à la fin, il revient comme avant.";
+    }
+    Interrupteur {
+        cle: "ecran"; texte: "Sur un vidéoprojecteur"; dit: "Silence sur un vidéoprojecteur ou un écran externe"; oui: Pont.automatique.ecran;
+        phrase: "Notifications en silence si elles s'affichaient sur l'écran externe (seul ou principal), hors mode BEAST. Remises pendant ce temps, elles le restent pour cet écran.";
+    }
+    Note { text: "Puissance : sur secteur et en mode Auto, un jeu passe le processeur en profil performances, quel que soit « En jeu ». Un mode ou un profil d'énergie choisi par toi est gardé. Sur batterie, rien n'est augmenté."; }
+}
+
+export component Jeux inherits Carte {
+    cle: "jeux"; titre: "Réglage des jeux";
+    Choix { titre: "Réglage des jeux"; carte: "jeux"; options: Pont.o-jeux; }
+    Note { text: "Pour les jeux Windows de Steam et d'Epic, au prochain lancement. Les jeux Unreal (Fortnite) changent aussi de niveau de détail. 60 et 120 sont des plafonds : un jeu lourd peut rester en dessous."; }
+}
+
+export component Ventilateurs inherits Carte {
+    cle: "ventilateurs"; titre: "Ventilateurs";
+    Choix { titre: "Ventilateurs"; carte: "ventilateurs"; options: Pont.o-ventilateurs; }
+    Note { text: "Auto : discrets sur batterie (arrêtés sous 55 °C), en route dès 50 °C branché, forts en BEAST pour les jeux. Usine revient à la courbe d'ASUS."; }
+}
+
+export component Police inherits Carte {
+    cle: "police"; titre: "Police du système";
+    Choix { titre: "Police du système"; carte: "police"; options: Pont.o-police; }
+    Note { text: "Menus, fenêtres, barre et applis. Le Terminal garde sa police à chasse fixe. Déconnecte-toi puis reconnecte-toi pour tout redessiner."; }
+}
+
+export component Animations inherits Carte {
+    cle: "animations"; titre: "Animations";
+    Choix { titre: "Animations"; carte: "animations"; options: Pont.o-animations; }
+    Note { text: "Fenêtres, bureau et applis. Utile si les mouvements te fatiguent les yeux ; économise aussi un peu de batterie."; }
+}
+
+// Parcours guidé : ce qu'il reste à essayer sur le PC, marqué OK ou problème
+export component Parcours inherits Carte {
+    cle: "essais"; titre: Pont.essais-titre;
+    for e in Pont.essais : VerticalLayout {
+        spacing: 6px;
+        HorizontalLayout {
+            spacing: 10px;
+            VerticalLayout {
+                alignment: center;
+                Rectangle {
+                    width: 10px; height: 10px; border-radius: 5px;
+                    background: e.etat == "ok" ? Theme.mint : e.etat == "probleme" ? Theme.ember : transparent;
+                    border-width: e.etat == "" ? 1px : 0px;
+                    border-color: Theme.faint;
+                }
+            }
+            Paragraphe {
+                text: e.titre;
+                color: e.etat == "" ? Theme.ink : Theme.dim;
+                font-size: Theme.sizeBody; font-weight: 600;
+                vertical-alignment: center;
+                horizontal-stretch: 1;
+            }
+            Geste { texte: "OK"; dit: "OK : " + e.titre; teinte: Theme.mint; choix: true; active: e.etat == "ok"; horizontal-stretch: 0; min-width: self.preferred-width; clique => { Pont.marquer(e.id, "ok"); } }
+            Geste { texte: "Problème"; dit: "Problème : " + e.titre; teinte: Theme.ember; choix: true; active: e.etat == "probleme"; horizontal-stretch: 0; min-width: self.preferred-width; clique => { Pont.marquer(e.id, "probleme"); } }
+        }
+        if e.etat == "" && e.comment != "" : HorizontalLayout { padding-left: Theme.space5; Note { text: e.comment; } }
+    }
+    Note { text: "Tes réponses vont dans le rapport de diagnostic. Touche une seconde fois pour effacer."; color: Theme.faint; }
+}
+
+export component Systeme inherits Carte {
+    cle: "systeme"; titre: "Système";
+    Paragraphe { text: Pont.version; color: Theme.ink; font-size: Theme.sizeBody; }
+    if Pont.maj != "" : Note { text: Pont.maj; color: Pont.maj-genre == 1 ? Theme.glacier : Pont.maj-genre == 2 ? Theme.emberSoft : Theme.dim; }
+    // Contrôle du démarrage qui n'a pas pu conclure : dit, sans rien demander
+    if Pont.controle != "" : Note { text: Pont.controle; color: Theme.emberSoft; }
+    // Retour arrière automatique : la mise à jour n'a pas démarré deux fois de suite
+    if Pont.retour : VerticalLayout {
+        spacing: Theme.space2;
+        Paragraphe { text: "La dernière mise à jour n'a pas réussi à démarrer : SMOKY OS est revenu tout seul à la version précédente. Tes fichiers ne sont pas touchés."; color: Theme.emberSoft; }
+        Commande { texte: "Garder cette version"; clique => { Pont.agir("garder"); } }
+        Commande { texte: "Réessayer la mise à jour"; clique => { Pont.agir("reessayer"); } }
+    }
+    Commande {
+        texte: Pont.maj-prete ? "Redémarrer pour installer" : "Chercher une mise à jour";
+        actif: Pont.maj-active;
+        border-color: Pont.maj-prete ? Theme.glacier : Theme.strokeStrong;
+        clique => { Pont.agir(Pont.maj-prete ? "redemarrer" : "maj"); }
+    }
+    Commande { texte: "Créer un rapport de diagnostic"; clique => { Pont.agir("diagnostic"); } }
+}
