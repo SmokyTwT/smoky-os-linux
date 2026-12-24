@@ -130,6 +130,8 @@ systemctl enable smoky-boot.service smokyd.service smoky-grub.service
 systemctl enable smoky-maj-auto.timer
 # Démarrage surveillé : retour automatique à la version précédente si une mise à jour ne démarre pas
 systemctl enable smoky-sante.timer
+# Contrôle du disque (btrfs scrub), une fois par mois, chargeur branché et hors jeu
+systemctl enable smoky-scrub.timer
 systemctl mask bootc-fetch-apply-updates.timer 2>/dev/null || true
 # Notifications (XG Mobile détecté → BEAST), lancées dans chaque session graphique
 systemctl --global enable smoky-notify.service smoky-planner-rappels.service smoky-qmlcache.service smoky-nas-sync.timer

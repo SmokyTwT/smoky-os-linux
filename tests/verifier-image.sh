@@ -690,6 +690,16 @@ fi
 check "v1.24 : batterie critique, extinction propre par défaut (le choix du compte l'emporte)" bash -c 'export HOME=$(mktemp -d) XDG_CONFIG_HOME= XDG_CONFIG_DIRS=/etc/xdg:/usr/share/kde-settings/kde-profile/default/xdg; l() { kreadconfig6 --file powerdevilrc --group BatteryManagement --key BatteryCriticalAction; }; test "$(l)" = 8 && mkdir $HOME/.config && printf "[BatteryManagement]\nBatteryCriticalAction=1\n" > $HOME/.config/powerdevilrc && test "$(l)" = 1'
 check "v1.24 : Notes enregistre quand la session s'arrête" grep -q "enregistrer_a_l_arret(app, win)" /usr/lib/smoky-notes/smoky_notes/main.py
 check "v1.24 : documents dans la sauvegarde, commande et carte de Helper" bash -c 'HOME=$(mktemp -d) smoky-sauvegarde documents | grep -q "Fichiers dont le nom annonce un secret" && test -s /usr/libexec/smoky-helper/MesDocuments.qml && grep -q "MesDocuments {" /usr/libexec/smoky-helper/CarteSauvegarde.qml && grep -q "class RappelSauvegarde" /usr/libexec/smoky-helper/smoky_notify.py'
+if [[ -d /tests/scrub ]]; then
+  tmp=$(mktemp -d)
+  if (cd "$tmp" && HOME="$tmp" PYTHONDONTWRITEBYTECODE=1 timeout 120 python3 /tests/lancer.py discover -s /tests/scrub) >"$tmp/log" 2>&1; then
+    ok "v1.24 : contrôle du disque : $(grep -o 'Ran [0-9]* tests' "$tmp/log")"
+  else
+    ko "v1.24 : contrôle du disque : tests"; tail -20 "$tmp/log"
+  fi
+  rm -rf "$tmp"
+fi
+check "v1.24 : contrôle du disque, btrfs présent et minuteur activé" bash -c 'command -v btrfs && btrfs scrub resume --help | grep -q -- "-c CLASS" && systemctl is-enabled --quiet smoky-scrub.timer && /usr/libexec/smoky/scrub etat | grep -q "aucun contrôle complet"'
 # fin v1.24
 # Firefox et éclairage nocturne : valeurs par défaut, jamais verrouillées
 tmp=$(mktemp -d)

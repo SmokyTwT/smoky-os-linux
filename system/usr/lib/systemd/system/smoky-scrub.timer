@@ -1,0 +1,12 @@
+[Unit]
+Description=SMOKY OS : contrôle du disque, une fois par mois
+
+# « scrub --auto » s'arrête aussitôt si un contrôle complet date de moins de 30 jours. Passer toutes les 3 h sert à commencer,
+# ou à reprendre, dès que le PC est branché et qu'aucun jeu ne tourne.
+[Timer]
+OnBootSec=45min
+OnUnitActiveSec=3h
+RandomizedDelaySec=10min
+
+[Install]
+WantedBy=timers.target

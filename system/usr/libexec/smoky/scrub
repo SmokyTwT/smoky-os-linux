@@ -1,0 +1,158 @@
+#!/usr/bin/python3
+"""Contrôle mensuel du disque (« btrfs scrub ») : relit tout ce qui est écrit sur /var et vérifie les sommes de contrôle.
+
+    scrub --auto    appelé par smoky-scrub.timer : ne fait rien si un contrôle complet date de moins de 30 jours, sur batterie
+                    ou pendant un jeu. Chargeur retiré ou jeu lancé en plein contrôle : arrêt net, repris au même endroit.
+    scrub           lancé à la main (sudo) : tout de suite, même en jeu ; s'arrête quand même sur batterie.
+    scrub etat      dernier résultat (lecture seule, sans sudo).
+
+Données en un seul exemplaire (le cas du Z13 : deux partitions du même SSD) : le contrôle DÉTECTE un fichier abîmé mais ne peut
+pas le réparer ; seule une sauvegarde le rend. btrfs répare lui-même ce qu'il garde en double (en général ses propres tables).
+État : /var/lib/smoky/scrub.json, sans aucun nom de fichier, lu par smoky-notify et le rapport. btrfs garde l'endroit où
+reprendre dans /var/lib/btrfs. Secteur et jeu : les mêmes règles que les mises à jour (/usr/libexec/smoky/maj).
+"""
+import importlib.machinery
+import importlib.util
+import json
+import os
+import re
+import signal
+import subprocess
+import sys
+import tempfile
+from datetime import datetime
+from pathlib import Path
+
+sys.dont_write_bytecode = True
+_charge = importlib.machinery.SourceFileLoader(
+    "maj", os.environ.get("SMOKY_MAJ", str(Path(__file__).resolve().parent / "maj")))
+maj = importlib.util.module_from_spec(importlib.util.spec_from_loader("maj", _charge))
+_charge.exec_module(maj)
+
+ETAT = Path(os.environ.get("SMOKY_SCRUB_ETAT", "/var/lib/smoky/scrub.json"))
+DISQUE = os.environ.get("SMOKY_SCRUB_DISQUE", "/var")
+PAS = float(os.environ.get("SMOKY_SCRUB_PAS", "5"))              # s entre deux regards au chargeur et au jeu
+JOURS = 30
+LIMITE = "200m"         # par partition : les deux sont relues ensemble, sur un SSD qui lit bien plus vite
+ERREURS = ("read_errors", "csum_errors", "verify_errors", "super_errors")
+
+
+def btrfs(*args):
+    p = subprocess.run(["btrfs", "scrub", *args], capture_output=True, text=True, env={**os.environ, "LC_ALL": "C.UTF-8"})
+    return p.returncode, p.stdout, p.stderr
+
+
+def releve():
+    """(état, compteurs) d'après btrfs lui-même : running, finished, aborted, interrupted, ou None."""
+    _, out, _ = btrfs("status", "-R", DISQUE)
+    etat = re.search(r"^Status:\s+(\w+)", out, re.M)
+    return etat and etat[1], {c: int(n) for c, n in re.findall(r"^\s+(\w+): (\d+)$", out, re.M)}
+
+
+def ecrire(d):
+    ETAT.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp = tempfile.mkstemp(dir=ETAT.parent, prefix=".scrub.")
+    with os.fdopen(fd, "w") as f:
+        json.dump(d, f, ensure_ascii=False)
+    os.chmod(tmp, 0o644)
+    os.replace(tmp, ETAT)
+
+
+def heure():
+    return datetime.now().astimezone().isoformat(timespec="seconds")
+
+
+def age(quand):
+    try:
+        return (datetime.now().astimezone() - datetime.fromisoformat(quand)).days
+    except (TypeError, ValueError):
+        return None
+
+
+def texte(d):
+    """Lignes lisibles (« scrub etat », rapport)."""
+    fini, lignes = d.get("fini") or {}, []
+    if fini:
+        go = f"{fini.get('octets', 0) / 1e9:.0f} Go relus"
+        if fini.get("perdus"):
+            lignes.append(f"dernier contrôle complet : {fini['quand']}, {go}, {fini['perdus']} endroits abîmés et non réparables "
+                          "(fichiers concernés : sudo journalctl -k -g 'BTRFS.*path:')")
+        elif fini.get("erreurs"):
+            lignes.append(f"dernier contrôle complet : {fini['quand']}, {go}, {fini['erreurs']} erreurs, toutes réparées")
+        else:
+            lignes.append(f"dernier contrôle complet : {fini['quand']}, {go}, aucune erreur")
+    else:
+        lignes.append("aucun contrôle complet pour l'instant (il passe tout seul, chargeur branché et hors jeu)")
+    if d.get("pause"):
+        lignes.append(f"contrôle commencé, en pause : {d['pause']} ; il reprendra au même endroit")
+    if d.get("panne"):
+        lignes.append(f"dernier essai impossible : {d['panne']}")
+    return lignes
+
+
+def main():
+    d = maj.lire(ETAT)
+    if sys.argv[1:] == ["etat"]:
+        print("\n".join(texte(d)))
+        return 0
+    auto = "--auto" in sys.argv
+    fait = age((d.get("fini") or {}).get("quand"))
+    if auto and not d.get("pause") and fait is not None and 0 <= fait < JOURS:
+        return 0
+
+    def empeche():
+        return "sur batterie" if not maj.on_ac() else "partie en cours" if auto and maj.en_jeu() else None
+
+    if raison := empeche():
+        print(f"contrôle du disque reporté : {raison}")
+        return 0
+    if releve()[0] == "running":
+        print("un contrôle lancé à la main est déjà en cours")
+        return 0
+
+    arrets = []
+    signal.signal(signal.SIGTERM, lambda *_: arrets.append("arrêt du PC"))
+    signal.signal(signal.SIGINT, lambda *_: arrets.append("arrêt demandé"))
+    options = ["-B", "-c", "3"]
+    if "--limit" in "".join(btrfs("start", "--help")[1:]):
+        options += ["--limit", LIMITE]
+    code, sortie = 2, ""
+    # « resume » rend 2 s'il n'y a rien à reprendre
+    for ordre in (("resume", "start") if d.get("pause") else ("start",)):
+        ecrire({**d, "panne": "", "pause": "PC éteint ou contrôle coupé"})       # vrai seulement si on ne revient jamais ici
+        p = subprocess.Popen(["btrfs", "scrub", ordre, *options, DISQUE], stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                             text=True, start_new_session=True, env={**os.environ, "LC_ALL": "C.UTF-8"})
+        arrete = ""
+        while True:
+            try:
+                sortie = p.communicate(timeout=PAS)[0]
+                break
+            except subprocess.TimeoutExpired:
+                raison = arrets[0] if arrets else empeche()
+                if raison:                  # redemandé à chaque tour : le noyau peut ne pas avoir encore commencé
+                    arrete = raison
+                    btrfs("cancel", DISQUE)
+        code = p.returncode
+        if code != 2 or arrete:
+            break
+
+    etat, n = releve()
+    if arrete and etat != "finished":
+        ecrire({**d, "panne": "", "pause": arrete})
+        print(f"contrôle du disque en pause : {arrete}")
+        return 0
+    if etat != "finished" or code not in (0, 3):
+        # 0 et 3 : allé au bout (3 : erreurs non réparables). Une veille en plein contrôle l'interrompt : repris plus tard.
+        panne = (sortie.strip().splitlines() or [f"btrfs scrub : code {code}"])[-1]
+        ecrire({**d, "panne": panne, "pause": "interrompu" if etat in ("aborted", "interrupted") else ""})
+        print(f"contrôle du disque inachevé : {panne}", file=sys.stderr)
+        return 0 if etat in ("aborted", "interrupted") else 1
+    d = {"fini": {"quand": heure(), "octets": n.get("data_bytes_scrubbed", 0) + n.get("tree_bytes_scrubbed", 0),
+                  "erreurs": sum(n.get(c, 0) for c in ERREURS), "perdus": n.get("uncorrectable_errors", 0)}}
+    ecrire(d)
+    print(texte(d)[0])
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

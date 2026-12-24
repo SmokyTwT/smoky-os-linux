@@ -13,6 +13,7 @@
 - En jeu et en cours : notifications en silence, sauvegarde, synchro et indexation reportées (smoky_auto.py ;
   interrupteur : ~/.config/smoky/auto.json).
 - Ventilateur du processeur arrêté depuis une minute alors qu'il est à 85 °C ou plus : alerte (classe Chaleur).
+- Contrôle mensuel du disque : une notification seulement s'il a trouvé des erreurs, une fois par contrôle.
 - Sauvegarde vieille de plus de 14 jours : rappel discret, au plus un par semaine (classe RappelSauvegarde).
 - Barre et dock qui suivent le mode : liseré chrome, ou braise en BEAST (thème Plasma « smoky-braise »).
 - Fond d'écran qui suit le mode : chrome « Smoky » en SILENT, « Smoky Braise » en BEAST,
@@ -47,6 +48,7 @@ REPOS = float(os.environ.get("SMOKY_NOTIFY_REPOS", "30"))   # s sans la cause av
 ENCORE = float(os.environ.get("SMOKY_NOTIFY_ENCORE", "20"))  # s avant de renvoyer un avis que Plasma n'a pas pris
 ECRAN = float(os.environ.get("SMOKY_NOTIFY_ECRAN", "10"))   # s avant de retenter un écran qui n'a pas pu être réglé, 5 fois au plus
 SECOURS = 90.0      # s : relecture de sûreté si aucune écriture n'est vue ; smokyd écrit au moins toutes les 60 s
+SCRUB = Path(os.environ.get("SMOKY_SCRUB_ETAT", "/var/lib/smoky/scrub.json"))
 APP = ["-a", "SMOKY OS", "-i", "smoky-helper"]
 
 
@@ -747,6 +749,36 @@ def rappeler_sauvegarde(age):
         subprocess.Popen(["smoky-helper", "--ouvrir", "sauvegarde"])
 
 
+def erreurs_disque():
+    """Contrôle mensuel du disque (/usr/libexec/smoky/scrub) : (abîmés, réparés) s'il a trouvé des erreurs pas encore dites,
+    sinon None. Retenu sur le disque : une fois par contrôle, pas à chaque ouverture de session."""
+    fini = RappelSauvegarde._lire(SCRUB).get("fini")
+    if not isinstance(fini, dict) or not fini.get("erreurs") and not fini.get("perdus"):
+        return None
+    dit = Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local/state") / "smoky/disque-dit"
+    try:
+        if dit.exists() and dit.read_text() == str(fini.get("quand")):
+            return None
+        dit.parent.mkdir(parents=True, exist_ok=True)
+        dit.write_text(str(fini.get("quand")))
+    except OSError:
+        return None
+    return fini.get("perdus") or 0, fini.get("erreurs") or 0
+
+
+def alerte_disque(perdus, erreurs):
+    if not perdus:
+        notify("Contrôle du disque : erreurs réparées", f"{erreurs} trouvées et réparées, rien n'est perdu. Si ce message "
+               "revient, pense à sauvegarder tes fichiers.", urgency="low")
+    elif notify("Contrôle du disque : des données abîmées",
+                f"{perdus} endroit{'s' if perdus > 1 else ''} du disque ne se relit pas correctement. Le PC peut continuer à "
+                "servir, mais un fichier peut être abîmé et SMOKY OS ne peut pas le réparer. Sauvegarde tes fichiers sur une "
+                "clé, puis crée un rapport dans SMOKY Helper.".replace(
+                    "ne se relit pas", "ne se relisent pas" if perdus > 1 else "ne se relit pas"),
+                [("ouvrir", "Ouvrir Helper")]) == "ouvrir":
+        subprocess.Popen(["smoky-helper", "--ouvrir", "sauvegarde"])
+
+
 def main():
     last_hint = None
     last_mode = None
@@ -804,6 +836,9 @@ def main():
         age = rappel.passer(lambda: auto.jeu or ne_pas_deranger())
         if age:
             threading.Thread(target=rappeler_sauvegarde, args=(age,), daemon=True).start()
+
+        if (d := erreurs_disque()):
+            threading.Thread(target=alerte_disque, args=d, daemon=True).start()
 
         if mode and mode != last_mode:
             sync_wallpaper(mode)
