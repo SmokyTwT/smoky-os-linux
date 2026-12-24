@@ -7,7 +7,7 @@ export global Mesures {
     out property <length> couloir: 64px;     // le plus étroit : une cible au doigt, quelques lettres
 }
 
-// Un cours : un bouton pour le lecteur d'écran. Couloir étroit : le titre seul, sur toute la hauteur.
+// Un cours : un bouton pour le lecteur d'écran. Couloir étroit : le titre, puis la salle s'il reste au moins quatre lignes.
 component Cours inherits Rectangle {
     in property <Seance> s;
     in property <int> caches;
@@ -31,6 +31,7 @@ component Cours inherits Rectangle {
     property <int> au-plus: root.height > 100px ? 3 : root.height > 70px ? 2 : 1;
     property <int> lignes: max(1, min(au-plus, ceil(entier.preferred-width * 1.15 / large)));
     property <length> reste: root.height - 28px - lignes * ligne;  // sous l'horaire
+    property <bool> salle-serree: root.serre && s.salle != "" && root.height >= 10px + 4 * root.ligne;
     property <bool> salle-a-cote: mesure.preferred-width <= place;
     VerticalLayout {
         x: root.serre ? 6px : 16px;
@@ -49,7 +50,7 @@ component Cours inherits Rectangle {
             wrap: root.trop-long ? no-wrap : word-wrap;
             vertical-alignment: top;
             min-height: root.ligne;
-            max-height: root.ligne * (root.serre ? max(1, floor((root.height - 10px) / root.ligne)) : root.au-plus);
+            max-height: root.ligne * (root.serre ? max(1, floor((root.height - 10px) / root.ligne) - (root.salle-serree ? 1 : 0)) : root.au-plus);
             accessible-role: none;
         }
         // l'horaire n'est jamais coupé : s'il ne tient pas, il est dans la fiche
@@ -57,6 +58,7 @@ component Cours inherits Rectangle {
             text: s.horaire + (s.salle != "" && root.salle-a-cote ? " · " + s.salle : "");
             color: Theme.dim; font-size: Theme.sizeCaption; overflow: clip; accessible-role: none;
         }
+        if root.salle-serree : Texte { text: s.salle; color: Theme.dim; font-size: Theme.sizeCaption; min-width: 0px; accessible-role: none; }
         // la salle à côté si elle tient, sinon sur sa ligne
         if root.reste > 14px && !root.serre && s.salle != "" && !root.salle-a-cote : Texte { text: s.salle; color: Theme.dim; font-size: Theme.sizeCaption; min-width: 0px; accessible-role: none; }
         if root.reste > (root.salle-a-cote || s.salle == "" ? 14px : 32px) + (root.caches > 0 ? 18px : 0px) && !root.serre && s.prof != "" : Texte { text: s.prof; color: Theme.dim; font-size: Theme.sizeCaption; min-width: 0px; accessible-role: none; }
