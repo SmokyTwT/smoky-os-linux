@@ -71,9 +71,9 @@ fn ouvrir(demo: bool) -> Result<(), slint::PlatformError> {
         i.agir(smoky_musique::appli::Action::SeConnecter);
     }
     let faible = std::rc::Rc::downgrade(&i);
-    fenetre::suivre_visibilite(slint::ComponentHandle::window(&i.fenetre), move |oui| {
+    fenetre::suivre_dessins(slint::ComponentHandle::window(&i.fenetre), move || {
         if let Some(i) = faible.upgrade() {
-            i.montree(oui);
+            i.dessinee();
         }
     });
     fenetre::endormir_les_aides();

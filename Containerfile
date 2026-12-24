@@ -17,9 +17,9 @@ WORKDIR /src
 RUN cargo test --release && cargo build --release
 
 # SMOKY Musique : versions figées (Cargo.lock, librespot à un commit précis) ; ses tests passent dans la CI, job « musique ».
-# libpulse sert à la compilation ici, et à l'exécution dans l'image (vérifiée par tests/verifier-image.sh).
+# libpulse et fontconfig servent à la compilation ici, et à l'exécution dans l'image (vérifiées par tests/verifier-image.sh).
 FROM docker.io/library/rust:1-bookworm AS musique
-RUN apt-get update -q && apt-get install -y -q --no-install-recommends libpulse-dev pkg-config
+RUN apt-get update -q && apt-get install -y -q --no-install-recommends libpulse-dev libfontconfig-dev pkg-config
 COPY musique/ /src/musique/
 COPY system/usr/share/icons/hicolor/scalable/apps/smoky-musique.svg /src/system/usr/share/icons/hicolor/scalable/apps/
 WORKDIR /src/musique

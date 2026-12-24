@@ -20,7 +20,10 @@ pub async fn lire(appli: &str, cle: &str) -> Result<Option<Vec<u8>>, Error> {
 
 pub async fn ecrire(appli: &str, cle: &str, titre: &str, secret: &[u8]) -> Result<(), Error> {
     let s = SecretService::connect(EncryptionType::Dh).await?;
-    let c = s.get_default_collection().await?;
+    let c = match s.get_default_collection().await {
+        Ok(c) => c,
+        Err(_) => s.get_any_collection().await?,
+    };
     if c.is_locked().await? {
         c.unlock().await?;
     }

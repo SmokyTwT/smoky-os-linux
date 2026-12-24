@@ -32,9 +32,13 @@ fn ecrans() {
     i.fenetre.show().unwrap();
     e.taille(1180, 760);
     assert!(i.horloge_active());
-    i.montree(false);
+    (0..3).for_each(|_| i.seconde());
+    i.dessinee();
+    (0..3).for_each(|_| i.seconde());
+    assert!(i.horloge_active());
+    i.seconde();
     assert!(!i.horloge_active(), "fenêtre cachée : aucun réveil");
-    i.montree(true);
+    i.dessinee();
     assert!(i.horloge_active());
     i.agir(Action::Pause);
     i.relever();

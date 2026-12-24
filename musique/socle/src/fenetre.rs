@@ -12,11 +12,13 @@ pub fn police_classique() -> bool {
     std::fs::read_to_string(crate::fichiers::config().join("police")).is_ok_and(|t| t.trim() == "classique")
 }
 
-/// Prévient quand la fenêtre devient visible ou cachée (réduite, recouverte, autre bureau), si le bureau le dit.
-pub fn suivre_visibilite(w: &slint::Window, mut dire: impl FnMut(bool) + 'static) {
+/// Appelle `dessinee` à chaque dessin. Sous Wayland, winit 0.30 ne dit pas qu'une fenêtre est cachée (`Occluded` n'est
+/// jamais envoyé), mais le bureau ne redemande aucun dessin à une fenêtre réduite, recouverte ou sur un autre bureau :
+/// un changement resté sans dessin veut dire « cachée », et le dessin suivant « revenue ».
+pub fn suivre_dessins(w: &slint::Window, mut dessinee: impl FnMut() + 'static) {
     w.on_winit_window_event(move |_, e| {
-        if let WindowEvent::Occluded(cachee) = e {
-            dire(!cachee);
+        if let WindowEvent::RedrawRequested = e {
+            dessinee();
         }
         EventResult::Propagate
     });

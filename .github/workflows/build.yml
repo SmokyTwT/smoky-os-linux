@@ -83,7 +83,7 @@ jobs:
       - name: Bibliothèques et polices
         run: |
           sudo apt-get update -q
-          sudo apt-get install -y -q --no-install-recommends libpulse-dev pkg-config fontconfig
+          sudo apt-get install -y -q --no-install-recommends libpulse-dev libfontconfig-dev pkg-config fontconfig
           mkdir -p ~/.local/share && ln -s "$PWD/system/usr/share/fonts" ~/.local/share/fonts
 
       - name: Tests de SMOKY Musique

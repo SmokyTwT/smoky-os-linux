@@ -78,6 +78,8 @@ pub struct Interface {
     message: Timer,
     images_demandees: Timer,
     visible: Cell<bool>,
+    /// Secondes affichées sans que la fenêtre ait été redessinée
+    sans_dessin: Cell<u32>,
 }
 
 thread_local! {
@@ -121,6 +123,7 @@ impl Interface {
             message: Timer::default(),
             images_demandees: Timer::default(),
             visible: Cell::new(true),
+            sans_dessin: Cell::new(0),
             fenetre,
         });
         let p = i.fenetre.global::<Pont>();
@@ -244,9 +247,21 @@ impl Interface {
         });
     }
 
-    pub fn montree(&self, oui: bool) {
-        if self.visible.replace(oui) != oui {
+    /// La fenêtre vient d'être redessinée : elle est donc visible.
+    pub fn dessinee(&self) {
+        self.sans_dessin.set(0);
+        if !self.visible.replace(true) {
             self.peindre();
+        }
+    }
+
+    /// Une seconde de lecture. Trois sans dessin : la fenêtre est cachée, l'horloge s'arrête jusqu'au prochain.
+    pub fn seconde(&self) {
+        self.avancer();
+        self.sans_dessin.set(self.sans_dessin.get() + 1);
+        if self.sans_dessin.get() > 3 {
+            self.visible.set(false);
+            self.seconde.stop();
         }
     }
 
@@ -485,7 +500,7 @@ impl Interface {
         if compte && !self.seconde.running() {
             self.seconde.start(TimerMode::Repeated, Duration::from_secs(1), || {
                 if let Some(i) = ICI.with_borrow(Clone::clone) {
-                    i.avancer();
+                    i.seconde();
                 }
             });
         } else if !compte {
