@@ -121,14 +121,14 @@ class Reveils(unittest.TestCase):
     def test_programmes_python_separes(self):
         """23 déc. 2026 : « python3 553,9 réveils/s » mélangeait Helper et Moniteur."""
         for pid, args in (("301", ["/usr/bin/python3", "/usr/libexec/smoky-helper/smoky_helper.py", "--ouvrir", "secret"]),
-                          ("302", ["/usr/bin/python3", "-P", "-m", "smoky_moniteur.app"]),
+                          ("302", ["/usr/bin/python3", "-P", "-m", "smoky_planner.app"]),
                           ("303", ["python3", "-X", "dev", "/home/moi/journal-intime.py"]),
                           ("304", ["python3", "-m", "monprojet"]), ("305", ["python3", "-I", "-c", "mdp = 1"]), ("306", ["python3"])):
             self.tache(pid, pid, "python3", 1, 0)
             put(self.proc, f"{pid}/cmdline", "\0".join(args) + "\0")
         t = self.m.taches()
         self.assertEqual([t[str(p)][0] for p in range(301, 307)],
-                         ["python3 smoky_helper.py", "python3 -m smoky_moniteur.app", "python3 (script personnel)",
+                         ["python3 smoky_helper.py", "python3 -m smoky_planner.app", "python3 (script personnel)",
                           "python3 (commande)", "python3 (commande)", "python3"])
 
     def test_cout_des_capteurs(self):

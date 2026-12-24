@@ -9,3 +9,4 @@ Terminal=false
 Categories=Office;Finance;
 Keywords=budget;argent;dépenses;bourse;crous;apl;loyer;comptes;
 StartupNotify=true
+StartupWMClass=smoky-budget

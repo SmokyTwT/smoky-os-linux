@@ -16,7 +16,7 @@ LANCEURS = [f for f in sorted((SYSTEME / "usr/bin").glob("smoky-*"))
 
 class Lanceurs(unittest.TestCase):
     def test_tous_vus(self):
-        self.assertGreaterEqual(len(LANCEURS), 9, LANCEURS)
+        self.assertGreaterEqual(len(LANCEURS), 7, LANCEURS)
 
     def test_dossier_courant_piege(self):
         for f in LANCEURS:

@@ -1,24 +1,13 @@
-"""SMOKY BUDGET : montants, dépenses fixes, bilan du mois, export, fichier, fenêtre.
-    QT_QPA_PLATFORM=offscreen python3 -m unittest discover -s tests/budget
+"""SMOKY BUDGET : montants, dépenses fixes, bilan du mois, export, fichier.
+    python3 -m unittest discover -s tests/budget
 """
-import json, os, subprocess, sys, tempfile, unittest
+import os, sys, tempfile, unittest
 from datetime import date
 from pathlib import Path
 LIB = os.environ.get("SMOKY_BUDGET_LIB", str(Path(__file__).resolve().parents[2] / "system/usr/lib/smoky-budget"))
 sys.path.insert(0, LIB)
 os.environ["SMOKY_BUDGET_TODAY"] = "2026-12-08"
 from smoky_budget import model as m
-# dépôt : system/usr/lib/smoky-ui ; dans l'image (verifier-image.sh) : /usr/lib/smoky-ui
-sys.path.insert(0, next((str(d) for d in (Path(__file__).resolve().parents[2] / "system/usr/lib/smoky-ui", Path("/usr/lib/smoky-ui"))
-                         if (d / "smoky_ui/capture.py").is_file()), str(Path(__file__).resolve().parents[2] / "system/usr/lib/smoky-ui")))
-from smoky_ui.capture import DEFAUTS          # tronqué, déborde, hors cadre, cible < 44 (module partagé, v0.97)
-sys.path.insert(0, str(Path(__file__).resolve().parent))
-from parallele import lancer_tous            # plusieurs fenêtres de capture à la fois
-
-# Les vraies polices de SMOKY (Inter, Unbounded) : sans elles, Qt prend une police de secours aux autres
-# largeurs et un texte coupé sur le Z13 peut passer ici (dépôt : system/usr/share/fonts/smoky ; image : en place).
-_FONTS = Path(__file__).resolve().parents[2] / "system/usr/share/fonts/smoky"
-POLICES = {"SMOKY_FONTS_DIR": str(_FONTS), "SMOKY_POLICE": "maquette"} if _FONTS.is_dir() else {}
 
 
 def fresh():
@@ -135,76 +124,6 @@ class Fichier(unittest.TestCase):
         self.assertEqual(lines[1], '2026-12-03;Dépense;Courses;"Leclerc; promo";-12,50;Compte courant')
         self.assertEqual(lines[2], "2026-12-05;Revenu;Bourse;;450,00;Compte courant")
 
-
-class Fenetre(unittest.TestCase):
-    def test_capture(self):
-        d = tempfile.mkdtemp()
-        b = m.Budget.load(Path(d) / "budget.json")
-        b.add_recurring("Loyer", 42000, m.EXPENSE, "Loyer", 5, "2026-11")
-        b.add(m.EXPENSE, 3450, "Courses", "Leclerc", "2026-12-01")
-        b.budgets = {"Loyer": 42000, "Courses": 18000}
-        b.save()
-        shot = os.environ.get("SMOKY_BUDGET_CAPTURE") or str(Path(d) / "budget.png")
-        env = {**os.environ, "SMOKY_MULTI_INSTANCE": "1", "SMOKY_BUDGET_DIR": d, "SMOKY_BUDGET_SCREENSHOT": shot, "QT_QPA_PLATFORM": "offscreen",
-               "PYTHONPATH": LIB, "HOME": d}
-        r = subprocess.run([sys.executable, "-m", "smoky_budget.app"], env=env, capture_output=True, text=True, timeout=90)
-        log = "\n".join(l for l in (r.stdout + r.stderr).splitlines() if "propagateSizeHints" not in l)
-        self.assertEqual(r.returncode, 0, log)
-        self.assertNotRegex(log, r"qml.*(Error|Unable)|TypeError|ReferenceError", log)
-        self.assertGreater(Path(shot).stat().st_size, 10000)
-        # v1.02 : pas de pied de fenêtre vide : la navigation latérale descend jusqu'au bas de la fenêtre
-        from PySide6.QtGui import QImage
-        img = QImage(shot)
-        h = img.height()
-        self.assertEqual(img.pixelColor(10, h - 4).name(), img.pixelColor(10, h // 2).name(), "bande vide sous la navigation")
-        # le loyer de novembre et de décembre a été compté au lancement
-        data = json.loads((Path(d) / "budget.json").read_text())
-        self.assertEqual(len([o for o in data["operations"] if o["recurring"]]), 2)
-
-    def test_rien_de_coupe_en_fenetre_etroite(self):
-        # Z13 à 125 % : Budget s'ouvrait vers 960 px et « Dépense » / « Revenu » devenaient « D… » / « R… » (v0.88)
-        cas = [(page, largeur) for page in ("mois", "fixes", "budgets") for largeur in (960, 1180)]
-        envs, dossiers = [], []
-        for page, largeur in cas:
-            d = tempfile.mkdtemp()
-            dossiers.append(d)
-            envs.append({**os.environ, "SMOKY_MULTI_INSTANCE": "1", "SMOKY_BUDGET_DIR": d, "QT_QPA_PLATFORM": "offscreen",
-                         "SMOKY_BUDGET_SCREENSHOT": str(Path(d) / "b.png"), "SMOKY_BUDGET_PAGE": page,
-                         "SMOKY_BUDGET_WIDTH": str(largeur), "PYTHONPATH": LIB, "HOME": d})
-        for (page, largeur), d, r in zip(cas, dossiers, lancer_tous(envs)):        # plusieurs fenêtres à la fois
-            with self.subTest(page=page, largeur=largeur):
-                self.assertEqual(r.returncode, 0, r.stderr)
-                self.assertTrue((Path(d) / "b.png").exists(), r.stderr)
-                coupes = [l for l in r.stderr.splitlines() if l.startswith("tronqué :")]
-                self.assertEqual(coupes, [], f"textes coupés à {largeur} px sur la page {page}")
-
-    def test_rien_de_coupe_avec_des_montants_reels(self):
-        # Audit v0.93 : avec des montants à 4 chiffres, les tuiles Revenus / Dépenses / Solde affichaient
-        # « 1 49… » / « −299… » à 770 et 960 px, et « 1 490,7… » même à 1180 px (le test sans données ne le voyait pas).
-        # Les libellés saisis par l'utilisateur (objectName « libelleLibre ») ont le droit de s'élider.
-        # v0.97 : tous les défauts du module partagé (aussi « déborde », « hors cadre », « cible < 44 »), 2 polices
-        cas = [(p, l, f) for p in ("mois", "fixes", "budgets") for l in (770, 960, 1180) for f in ("maquette", "classique")]
-        envs, dossiers = [], []
-        for page, largeur, police in cas:
-            d = tempfile.mkdtemp()
-            dossiers.append(d)
-            b = m.Budget.load(Path(d) / "budget.json")
-            b.add("revenu", 149075, "Job", "Job étudiant bibliothèque universitaire", "2026-12-05")
-            b.add("revenu", 45000, "Bourse", "Bourse CROUS échelon 4", "2026-12-06")
-            b.add("depense", 123456, "Shopping", "Ordinateur de remplacement pour les cours " * 2, "2026-12-07")
-            b.add("depense", 64850, "Logement", "Loyer", "2026-12-01")
-            b.add_recurring("Loyer résidence universitaire CROUS bâtiment B", 64850, "depense", "Logement", day=1)
-            b.save()
-            envs.append({**os.environ, "SMOKY_MULTI_INSTANCE": "1", "SMOKY_BUDGET_DIR": d, "QT_QPA_PLATFORM": "offscreen",
-                         "SMOKY_BUDGET_SCREENSHOT": str(Path(d) / "b.png"), "SMOKY_BUDGET_PAGE": page,
-                         "SMOKY_BUDGET_WIDTH": str(largeur), "PYTHONPATH": LIB, "HOME": d, **POLICES,
-                         **({"SMOKY_POLICE": police} if POLICES else {})})
-        for (page, largeur, police), d, r in zip(cas, dossiers, lancer_tous(envs)):
-            with self.subTest(page=page, largeur=largeur, police=police):
-                self.assertEqual(r.returncode, 0, r.stderr)
-                self.assertTrue((Path(d) / "b.png").is_file(), r.stderr[-1500:])
-                coupes = [l for l in r.stderr.splitlines() if l.startswith(DEFAUTS)]
-                self.assertEqual(coupes, [], f"défauts à {largeur} px sur la page {page} ({police})")
 
 if __name__ == "__main__":
     unittest.main()

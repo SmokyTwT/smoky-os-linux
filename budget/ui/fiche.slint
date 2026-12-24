@@ -1,0 +1,137 @@
+import { Theme, Paragraphe, Legende, Verre, Puce, BoutonConfirme, Defilante } from "@smoky";
+import { Pont } from "pont.slint";
+import { Etiquette, Sens, ChoixCategorie, ChoixCompte, Saisie } from "briques.slint";
+
+// Champ et son nom au-dessus
+component Libre inherits VerticalLayout {
+    in property <string> titre;
+    in property <string> nom: titre;
+    in property <string> exemple;
+    in-out property <string> texte <=> c.texte;
+    callback valide();
+    spacing: 4px;
+    Etiquette { text: root.titre; }
+    c := Saisie { nom: root.nom; exemple: root.exemple; valide => { root.valide(); } }
+}
+
+// Par-dessus la page : corriger ou supprimer une opération ou un virement, choisir ce qu'on exporte. Échap, « Fermer » ou le fond
+// assombri ferment sans rien changer ; Tab tourne dans la fiche, jamais dans la page derrière.
+export component Fiche inherits Rectangle {
+    in property <bool> clavier;              // ouverte au clavier : le premier bouton prend le focus
+    property <string> quoi: Pont.fiche;
+    property <bool> tout;
+    property <bool> virements;
+    property <bool> revenu;
+    property <string> categorie;
+    property <string> montant;
+    property <string> date;
+    property <string> libelle;
+    property <string> compte;
+    property <string> vers;
+    // une catégorie d'une autre version reste, tant que le sens ne change pas
+    property <string> defaut: revenu == Pont.detail.revenu ? Pont.detail.categorie : revenu ? "Bourse" : "Loyer";
+    pure function connu(c: string) -> string { return Pont.compte-valide(c, Pont.comptes); }
+    function enregistrer() {
+        if (quoi == "operation" ? Pont.corriger(revenu, montant, Pont.categorie-valide(categorie, defaut, revenu ? Pont.choix-revenus : Pont.choix-depenses), libelle, date, connu(compte))
+            : quoi == "virement" ? Pont.corriger-virement(connu(compte), connu(vers), montant, libelle)
+            : Pont.exporter(tout, virements)) {
+            Pont.fermer();
+        }
+    }
+    init => {
+        root.revenu = Pont.detail.revenu;
+        root.categorie = Pont.detail.categorie;
+        root.montant = Pont.detail.montant;
+        root.date = Pont.detail.date;
+        root.libelle = Pont.detail.libelle;
+        root.compte = Pont.detail.compte;
+        root.vers = Pont.detail.vers;
+        if (root.clavier) { fermer.focus(); } else { debut.focus(); }
+    }
+    background: Theme.bg.with-alpha(0.72);
+    TouchArea { clicked => { Pont.fermer(); } scroll-event => { return accept; } }
+    FocusScope {
+        focus-on-tab-navigation: false;
+        focus-on-click: false;
+        key-pressed(e) => { if (e.text == Key.Escape) { Pont.fermer(); return accept; } return reject; }
+        debut := FocusScope { width: 0px; height: 0px; focus-on-click: false; focus-gained(raison) => { if (raison == FocusReason.tab-navigation) { valider.focus(); } } }
+        Verre {
+            width: min(560px, root.width - 32px);
+            height: min(root.height - 32px, corps.preferred-height + 2px);
+            background: Theme.surface;
+            TouchArea { scroll-event => { return accept; } }
+            Defilante {
+                x: 1px; y: 1px;
+                width: parent.width - 2px;
+                height: parent.height - 2px;
+                marge: 0px;
+                corps := VerticalLayout {
+                    padding: 18px;
+                    spacing: Theme.space3;
+                    HorizontalLayout {
+                        spacing: Theme.space2;
+                        Legende { text: quoi == "export" ? "EXPORTER EN CSV" : quoi == "virement" ? "MODIFIER LE VIREMENT" : "MODIFIER L'OPÉRATION"; horizontal-stretch: 1; }
+                        fermer := Puce { texte: "Fermer"; nom: "Fermer sans enregistrer"; clique => { Pont.fermer(); } }
+                    }
+                    if quoi == "operation" : VerticalLayout {
+                        spacing: Theme.space3;
+                        Sens { revenu <=> root.revenu; }
+                        HorizontalLayout {
+                            spacing: 10px;
+                            Libre { titre: "Montant"; texte <=> root.montant; exemple: "0,00 €"; valide => { root.enregistrer(); } }
+                            Libre { titre: "Date"; texte <=> root.date; exemple: "JJ/MM/AAAA"; width: 170px; valide => { root.enregistrer(); } }
+                        }
+                        Libre { titre: "Libellé"; texte <=> root.libelle; exemple: "Libellé (facultatif)"; valide => { root.enregistrer(); } }
+                        ChoixCategorie { revenu: root.revenu; defaut: root.defaut; courante <=> root.categorie; }
+                        if Pont.plusieurs-comptes : ChoixCompte { courant <=> root.compte; }
+                        if Pont.detail.fixe : Paragraphe { text: "Créée par une dépense fixe : sa date reste dans le même mois."; }
+                    }
+                    if quoi == "virement" : VerticalLayout {
+                        spacing: Theme.space3;
+                        Paragraphe { text: "Virement " + Pont.detail.quand + " : ni dépense ni revenu."; }
+                        ChoixCompte { nom: "De"; courant <=> root.compte; }
+                        ChoixCompte { nom: "Vers"; courant <=> root.vers; }
+                        Libre { titre: "Montant"; nom: "Montant du virement"; texte <=> root.montant; exemple: "0,00 €"; valide => { root.enregistrer(); } }
+                        Libre { titre: "Libellé"; nom: "Libellé du virement"; texte <=> root.libelle; exemple: "Libellé (facultatif)"; valide => { root.enregistrer(); } }
+                    }
+                    if quoi == "export" : VerticalLayout {
+                        spacing: Theme.space3;
+                        Paragraphe { text: "Pour LibreOffice ou Excel (point-virgule, virgule décimale), rangé dans Documents. Colonnes : Date, Type, Catégorie, Libellé, Montant (€), Compte."; }
+                        Etiquette { text: "Période"; }
+                        HorizontalLayout {
+                            spacing: Theme.space2;
+                            alignment: start;
+                            Puce { texte: "Mois affiché : " + Pont.mois.to-lowercase(); choix: true; active: !root.tout; clique => { root.tout = false; } }
+                            Puce { texte: "Tout"; nom: "Toutes les opérations"; choix: true; active: root.tout; clique => { root.tout = true; } }
+                        }
+                        Etiquette { text: "Virements entre comptes"; }
+                        HorizontalLayout {
+                            spacing: Theme.space2;
+                            alignment: start;
+                            Puce { texte: "Sans"; nom: "Sans les virements"; choix: true; active: !root.virements; clique => { root.virements = false; } }
+                            Puce { texte: "Avec"; nom: "Avec les virements"; choix: true; active: root.virements; clique => { root.virements = true; } }
+                        }
+                        Paragraphe {
+                            text: root.virements ? "Chaque virement donne deux lignes, sortie du compte de départ et entrée du compte d'arrivée : leur somme fait 0, les totaux ne bougent pas."
+                                : "Seulement les dépenses et les revenus : les virements ne sont ni l'un ni l'autre.";
+                            color: Theme.faint;
+                            font-size: Theme.sizeCaption;
+                        }
+                    }
+                    HorizontalLayout {
+                        spacing: Theme.space2;
+                        if quoi != "export" : BoutonConfirme {
+                            texte: "Supprimer";
+                            confirmation: "Toucher encore pour supprimer";
+                            nom: quoi == "virement" ? "Supprimer le virement" : "Supprimer l'opération";
+                            confirme => { Pont.supprimer(); }
+                        }
+                        Rectangle { horizontal-stretch: 1; }
+                        valider := Puce { texte: quoi == "export" ? "Exporter" : "Enregistrer"; active: true; clique => { root.enregistrer(); } }
+                    }
+                }
+            }
+        }
+        fin := FocusScope { width: 0px; height: 0px; focus-on-click: false; focus-gained(raison) => { if (raison == FocusReason.tab-navigation) { fermer.focus(); } } }
+    }
+}

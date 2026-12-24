@@ -1,0 +1,100 @@
+import { Theme, Texte, Titre, Legende, Verre, Puce, Champ } from "@smoky";
+import { Pont, Choix } from "pont.slint";
+
+export component Carte inherits Verre {
+    in property <string> titre;
+    in property <length> ecart: Theme.space3;
+    preferred-height: corps.preferred-height;
+    min-height: corps.min-height;
+    corps := VerticalLayout {
+        padding: 18px;
+        spacing: root.ecart;
+        if root.titre != "" : Legende { text: root.titre; }
+        @children
+    }
+}
+
+export component Etiquette inherits Texte {
+    color: Theme.dim;
+    font-size: Theme.sizeCaption;
+    overflow: clip;
+    vertical-stretch: 0;
+}
+
+export component Trait inherits VerticalLayout {
+    in property <color> teinte;
+    alignment: center;
+    Rectangle { width: 4px; height: 28px; border-radius: 2px; background: root.teinte; }
+}
+
+export component Rond inherits VerticalLayout {
+    in property <color> teinte;
+    in property <length> cote: 10px;
+    alignment: center;
+    Rectangle { width: root.cote; height: root.cote; border-radius: root.cote / 2; background: root.teinte; }
+}
+
+// Un montant ne se coupe pas : il rétrécit pour tenir dans la place donnée
+export component GrandMontant inherits Rectangle {
+    in property <string> texte;
+    in property <color> encre: Theme.ink;
+    in property <length> taille: 46px;
+    height: taille * 1.25;
+    accessible-role: text;
+    accessible-label: texte;
+    mesure := Titre { visible: false; text: root.texte; font-weight: 300; font-size: root.taille; overflow: clip; accessible-role: none; }
+    Titre {
+        x: 0;
+        width: root.width;
+        text: root.texte;
+        color: root.encre;
+        font-weight: 300;
+        font-size: min(root.taille, root.taille * ((root.width - 2px) / max(1px, mesure.preferred-width)));
+        accessible-role: none;
+    }
+}
+
+export component Sens inherits HorizontalLayout {
+    in-out property <bool> revenu;
+    spacing: Theme.space2;
+    Puce { texte: "Dépense"; choix: true; active: !root.revenu; teinte: Theme.ember; horizontal-stretch: 1; preferred-width: 0px; clique => { root.revenu = false; } }
+    Puce { texte: "Revenu"; choix: true; active: root.revenu; teinte: Theme.mint; horizontal-stretch: 1; preferred-width: 0px; clique => { root.revenu = true; } }
+}
+
+export component ChoixCategorie inherits FlexboxLayout {
+    in property <bool> revenu;
+    in property <string> defaut: "Courses";
+    in-out property <string> courante;
+    out property <string> valide: Pont.categorie-valide(courante, defaut, choix);
+    property <[Choix]> choix: revenu ? Pont.choix-revenus : Pont.choix-depenses;
+    spacing: Theme.space2;
+    for c in root.choix : Puce {
+        texte: c.nom;
+        choix: true;
+        active: root.valide == c.id;
+        teinte: c.teinte;
+        clique => { root.courante = c.id; }
+    }
+}
+
+// Une puce par compte ; un nom saisi trop long finit par « … »
+export component ChoixCompte inherits FlexboxLayout {
+    in property <string> nom: "Compte";
+    in-out property <string> courant;
+    out property <string> valide: Pont.compte-valide(courant, Pont.comptes);
+    spacing: Theme.space2;
+    Etiquette { text: root.nom; font-size: 13px; height: Theme.touch; min-width: 42px; }
+    for c in Pont.comptes : Puce {
+        texte: c.nom;
+        nom: root.nom + " : " + c.nom;
+        choix: true;
+        max-width: 240px;
+        active: root.valide == c.id;
+        clique => { root.courant = c.id; }
+    }
+}
+
+export component Saisie inherits Champ {
+    vertical-stretch: 0;
+    nom: self.exemple;
+}

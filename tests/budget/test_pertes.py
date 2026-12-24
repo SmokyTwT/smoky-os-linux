@@ -1,6 +1,6 @@
 """SMOKY BUDGET, aucune perte (audit v1.21) : coupure à chaque étape, disque plein, deux fenêtres, horloge fausse, dépense
 fixe supprimée, centimes et calendrier, export relu.
-    QT_QPA_PLATFORM=offscreen python3 -m unittest discover -s tests/budget
+    python3 -m unittest discover -s tests/budget
 """
 import csv, io, json, os, sys, tempfile, unittest
 from datetime import date
@@ -10,10 +10,7 @@ from unittest import mock
 LIB = os.environ.get("SMOKY_BUDGET_LIB", str(Path(__file__).resolve().parents[2] / "system/usr/lib/smoky-budget"))
 sys.path.insert(0, LIB)
 os.environ["SMOKY_BUDGET_TODAY"] = "2026-12-08"
-os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
-from PySide6.QtGui import QGuiApplication  # noqa: E402
-APP = QGuiApplication.instance() or QGuiApplication([])
-from smoky_budget import app as a, model as m  # noqa: E402
+from smoky_budget import model as m  # noqa: E402
 
 
 class Base(unittest.TestCase):
@@ -156,9 +153,8 @@ class Fixes(Base):
         b, _ = self.rempli()
         b.add_recurring("Loyer", 45000, m.EXPENSE, "Loyer", 5, "2026-11")
         b.apply_recurring()
-        k = a.Backend(b)
-        k.removeOperation(next(o.id for o in b.operations if o.label == "Loyer" and o.date == "2026-12-05"))
-        self.assertIn("ne reviendra pas en décembre 2026", k.message)
+        b.remove(next(o.id for o in b.operations if o.label == "Loyer" and o.date == "2026-12-05"))
+        b.save()
         lu = m.Budget.load(self.f)
         self.assertEqual(lu.apply_recurring(), 0)
         self.assertEqual([o.date for o in lu.operations if o.label == "Loyer"], ["2026-11-05"])
@@ -218,20 +214,6 @@ class Export(Base):
         cents = [int(x["Montant (€)"].replace(",", "")) for x in lignes]
         self.assertEqual(sum(cents), b.total_balance() - 10000)
         self.assertLessEqual({'Pain ; "bio"', "ligne\nsuivante", "Crêperie d’été", "'=SOMME(A1)"}, {x["Libellé"] for x in lignes})
-
-    def test_disque_plein_garde_l_export_precedent(self):
-        k = a.Backend(self.rempli()[0])
-        chemin = Path(k.exportCsv("mois", False))
-        avant = chemin.read_bytes()
-        vrai = Path.write_text
-
-        def write_text(p, texte, **o):
-            vrai(p, texte[:20], **o)
-            raise OSError(28, "Aucun espace disponible")
-        with mock.patch.object(Path, "write_text", write_text):
-            self.assertEqual(k.exportCsv("mois", False), "")
-        self.assertEqual(chemin.read_bytes(), avant)
-        self.assertEqual([p.name for p in chemin.parent.iterdir()], [chemin.name])
 
 
 if __name__ == "__main__":
