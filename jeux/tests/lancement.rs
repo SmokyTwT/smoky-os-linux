@@ -117,6 +117,21 @@ fn lancer() {
     attendre("Horizon", &|| p.get_phase() == Phase::EnCours);
     assert_eq!(lignes().last().unwrap(), "horizon|--jouer");
     p.invoke_annuler();
+    // « Ne plus attendre » pendant que la commande tourne encore : à sa fin, aucun processus fantôme ne reste
+    let lent = c.0.join("bin/horizon");
+    let rapide = fs::read(&lent).unwrap();
+    fs::write(&lent, "#!/bin/sh\nexec sleep 0.5\n").unwrap();
+    oublier();
+    p.invoke_jouer("menu:horizon".into());
+    p.invoke_annuler();
+    std::thread::sleep(Duration::from_secs(2));
+    let moi = std::process::id().to_string();
+    let fantomes = fs::read_dir("/proc").unwrap().flatten().filter(|d| {
+        let stat = fs::read_to_string(d.path().join("stat")).unwrap_or_default();
+        stat.rsplit_once(") ").is_some_and(|(_, r)| r.starts_with(&format!("Z {moi} ")))
+    });
+    assert_eq!(fantomes.count(), 0);
+    fs::write(&lent, rapide).unwrap();
 
     // gérer : la bonne page de Steam
     i.ouvrir_fiche("steam:20");

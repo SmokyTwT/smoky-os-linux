@@ -75,6 +75,15 @@ pub struct Lancement {
     enfant: Option<Child>,
 }
 
+impl Drop for Lancement {
+    /// On ne suit plus ce lancement, mais sa commande peut tourner encore : un fil attend sa fin, sans processus fantôme.
+    fn drop(&mut self) {
+        if let Some(mut c) = self.enfant.take() {
+            std::thread::spawn(move || c.wait());
+        }
+    }
+}
+
 struct Etage {
     lieux: Lieux,
     prefs: Prefs,
