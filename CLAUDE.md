@@ -137,7 +137,7 @@ Source de vérité : `system/usr/lib/smoky-ui/qml/Smoky/Theme.qml` (Notes la rel
 - Composants QML : `TitleBar`, `SideNav`, `NavItem`, `StatTile`, `Meter`, `Glass`, `Caption`, `Chip`, `Field`,
   `ConfirmButton`, `ChromeText`, `Toast` (messages passagers, jamais de pied de fenêtre). **Jamais de couleur en dur** dans les applis (test `tests/contraste`).
 - Fonds : `SmokyLiquide` (SILENT/SECTEUR) et `SmokyLiquideBeast` (BEAST), changés automatiquement par
-  `smoky_notify` (jamais un fond personnel).
+  `smoky-session` (jamais un fond personnel).
 - Maquettes : page de design « SMOKY OS — Chrome liquide sombre » (planches bureau SILENT/BEAST, 4 applis).
 
 ## Ce qu'on a appris sur ce matériel / ce Plasma (ne pas réapprendre)
@@ -247,7 +247,7 @@ Source de vérité : `system/usr/lib/smoky-ui/qml/Smoky/Theme.qml` (Notes la rel
   **endormie 120 s sur 120** avec la barre et les widgets (actif +0 ms) ; personne ne tient /dev/nvidia*.
 - v1.12 : **un BEAST choisi ne suit plus sur batterie** (vu le 21 déc. : BEAST choisi resté actif à 24 %, 28 W,
   ≈ 31 min, PL1 60 W). `relacher_beast` (lib.rs) : au débranchement ou au démarrage de smokyd sur batterie, sans XG
-  actif, profil remis à auto + avis `beast_released` (notification `smoky_notify.avis_beast_relache`, infobulle de
+  actif, profil remis à auto + avis `beast_released` (notification de `smoky-session`, infobulle de
   la pastille). Choisi de nouveau sur batterie : respecté jusqu'au prochain débranchement. Commande : `smokyctl
   profil <auto|silent|secteur|beast>` (pas « mode »). Pas encore vu sur le Z13.
 - v1.13 (publiée sur main, pas encore vue sur le Z13) : chaque veille est mesurée (`system-sleep/smoky-veille`, lecture seule, diag « Veille ») et
@@ -332,7 +332,7 @@ Source de vérité : `system/usr/lib/smoky-ui/qml/Smoky/Theme.qml` (Notes la rel
     mots de passe) ne part qu'à l'envoi. Essayé avec le vrai Claude Code dans le conteneur, pas sur le Z13.
 - v1.23 : `smokyctl carte` (`smokyd/src/carte.rs`) remplace le script Python `stats` (supprimé) pour la barre et le panneau Énergie :
   2 ms au lieu de 79 ms par relevé (mesuré dans le conteneur, sans carte NVIDIA). Diag : régulateur thermique et réglage des jeux.
-  Portage en Rust, suite possible : `smoky_notify` et les rappels de Planner (Python résidents).
+  Portage en Rust, `smoky_notify` et les rappels de Planner : portés en v1.27.
 - v1.24 : contient la v1.23 (**jamais publiée seule** : la construction de main a échoué). **Découpage** : rpm-ostree 2026.3 ne
   sait pas reprendre le plan d'une image qui contient des paquets en 64 et 32 bits ; `decouper.sh` refait donc un plan à chaque fois.
   À réexaminer quand rpm-ostree contiendra le correctif d'ostree-ext (`name_to_components`). Leçon : une construction de branche
@@ -347,6 +347,15 @@ Source de vérité : `system/usr/lib/smoky-ui/qml/Smoky/Theme.qml` (Notes la rel
   affiche versions et empreintes. **À vérifier** : `smoky-jeux --liste` (format d'Epic déduit de projets tiers), Fortnite par le lien
   Epic, `-silent` de Steam, adresses `steam://` de gestion ; Musique : le son sort-il avec ce compte (librespot n° 1649), sinon
   Spotify officiel (`smoky-appli spotify`). Réglage par jeu : `~/.config/smoky/jeu-par-jeu.conf`.
+- v1.27 (pas encore vue sur le Z13) :
+  - **`session/` (`smoky-session --service`, unité `smoky-notify.service` gardée)** remplace `smoky_notify.py` et les rappels de Planner :
+    1 Mo au lieu de 20, 3 réveils par minute au lieu de 6 (conteneur) ; gain surtout en mémoire. Jamais résidents, lancés par lui :
+    `smoky-planner-actualiser` et `smoky-campus-echeances` (code 0/1/3/4 lu par `ExecMainStatus`, vérifié avec un vrai systemd
+    utilisateur). Sources v1.26 figées dans `tests/session/anciens/` pour l'équivalence.
+  - `moniteur/` et `budget/` (Slint). `smoky_budget/model.py` reste pour la sauvegarde et la recherche : toute règle changée d'un
+    côté l'est de l'autre (`budget/tests/croise.rs`). Panneau Claude, `--ouvrir`, instance unique : dans `socle/`.
+  - Relecture de la v1.26 : 13 défauts corrigés (Musique, Jeux, Steam, « Mes documents »). **À vérifier** : `steam://uninstall`, lien
+    Epic, `installations.jsonl` d'Epic (aucune source publique trouvée).
 - **Noyau et pilote figés (audit du 24 déc.)** : 7.2.15 n'est plus maintenu. Remplaçant possible : `ghcr.io/ublue-os/akmods` et
   `akmods-nvidia-open` (`main-44`, 7.3.x, même clé publique que `build/cles/`). Refuser un noyau ≥ 7.3 avec un pilote < 620.85.02
   (veille profonde de la RTX perdue). Image de test d'abord, accord de Smoky obligatoire.

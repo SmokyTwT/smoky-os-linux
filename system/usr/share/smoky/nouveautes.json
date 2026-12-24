@@ -1,5 +1,15 @@
 [
   {
+    "version": "1.27",
+    "points": [
+      "SMOKY Budget et SMOKY Moniteur sont refaits en Rust. Tes comptes et ton historique sont repris tels quels.",
+      "Notifications, mode jeu, mode cours et rappels : un seul petit programme à la place de deux, avec bien moins de mémoire.",
+      "SMOKY Musique : une pause demandée pendant une reconnexion n'est plus perdue, et la file ne se remplit plus en double.",
+      "SMOKY Jeux : la manette répond encore après un changement de page ou un lancement.",
+      "Copie de tes documents : un fichier modifié directement sur la clé est gardé dans « Anciennes versions », jamais effacé."
+    ]
+  },
+  {
     "version": "1.26",
     "points": [
       "SMOKY Jeux : tes jeux Steam et Epic installés dans une seule bibliothèque, au doigt, au clavier ou à la manette. Elle se ferme quand le jeu démarre.",
