@@ -13,3 +13,5 @@ NoNewPrivileges=yes
 LockPersonality=yes
 RestrictRealtime=yes
 SystemCallArchitectures=native
+# derrière un jeu et les applis ouvertes : tranche des tâches de fond de systemd (systemd.special(7)), CPUWeight 30 contre 100
+Slice=background.slice

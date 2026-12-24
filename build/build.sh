@@ -140,6 +140,13 @@ systemctl enable smoky-applis.timer      # lance smoky-applis.service 2 min apr�
 # un choix de Smoky (firewall-cmd --set-default-zone=…) et n'applique cette valeur que si le fichier n'a jamais été changé.
 sed -i 's/^DefaultZone=.*/DefaultZone=Smoky/' /etc/firewalld/firewalld.conf
 
+# v1.28 : tuned (profils d'énergie) garde une boucle qui se réveille chaque seconde pour rien. Son fichier de réglages le dit : « higher number means
+# lower overhead but longer response time ». Cette attente ne sert qu'aux réglages dynamiques, coupés par défaut
+# (dynamic_tuning = 0) : un changement de profil l'interrompt tout de suite. Dans /etc : un choix de Smoky y est gardé.
+if [[ -f /etc/tuned/tuned-main.conf ]]; then
+  sed -i -E 's/^(sleep_interval|update_interval)[[:space:]]*=.*/\1 = 60/' /etc/tuned/tuned-main.conf
+fi
+
 # 4. Nom du système : le menu de démarrage et « À propos » afficheront SMOKY OS.
 #    ID=fedora est gardé exprès : les outils de Fedora en dépendent.
 sed -i \

@@ -744,6 +744,15 @@ from smoky_budget import model as m
 b = m.Budget.load(); l = b.add_account(\"Livret\", 100); b.add(m.EXPENSE, 1250, \"Courses\", \"Pain ; bio\", \"2026-12-05\"); b.transfer(m.PRINCIPAL, l.id, 500); b.save()
 print(b.csv(None, True), end=\"\")" >$d/ancien.csv && smoky-budget --csv >$d/nouveau.csv && test $(wc -l <$d/ancien.csv) -eq 4 && cmp $d/ancien.csv $d/nouveau.csv && rm -rf $d'
 
+# v1.28 : mémoire, tuned, tâches de fond de la session. tuned ne relit que /etc et /run (son code est interrogé ici)
+check "v1.28 : mémoire : zram au même prix que le disque" bash -c 'grep -qx "vm.swappiness = 100" /etc/sysctl.d/60-smoky-memoire.conf && test "$(/usr/lib/systemd/systemd-sysctl --cat-config | grep -E "^ *-?vm\.swappiness" | tail -1)" = "vm.swappiness = 100"'
+check "v1.28 : mémoire : gardée quand tuned passe en performance" bash -c 'grep -Eq "^reapply_sysctl *= *1" /etc/tuned/tuned-main.conf && python3 -c "import tuned.plugins.plugin_sysctl as p; assert \"/etc/sysctl.d\" in p.SYSCTL_CONFIG_DIRS, p.SYSCTL_CONFIG_DIRS"'
+check "v1.28 : tuned : boucle d'une minute, réglages dynamiques coupés" bash -c 'cd /etc/tuned && grep -qx "sleep_interval = 60" tuned-main.conf && grep -qx "update_interval = 60" tuned-main.conf && grep -Eq "^dynamic_tuning *= *0" tuned-main.conf'
+check "v1.28 : tâches de fond de la session derrière un jeu" bash -c 'cd /usr/lib/systemd/user && grep -q "^CPUWeight=" background.slice && for u in smoky-nas-sync.service smoky-sauvegarde.service smoky-planner-actualiser.service smoky-campus-echeances.service flatpak-user-update.service.d/20-smoky-fond.conf; do grep -qx "Slice=background.slice" $u || exit 1; done'
+echo "  info  tuned : performance = $(sed -n 's/^performance *= *//p' /etc/tuned/ppd.conf 2>/dev/null) ; $(cat /usr/lib/tuned/{,profiles/}throughput-performance/tuned.conf 2>/dev/null | grep -E '^(governor|min_perf_pct|vm\.swappiness|dirty_bytes|energy_performance_preference) *=' | xargs)"
+echo "  info  zram : $(cat /etc/systemd/zram-generator.conf /usr/lib/systemd/zram-generator.conf 2>/dev/null | grep -v '^#' | xargs) ; noyau : $(cat /usr/lib/modules/*/config 2>/dev/null | grep -E '^CONFIG_(RCU_LAZY|WQ_POWER_EFFICIENT_DEFAULT|CFG80211_DEFAULT_PS|LRU_GEN_ENABLED|ZRAM_DEF_COMP|TRANSPARENT_HUGEPAGE_MADVISE)=' | xargs)"
+echo "  info  activés : $(for u in thermald intel_lpmd tuned tuned-ppd cups cups-browsed avahi-daemon smartd mcelog sssd fwupd-refresh.timer systemd-oomd; do printf '%s=%s ' "$u" "$(systemctl is-enabled "$u" 2>/dev/null | head -1)"; done)"
+
 # Informations (ne bloquent pas) : l'unité de bootupd existe-t-elle dans la base, et qui signe le shim de l'image ?
 echo "  info  bootloader-update.service dans la base : $([ -e /usr/lib/systemd/system/bootloader-update.service ] && echo oui || echo 'non (drop-in sans effet)')"
 SMOKY_EFIVARS=/nulle-part /usr/libexec/smoky/unites-connues etat 2>/dev/null | grep "^shim de l'image" | sed 's/^/  info  /'

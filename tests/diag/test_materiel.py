@@ -56,6 +56,25 @@ class Materiel(unittest.TestCase):
         self.assertEqual(err, "")
         self.assertIn("(aucune limite lisible)", une_rubrique(self.d, "Énergie", SMOKY_POWERCAP=str(self.d / "x"), SMOKY_ALIM=str(self.d / "x"))[0])
 
+    def test_profil_et_liaisons(self):
+        # v1.28 : gouverneur et bornes posés par tuned, repos des liaisons PCIe (jamais celle d'une carte NVIDIA), Wi-Fi, écran
+        cpu = "sys/devices/system/cpu"
+        self.poser(f"{cpu}/cpu0/cpufreq", scaling_governor="performance")
+        self.poser(f"{cpu}/intel_pstate", min_perf_pct=100, max_perf_pct=100, no_turbo=0)
+        for a, v, l1 in (("0000:01:00.0", "0x10de", 0), ("0000:02:00.0", "0x144d", 1)):
+            self.poser(f"pci/{a}", vendor=v, **{"class": "0x010802"}); self.poser(f"pci/{a}/link", l1_aspm=l1, l1_2_aspm=0)
+        (self.d / "net/wlp1s0/phy80211").mkdir(parents=True)
+        for nom, corps in (("iw", "echo 'Power save: on'"), ("kscreen-doctor", "printf '\\tScale: 1.25\\n\\t\\033[01;33mVrr: \\033[0;0mincapable\\n'")):
+            (self.d / "bin" / nom).write_text(f"#!/bin/sh\n{corps}\n"); (self.d / "bin" / nom).chmod(0o755)
+        out, err = une_rubrique(self.d, "Énergie", SMOKY_SYS=str(self.d / "sys"), SMOKY_PCI=str(self.d / "pci"), SMOKY_NET=str(self.d / "net"),
+                                SMOKY_TUNED=str(self.d / "rien"))
+        self.assertIn("gouverneur performance, entre 100 et 100 % de sa fréquence maximale, turbo permis · tuned", out)
+        self.assertIn("0000:02:00.0 classe 0x010802 : L1 1 · L1.2 0\n", out)
+        self.assertNotIn("0000:01:00.0", out)
+        self.assertIn("Wi-Fi, économie d'énergie : on", out)
+        self.assertEqual(err, "")
+        self.assertIn("fréquence variable (VRR) : incapable\n", une_rubrique(self.d, "Écran")[0])
+
     def test_controle_du_disque(self):
         (self.d / "scrub.json").write_text(json.dumps({"fini": {"quand": "2026-12-24T10:00:00+01:00", "octets": 302e9, "erreurs": 0, "perdus": 0}}))
         self.poser("btrfs/u/allocation/data/single", total_bytes=1); self.poser("btrfs/u/allocation/metadata/dup", total_bytes=1)

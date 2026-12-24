@@ -343,7 +343,7 @@ print(f'{int((time.time()-max(r))//86400)} j' if r else 'aucune réussie')" "${X
   echo "nvidia-powerd : $(systemctl is-active nvidia-powerd 2>/dev/null) (arrêté par SMOKY depuis la v1.07 : Dynamic Boost refusé par le BIOS ; /etc/smoky/nvidia-powerd le relance)"
   echo "-- nvidia-smi --"
   if [ "$eveillee" = 1 ]; then
-    cmd 15 nvidia-smi --query-gpu=name,driver_version,pstate,temperature.gpu,power.draw,enforced.power.limit,power.default_limit,power.max_limit,clocks_event_reasons.active --format=csv,noheader
+    cmd 15 nvidia-smi --query-gpu=name,driver_version,pstate,temperature.gpu,power.draw,enforced.power.limit,power.default_limit,power.max_limit,clocks_event_reasons.active,memory.used,memory.total --format=csv,noheader
     echo "(limite relevée par SMOKY en BEAST : $([ -e /run/smoky/rtx_relevee ] && echo oui || echo non))"
     [ -e /run/smoky/rtx_refusee ] && echo "(refus du pilote noté par smokyd, plus d'essai avant le redémarrage : $(cat /run/smoky/rtx_refusee))"
   else
@@ -390,6 +390,10 @@ print(f'{int((time.time()-max(r))//86400)} j' if r else 'aucune réussie')" "${X
     d=$(systemctl show -p ActiveEnterTimestamp --value "$u" 2>/dev/null)
     echo "$u : ${e:-absent} / ${a:-?}${d:+ · lancé $d}"
   done
+  # v1.28 : ce que le profil de tuned impose vraiment. « performance » (gouverneur) tient les cœurs occupés à leur fréquence
+  # maximale (noyau, pm/intel_pstate.rst, « HWP + performance ») : plus chaud, même quand un jeu attend la carte.
+  sy="${SMOKY_SYS:-/sys}"; ps="$sy/devices/system/cpu/intel_pstate"
+  echo "processeur : gouverneur $(cat "$sy/devices/system/cpu/cpu0/cpufreq/scaling_governor" 2>/dev/null || echo '?'), entre $(cat "$ps/min_perf_pct" 2>/dev/null || echo '?') et $(cat "$ps/max_perf_pct" 2>/dev/null || echo '?') % de sa fréquence maximale, turbo $(case "$(cat "$ps/no_turbo" 2>/dev/null)" in 0) echo permis ;; 1) echo coupé ;; *) echo '?' ;; esac) · tuned, boucle toutes les $(sed -n 's/^sleep_interval *= *//p' "${SMOKY_TUNED:-/etc/tuned}/tuned-main.conf" 2>/dev/null || echo '?') s"
   timeout 5 journalctl -b -u thermald -u intel_lpmd --no-pager -o short-monotonic 2>/dev/null | grep -v '^-- ' | tail -8 | cut -c1-200
   echo "-- toutes les limites de puissance (intel-rapl : registres MSR ; intel-rapl-mmio : mémoire, micrologiciel ou thermald) --"
   # La plus basse des deux gagne. thermald ci-dessus « active » ou l'ayant été : il peut avoir posé la limite MMIO ;
@@ -408,6 +412,20 @@ print(f'{int((time.time()-max(r))//86400)} j' if r else 'aucune réussie')" "${X
     done
   done
   [ "$vu" = 1 ] || echo "(aucune limite lisible)"
+
+  # v1.28 : liaisons PCIe (disque, Wi-Fi…) qui ne se reposent pas entre deux échanges : le processeur entier descend alors moins
+  # bas (voir C10 dans « autonomie »). Lu dans la mémoire du noyau (aspm.c) ; les cartes NVIDIA sont sautées quand même.
+  echo "-- repos des liaisons PCIe (L1 ; L1.2 : le plus profond) --"
+  vu=0
+  for l in "${SMOKY_PCI:-/sys/bus/pci/devices}"/*/link; do
+    p=${l%/link}; [ -r "$l/l1_aspm" ] && [ "$(cat "$p/vendor" 2>/dev/null)" != 0x10de ] || continue
+    vu=1; echo "${p##*/} classe $(cat "$p/class" 2>/dev/null) : L1 $(cat "$l/l1_aspm" 2>/dev/null) · L1.2 $(cat "$l/l1_2_aspm" 2>/dev/null || echo 'non géré')"
+  done
+  [ "$vu" = 1 ] || echo "(aucune liaison réglable)"
+  for w in "${SMOKY_NET:-/sys/class/net}"/*/phy80211; do
+    [ -e "$w" ] || continue
+    w=${w%/phy80211}; echo "Wi-Fi, économie d'énergie : $(timeout 5 iw dev "${w##*/}" get power_save 2>/dev/null | sed -n 's/^.*Power save: //p' | grep . || echo '?') (on : moins de batterie ; peut ajouter un peu de latence en jeu)"
+  done
 
   # Consommation réelle : moyenne de 30 relevés de power_now (1 par seconde) ; si la batterie ne donne
   # pas power_now, baisse de l'énergie sur 60 s. Un seul relevé ou 30 s d'énergie ne suffisent pas :
@@ -479,6 +497,10 @@ print(f'{int((time.time()-max(r))//86400)} j' if r else 'aucune réussie')" "${X
   rubrique "Écran"
   cmd 10 kscreen-doctor -o | sed 's/\x1b\[[0-9;]*m//g' | grep -E 'Output|Modes|Scale|Rotation|enabled' | head -12
 
+  # v1.28 : fluidité en jeu. KWin : VRR « Automatic » = seulement en plein écran ; images sans attendre l'écran permises par défaut
+  timeout 10 kscreen-doctor -o 2>/dev/null | sed 's/\x1b\[[0-9;]*m//g' | sed -n 's/^[[:space:]]*Vrr: */fréquence variable (VRR) : /p'
+  command -v kreadconfig6 >/dev/null 2>&1 && echo "images sans attendre l'écran (« tearing »), si le jeu le demande : $(timeout 5 kreadconfig6 --file kwinrc --group Compositing --key AllowTearing --default true 2>/dev/null)"
+
   rubrique "Mémoire et disque"
   cmd 5 free -h
   cmd 10 df -h /var /var/home 2>/dev/null | sort -u     # « / » est l'image en lecture seule : toujours pleine, normal
@@ -509,6 +531,15 @@ print(f'{int((time.time()-max(r))//86400)} j' if r else 'aucune réussie')" "${X
     for x in $p $(sed -n 's/^include *= *//p' {"$tu",/usr/lib/tuned}{,/profiles}/"${p:-?}"/tuned.conf 2>/dev/null | tr ',' ' '); do
       sed -n 's/^vm\.swappiness *= */, qui pose swappiness=/p' {"$tu",/usr/lib/tuned}{,/profiles}/"$x"/tuned.conf 2>/dev/null; done | head -1)"
   cmd 5 zramctl --noheadings --output NAME,ALGORITHM,DISKSIZE,DATA,COMPR,TOTAL
+  # v1.28 : au plus fort depuis le démarrage (mm_stat, noyau, blockdev/zram.rst) : place réellement prise par le zram.
+  # « récupération directe » : un programme a dû libérer lui-même la mémoire avant d'en recevoir (à-coup) ; élevée, ou kswapd
+  # rendormi trop tôt : c'est le critère de sysctl/vm.rst pour monter watermark_scale_factor.
+  for z in "${SMOKY_BLOCK:-/sys/block}"/zram*/mm_stat; do
+    [ -r "$z" ] && awk -v d="$(cat "${z%mm_stat}disksize" 2>/dev/null)" '{printf "zram : %.0f Mo rangés sur %.0f possibles, tenant dans %.0f Mo de mémoire (au plus %.0f Mo)\n", $1 / 1e6, d / 1e6, $3 / 1e6, $5 / 1e6}' "$z"
+  done
+  awk '/^allocstall_/{a += $2} /^(kswapd_low_wmark_hit_quickly|pgscan_direct|pgscan_kswapd) /{r[$1] = $2}
+       END {t = r["pgscan_direct"] + r["pgscan_kswapd"]; printf "récupération directe : %d fois, %.1f %% des pages examinées · kswapd rendormi trop tôt : %d fois\n", a, (t ? 100 * r["pgscan_direct"] / t : 0), r["kswapd_low_wmark_hit_quickly"]}' "$pr/vmstat" 2>/dev/null
+  echo "applis fermées faute de mémoire (7 jours) : systemd-oomd $(timeout 10 journalctl --since=-7d -u systemd-oomd --no-pager -o cat -g '^Killed ' 2>/dev/null | grep -c '^Killed '), noyau $(timeout 10 journalctl --since=-7d -t kernel --no-pager -o cat -g 'Out of memory: Killed' 2>/dev/null | grep -c 'Killed process')"
   poids_unites() {   # poids_unites <options de systemctl> : services en marche, par mémoire, avec le calcul depuis le démarrage
     timeout 15 systemctl "$@" show '*.service' --state=running -p Id -p MemoryCurrent -p CPUUsageNSec -p ControlGroup 2>/dev/null \
       | awk -F= -v cg="${SMOKY_CGROUP:-/sys/fs/cgroup}" '
