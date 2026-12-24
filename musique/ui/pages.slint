@@ -70,7 +70,7 @@ export component Accueil inherits Rectangle {
                         }
                         if Pont.ecran == Ecran.deconnecte : Bouton { principal: true; texte: "Se connecter"; clique => { Pont.se-connecter(); } }
                         if Pont.ecran == Ecran.navigateur : Bouton { texte: "Rouvrir la page"; clique => { Pont.rouvrir-navigateur(); } }
-                        if Pont.ecran == Ecran.navigateur || Pont.ecran == Ecran.connexion : Bouton { texte: "Annuler"; clique => { Pont.annuler(); } }
+                        if Pont.ecran == Ecran.navigateur || Pont.ecran == Ecran.connexion || Pont.ecran == Ecran.ouverture : Bouton { texte: "Annuler"; clique => { Pont.annuler(); } }
                         if Pont.ecran == Ecran.gratuit : Bouton { principal: true; texte: "Ouvrir Spotify officiel"; clique => { Pont.ouvrir-officiel(); } }
                         if Pont.ecran == Ecran.gratuit : Bouton { texte: "Utiliser un autre compte"; clique => { Pont.se-connecter(); } }
                         if Pont.ecran == Ecran.deconnecte : Bouton { texte: "Ouvrir Spotify officiel"; clique => { Pont.ouvrir-officiel(); } }

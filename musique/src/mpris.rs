@@ -75,6 +75,8 @@ pub enum Demande {
     GarderAcces(AccesRecherche),
     OublierAcces,
     Etat(Box<Instantane>),
+    /// Répond quand tout ce qui a été demandé au trousseau avant est fait (fermeture de l'appli)
+    Finir(std::sync::mpsc::Sender<()>),
 }
 
 pub enum Retour {
@@ -302,31 +304,10 @@ async fn servir(depart: Instantane, dire: Dire, mut rx: mpsc::UnboundedReceiver<
     let etat = Arc::new(Mutex::new(depart));
     // sans bus de session, l'appli marche quand même
     let serveur = Server::new(BUS, Controle { etat: etat.clone(), dire: dire.clone() }).await.ok();
+    let (coffre, demandes) = mpsc::unbounded_channel();
+    tokio::spawn(en_ordre(demandes, move |d| garder(d, dire.clone())));
     while let Some(d) = rx.recv().await {
         match d {
-            Demande::LireTrousseau => {
-                let dire = dire.clone();
-                // le trousseau peut attendre le mot de passe de l'utilisateur : les touches multimédia répondent quand même
-                tokio::spawn(async move {
-                    let i = match trousseau::lire(APPLI, COMPTE).await {
-                        Ok(s) => Ok(s.and_then(|s| serde_json::from_slice(&s).ok())),
-                        Err(e) => {
-                            eprintln!("trousseau : {e}");
-                            Err(())
-                        }
-                    };
-                    let lisible = i.is_ok();
-                    dire(Retour::Action(Action::IdentifiantsLus(i)));
-                    if lisible {
-                        let a = trousseau::lire(APPLI, RECHERCHE).await.ok().flatten().and_then(|s| serde_json::from_slice(&s).ok());
-                        dire(Retour::Action(Action::AccesRechercheLu(a)));
-                    }
-                });
-            }
-            Demande::GarderIdentifiants(i) => garder(&dire, COMPTE, "SMOKY Musique : compte Spotify", serde_json::to_vec(&i).unwrap()),
-            Demande::GarderAcces(a) => garder(&dire, RECHERCHE, "SMOKY Musique : recherche Spotify", serde_json::to_vec(&a).unwrap()),
-            Demande::OublierIdentifiants => oublier(COMPTE),
-            Demande::OublierAcces => oublier(RECHERCHE),
             Demande::Etat(n) => {
                 let (p, s) = {
                     let mut e = etat.lock().unwrap();
@@ -344,26 +325,57 @@ async fn servir(depart: Instantane, dire: Dire, mut rx: mpsc::UnboundedReceiver<
                     }
                 }
             }
+            d => drop(coffre.send(d)),
         }
     }
 }
 
-fn garder(dire: &Dire, cle: &'static str, titre: &'static str, secret: Vec<u8>) {
-    let dire = dire.clone();
-    tokio::spawn(async move {
-        if let Err(e) = trousseau::ecrire(APPLI, cle, titre, &secret).await {
-            eprintln!("trousseau : {e}");
-            dire(Retour::Action(Action::TrousseauRefuse));
-        }
-    });
+/// Le trousseau à part : il peut attendre le mot de passe de l'utilisateur, et les touches multimédia répondent quand même.
+async fn en_ordre<F: Future<Output = ()> + Send + 'static>(mut rx: mpsc::UnboundedReceiver<Demande>, faire: impl Fn(Demande) -> F) {
+    while let Some(d) = rx.recv().await {
+        faire(d).await;
+    }
 }
 
-fn oublier(cle: &'static str) {
-    tokio::spawn(async move {
-        if let Err(e) = trousseau::effacer(APPLI, cle).await {
-            eprintln!("trousseau : {e}");
+async fn garder(d: Demande, dire: Dire) {
+    let fait = match d {
+        Demande::LireTrousseau => {
+            let i = match trousseau::lire(APPLI, COMPTE).await {
+                Ok(s) => Ok(s.and_then(|s| serde_json::from_slice(&s).ok())),
+                Err(e) => {
+                    eprintln!("trousseau : {e}");
+                    Err(())
+                }
+            };
+            let lisible = i.is_ok();
+            dire(Retour::Action(Action::IdentifiantsLus(i)));
+            if lisible {
+                let a = trousseau::lire(APPLI, RECHERCHE).await.ok().flatten().and_then(|s| serde_json::from_slice(&s).ok());
+                dire(Retour::Action(Action::AccesRechercheLu(a)));
+            }
+            Ok(())
         }
-    });
+        Demande::GarderIdentifiants(i) => ecrire(&dire, COMPTE, "SMOKY Musique : compte Spotify", serde_json::to_vec(&i).unwrap()).await,
+        Demande::GarderAcces(a) => ecrire(&dire, RECHERCHE, "SMOKY Musique : recherche Spotify", serde_json::to_vec(&a).unwrap()).await,
+        Demande::OublierIdentifiants => trousseau::effacer(APPLI, COMPTE).await,
+        Demande::OublierAcces => trousseau::effacer(APPLI, RECHERCHE).await,
+        Demande::Finir(fait) => {
+            let _ = fait.send(());
+            Ok(())
+        }
+        Demande::Etat(_) => Ok(()),
+    };
+    if let Err(e) = fait {
+        eprintln!("trousseau : {e}");
+    }
+}
+
+async fn ecrire(dire: &Dire, cle: &'static str, titre: &'static str, secret: Vec<u8>) -> Result<(), trousseau::Error> {
+    let r = trousseau::ecrire(APPLI, cle, titre, &secret).await;
+    if r.is_err() {
+        dire(Retour::Action(Action::TrousseauRefuse));
+    }
+    r
 }
 
 #[cfg(test)]
@@ -390,6 +402,38 @@ mod tests {
         let n = Instantane { etat: Etat::Lecture, ..a.clone() };
         assert_eq!(changements(&a, &n).len(), 1);
         assert!(saut(&a, &Instantane { position_ms: 60_000, ..a.clone() }));
+    }
+
+    /// Se déconnecter pendant que l'enregistrement attend le mot de passe du trousseau : les identifiants revenaient après.
+    #[test]
+    fn trousseau_dans_l_ordre_des_demandes() {
+        let coffre: Arc<Mutex<Vec<&str>>> = Default::default();
+        let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+        rt.block_on(async {
+            let (tx, rx) = mpsc::unbounded_channel();
+            tx.send(Demande::GarderIdentifiants(crate::modele::Identifiants { nom: "x".into(), donnees: crate::modele::Secret("y".into()) })).ok();
+            tx.send(Demande::OublierIdentifiants).ok();
+            let (fin, finie) = std::sync::mpsc::channel();
+            tx.send(Demande::Finir(fin)).ok();
+            drop(tx);
+            en_ordre(rx, |d| {
+                let coffre = coffre.clone();
+                async move {
+                    match d {
+                        Demande::GarderIdentifiants(_) => {
+                            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+                            coffre.lock().unwrap().push("compte");
+                        }
+                        Demande::OublierIdentifiants => coffre.lock().unwrap().clear(),
+                        Demande::Finir(f) => f.send(()).unwrap(),
+                        _ => {}
+                    }
+                }
+            })
+            .await;
+            tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+            assert!(finie.try_recv().is_ok() && coffre.lock().unwrap().is_empty(), "identifiants encore dans le trousseau");
+        });
     }
 
     #[test]

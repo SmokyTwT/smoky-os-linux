@@ -59,6 +59,9 @@ impl Moteur for Processus {
             if matches!(c, Commande::AnnulerConnexion | Commande::Pause | Commande::Arreter | Commande::Volume(_) | Commande::Aller(_)) {
                 return;
             }
+            if let Commande::Image(id) = c {
+                return (self.sortie)(Evenement::Image { id, jpeg: String::new() });
+            }
             if self.demarrer().is_err() {
                 (self.sortie)(Evenement::MoteurArrete);
                 return;
@@ -137,6 +140,10 @@ mod tests {
         assert!(rx.recv_timeout(Duration::from_millis(300)).is_err());
         m.envoyer(Commande::Pause);
         assert!(rx.recv_timeout(Duration::from_millis(300)).is_err(), "« pause » ne relance pas un moteur éteint");
+        // une pochette non plus : sans session il n'en a aucune, et il resterait en vie pour rien
+        m.envoyer(Commande::Image("a".into()));
+        assert_eq!(recu(&rx), Evenement::Image { id: "a".into(), jpeg: String::new() });
+        assert!(m.enfant.is_none());
     }
 
     #[test]

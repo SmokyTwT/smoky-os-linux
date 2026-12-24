@@ -306,7 +306,7 @@ fn rendre_ini(texte: &str, original: &str) -> String {
 pub(crate) fn ecrire(f: &Path, texte: &str) -> io::Result<()> {
     let f = &fs::canonicalize(f)?;
     let droits = fs::metadata(f)?.permissions();
-    let tmp = f.with_extension("tmp-smoky");
+    let tmp = f.with_extension(format!("{}.tmp-smoky", std::process::id())); // un nom par programme
     let fait = fs::write(&tmp, texte)
         .and_then(|_| fs::set_permissions(&tmp, droits))
         .and_then(|_| fs::File::open(&tmp)?.sync_all())

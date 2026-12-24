@@ -92,7 +92,7 @@ impl Moteur for Faux {
             }
             Commande::Bibliotheque => self.dire(Evenement::Listes(listes())),
             Commande::Contenu(uri) => {
-                self.dire(Evenement::Contenu { uri, titre: "Liste de démonstration".into(), morceaux: morceaux(64), fini: true })
+                self.dire(Evenement::Contenu { uri, titre: "Liste de démonstration".into(), depuis: 0, morceaux: morceaux(64), fini: true })
             }
             Commande::AutoriserRecherche { client_id } => {
                 self.dire(Evenement::RechercheAutorisee(AccesRecherche { client_id, jeton: Secret("faux".into()) }))

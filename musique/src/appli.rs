@@ -200,6 +200,8 @@ impl Appli {
     pub fn agir(&mut self, action: Action, t: Instant) -> Vec<Effet> {
         use Action::*;
         match action {
+            // réponse tardive d'un trousseau que l'utilisateur n'a pas attendu
+            IdentifiantsLus(_) if self.connexion != Connexion::Ouverture => vec![],
             IdentifiantsLus(Ok(Some(i))) => {
                 self.identifiants = Some(i);
                 self.reconnecter()
@@ -220,14 +222,15 @@ impl Appli {
             }
             SeConnecter => {
                 self.connexion = Connexion::Navigateur;
+                self.autorisation_en_cours = false; // même port de retour : le moteur l'abandonne
                 self.adresse.clear();
                 self.identifiants = None;
                 self.message.clear();
                 vec![Moteur(Commande::ConnecterNavigateur)]
             }
             Annuler => {
-                self.autorisation_en_cours = false;
-                if self.connexion != Connexion::Connecte {
+                // « Annuler » des réglages : l'autorisation seule, pas la reconnexion en cours
+                if !std::mem::take(&mut self.autorisation_en_cours) && self.connexion != Connexion::Connecte {
                     self.connexion = Connexion::Deconnecte;
                 }
                 vec![Moteur(Commande::AnnulerConnexion)]
@@ -263,19 +266,27 @@ impl Appli {
                     self.reprise = Some(true);
                     self.agir(Reessayer, t)
                 }
+                (Connexion::EnCours, _) if self.file.courant().is_some() => {
+                    self.reprise = Some(true);
+                    vec![]
+                }
                 _ => vec![],
             },
             Pause => match self.etat {
                 Etat::Lecture | Etat::Chargement => {
-                    self.reprise = self.reprise.map(|_| false);
                     vec![Moteur(Commande::Pause)]
                 }
-                _ => vec![],
+                _ => {
+                    // reconnexion en cours (réveil de veille) : le titre reviendra, mais en pause
+                    self.reprise = self.reprise.map(|_| false);
+                    vec![]
+                }
             },
             Arreter => {
                 self.figer(t);
                 self.position_ms = 0;
                 self.etat = Etat::Arret;
+                self.reprise = None;
                 vec![Moteur(Commande::Arreter)]
             }
             Suivant => self.changer(true),
@@ -353,6 +364,7 @@ impl Appli {
                     return vec![];
                 };
                 self.recherche.en_cours = true;
+                self.recherche.erreur.clear();
                 let (texte, depuis) = (self.recherche.texte.clone(), self.recherche.morceaux.len() as u32);
                 vec![Moteur(Commande::Rechercher { texte, depuis, acces })]
             }
@@ -479,6 +491,7 @@ impl Appli {
         }
         self.position_ms = 0;
         self.depuis = None;
+        self.reprise = None;
         let joue = self.etat != Etat::Arret;
         self.etat = Etat::Arret;
         if joue { vec![Moteur(Commande::Arreter)] } else { vec![] }
@@ -548,6 +561,13 @@ impl Appli {
             SessionPerdue | MoteurArrete => {
                 let arrete = ev == MoteurArrete;
                 self.figer(t);
+                if arrete {
+                    // ces deux demandes sont parties avec lui
+                    self.autorisation_en_cours = false;
+                    if std::mem::take(&mut self.recherche.en_cours) {
+                        self.recherche.erreur = "La recherche s'est interrompue, recommence".into();
+                    }
+                }
                 match self.connexion {
                     Connexion::Gratuit | Connexion::Deconnecte | Connexion::HorsLigne | Connexion::Ouverture => return vec![],
                     Connexion::Navigateur => {
@@ -584,7 +604,7 @@ impl Appli {
                 self.etat = Etat::Lecture;
                 self.position_ms = position_ms;
                 self.depuis = Some(t);
-                (self.essais, self.refus_suite, self.refus) = (0, 0, false);
+                (self.refus_suite, self.refus) = (0, false); // `essais` : seule une session qui a tenu l'efface
                 vec![]
             }
             EnPause { uri, position_ms } if courant(self, &uri) => {
@@ -634,9 +654,11 @@ impl Appli {
                 self.listes_erreur = phrase(r).into();
                 vec![]
             }
-            Contenu { uri, titre, morceaux, fini } => {
-                self.file.completer(&uri, &morceaux);
-                let Some(c) = self.contenu.as_mut().filter(|c| c.uri == uri) else { return vec![] };
+            Contenu { uri, titre, depuis, morceaux, fini } => {
+                self.file.completer(&uri, depuis as usize, &morceaux);
+                let Some(c) = self.contenu.as_mut().filter(|c| c.uri == uri && c.morceaux.len() == depuis as usize) else {
+                    return vec![]; // liste fermée, ou lot d'une demande précédente
+                };
                 if c.titre.is_empty() {
                     c.titre = titre;
                 }
