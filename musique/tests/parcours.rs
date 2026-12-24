@@ -383,3 +383,11 @@ fn trousseau_muet_puis_reponse_tardive() {
     assert_eq!(b.a.connexion, Connexion::Navigateur, "la réponse tardive ne remplace pas la connexion en cours");
     assert!(!b.m.recu.iter().any(|c| matches!(c, Commande::ConnecterAvec(_))));
 }
+
+#[test]
+fn annuler_l_autorisation_ne_deconnecte_pas() {
+    let mut b = en_reconnexion();
+    b.a.agir(Action::AutoriserRecherche("0123456789abcdef0123456789abcdef".into()), b.t);
+    b.agir(Action::Annuler);
+    assert_eq!((b.a.connexion, b.a.autorisation_en_cours), (Connexion::EnCours, false));
+}

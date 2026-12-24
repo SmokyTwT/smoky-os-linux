@@ -222,14 +222,15 @@ impl Appli {
             }
             SeConnecter => {
                 self.connexion = Connexion::Navigateur;
+                self.autorisation_en_cours = false; // même port de retour : le moteur l'abandonne
                 self.adresse.clear();
                 self.identifiants = None;
                 self.message.clear();
                 vec![Moteur(Commande::ConnecterNavigateur)]
             }
             Annuler => {
-                self.autorisation_en_cours = false;
-                if self.connexion != Connexion::Connecte {
+                // « Annuler » des réglages : l'autorisation seule, pas la reconnexion en cours
+                if !std::mem::take(&mut self.autorisation_en_cours) && self.connexion != Connexion::Connecte {
                     self.connexion = Connexion::Deconnecte;
                 }
                 vec![Moteur(Commande::AnnulerConnexion)]

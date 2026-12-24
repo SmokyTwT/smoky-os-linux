@@ -113,6 +113,8 @@ struct Moteur {
     courant: Option<SpotifyUri>,
     demande: u64,
     connexion: Option<JoinHandle<()>>,
+    /// À part : elle peut durer des minutes (navigateur), et une reconnexion ne doit ni l'annuler ni être annulée par elle
+    autorisation: Option<JoinHandle<()>>,
     contenu: Option<JoinHandle<()>>,
     recherche: Option<JoinHandle<()>>,
     images: Arc<Semaphore>,
@@ -134,6 +136,7 @@ impl Moteur {
             courant: None,
             demande: 0,
             connexion: None,
+            autorisation: None,
             contenu: None,
             recherche: None,
             images: Arc::new(Semaphore::new(4)),
@@ -179,7 +182,10 @@ impl Moteur {
         match c {
             Commande::ConnecterNavigateur => {
                 let http = self.http.clone();
+                // les deux attendent le navigateur sur le même port
+                let port_libre = abandonner(self.autorisation.take());
                 self.connecter(async move {
+                    port_libre.await;
                     let client = SessionConfig::default().client_id;
                     // « streaming » suffit pour ouvrir la session : aucun autre droit n'est demandé
                     let jetons = navigateur(&http, &client, "streaming").await?;
@@ -194,7 +200,8 @@ impl Moteur {
                 })
             }),
             Commande::AnnulerConnexion => {
-                if let Some(t) = self.connexion.take() {
+                let autorisation = self.autorisation.take().filter(|t| !t.is_finished());
+                if let Some(t) = autorisation.or_else(|| self.connexion.take()) {
                     t.abort();
                 }
             }
@@ -251,13 +258,14 @@ impl Moteur {
                 }
             }
             Commande::AutoriserRecherche { client_id } => {
-                let (http, tx) = (self.http.clone(), self.tx.clone());
-                self.annuler_puis(async move {
+                let (http, tx, port_libre) = (self.http.clone(), self.tx.clone(), abandonner(self.autorisation.take()));
+                self.autorisation = Some(tokio::spawn(async move {
+                    port_libre.await;
                     // aucun droit demandé : la recherche n'en a pas besoin
                     let r = navigateur(&http, &client_id, "").await;
                     let r = r.and_then(|j| Ok(AccesRecherche { client_id, jeton: Secret(j.refresh_token.ok_or(Raison::Autre)?) }));
                     let _ = tx.send(Interne::Autorisation(r));
-                });
+                }));
             }
             Commande::Rechercher { texte, depuis, acces } => {
                 if let Some(t) = self.recherche.take() {
@@ -283,21 +291,11 @@ impl Moteur {
         }
     }
 
-    fn annuler_puis(&mut self, tache: impl Future<Output = ()> + Send + 'static) {
-        let ancienne = self.connexion.take();
-        self.connexion = Some(tokio::spawn(async move {
-            if let Some(a) = ancienne {
-                a.abort();
-                let _ = a.await; // libère le port avant de le reprendre
-            }
-            tache.await;
-        }));
-    }
-
     fn connecter(&mut self, identifiants: impl Future<Output = Result<Credentials, Raison>> + Send + 'static) {
         self.fermer();
-        let tx = self.tx.clone();
-        self.annuler_puis(async move {
+        let (tx, finie) = (self.tx.clone(), abandonner(self.connexion.take()));
+        self.connexion = Some(tokio::spawn(async move {
+            finie.await;
             let r = async {
                 let session = Session::new(configuration(), None);
                 let temps = Duration::from_secs(30);
@@ -314,7 +312,7 @@ impl Moteur {
                 Ok((session, i))
             };
             let _ = tx.send(Interne::Session(r.await));
-        });
+        }));
     }
 
     fn retour(&mut self, i: Interne) {
@@ -375,6 +373,16 @@ impl Moteur {
                 }
             }
             _ => {}
+        }
+    }
+}
+
+/// Arrête une tâche tout de suite ; ce qui est rendu attend sa fin : le port du navigateur est libre avant d'être repris.
+fn abandonner(tache: Option<JoinHandle<()>>) -> impl Future<Output = ()> + Send + 'static {
+    tache.iter().for_each(|t| t.abort());
+    async {
+        if let Some(t) = tache {
+            let _ = t.await;
         }
     }
 }
@@ -630,6 +638,38 @@ mod tests {
         let rev = include_str!("../../Cargo.toml").split("rev = \"").nth(1)?.get(..7)?;
         let cargo = std::env::var_os("CARGO_HOME").map(Into::into).or_else(|| Some(std::path::PathBuf::from(std::env::var_os("HOME")?).join(".cargo")))?;
         std::fs::read_dir(cargo.join("git/checkouts")).ok()?.flatten().map(|d| d.path().join(rev)).find(|p| p.join("core/src/session.rs").exists())
+    }
+
+    /// Autoriser la recherche pendant une reconnexion abandonnait la reconnexion sans un mot (« Connexion… » pour toujours),
+    /// et l'inverse. Une tâche qui dort tient lieu de connexion : ni réseau, ni compte.
+    #[test]
+    fn connexion_et_autorisation_ne_s_annulent_pas() {
+        let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+        rt.block_on(async {
+            let id = || Commande::AutoriserRecherche { client_id: "0".repeat(32) };
+            let respirer = || tokio::time::sleep(Duration::from_millis(50));
+            let mut m = Moteur::nouveau();
+            m.connexion = Some(tokio::spawn(std::future::pending()));
+            let connexion = m.connexion.as_ref().unwrap().abort_handle();
+            m.obeir(id());
+            respirer().await;
+            assert!(!connexion.is_finished(), "l'autorisation a coupé la connexion");
+            // annuler l'autorisation : la connexion continue
+            m.obeir(Commande::AnnulerConnexion);
+            respirer().await;
+            assert!(!connexion.is_finished());
+            m.obeir(Commande::AnnulerConnexion);
+            respirer().await;
+            assert!(connexion.is_finished());
+            // deux demandes coup sur coup, avant que la première ait commencé : aucune tâche oubliée en vie
+            let ancienne = tokio::spawn(std::future::pending());
+            let vie = ancienne.abort_handle();
+            m.autorisation = Some(ancienne);
+            m.obeir(id());
+            m.obeir(id());
+            respirer().await;
+            assert!(vie.is_finished(), "tâche orpheline");
+        });
     }
 
     #[test]
