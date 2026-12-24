@@ -53,10 +53,10 @@ jobs:
             libdbus-1-3 fonts-dejavu-core gcc libva2 libva-drm2 libva-x11-2 libpulse0 libsndfile1 libx11-xcb1
           pip install -q PySide6 pillow
 
-      - name: Service de session (Rust), que les tests lancent pour de vrai
+      - name: Service de session et synchro du NAS (Rust), que les tests lancent pour de vrai
         run: |
           rustup toolchain install stable --profile minimal --no-self-update && rustup default stable
-          cargo build -p smoky-session --locked
+          cargo build -p smoky-session -p smoky-nas --locked
 
       - name: Tests des applis
         env:

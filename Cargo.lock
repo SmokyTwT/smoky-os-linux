@@ -5637,6 +5637,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "smoky-nas"
+version = "0.1.0"
+dependencies = [
+ "rustix 1.1.7",
+ "serde_json",
+ "slint",
+ "slint-build",
+ "smoky-socle",
+]
+
+[[package]]
 name = "smoky-session"
 version = "0.1.0"
 dependencies = [

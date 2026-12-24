@@ -276,6 +276,9 @@ def applis_ouvertes(chemins) -> list[str]:
     # v1.21 : lancées sans fenêtre par le service de session (smoky_campus.auto), elles écrivent les fichiers de Campus et de Planner
     fond = {"smoky_campus.auto"} if {"smoky_campus", "smoky_planner"} & set(voulus) else set()
     for argv in _commandes():
+        nom = argv[0].rsplit("/", 1)[-1]                     # appli en Rust : le programme porte son nom
+        if nom.startswith("smoky-") and not argv[0].endswith((".py", ".sh")):
+            argv = ["", "-m", nom.replace("-", "_") + ".app", *argv[1:]]
         for avant, arg in zip(argv, argv[1:]):
             module, _, partie = arg.partition(".")
             if avant == "-m" and arg in fond:

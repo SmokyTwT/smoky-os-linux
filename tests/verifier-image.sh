@@ -73,7 +73,7 @@ check "limite PL1 par mode (smokyd.conf : 35 W en SECTEUR)" grep -q "^pl1_secteu
 check "ventilateurs : courbes SMOKY selon le mode, retour « usine »" bash -c 'grep -q "suit le mode" /usr/libexec/smoky-helper/main.qml && grep -q "key: \"usine\"" /usr/libexec/smoky-helper/main.qml && smokyctl --help 2>/dev/null | grep -q "auto|usine|silencieux|perf"'
 check "essai de chaleur (smoky-chaleur)" bash -c 'test -x /usr/bin/smoky-chaleur && test -x /usr/libexec/smoky/thermique && grep -aq "/usr/libexec/smoky/thermique" /usr/bin/smoky-chaleur'
 check "polices de la maquette (Inter, Unbounded)" bash -c 'fc-list : family | grep -qx Inter && fc-list : family | grep -qx Unbounded && grep -qE "^ *maquette[|)]" /usr/libexec/smoky/police'
-check "applis à la charte : barre de titre commune (nomAppli), composants Smoky" bash -c 'for f in /usr/lib/smoky-planner/smoky_planner/main.qml /usr/lib/smoky-campus/smoky_campus/main.qml /usr/lib/smoky-fichiers/smoky_fichiers/main.qml /usr/lib/smoky-nas/smoky_nas/main.qml /usr/libexec/smoky-helper/main.qml; do grep -q "TitleBar {" "$f" || exit 1; done; grep -q "objectName: \"nomAppli\"" /usr/lib/smoky-ui/qml/Smoky/TitleBar.qml && for c in TitleBar NavItem SideNav StatTile Meter; do grep -q "^$c " /usr/lib/smoky-ui/qml/Smoky/qmldir || exit 1; done; grep -q "class ChromeLabel" /usr/lib/smoky-notes/smoky_notes/main.py'
+check "applis à la charte : barre de titre commune (nomAppli), composants Smoky" bash -c 'for f in /usr/lib/smoky-planner/smoky_planner/main.qml /usr/lib/smoky-campus/smoky_campus/main.qml /usr/lib/smoky-fichiers/smoky_fichiers/main.qml /usr/libexec/smoky-helper/main.qml; do grep -q "TitleBar {" "$f" || exit 1; done; grep -q "objectName: \"nomAppli\"" /usr/lib/smoky-ui/qml/Smoky/TitleBar.qml && for c in TitleBar NavItem SideNav StatTile Meter; do grep -q "^$c " /usr/lib/smoky-ui/qml/Smoky/qmldir || exit 1; done; grep -q "class ChromeLabel" /usr/lib/smoky-notes/smoky_notes/main.py'
 check "anciens fonds retirés (fumée, braise, chrome)" bash -c 'for d in Smoky SmokyBraise SmokyChrome; do test ! -e /usr/share/wallpapers/$d || exit 1; done'
 check "barre du haut : zone rangée dans la barre (v4) et logo/pastille avec vue complète" bash -c 'test -s /usr/share/plasma/shells/org.kde.plasma.desktop/contents/updates/smoky-zzzzzz-zone-v4.js && for w in logo mode; do grep -q "fullRepresentation: vue" /usr/share/plasma/plasmoids/org.smoky.$w/contents/ui/main.qml || exit 1; done'
 check "diagnostic : état de la barre du haut" bash -c 'test -x /usr/libexec/smoky/barre-etat && HOME=$(mktemp -d) /usr/libexec/smoky/barre-etat | grep -q "jamais démarré" && grep -q barre-etat /usr/libexec/smoky/diag'
@@ -251,7 +251,7 @@ rm -rf "$tmp"
 # SMOKY VISIONNEUSE : photos, PDF, corbeille, fenêtre
 tmp=$(mktemp -d)
 if [[ -d /tests/nas ]]; then
-  if (cd "$tmp" && HOME="$tmp" SMOKY_NAS_LIB=/usr/lib/smoky-nas QT_QPA_PLATFORM=offscreen PYTHONDONTWRITEBYTECODE=1 \
+  if (cd "$tmp" && HOME="$tmp" SMOKY_NAS=/usr/bin/smoky-nas PYTHONDONTWRITEBYTECODE=1 \
         timeout 180 python3 /tests/lancer.py discover -s /tests/nas) >"$tmp/log-nas" 2>&1; then
     ok "SMOKY NAS : $(grep -o 'Ran [0-9]* tests' "$tmp/log-nas")"
   else
@@ -662,7 +662,7 @@ check "v1.22 : préréglage de jeu enregistré et donné au jeu" bash -c 'export
 if [[ -e /usr/share/applications/steam.desktop ]]; then
   check "v1.22 : Steam s'ouvre par smoky-jeu" bash -c 'grep -q "^Exec=/usr/bin/smoky-jeu steam" /usr/share/applications/steam.desktop && ! grep -qE "^Exec=(/usr/bin/)?steam( |$)" /usr/share/applications/steam.desktop'
 fi
-check "v1.22 : Claude dans chaque appli" bash -c 'for a in campus planner nas fichiers visionneuse; do grep -q "_smoky_ui(\"assistant\").brancher" /usr/lib/smoky-$a/smoky_$a/app.py || exit 1; done; grep -q "ouvrir_claude" /usr/lib/smoky-notes/smoky_notes/main.py && test -s /usr/lib/smoky-ui/qml/Smoky/PanneauClaude.qml'
+check "v1.22 : Claude dans chaque appli" bash -c 'for a in campus planner fichiers visionneuse; do grep -q "_smoky_ui(\"assistant\").brancher" /usr/lib/smoky-$a/smoky_$a/app.py || exit 1; done; grep -q "ouvrir_claude" /usr/lib/smoky-notes/smoky_notes/main.py && test -s /usr/lib/smoky-ui/qml/Smoky/PanneauClaude.qml'
 if [[ -d /tests/assistant ]]; then
   if (cd /tmp && SMOKY_UI_DIR=/usr/lib/smoky-ui SMOKY_LIB=/usr/lib QT_QPA_PLATFORM=offscreen PYTHONDONTWRITEBYTECODE=1 timeout 180 \
         python3 /tests/lancer.py discover -s /tests/assistant) >/tmp/assistant.log 2>&1; then
@@ -743,6 +743,11 @@ check "v1.27 : SMOKY Budget exporte et relit les fichiers de l'ancien" bash -c '
 from smoky_budget import model as m
 b = m.Budget.load(); l = b.add_account(\"Livret\", 100); b.add(m.EXPENSE, 1250, \"Courses\", \"Pain ; bio\", \"2026-12-05\"); b.transfer(m.PRINCIPAL, l.id, 500); b.save()
 print(b.csv(None, True), end=\"\")" >$d/ancien.csv && smoky-budget --csv >$d/nouveau.csv && test $(wc -l <$d/ancien.csv) -eq 4 && cmp $d/ancien.csv $d/nouveau.csv && rm -rf $d'
+
+# SMOKY NAS en Rust : plus rien de l'ancien ; sa synchro de fond est comparée à l'ancienne par tests/nas
+check "v1.28 : SMOKY NAS en Rust, l'ancien est parti" bash -c 'test "$(head -c 4 /usr/bin/smoky-nas | od -An -c | tr -d " ")" = 177ELF && test ! -e /usr/lib/smoky-nas && l=$(ldd /usr/bin/smoky-nas) && ! grep "not found" <<<"$l"'
+check "v1.28 : SMOKY NAS dessine ses écrans" bash -c 'd=$(mktemp -d) && for e in synchros connexion refus proposition deux-sens; do for t in 1100x720 768x900 400x420; do HOME=$d timeout 60 smoky-nas --capture $d/$e-$t.png $e $t && test $(stat -c %s $d/$e-$t.png) -gt 15000 || exit 1; done; done; test ! -e $d/.config; r=$?; rm -rf $d; exit $r'
+check "v1.28 : SMOKY NAS, rclone sait reprendre une synchro coupée, kdialog choisit le dossier" bash -c 'rclone bisync --help | grep -q -- --max-lock && rclone bisync --help | grep -q -- --resync-mode && command -v kdialog >/dev/null'
 
 # Informations (ne bloquent pas) : l'unité de bootupd existe-t-elle dans la base, et qui signe le shim de l'image ?
 echo "  info  bootloader-update.service dans la base : $([ -e /usr/lib/systemd/system/bootloader-update.service ] && echo oui || echo 'non (drop-in sans effet)')"

@@ -9,3 +9,4 @@ Terminal=false
 Categories=Network;FileTransfer;Utility;
 Keywords=nas;ugreen;nasync;ugos;synchro;sauvegarde;backup;smb;
 StartupNotify=true
+StartupWMClass=smoky-nas
