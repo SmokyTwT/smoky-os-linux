@@ -254,3 +254,52 @@ fn deconnexion_oublie_tout_sauf_les_reglages() {
     assert!(b.a.file.courant().is_none() && b.a.listes.is_empty() && b.a.nom.is_empty());
     assert_eq!((b.a.connexion, b.a.reglages.volume), (Connexion::Deconnecte, 33));
 }
+
+fn lot(de: usize, a: usize, fini: bool) -> Evenement {
+    Evenement::Contenu { uri: AIMES.into(), titre: "T".into(), depuis: de as u32, morceaux: morceaux(a)[de..].to_vec(), fini }
+}
+
+/// Banc connecté dont la liste ouverte n'a reçu qu'un premier lot
+fn a_moitie_chargee() -> Banc {
+    let mut b = Banc::connecte();
+    b.agir(Action::FermerListe);
+    b.a.agir(Action::OuvrirListe(AIMES.into()), b.t); // la commande n'est pas suivie : les lots arrivent à la main
+    b.recevoir(lot(0, 10, false));
+    b
+}
+
+#[test]
+fn rouvrir_la_liste_en_lecture_ne_double_pas_la_file() {
+    let mut b = Banc::connecte();
+    b.agir(Action::LireContenu(0));
+    assert_eq!(b.a.file.a_venir().count(), 63);
+    b.agir(Action::FermerListe);
+    b.agir(Action::OuvrirListe(AIMES.into()));
+    assert_eq!(b.a.file.a_venir().count(), 63);
+}
+
+#[test]
+fn file_complete_malgre_une_coupure_ou_une_reouverture() {
+    // coupure au milieu du chargement : la liste est redemandée depuis le début
+    let mut b = a_moitie_chargee();
+    b.agir(Action::LireContenu(0));
+    b.passer(90);
+    b.recevoir(Evenement::SessionPerdue);
+    assert_eq!(b.a.contenu.as_ref().unwrap().morceaux.len(), 64);
+    assert_eq!(b.a.file.a_venir().count(), 63);
+    // liste fermée pendant qu'elle se charge : la file reçoit quand même la suite
+    let mut b = a_moitie_chargee();
+    b.agir(Action::LireContenu(0));
+    b.agir(Action::FermerListe);
+    b.recevoir(lot(10, 20, false));
+    b.recevoir(lot(20, 30, true));
+    assert_eq!(b.a.file.a_venir().count(), 29);
+    // rouverte aussitôt : un lot de la première demande est encore en route
+    let mut b = Banc::connecte();
+    b.agir(Action::FermerListe);
+    b.a.agir(Action::OuvrirListe(AIMES.into()), b.t);
+    for e in [lot(0, 10, false), lot(0, 10, false), lot(10, 20, true)] {
+        b.recevoir(e);
+    }
+    assert_eq!(b.a.contenu.as_ref().unwrap().morceaux.len(), 20);
+}

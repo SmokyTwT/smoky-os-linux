@@ -634,9 +634,11 @@ impl Appli {
                 self.listes_erreur = phrase(r).into();
                 vec![]
             }
-            Contenu { uri, titre, morceaux, fini } => {
-                self.file.completer(&uri, &morceaux);
-                let Some(c) = self.contenu.as_mut().filter(|c| c.uri == uri) else { return vec![] };
+            Contenu { uri, titre, depuis, morceaux, fini } => {
+                self.file.completer(&uri, depuis as usize, &morceaux);
+                let Some(c) = self.contenu.as_mut().filter(|c| c.uri == uri && c.morceaux.len() == depuis as usize) else {
+                    return vec![]; // liste fermée, ou lot d'une demande précédente
+                };
                 if c.titre.is_empty() {
                     c.titre = titre;
                 }

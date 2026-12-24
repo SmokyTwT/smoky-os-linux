@@ -522,12 +522,15 @@ async fn contenu(s: &Session, uri: &str) -> Result<(), librespot_core::Error> {
     };
     titres.truncate(LISTE_MAX);
     if titres.is_empty() {
-        dire(Evenement::Contenu { uri: uri.into(), titre: titre.clone(), morceaux: vec![], fini: true });
+        dire(Evenement::Contenu { uri: uri.into(), titre: titre.clone(), depuis: 0, morceaux: vec![], fini: true });
     }
     let n = titres.len().div_ceil(LOT);
+    let mut depuis = 0;
     for (i, lot) in titres.chunks(LOT).enumerate() {
         let morceaux = details(s, lot).await?;
-        dire(Evenement::Contenu { uri: uri.into(), titre: titre.clone(), morceaux, fini: i + 1 == n });
+        let suivant = depuis + morceaux.len() as u32;
+        dire(Evenement::Contenu { uri: uri.into(), titre: titre.clone(), depuis, morceaux, fini: i + 1 == n });
+        depuis = suivant;
     }
     Ok(())
 }
