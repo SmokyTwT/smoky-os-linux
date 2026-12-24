@@ -14,10 +14,12 @@ pub const CONF_FILE: &str = "/etc/smoky/smokyd.conf";
 
 pub mod asus;
 pub mod carte;
+pub mod centre;
 pub mod clavier;
 pub mod gpu;
 pub mod gpu_chaud;
 pub mod jeu;
+pub mod json;
 pub mod prereglage;
 pub mod regul;
 pub mod repos;

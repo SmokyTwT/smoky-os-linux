@@ -1,0 +1,18 @@
+[Unit]
+Description=SMOKY OS : contrôle mensuel du disque (sur secteur, hors jeu)
+ConditionPathIsMountPoint=/var
+# sur batterie, aucun processus n'est lancé ; « scrub » surveille ensuite le chargeur pendant le contrôle
+ConditionACPower=true
+
+[Service]
+Type=oneshot
+ExecStart=/usr/libexec/smoky/scrub --auto
+# btrfs y note où reprendre un contrôle interrompu
+StateDirectory=btrfs
+# arrêt du PC : seul « scrub » est prévenu, il arrête btrfs proprement
+KillMode=mixed
+TimeoutStopSec=30
+# derrière les jeux et les applis (voir smokyfond.slice)
+Slice=smokyfond.slice
+Nice=10
+IOSchedulingClass=idle

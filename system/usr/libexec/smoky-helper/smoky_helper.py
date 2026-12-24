@@ -14,9 +14,11 @@ import os
 import socket
 import subprocess
 import sys
+import threading
+import time
 from pathlib import Path
 
-from PySide6.QtCore import Property, QEvent, QObject, QTimer, QUrl, Signal, Slot
+from PySide6.QtCore import Property, QCoreApplication, QEvent, QObject, QTimer, QUrl, Signal, Slot
 from PySide6.QtGui import QGuiApplication, QIcon, QWindow
 from PySide6.QtQml import QQmlApplicationEngine
 
@@ -74,6 +76,7 @@ class Helper(QObject):
     essaisChanged = Signal()
     montrer = Signal(str)               # --ouvrir : clé de la carte à montrer
     _diagDone = Signal(str)             # rapport fini (fil de travail → fil de l'interface)
+    _lu = Signal(str, object)           # réglage lu au lancement (même chemin)
 
     def __init__(self):
         super().__init__()
@@ -83,8 +86,7 @@ class Helper(QObject):
         self._update = {}
         self._sante = {}
         self._version = self._os_version()
-        self._police = self._read_police()
-        self._animations = self._read_animations()
+        self._police, self._animations = "classique", "normales"
         self._nouveautes = lire_nouveautes(self._version)
         self._essais = essais.liste(self._version)
         self._automatique = automatique.Automatique(self)
@@ -97,7 +99,35 @@ class Helper(QObject):
         self._timer.start(2000)
         self._fenetre = None
         self.refresh()
-        self.refreshDisplay()
+        # Police, animations et écran : trois programmes. Lancés ensemble pendant que la fenêtre se charge ; avant, elle
+        # attendait la fin de chacun, l'un après l'autre.
+        self._lectures = {}
+        self._lu.connect(self._recu)
+        for nom, lire in (("police", self._read_police), ("animations", self._read_animations), ("display", self._read_display)):
+            self._lire(nom, lire)
+
+    def _lire(self, nom, lire):
+        def travail():
+            fil.valeur = lire()
+            self._lu.emit(nom, fil)
+        fil = self._lectures[nom] = threading.Thread(target=travail, daemon=True)
+        fil.start()
+
+    def _recu(self, nom, fil):
+        if self._lectures.get(nom) is not fil:
+            return                                    # déjà reçu (attendre)
+        del self._lectures[nom]
+        if getattr(self, "_" + nom) != fil.valeur:
+            setattr(self, "_" + nom, fil.valeur)
+            getattr(self, nom + "Changed").emit()
+
+    def attendre(self, delai=5.0):
+        """Reçoit les réglages en cours de lecture, sans dépasser `delai` secondes : le reste arrivera tout seul."""
+        fin = time.monotonic() + delai
+        for nom, fil in list(self._lectures.items()):
+            fil.join(max(0.0, fin - time.monotonic()))
+            if not fil.is_alive():
+                self._recu(nom, fil)
 
     def suivre(self, fenetre):
         """v1.21 : l'état n'est relu que quand la fenêtre est vue. Avant, cachée ou réduite (derrière un jeu), Helper
@@ -288,6 +318,11 @@ class Helper(QObject):
 
     @Slot()
     def refreshDisplay(self):
+        self.attendre()                               # une lecture plus ancienne n'écrase pas celle-ci
+        self._display = self._read_display()
+        self.displayChanged.emit()
+
+    def _read_display(self):
         try:
             o = self._kscreen()
         except (OSError, ValueError, subprocess.SubprocessError):
@@ -297,19 +332,17 @@ class Helper(QObject):
         except OSError:
             auto = True
         if not o:
-            self._display = {"output": "", "current": 0, "rates": [], "auto": auto}
-        else:
-            modes = o.get("modes", [])
-            cur = next((m for m in modes if str(m.get("id")) == str(o.get("currentModeId"))), None)
-            size = cur.get("size") if cur else None
-            rates = sorted({round(m.get("refreshRate", 0)) for m in modes if m.get("size") == size})
-            self._display = {
-                "output": o.get("name", ""),
-                "current": round(cur.get("refreshRate", 0)) if cur else 0,
-                "rates": [r for r in rates if r >= 48],
-                "auto": auto,
-            }
-        self.displayChanged.emit()
+            return {"output": "", "current": 0, "rates": [], "auto": auto}
+        modes = o.get("modes", [])
+        cur = next((m for m in modes if str(m.get("id")) == str(o.get("currentModeId"))), None)
+        size = cur.get("size") if cur else None
+        rates = sorted({round(m.get("refreshRate", 0)) for m in modes if m.get("size") == size})
+        return {
+            "output": o.get("name", ""),
+            "current": round(cur.get("refreshRate", 0)) if cur else 0,
+            "rates": [r for r in rates if r >= 48],
+            "auto": auto,
+        }
 
     # Préréglage de jeu (v1.22) : /usr/bin/smoky-jeu enregistre et applique, Helper ne fait que montrer et transmettre
     prereglageChange = Signal()
@@ -381,7 +414,6 @@ class Helper(QObject):
             return
         self._diag_busy = True
         self._set_message("rapport de diagnostic en cours (une minute au plus)…")
-        import threading
 
         def work():
             try:
@@ -420,6 +452,7 @@ class Helper(QObject):
     @Slot(str)
     def setPolice(self, choix):
         """Change la police de tout le système pour ce compte (script /usr/libexec/smoky/police)."""
+        self.attendre()
         if choix not in ("maquette", "fumee", "liquide", "classique") or choix == self._police:
             return
         try:
@@ -449,6 +482,7 @@ class Helper(QObject):
 
     @Slot(str)
     def setAnimations(self, choix):
+        self.attendre()
         if choix not in ("normales", "reduites") or choix == self._animations:
             return
         try:
@@ -559,6 +593,8 @@ def main():
     if not engine.rootObjects():
         return 1
     helper.suivre(engine.rootObjects()[0])
+    # la carte « Écran » est là dès la première image ; un écran qui ne répond pas ne retient plus la fenêtre
+    helper.attendre(5.0 if element else 0.15)
     wake_on(_server, lambda: engine.rootObjects()[0], helper.montrerElement)
     if element:
         QTimer.singleShot(0, lambda: helper.montrerElement(element))

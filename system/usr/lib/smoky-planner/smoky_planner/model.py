@@ -291,7 +291,11 @@ class Planner:
     def occurrences(self, day_from: date, day_to: date):
         """Toutes les séances entre deux dates, triées : [(début, fin, séance)]."""
         out = []
+        debut, fin = day_from.isoformat(), day_to.isoformat()
         for s in self.sessions:
+            # un an d'emploi du temps importé : presque tout est hors de la période, inutile de lire ses dates une à une
+            if not s.weekly_until and s.start[4:5] == "-" and not debut <= s.start[:10] <= fin:
+                continue
             for b, e in s.occurrences(day_from, day_to):
                 out.append((b, e, s))
         return sorted(out, key=lambda t: (t[0], t[2].title))

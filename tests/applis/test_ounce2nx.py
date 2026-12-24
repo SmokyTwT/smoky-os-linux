@@ -5,13 +5,14 @@ SHA-256 est celui de la version épinglée et si c'est un exécutable ELF. curl 
 import hashlib, os, re, subprocess, tempfile, unittest
 from pathlib import Path
 
+from binaire import LANCEUR
+
 ROOT = Path(__file__).resolve().parents[2]
-_REPO = ROOT / "system/usr/bin/smoky-ounce2nx"
-SCRIPT = os.environ.get("SMOKY_OUNCE2NX_SCRIPT") or (str(_REPO) if _REPO.exists() else "/usr/bin/smoky-ounce2nx")
 _DESKTOP = ROOT / "system/usr/share/applications/ounce2nx.desktop"
 DESKTOP = _DESKTOP if _DESKTOP.exists() else Path("/usr/share/applications/ounce2nx.desktop")
 FAUX_ELF = b"\x7fELF" + b"\0" * 60
-VERSION = re.search(r'^VERSION="(v[\d.]+)"', Path(SCRIPT).read_text(), re.M).group(1)
+ETAT = subprocess.run([LANCEUR], capture_output=True, text=True).stdout
+VERSION = re.search(r"^smoky-ounce2nx : (v[\d.]+)$", ETAT, re.M).group(1)
 NOM = f"Ounce2NX-{VERSION}-x86_64.AppImage"
 
 
@@ -37,7 +38,7 @@ while [ $# -gt 0 ]; do [ "$1" = "-o" ] && out="$2"; shift; done
         env = dict(PATH=f"{b}:/usr/bin:/bin", HOME=str(d),
                    SMOKY_OUNCE2NX_SHA256=sha or hashlib.sha256(donnees).hexdigest())
         env.update(env_sup or {})
-        r = subprocess.run(["bash", SCRIPT, "--version"], env=env, capture_output=True, text=True, timeout=30,
+        r = subprocess.run(["smoky-ounce2nx", "--version"], executable=LANCEUR, env=env, capture_output=True, text=True, timeout=30,
                            cwd=cwd)
         return r, d, dossier
 
@@ -77,7 +78,7 @@ while [ $# -gt 0 ]; do [ "$1" = "-o" ] && out="$2"; shift; done
         d = Path(tempfile.mkdtemp()); dossier = d / ".local/share/smoky/ounce2nx"; dossier.mkdir(parents=True)
         (dossier / NOM).write_text("#!/bin/sh\necho lance \"$@\"\n")
         (dossier / NOM).chmod(0o755)
-        r = subprocess.run(["bash", SCRIPT, "a", "b c"], env=dict(PATH="/usr/bin:/bin", HOME=str(d)),
+        r = subprocess.run(["smoky-ounce2nx", "a", "b c"], executable=LANCEUR, env=dict(PATH="/usr/bin:/bin", HOME=str(d)),
                            capture_output=True, text=True, timeout=30)
         self.assertEqual(r.stdout.strip(), "lance a b c")
 
@@ -126,13 +127,24 @@ while [ $# -gt 0 ]; do [ "$1" = "-o" ] && out="$2"; shift; done
         self.assertTrue((dossier / NOM).exists(), r.stderr)
         self.assertFalse((cwd / "relatif").exists())
 
-    def test_mode_strict(self):
-        self.assertRegex(Path(SCRIPT).read_text(), r"(?m)^set -euo pipefail$")
-
     def test_version_et_somme_epinglees(self):
-        s = Path(SCRIPT).read_text()
-        self.assertRegex(s, r'VERSION="v\d+(\.\d+)+"')
-        self.assertRegex(s, r"SMOKY_OUNCE2NX_SHA256:-[0-9a-f]{64}\}")
+        self.assertRegex(ETAT, r"smoky-ounce2nx : v\d+(\.\d+)+\n  adresse  https://\S+\n  SHA-256  [0-9a-f]{64}\n")
+
+    def test_transfert_coupe_repris_puis_verifie(self):
+        """curl 18 (incomplet) : repris là où il en était, et la somme porte sur l'ensemble."""
+        complet = FAUX_ELF + os.urandom(4096)
+        coupe = ('if [ -s "$out" ]; then tail -c +101 {d}/telecharge >> "$out"; '
+                 'else head -c 100 {d}/telecharge > "$out"; exit 18; fi')
+        r, d, dossier = self.lancer(complet, curl_corps=coupe)
+        self.assertEqual((dossier / NOM).read_bytes(), complet, r.stderr)
+        premier, second = (d / "curl.log").read_text().splitlines()
+        self.assertNotIn("-C -", premier)
+        self.assertIn("-C -", second)
+
+    def test_disque_plein(self):
+        r, d, dossier = self.lancer(FAUX_ELF, curl_corps='exit 23')
+        self.assertEqual((r.returncode, list(dossier.iterdir())), (1, []))
+        self.assertIn("place libre", (d / "notify.log").read_text())
 
     def test_entree_du_menu(self):
         e = DESKTOP.read_text()

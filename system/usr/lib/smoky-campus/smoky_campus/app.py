@@ -76,7 +76,8 @@ class Backend(QObject):
         self.keyring = store.Keyring()
         self.ech = echeances.Echeances()        # états des devoirs : fichier à part (retour arrière sans risque)
         self.places = horsligne.Emplacements()  # où est rangé chaque fichier, et sa version : fichier à part aussi
-        self.token = None
+        self._token = None
+        self._lecture = None                    # fil qui lit le jeton dans le trousseau (voir token)
         self._page = "login"
         self._busy = ""
         self._message = ""
@@ -86,15 +87,48 @@ class Backend(QObject):
         self._seuls = set()                     # fichiers demandés un par un, en train d'arriver
         self._finished.connect(lambda fn, res: fn(res))
         if self.cache.site:
-            self.token = self.keyring.lookup(self.cache.site)
+            if self.keyring.available:
+                self._lire_jeton(self.cache.site)
             self._page = "main"
             courses = self.cache.data.get("courses", [])
             self._course = courses[0]["id"] if courses else None
             for c in courses:                   # avant toute mise à jour : elle peut changer l'ordre des fichiers
                 self._fichiers_du_cours(c["id"], noter=False)
             self.places.enregistrer()
-            if self.token and os.environ.get("SMOKY_CAMPUS_NO_SYNC") is None:
-                QTimer.singleShot(300, self.refresh)
+
+    # ------------------------------------------------------------ jeton (trousseau)
+    def _lire_jeton(self, site):
+        """Le trousseau répond en dehors du fil de la fenêtre : verrouillé (KWallet attend son mot de passe), il retardait
+        l'ouverture de Campus jusqu'à 15 s."""
+        def lire():
+            fil.jeton = self.keyring.lookup(site)
+            self._finished.emit(self._jeton_lu, fil)
+        fil = self._lecture = threading.Thread(target=lire, daemon=True)
+        fil.jeton = None
+        fil.start()
+
+    def _jeton_lu(self, fil):
+        if self._lecture is fil:                # sinon : déjà demandé (token), ou remplacé par une nouvelle connexion
+            self.token = fil.jeton
+        if not self._token:
+            self.changed.emit()                 # « Hors ligne » ; sinon rien ne change à l'écran, qui dit déjà « En ligne »
+        elif self._token == fil.jeton and os.environ.get("SMOKY_CAMPUS_NO_SYNC") is None:
+            QTimer.singleShot(300, self.refresh)
+
+    @property
+    def token(self):
+        """Le jeton ; attend la réponse du trousseau si elle n'est pas arrivée. L'affichage passe par `online`, qui
+        n'attend jamais."""
+        fil = self._lecture
+        if fil is not None:
+            fil.join()
+            if self._lecture is fil:
+                self._token, self._lecture = fil.jeton, None
+        return self._token
+
+    @token.setter
+    def token(self, jeton):
+        self._token, self._lecture = jeton, None
 
     # ------------------------------------------------------------ outils
     def _run(self, label, work, done):
@@ -149,7 +183,7 @@ class Backend(QObject):
 
     @Property(bool, notify=changed)
     def online(self):
-        return bool(self.token)
+        return self._lecture is not None or bool(self._token)     # trousseau pas encore lu : « En ligne », le cas courant
 
     @Property(bool, notify=changed)
     def keyringAvailable(self):

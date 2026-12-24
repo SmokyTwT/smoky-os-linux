@@ -88,6 +88,10 @@ Commence immédiatement par inspecter le dépôt pour la **priorité 1 (thermiqu
 - Ne jamais dire « ça marche » : dire « construit, tests verts, **pas encore vu sur le Z13** » tant que Smoky
   ne l'a pas confirmé.
 
+- **Demande de Smoky (24 déc.) : « à chaque fois tu refais en Rust ».** Tout nouveau composant s'écrit en Rust (interface : Slint, comme
+  `musique/`), et l'existant y passe morceau par morceau, jamais au prix d'une fonction perdue. Restent officiels, car non remplaçables :
+  le client Steam (DRM, Proton, jeu en ligne) et le lanceur Epic (Easy Anti-Cheat de Fortnite) ; SMOKY les pilote.
+
 ## Le dépôt
 
 - GitHub `SmokyTwT/smoky-os-linux`, image `ghcr.io/smokytwt/smoky-os-linux:latest`.
@@ -333,6 +337,13 @@ Source de vérité : `system/usr/lib/smoky-ui/qml/Smoky/Theme.qml` (Notes la rel
   sait pas reprendre le plan d'une image qui contient des paquets en 64 et 32 bits ; `decouper.sh` refait donc un plan à chaque fois.
   À réexaminer quand rpm-ostree contiendra le correctif d'ostree-ext (`name_to_components`). Leçon : une construction de branche
   ne prouve pas celle de main si `latest` a changé entre-temps.
+- v1.25 (pas encore vue sur le Z13) : `/etc/xdg/powerdevilrc` (critique 5 % → éteindre, l'hibernation étant bloquée), `documents.py`
+  (copie **non chiffrée** de Documents / Images / Bureau, dossier « Mes dossiers », format des archives inchangé), `smoky-scrub`
+  (détecte sans réparer : données en un exemplaire), `smokyctl centre` (`centre.rs`, `json.rs`). Le jeton de Campus est lu dans un
+  fil : `online` n'attend jamais, `token` attend. **À mesurer** : `thermald` / `intel_lpmd` et limites MMIO (rubrique Énergie du diag).
+- **Noyau et pilote figés (audit du 24 déc.)** : 7.2.15 n'est plus maintenu. Remplaçant possible : `ghcr.io/ublue-os/akmods` et
+  `akmods-nvidia-open` (`main-44`, 7.3.x, même clé publique que `build/cles/`). Refuser un noyau ≥ 7.3 avec un pilote < 620.85.02
+  (veille profonde de la RTX perdue). Image de test d'abord, accord de Smoky obligatoire.
 - **Réveils (554/s, rapport du 23 déc.)** : non reproduits avec aucune appli SMOKY (v1.18 et v1.23, conteneur). « Moniteur ouvert puis
   fermé » écarté. Il faut une mesure `reveils 10` chez Smoky, en jeu. Son disque **n'est pas chiffré** (`disques.txt`).
 - `/boot` en lecture seule : ne jamais lire `findmnt -no OPTIONS` (une ligne par montage empilé), demander au noyau (`statvfs`).

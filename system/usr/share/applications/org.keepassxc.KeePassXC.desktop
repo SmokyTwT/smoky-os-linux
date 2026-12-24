@@ -1,0 +1,12 @@
+[Desktop Entry]
+# Même identifiant que l'appli Flathub : une fois installée, sa propre fiche prend la place de celle-ci
+Type=Application
+Name=Mots de passe
+GenericName=Coffre à mots de passe
+Comment=Garder ses mots de passe dans un coffre chiffré (KeePassXC, installé au premier besoin)
+Exec=smoky-appli motsdepasse
+Icon=dialog-password
+Categories=Utility;Security;
+Keywords=mot de passe;mots de passe;coffre;identifiants;keepass;keepassxc;
+Terminal=false
+StartupNotify=false

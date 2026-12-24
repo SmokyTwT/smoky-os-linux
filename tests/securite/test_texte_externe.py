@@ -33,12 +33,12 @@ PIXEL = bytes.fromhex("47494638396101000100800000ffffff00000021f90401000000002c0
 ECRIT_PAR_NOUS = {
     "nombres calculés ou mis en forme dans le QML":
         r"Math\.round\(.*\)|chiffre\(.*\)|go\(.*\)|.*\.length( - 1)?|modelData\.(degres|trmin|charge|mhz|retard|max|percent)"
-        r"|files\.count|win\.selCount|ev\.caches|planner\.nextExam\.count|pages\.current|viewer\.(pageCount|index|total)|d\.batterie\.sante",
+        r"|files\.count|win\.selCount|ev\.caches|win\.partiel\.count|pages\.current|viewer\.(pageCount|index|total)|d\.batterie\.sante",
     "dates, heures et durées écrites par nos applis":
         r"(\w+\.)*(when|quand|due|day|date|last|time|year|month(Short|Label.*)|weekYear|range|long)|colonne\.modelData\.label"
         r"|planner\.(hm|dueLabel|untilFor|dateLabel)\(.*\)",
     "montants et tailles écrits par nos applis":
-        r"budget\.(summary|repartition)\.\w+|modelData\.(amount|size|spentText|budgetText)"
+        r"(win\.bilan|budget\.repartition)\.\w+|modelData\.(amount|size|spentText|budgetText)"
         r"|(compte|carte)\.modelData\.(balance|progress|percent|advice|info)|viewer\.info|files\.undoText",
     "étiquettes fixes passées par le même fichier":
         r"(ap|af|ts|mi|dlg)\.(label|text|heading)|value|t\.unite|modelData\.(t|kind|sens)|ech\.modelData\.etatTexte|details\.ev\.kind",
@@ -93,7 +93,13 @@ class Statique(unittest.TestCase):
                                             ' Label { textFormat: Text.PlainText; text: y; MouseArea { onClicked: z() } } }')
         self.assertEqual((l, e.split(), l2, e2), (2, ["x.nom", "+", '"', '}"'], 4, "y"))
         self.assertIn("PlainText", p2)
-        self.assertEqual(externes("planner.nextClass.title"), ["planner.nextClass.title"])
+        self.assertEqual(externes("win.prochain.title"), ["win.prochain.title"])
+
+    def test_noms_courts_de_la_liste_blanche(self):
+        """« win.bilan » et « win.partiel » sont dans la liste blanche : ils ne désignent que ces deux propriétés-là."""
+        for appli, nom, source in (("budget", "bilan", "budget.summary"), ("planner", "partiel", "planner.nextExam")):
+            s = (LIBS / f"smoky-{appli}/smoky_{appli}/main.qml").read_text()
+            self.assertEqual(re.findall(rf"property \w+ {nom}\b(.*)", s), [": " + source])
 
     def test_tout_texte_externe_est_en_texte_brut(self):
         fautes, vus = [], 0

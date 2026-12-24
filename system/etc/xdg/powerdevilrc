@@ -1,0 +1,10 @@
+# SMOKY OS : batterie critique (service d'énergie de Plasma, PowerDevil 6.8).
+# Sans ce fichier, Plasma met le PC en veille à 5 %, parce que l'hibernation est impossible ici (Secure Boot la verrouille) :
+# la veille continue de vider la batterie, et la session est perdue quand elle tombe à zéro.
+# 8 = éteindre : à 5 %, Plasma prévient et laisse 60 s (« Annuler », ou brancher le chargeur, arrête tout), puis ferme
+# les applis et éteint. L'avis « batterie faible » vient avant, à 10 %.
+# Valeur par défaut seulement : Configuration du système → Gestion de l'énergie écrit le choix du compte dans ~/.config/powerdevilrc.
+[BatteryManagement]
+BatteryLowLevel=10
+BatteryCriticalLevel=5
+BatteryCriticalAction=8

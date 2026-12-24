@@ -1,6 +1,6 @@
 // Centre de contrôle SMOKY (maquette) : bouton de la barre du haut + panneau de verre.
 // Tuiles Wi-Fi / Bluetooth / Mode / Écran / Rotation / Son, volume, luminosité, limite de charge, XG Mobile.
-// Lecture et réglages : /usr/libexec/smoky/centre (sans droits administrateur) et smokyctl.
+// Lecture et réglages : « smokyctl centre » (dans la session, sans droits administrateur : smokyd/src/centre.rs) et smokyctl.
 // Au doigt (Z13 en tablette) : toute zone touchable fait au moins 44 × 44 px (Theme.touch), rien ne dépend
 // du survol, aucun texte coupé, couleurs de Theme seulement (tests/plasma).
 // Une action à la fois par tuile : « en cours… » jusqu'à ce que l'état relu ait changé, sinon « échec, réessaie » et la
@@ -31,7 +31,7 @@ PlasmoidItem {
     readonly property color accent: beast ? Theme.ember : Theme.glacier
     readonly property string chargeAffichee: pendingCharge !== "" ? pendingCharge
                                              : (hp.charge_limit !== undefined ? String(hp.charge_limit) : "")
-    readonly property string centre: "/usr/libexec/smoky/centre "
+    readonly property string centre: "smokyctl centre "
 
     // ---------------------------------------------------------------- actions
     readonly property var valeurs: ["son", "lum", "charge"]     // réglages d'une valeur : le dernier choix gagne

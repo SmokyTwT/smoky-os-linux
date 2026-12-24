@@ -1,0 +1,71 @@
+"""v1.25 : rapport : BIOS, certificats Microsoft, usure de la batterie, limites de puissance MSR et MMIO, qui les pose, contrôle du
+disque. Faux /sys, rien de privé.
+    python3 -m unittest discover -s tests/diag
+"""
+import json, shutil, sys, tempfile, unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).parent))
+from test_diag import une_rubrique
+
+
+class Materiel(unittest.TestCase):
+    def setUp(self):
+        self.d = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.d, True)
+        (self.d / "bin").mkdir()
+        for nom, corps in (("top", ""), ("journalctl", ""), ("upower", ""), ("lsblk", ""),
+                           ("systemctl", 'case "$1 $*" in *Timestamp*thermald*) echo "Thu 2026-12-24 08:00:00 CET";; '
+                                         'is-enabled*thermald) echo enabled;; is-active*thermald) echo active;; '
+                                         'is-active*) echo inactive; exit 3;; *) exit 1;; esac'),
+                           ("kreadconfig6", 'case "$*" in *LowLevel) echo 10;; *CriticalLevel) echo 5;; *CriticalAction) echo 8;; esac')):
+            (self.d / "bin" / nom).write_text(f"#!/bin/sh\n{corps}\n"); (self.d / "bin" / nom).chmod(0o755)
+
+    def poser(self, base, **valeurs):
+        p = self.d / base
+        p.mkdir(parents=True, exist_ok=True)
+        for f, v in valeurs.items():
+            (p / f).write_text(f"{v}\n")
+
+    def test_bios(self):
+        self.poser("dmi", bios_version="GZ301ZE.311", bios_date="05/02/2024", product_name="ROG Flow Z13 GZ301ZE", product_serial="N0SERIE")
+        out, err = une_rubrique(self.d, "Système", SMOKY_DMI=str(self.d / "dmi"))
+        self.assertIn("BIOS : GZ301ZE.311 du 05/02/2024", out)
+        self.assertNotIn("N0SERIE", out)
+
+    def test_certificats(self):
+        self.poser("efi", **{"db-d719b2cb-3d3a-4596-a3bc-dad00e67656f": "\x00\x01Microsoft Corporation UEFI CA 2011\x02Microsoft Windows Production PCA 2011"})
+        out, _ = une_rubrique(self.d, "Sécurité", SMOKY_EFIVARS=str(self.d / "efi"))
+        self.assertIn("Microsoft Corporation UEFI CA 2011 : présent", out)
+        self.assertIn("  Microsoft UEFI CA 2023 : absent", out)
+        self.assertIn("(illisible)", une_rubrique(self.d, "Sécurité", SMOKY_EFIVARS=str(self.d / "rien"))[0])
+
+    def test_puissance_et_usure(self):
+        self.poser("pc/intel-rapl:0", name="package-0", enabled=1, constraint_0_name="long_term", constraint_0_power_limit_uw=60000000,
+                   constraint_0_time_window_us=27983872, constraint_0_max_power_uw=45000000, constraint_1_name="short_term",
+                   constraint_1_power_limit_uw=115000000, constraint_1_time_window_us=2440, constraint_1_max_power_uw=0)
+        self.poser("pc/intel-rapl-mmio:0", name="package-0", enabled=1, constraint_0_name="long_term",
+                   constraint_0_power_limit_uw=35000000, constraint_0_time_window_us=55967744)
+        self.poser("alim/BAT0", energy_full=48000000, energy_full_design=56000000, cycle_count=212)
+        out, err = une_rubrique(self.d, "Énergie", SMOKY_POWERCAP=str(self.d / "pc"), SMOKY_ALIM=str(self.d / "alim"))
+        for l in ("intel-rapl:0 (package-0) long_term : 60 W sur 28 s, au plus 45 W", "intel-rapl:0 (package-0) short_term : 115 W sur 0.002 s\n",
+                  "intel-rapl-mmio:0 (package-0) long_term : 35 W sur 56 s", "usure de la batterie : 48.0 Wh sur 56.0 neuve, soit 86 % · 212 cycles",
+                  "thermald : enabled / active · lancé Thu 2026-12-24", "intel_lpmd : absent / inactive", "tuned-ppd : absent",
+                  "basse à 10 %, critique à 5 % : action 8"):
+            self.assertIn(l, out)
+        self.assertEqual(err, "")
+        self.assertIn("(aucune limite lisible)", une_rubrique(self.d, "Énergie", SMOKY_POWERCAP=str(self.d / "x"), SMOKY_ALIM=str(self.d / "x"))[0])
+
+    def test_controle_du_disque(self):
+        (self.d / "scrub.json").write_text(json.dumps({"fini": {"quand": "2026-12-24T10:00:00+01:00", "octets": 302e9, "erreurs": 0, "perdus": 0}}))
+        self.poser("btrfs/u/allocation/data/single", total_bytes=1); self.poser("btrfs/u/allocation/metadata/dup", total_bytes=1)
+        self.poser("btrfs/u/devices", a="", b=""); self.poser("btrfs/u/devinfo/1", error_stats="write_errs 0\nread_errs 0")
+        out, _ = une_rubrique(self.d, "Mémoire et disque", SMOKY_BTRFS=str(self.d / "btrfs"), SMOKY_SCRUB_ETAT=str(self.d / "scrub.json"))
+        self.assertIn("302 Go relus, aucune erreur", out)
+        self.assertIn("data=single metadata=dup", out)
+        self.assertIn("2 partition(s)", out)
+        self.assertIn("erreurs notées, partition 1 : write_errs 0 read_errs 0", out)
+
+
+if __name__ == "__main__":
+    unittest.main()

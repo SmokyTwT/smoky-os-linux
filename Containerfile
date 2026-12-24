@@ -37,7 +37,7 @@ RUN dnf5 -y install sbsigntools && install -D -m 0755 "$(command -v sbverify)" /
 FROM ${BASE_MAISON}
 ARG SMOKY_VERSION="locale"
 
-COPY --from=smokyd /src/target/release/smokyd /src/target/release/smokyctl /src/target/release/smoky-jeu /usr/bin/
+COPY --from=smokyd /src/target/release/smokyd /src/target/release/smokyctl /src/target/release/smoky-jeu /src/target/release/smoky-lanceur /usr/bin/
 COPY --from=musique /src/musique/target/release/smoky-musique /usr/bin/
 COPY --from=coins /out/ /
 COPY system/ /

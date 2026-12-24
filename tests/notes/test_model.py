@@ -91,6 +91,29 @@ class Modele(unittest.TestCase):
         nb.save()
         self.assertEqual(m.Notebook.open(nb.path).pages[1].pdf_source, ("source-1.pdf", 1))
 
+    def test_gros_cahier_nombres_partages(self):
+        """Un nombre qui revient (une décimale : il revient sans arrêt) n'est gardé qu'une fois : la mémoire d'un gros cahier
+        est divisée par deux. Le ramasse-miettes, arrêté pendant l'ouverture, repart, même après un cahier illisible."""
+        import gc
+        if not gc.isenabled():                          # tests/lancer.py l'arrête pendant les tests
+            gc.enable()
+            self.addCleanup(gc.disable)
+        nb = m.Notebook.create("Gros", self.root)
+        for _ in range(2):
+            nb.pages[-1].strokes = [trait(10.5, 20.5, 100.5, 20.5) for _ in range(3)]
+            nb.pages[-1].dirty = True
+            nb.add_page()
+        nb.save()
+        lu = m.Notebook.open(nb.path)
+        self.assertEqual([[s.points for s in p.strokes] for p in lu.pages], [[[(round(x, 1), y, p) for x, y, p in s.points]
+                         for s in page.strokes] for page in nb.pages])
+        points = [pt for p in lu.pages for s in p.strokes for pt in s.points]
+        self.assertEqual(len({id(v) for pt in points for v in pt}), len({v for pt in points for v in pt}))
+        self.assertTrue(gc.isenabled())
+        with self.assertRaises(OSError):
+            m.Notebook.open(self.root / "absent")
+        self.assertTrue(gc.isenabled())
+
 
 if __name__ == "__main__":
     unittest.main()

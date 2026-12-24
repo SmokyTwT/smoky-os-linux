@@ -79,6 +79,52 @@ class Demarrage(unittest.TestCase):
             dehors = [l for l in fenetre.splitlines() if re.search(rf"\b{nom}\.(open|show|ouvrir|openNew|openEdit|visible)\b", l)]
             self.assertEqual(dehors, [], nom)
 
+    def test_devoirs_et_prochain_cours_calcules_une_fois(self):
+        """La liste des devoirs était refaite à chaque valeur lue par la fenêtre (226 fois pour 25 devoirs) et l'emploi du
+        temps reparcouru 44 fois, à l'ouverture puis à chaque minute."""
+        code = """
+import collections, os, runpy
+from datetime import date, timedelta
+from smoky_planner import model as m
+p = m.Planner()
+for i in range(25):
+    p.add_homework(f"Devoir {i}", "Analyse", (date(2026, 12, 9) + timedelta(i)).isoformat())
+p.add_session(title="Partiel", kind="Examen", start="2026-12-10T08:00", end="2026-12-10T10:00")
+p.save()
+n = collections.Counter()
+for nom in ("pending_homework", "occurrences"):
+    def poser(nom, vrai):
+        setattr(m.Planner, nom, lambda self, *a: (n.update([nom]), vrai(self, *a))[1])
+    poser(nom, getattr(m.Planner, nom))
+from PySide6.QtGui import QGuiApplication
+def fin(*_):
+    print("RESULTAT", n["pending_homework"], n["occurrences"], flush=True)
+    os._exit(0)
+QGuiApplication.exec = staticmethod(fin)
+runpy.run_module("smoky_planner.app", run_name="__main__", alter_sys=True)
+"""
+        with tempfile.TemporaryDirectory() as d:
+            env = dict(os.environ, QT_QPA_PLATFORM="offscreen", SMOKY_MULTI_INSTANCE="1", SMOKY_PLANNER_DIR=d, SMOKY_PLANNER_NO_SYNC="1",
+                       PYTHONPATH=LIB, SMOKY_PLANNER_NOW="2026-12-08T10:40", HOME=d)
+            r = subprocess.run([sys.executable, "-c", code], env=env, capture_output=True, text=True, timeout=90)
+        ligne = next((l for l in r.stdout.splitlines() if l.startswith("RESULTAT ")), "")
+        self.assertTrue(ligne, r.stdout + r.stderr[-1500:])
+        devoirs, parcours = map(int, ligne.split()[1:])
+        self.assertLessEqual(devoirs, 2)
+        self.assertLessEqual(parcours, 15)
+
+    def test_seances_hors_periode_sautees_sans_rien_perdre(self):
+        from datetime import date
+        from smoky_planner import model as m
+        with tempfile.TemporaryDirectory() as d:
+            p = m.Planner(Path(d) / "planner.json")
+            for debut, fin, suite in (("2026-12-06T22:00", "2026-12-07T01:00", ""), ("2026-12-07T08:00", "2026-12-07T10:00", ""),
+                                      ("2026-12-13T08:00", "2026-12-13T10:00", ""), ("2026-12-14T08:00", "2026-12-14T10:00", ""),
+                                      ("2026-09-09T08:00", "2026-09-09T10:00", "2027-01-15")):
+                p.add_session(title=debut, kind="CM", start=debut, end=fin, weekly_until=suite)
+            vues = [b.isoformat()[:10] for b, _, _ in p.occurrences(date(2026, 12, 7), date(2026, 12, 13))]
+            self.assertEqual(vues, ["2026-12-07", "2026-12-09", "2026-12-13"])
+
 
 if __name__ == "__main__":
     unittest.main()
