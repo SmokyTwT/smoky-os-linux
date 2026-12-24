@@ -664,7 +664,8 @@ mod tests {
             m.obeir(id());
             respirer().await;
             assert!(!connexion.is_finished(), "l'autorisation a coupé la connexion");
-            // annuler l'autorisation : la connexion continue
+            // annuler l'autorisation : la connexion continue (tâche qui dort : le port 8898 peut être pris par un autre test)
+            m.autorisation = Some(tokio::spawn(std::future::pending()));
             m.obeir(Commande::AnnulerConnexion);
             respirer().await;
             assert!(!connexion.is_finished());
