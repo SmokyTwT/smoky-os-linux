@@ -7,15 +7,17 @@ sont remplacés.
 import configparser, os, re, shutil, subprocess, tempfile, time, unittest
 from pathlib import Path
 
+from binaire import LANCEUR
+
 ROOT = Path(__file__).resolve().parents[2]
-_REPO = ROOT / "system/usr/bin/smoky-appli"
-SCRIPT = Path(os.environ.get("SMOKY_APPLI_SCRIPT") or (_REPO if _REPO.exists() else "/usr/bin/smoky-appli"))
-SYSTEME = ROOT / "system" if _REPO.exists() else Path("/")
+SYSTEME = ROOT / "system" if (ROOT / "system").is_dir() else Path("/")
 FICHES = {"bureautique": "smoky-bureautique", "lecteur": "smoky-lecteur", "pdf": "smoky-pdf"}
 # Usages sans document (v1.20) : la fiche porte l'identifiant de l'appli proposée
 OUTILS = {"numeriser": "org.kde.skanpage", "camera": "org.kde.kamoso", "calculatrice": "org.kde.kcalc",
           "enregistrer": "com.obsproject.Studio", "dictaphone": "org.kde.krecorder",
           "motsdepasse": "org.keepassxc.KeePassXC"}
+# Connus de smoky-appli, mais sans fiche ici : la fiche arrive avec SMOKY Musique (la mettre alors dans OUTILS)
+SANS_FICHE = {"spotify": "com.spotify.Client"}
 
 # remote-info : mise en page de flatpak 1.16 (print_aligned), tailles de g_format_size avec leur espace insécable
 FLATPAK = '''#!/bin/bash
@@ -76,8 +78,8 @@ class Lanceur(unittest.TestCase):
         env = {"PATH": f"{self.d / 'bin'}:/usr/bin:/bin", "HOME": str(self.d), "XDG_RUNTIME_DIR": str(self.d),
                "JOURNAL": str(self.journal), "SMOKY_FLATPAK_DIRS": str(self.d / "flatpak"), **env}
         if not attendre:
-            return subprocess.Popen(["bash", str(SCRIPT), *args], env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        r = subprocess.run(["bash", str(SCRIPT), *args], capture_output=True, text=True, timeout=30, env=env)
+            return subprocess.Popen(["smoky-appli", *args], executable=LANCEUR, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        r = subprocess.run(["smoky-appli", *args], executable=LANCEUR, capture_output=True, text=True, timeout=30, env=env)
         return r.stdout if sortie else r.returncode, self.journal.read_text().splitlines() if self.journal.exists() else []
 
     def test_deja_installee_ouvre_sans_rien_demander(self):
@@ -90,7 +92,7 @@ class Lanceur(unittest.TestCase):
 
     def test_premier_besoin_demande_installe_puis_ouvre(self):
         for cle, appli in (("bureautique", "org.libreoffice.LibreOffice"), ("lecteur", "org.kde.haruna"),
-                           ("pdf", "org.kde.okular"), *OUTILS.items()):
+                           ("pdf", "org.kde.okular"), *OUTILS.items(), *SANS_FICHE.items()):
             shutil.rmtree(self.d / "flatpak", ignore_errors=True)
             code, j = self.lancer(cle, "/a b")
             self.assertEqual(code, 0)
@@ -172,7 +174,7 @@ class Lanceur(unittest.TestCase):
     def test_liste_ne_change_rien(self):
         r, j = self.lancer("liste", installees=["org.gnome.SimpleScan"], sortie=True)
         self.assertEqual(j, [])
-        self.assertEqual(len(r.splitlines()), len(FICHES) + len(OUTILS))
+        self.assertEqual(len(r.splitlines()), len(FICHES) + len(OUTILS) + len(SANS_FICHE))
         self.assertRegex(r, r"(?m)^numeriser .*installée : org.gnome.SimpleScan$")
         self.assertRegex(r, r"(?m)^camera .*à la demande : org.kde.kamoso$")
 
@@ -236,17 +238,14 @@ class Associations(unittest.TestCase):
             f = self.fiche(nom)
             self.assertEqual(f["Exec"], f"smoky-appli {cle} %F")
             self.assertTrue(f["Name"] and f["Comment"] and f["Icon"])
-            self.assertRegex(SCRIPT.read_text(), rf"(?m)^  {cle}\)")
 
     def test_outils_fiche_au_nom_de_l_appli(self):
         """Une fois l'appli installée, sa fiche (dossiers Flatpak, lus en premier) remplace celle de SMOKY OS : une icône."""
-        script = SCRIPT.read_text()
         for cle, appli in OUTILS.items():
             f = self.fiche(appli)
             self.assertEqual(f["Exec"], f"smoky-appli {cle}")
             self.assertTrue(f["Name"] and f["Comment"] and f["Icon"] and f["Categories"])
             self.assertNotIn("MimeType", f)
-            self.assertRegex(script, rf"(?s)\n  {cle}\)((?!;;).)*?applis=\({re.escape(appli)}[ )]")
 
     def test_archives_ark(self):
         for t in ("application/zip", "application/vnd.rar", "application/x-7z-compressed", "application/x-compressed-tar"):

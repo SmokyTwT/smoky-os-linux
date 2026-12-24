@@ -318,14 +318,15 @@ pub fn principal(t: &Tiers, args: &[OsString]) -> i32 {
         preparer_les_jeux();
     }
     if t.genre != Genre::AppImage {
-        remplacer(Command::new(&app).args(args))
+        remplacer_par_fichier(&app, args)
     }
     let fin = Command::new(&app).args(args).status().map_or_else(|e| code_erreur(&e), code);
     if fin != 126 && fin != 127 {
         return fin;
     }
     // sans FUSE (cas rare), l'AppImage peut quand même se lancer en s'extrayant
-    remplacer(Command::new(&app).args(args).env("APPIMAGE_EXTRACT_AND_RUN", "1"))
+    std::env::set_var("APPIMAGE_EXTRACT_AND_RUN", "1");
+    remplacer_par_fichier(&app, args)
 }
 
 #[cfg(test)]

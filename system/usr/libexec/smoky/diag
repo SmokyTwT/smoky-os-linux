@@ -201,7 +201,7 @@ PY
   # les supposer (dossiers Epic, Easy Anti-Cheat, Fortnite, préfixes Wine/Proton).
   app="$HOME/Applications/EpicGamesLauncher-x86_64.AppImage"
   [ -f "$app" ] && echo "AppImage : $(stat -c '%s octets, modifiée le %y' "$app" 2>/dev/null | cut -c1-48)"
-  echo "WEBKIT_DISABLE_DMABUF_RENDERER dans smoky-epic : $(grep -qs 'WEBKIT_DISABLE_DMABUF_RENDERER=1' /usr/bin/smoky-epic && echo oui || echo non)"
+  echo "WEBKIT_DISABLE_DMABUF_RENDERER dans smoky-epic : $(smoky-lanceur 2>/dev/null | grep -q 'WEBKIT_DISABLE_DMABUF_RENDERER=1' && echo oui || echo non)"
   racines=()
   for r in "$HOME/.config/Epic" "$HOME/.config/EasyAntiCheat" "$HOME/.local/share/Epic" "$HOME/.local/share/EpicGamesLauncher" \
            "$HOME/.cache/Epic" "$HOME/Games" "$HOME/.wine" "$HOME/.local/share/Steam/steamapps/compatdata"; do

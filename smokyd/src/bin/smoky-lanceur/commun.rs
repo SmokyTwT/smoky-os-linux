@@ -1,10 +1,11 @@
 //! Ce que les lanceurs partagent : messages, fin de session pendant un travail, fichiers temporaires, commandes bornées.
 
-use std::ffi::OsStr;
+use std::ffi::{CString, OsStr, OsString};
 use std::fs::{self, File, OpenOptions};
 use std::hash::{BuildHasher, Hasher};
 use std::io::{self, Read};
-use std::os::raw::c_int;
+use std::os::raw::{c_char, c_int};
+use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
 use std::os::unix::process::{CommandExt, ExitStatusExt};
 use std::path::{Path, PathBuf};
@@ -16,6 +17,7 @@ extern "C" {
     fn signal(sig: c_int, action: usize) -> usize;
     fn kill(pid: c_int, sig: c_int) -> c_int;
     fn wait(statut: *mut c_int) -> c_int;
+    fn execv(chemin: *const c_char, args: *const *const c_char) -> c_int;
 }
 
 const SIGHUP: c_int = 1;
@@ -157,6 +159,21 @@ pub fn remplacer(c: &mut Command) -> ! {
     exit(code_erreur(&e))
 }
 
+/// Même chose pour un fichier téléchargé. Command::exec passe par execvp, qui donne à lire à /bin/sh un exécutable abîmé : jamais
+/// ici.
+pub fn remplacer_par_fichier(fichier: &Path, args: &[OsString]) -> ! {
+    let c = |s: &OsStr| CString::new(s.as_bytes()).unwrap_or_default(); // un argument reçu n'a jamais d'octet nul
+    let chemin = c(fichier.as_os_str());
+    let textes: Vec<CString> = args.iter().map(|a| c(a)).collect();
+    let mut argv = vec![chemin.as_ptr()];
+    argv.extend(textes.iter().map(|t| t.as_ptr()));
+    argv.push(std::ptr::null());
+    unsafe { execv(chemin.as_ptr(), argv.as_ptr()) };
+    let e = io::Error::last_os_error();
+    eprintln!("{} : {}", fichier.display(), e);
+    exit(code_erreur(&e))
+}
+
 /// Sortie d'une commande, attendue `delai` au plus (un réseau ou un disque muet ne bloque jamais le lanceur).
 pub fn sortie(c: &mut Command, delai: Duration) -> Vec<u8> {
     let Ok(mut enfant) = c.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn() else { return vec![] };
@@ -190,7 +207,7 @@ pub fn dans_le_path(nom: &str) -> bool {
 }
 
 /// Variable présente et non vide.
-pub fn variable(nom: &str) -> Option<std::ffi::OsString> {
+pub fn variable(nom: &str) -> Option<OsString> {
     std::env::var_os(nom).filter(|v| !v.is_empty())
 }
 
