@@ -155,7 +155,7 @@ pub fn quand(date: u64, minuit: u64) -> String {
     match (minuit - date).div_ceil(J) {
         1 => "Hier".into(),
         n @ 2..=13 => format!("Il y a {n} jours"),
-        n @ 14..=60 => format!("Il y a {} semaines", n / 7),
+        n @ 14..=60 => format!("Il y a {} sem.", n / 7),
         n @ 61..=729 => format!("Il y a {} mois", n / 30),
         n => format!("Il y a {} ans", n / 365),
     }
@@ -199,6 +199,6 @@ mod tests {
         let m = 100 * 86_400;
         let q = |d: u64| quand(d, m);
         assert_eq!([q(0), q(m + 5), q(m - 1), q(m - 86_400), q(m - 86_401)], ["", "Aujourd'hui", "Hier", "Hier", "Il y a 2 jours"]);
-        assert_eq!([q(m - 20 * 86_400), q(m - 70 * 86_400), quand(1, 1000 * 86_400)], ["Il y a 2 semaines", "Il y a 2 mois", "Il y a 2 ans"]);
+        assert_eq!([q(m - 20 * 86_400), q(m - 70 * 86_400), quand(1, 1000 * 86_400)], ["Il y a 2 sem.", "Il y a 2 mois", "Il y a 2 ans"]);
     }
 }
