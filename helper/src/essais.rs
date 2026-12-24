@@ -26,12 +26,12 @@ pub fn passer(e: &SansEcran, i: &Rc<Interface>, ms: u64) {
     e.avancer(0);
 }
 
-pub fn servir() -> ExitCode {
+pub fn servir(l: u32, h: u32) -> ExitCode {
     polices_du_depot();
     let e = sans_ecran(1.25);
     let i = Interface::nouvelle(Lectures::lancer()).expect("fenêtre");
     i.fenetre.show().expect("fenêtre");
-    e.taille(460, 9000); // tout est à l'écran
+    e.taille(l, h); // d'ordinaire assez haute pour que tout soit à l'écran
     passer(&e, &i, 300);
     let w = i.fenetre.window();
     for ligne in std::io::stdin().lock().lines().map_while(Result::ok) {
@@ -47,8 +47,8 @@ pub fn servir() -> ExitCode {
                 passer(&e, &i, 0);
                 Val::Nul
             }
-            // un vrai toucher au milieu du bouton
-            "toucher" => match regard::gestes(w).into_iter().find(|g| g.nom == a) {
+            // un vrai toucher au milieu du bouton ; « clic » n'attend pas ce qu'il a lancé
+            "toucher" | "clic" => match regard::gestes(w).into_iter().find(|g| g.nom == a) {
                 None => t("absent"),
                 Some(g) => {
                     let [x, y, l, h] = g.place;
@@ -57,7 +57,9 @@ pub fn servir() -> ExitCode {
                     w.dispatch_event(WindowEvent::PointerMoved { position });
                     w.dispatch_event(WindowEvent::PointerPressed { position, button });
                     w.dispatch_event(WindowEvent::PointerReleased { position, button });
-                    passer(&e, &i, n("ms").into());
+                    if texte(o.get("f")) == "toucher" {
+                        passer(&e, &i, n("ms").into());
+                    }
                     t(if g.actif { "touché" } else { "inactif" })
                 }
             },

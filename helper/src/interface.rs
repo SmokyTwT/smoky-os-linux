@@ -545,7 +545,8 @@ impl Interface {
     /// Un réglage vient d'arriver : ce qui l'attendait part maintenant.
     fn reglage_lu(self: &Rc<Self>) {
         self.peindre_reglages();
-        for (carte, cle) in std::mem::take(&mut self.d.borrow_mut().differes) {
+        let differes = std::mem::take(&mut self.d.borrow_mut().differes);
+        for (carte, cle) in differes {
             self.choisir(&carte, &cle);
         }
         let demande = std::mem::take(&mut self.d.borrow_mut().demande);

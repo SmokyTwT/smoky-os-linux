@@ -110,9 +110,9 @@ class Banc:
 
 
 class Fenetre:
-    def __init__(self, banc, ancienne=False, **env):
+    def __init__(self, banc, ancienne=False, taille="460x9000", **env):
         self.banc = banc
-        cmd = [sys.executable, str(ANCIEN / "pilote.py")] if ancienne else [HELPER, "--essais"]
+        cmd = [sys.executable, str(ANCIEN / "pilote.py")] if ancienne else [HELPER, "--essais", taille]
         self.err = tempfile.TemporaryFile("w+")
         self.p = subprocess.Popen(cmd, env=banc.env(**env), stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=self.err, text=True)
 
@@ -121,7 +121,7 @@ class Fenetre:
         for ligne in self.p.stdout:
             if ligne.startswith("="):
                 return json.loads(ligne[1:])
-        self.err.seek(0)
+        self.p.wait(10); self.err.seek(0)
         raise AssertionError(f"la fenêtre s'est arrêtée ({f}) : {self.err.read()[-1500:]}")
 
     def toucher(self, nom, ms=40):

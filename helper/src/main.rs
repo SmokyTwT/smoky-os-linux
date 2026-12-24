@@ -28,7 +28,10 @@ fn main() -> ExitCode {
             lancer("")
         }
         ["--xg"] => xg::ouvrir(),
-        ["--essais"] => return essais::servir(),
+        ["--essais", taille] => {
+            let (l, h) = taille.split_once('x').and_then(|(l, h)| Some((l.parse().ok()?, h.parse().ok()?))).unwrap_or((460, 860));
+            return essais::servir(l, h);
+        }
         ["--taux", hz] if hz.parse::<i64>().is_ok_and(|n| n > 0) => {
             let hz = hz.parse().unwrap_or(60);
             // comme l'ancienne commande : la phrase dit le résultat, le widget Énergie la montre

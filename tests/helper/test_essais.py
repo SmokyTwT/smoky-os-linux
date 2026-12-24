@@ -1,14 +1,15 @@
 """Parcours « À essayer » de Helper : catalogue, réponses, rapport.
-    QT_QPA_PLATFORM=offscreen python3 -m unittest discover -s tests/helper
+    python3 tests/lancer.py discover -s tests/helper
 """
-import json, os, subprocess, sys, tempfile, unittest
+import json, os, sys, tempfile, unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 DIR = Path(os.environ.get("SMOKY_HELPER_DIR", ROOT / "system/usr/libexec/smoky-helper"))
 CAT = Path(os.environ.get("SMOKY_ESSAIS", ROOT / "system/usr/share/smoky/essais.json"))
-sys.path.insert(0, str(DIR))
+sys.path[:0] = [str(DIR), str(Path(__file__).resolve().parent)]
 import essais  # noqa: E402
+from pont import SILENT, Banc, Fenetre  # noqa: E402
 
 
 class Catalogue(unittest.TestCase):
@@ -81,15 +82,30 @@ class Reponses(unittest.TestCase):
         self.assertIn("OK       60 Hz", lignes[2])
 
 
-class Fenetre(unittest.TestCase):
-    def test_carte_et_clic(self):
-        d = Path(tempfile.mkdtemp())
-        shot = d / "h.png"
-        env = dict(os.environ, QT_QPA_PLATFORM="offscreen", XDG_CONFIG_HOME=str(d), SMOKY_ESSAIS=str(CAT),
-                   SMOKY_HELPER_SCREENSHOT=str(shot), SMOKY_RUN_DIR=str(d), SMOKY_POLICE="classique")
-        r = subprocess.run([sys.executable, str(DIR / "smoky_helper.py")], env=env, capture_output=True, text=True, timeout=90)
-        self.assertTrue(shot.is_file(), r.stderr[-1500:])
-        self.assertEqual([l for l in r.stderr.splitlines() if "main.qml" in l and ("Error" in l or "Type" in l)], [])
+class Carte(unittest.TestCase):
+    def test_cocher_corriger_effacer(self):
+        b = Banc(SILENT); self.addCleanup(b.fermer)
+        fichier = b.d / "home/.config/smoky/essais.json"
+        with Fenetre(b) as f:
+            ok, non = ("OK : Écrire au stylet dans SMOKY Notes", "Problème : Écrire au stylet dans SMOKY Notes")
+            ordre = [n for n in f.gestes() if n.startswith("OK : ")]
+            f.toucher(ok)
+            self.assertEqual([f.gestes()[n][1] for n in (ok, non)], [True, False])
+            f.toucher(non)
+            self.assertEqual([f.gestes()[n][1] for n in (ok, non)], [False, True])
+            self.assertIn("noté : décris le problème dans ton prochain rapport", f("textes"))
+            self.assertEqual([n for n in f.gestes() if n.startswith("OK : ")], ordre)       # rien ne bouge sous le doigt
+            essais.CATALOGUE = CAT
+            os.environ["XDG_CONFIG_HOME"] = str(b.d / "home/.config")                      # relu par le rapport de diagnostic
+            self.assertEqual({e["id"]: e for e in essais.liste()}["stylet"]["etat"], "probleme")
+            f.toucher(non)
+            self.assertFalse(f.gestes()[non][1])
+            self.assertNotIn("stylet", json.loads(fichier.read_text()))
+        fichier.unlink(); fichier.mkdir()                                                  # pas enregistrable : dit, et pas coché
+        with Fenetre(b) as f:
+            f.toucher(ok)
+            self.assertTrue(any(t.startswith("réponse non enregistrée") for t in f("textes")))
+            self.assertFalse(f.gestes()[ok][1])
 
 
 if __name__ == "__main__":
