@@ -47,9 +47,9 @@ EXCLUS = (
     "Adresses d'emploi du temps contenant une clé personnelle : les cours sont gardés, l'adresse est à redonner "
     "sur un autre PC.",
     "Fichiers téléchargés par Campus (Documents/SMOKY Campus) : à retélécharger. Ceux que tu as modifiés avec une autre "
-    "appli ne sont pas copiés ; un PDF annoté dans Notes l'est, avec son cahier.",
+    "appli ne sont copiés qu'avec « Mes documents » ; un PDF annoté dans Notes l'est, avec son cahier.",
     "Caches, fichiers temporaires, rappels déjà envoyés, état des synchros du NAS.",
-    "Police et réglages de KDE, jeux, et tes autres documents.",
+    "Police et réglages de KDE, jeux, et tes autres documents, sauf les dossiers choisis dans « Mes documents ».",
 )
 
 
