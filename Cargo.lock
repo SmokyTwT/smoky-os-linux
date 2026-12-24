@@ -5586,6 +5586,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "smoky-bureau"
+version = "0.1.0"
+dependencies = [
+ "futures-util",
+ "libpulse-binding",
+ "rustix 1.1.7",
+ "slint",
+ "slint-build",
+ "smithay-client-toolkit 0.20.0",
+ "smoky-socle",
+ "smokyd",
+ "tokio",
+ "wayland-protocols",
+ "zbus 6.8.0",
+]
+
+[[package]]
 name = "smoky-jeux"
 version = "0.1.0"
 dependencies = [

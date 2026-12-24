@@ -29,6 +29,7 @@ COPY jeux/ /src/jeux/
 COPY session/ /src/session/
 COPY moniteur/ /src/moniteur/
 COPY budget/ /src/budget/
+COPY bureau/ /src/bureau/
 COPY system/usr/share/icons/hicolor/scalable/apps/smoky-*.svg /src/system/usr/share/icons/hicolor/scalable/apps/
 WORKDIR /src
 RUN cargo build --release --locked
@@ -46,7 +47,7 @@ FROM ${BASE_MAISON}
 ARG SMOKY_VERSION="locale"
 
 COPY --from=smokyd /src/target/release/smokyd /src/target/release/smokyctl /src/target/release/smoky-jeu /src/target/release/smoky-lanceur /usr/bin/
-COPY --from=applis /src/target/release/smoky-musique /src/target/release/smoky-jeux /src/target/release/smoky-moniteur /src/target/release/smoky-budget /src/target/release/smoky-session /usr/bin/
+COPY --from=applis /src/target/release/smoky-musique /src/target/release/smoky-jeux /src/target/release/smoky-moniteur /src/target/release/smoky-budget /src/target/release/smoky-session /src/target/release/smoky-bureau /usr/bin/
 COPY --from=coins /out/ /
 COPY system/ /
 COPY --from=outils /out/sbverify /tmp/

@@ -744,6 +744,10 @@ from smoky_budget import model as m
 b = m.Budget.load(); l = b.add_account(\"Livret\", 100); b.add(m.EXPENSE, 1250, \"Courses\", \"Pain ; bio\", \"2026-12-05\"); b.transfer(m.PRINCIPAL, l.id, 500); b.save()
 print(b.csv(None, True), end=\"\")" >$d/ancien.csv && smoky-budget --csv >$d/nouveau.csv && test $(wc -l <$d/ancien.csv) -eq 4 && cmp $d/ancien.csv $d/nouveau.csv && rm -rf $d'
 
+# Bureau léger (docs/bureau-leger.md)
+check "v1.30 : barre du bureau léger, bibliothèques présentes" bash -c '/usr/bin/smoky-bureau --version | grep -q "^smoky-bureau [0-9]" && l=$(ldd /usr/bin/smoky-bureau) && ! grep "not found" <<<"$l"'
+check "v1.30 : barre du bureau léger, dessinée en paysage et en portrait" bash -c 'd=$(mktemp -d) && for e in silent beast secours; do for t in 1536x38 960x38; do HOME=$d timeout 60 smoky-bureau --capture $d/$e-$t.png $e $t && test $(stat -c %s $d/$e-$t.png) -gt 3000 || exit 1; done; done; rm -rf $d'
+
 # Informations (ne bloquent pas) : l'unité de bootupd existe-t-elle dans la base, et qui signe le shim de l'image ?
 echo "  info  bootloader-update.service dans la base : $([ -e /usr/lib/systemd/system/bootloader-update.service ] && echo oui || echo 'non (drop-in sans effet)')"
 SMOKY_EFIVARS=/nulle-part /usr/libexec/smoky/unites-connues etat 2>/dev/null | grep "^shim de l'image" | sed 's/^/  info  /'

@@ -8,8 +8,9 @@ installée, intacte et par défaut tant que « SMOKY (léger) » n'a pas été v
 **Sur le Z13 (v1.26, deux écrans à 120 Hz, Firefox ouvert)** : plasmashell 256 Mo propres et 391 réveils/s, kwin_wayland 243 Mo
 et 1 446 réveils/s, kded6 19 Mo, tuned 20 Mo, firewalld 29 Mo.
 
-**Dans le conteneur** (KWin et Plasma 6.8.4 de nixpkgs, la version du Z13 ; écran virtuel 1920×1200 à 125 %, bureau vide, réglages
-d'origine, sans bus système ; mémoire = PSS ; réveils = changements de contexte volontaires en 60 s) :
+**Dans le conteneur** (KWin et Plasma 6.8.4 de nixpkgs ; écran virtuel, bureau vide, réglages d'origine, sans bus système ;
+mémoire = PSS ; réveils = changements de contexte volontaires en 60 s). Le conteneur n'a pas de carte graphique : KWin y répond mais
+**n'affiche rien** (« Compositing is not active »). Ces chiffres sont donc des minimums, pas l'usage réel :
 
 | Programme | Mémoire | Réveils / 60 s |
 |---|---|---|
@@ -22,8 +23,11 @@ d'origine, sans bus système ; mémoire = PSS ; réveils = changements de contex
 | kactivitymanagerd | 12 Mo | 0 |
 | ksmserver | 9 Mo | 1 |
 
-Un bureau vide ne redessine rien : les 391 réveils/s de plasmashell sur le Z13 viennent de l'usage réel (widgets, deux écrans), pas
-reproduits ici. xembedsniproxy, gmenudbusmenuproxy et kaccess s'arrêtent sans serveur X : non mesurés.
+Les 391 réveils/s de plasmashell sur le Z13 viennent de l'usage réel (widgets, deux écrans), pas reproduits ici. xembedsniproxy, gmenudbusmenuproxy et kaccess s'arrêtent sans serveur X : non mesurés.
+
+**`smoky-bureau` (barre seule)**, dans sway 1.9 sans écran, 1920×1200 à 125 % : ≈ 5 Mo de données et bibliothèques, plus le programme
+lui-même (33 Mo en construction de développement, version finale à mesurer) ; 12 réveils en 60 s, échecs de connexion au son et au
+réseau compris (absents du conteneur). **À mesurer sur le Z13.**
 
 ## Inventaire
 
