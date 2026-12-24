@@ -83,14 +83,15 @@ class Materiel(unittest.TestCase):
         for carte, v, prise, etat in (("card0", "0x10de", "DP-1", "connected"), ("card1", "0x8086", "eDP-1", "connected")):
             self.poser(f"drm/{carte}/device", vendor=v); self.poser(f"drm/{carte}-{prise}", status=etat, enabled="enabled")
         self.poser("drm/renderD128/device", vendor="0x10de")
+        self.poser("typec/port0", orientation="normal"); self.poser("typec/port1"); self.poser("typec/port0-partner/port0-partner.0", svid="ff01")
         for pid, nom, liens in ((10, "kwin_wayland", ["/dev/dri/card0", "/dev/nvidia0", "/dev/nvidia0"]), (11, "firefox", ["/dev/dri/card1", "/tmp/a"])):
             self.poser(f"proc/{pid}", comm=nom); (self.d / f"proc/{pid}/fd").mkdir()
             for i, l in enumerate(liens):
                 (self.d / f"proc/{pid}/fd/{i}").symlink_to(l)
         (self.d / "bin/nvidia-smi").write_text(f"#!/bin/sh\ntouch {self.d}/reveillee\n"); (self.d / "bin/nvidia-smi").chmod(0o755)
-        out, err = une_rubrique(self.d, "Cartes graphiques", SMOKY_PCI=str(self.d / "pci"), SMOKY_DRM=str(self.d / "drm"), SMOKY_PROC=str(self.d / "proc"))
+        out, err = une_rubrique(self.d, "Cartes graphiques", SMOKY_PCI=str(self.d / "pci"), SMOKY_DRM=str(self.d / "drm"), SMOKY_TYPEC=str(self.d / "typec"), SMOKY_PROC=str(self.d / "proc"))
         for l in ("éveillée 14 min, endormie 1 min", "0000:01:00.1 classe 0x040300 : runtime=active gestion=on", "DP-1 : NVIDIA (card0) · connected · enabled",
-                  "eDP-1 : Intel (card1)", "kwin_wayland  /dev/dri/card0 ×1", "kwin_wayland  /dev/nvidia0 ×2"):
+                  "eDP-1 : Intel (card1)", "USB-C port0 : occupé · image (DisplayPort) : oui", "USB-C port1 : libre", "kwin_wayland  /dev/dri/card0 ×1", "kwin_wayland  /dev/nvidia0 ×2"):
             self.assertIn(l, out)
         self.assertNotIn("firefox", out); self.assertEqual(err, "")
         self.assertFalse((self.d / "reveillee").exists())

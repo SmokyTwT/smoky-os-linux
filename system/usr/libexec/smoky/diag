@@ -353,6 +353,15 @@ print(f'{int((time.time()-max(r))//86400)} j' if r else 'aucune réussie')" "${X
     case "$v" in 0x10de) v="NVIDIA" ;; 0x8086) v="Intel" ;; esac
     echo "${n#*-} : $v (${n%%-*}) · $(cat "$c/status" 2>/dev/null) · $(cat "$c/enabled" 2>/dev/null)"
   done
+  # Port USB-C occupé, et s'il transporte l'image (mode DisplayPort, svid ff01) : dit à quel port du Z13 le hub est branché
+  for p in "${SMOKY_TYPEC:-/sys/class/typec}"/port[0-9]; do
+    [ -d "$p" ] || continue
+    if [ -d "$p-partner" ]; then
+      echo "USB-C ${p##*/} : occupé · image (DisplayPort) : $(cat "$p-partner"/*/svid 2>/dev/null | grep -qi '^ff01' && echo oui || echo non) · $(tr '\n' ' ' < "$p/orientation" 2>/dev/null)"
+    else
+      echo "USB-C ${p##*/} : libre"
+    fi
+  done
   echo "-- programmes qui tiennent la carte NVIDIA (/dev/nvidia*, et ses /dev/dri) --"
   noeuds="$(for n in "${SMOKY_DRM:-/sys/class/drm}"/card[0-9]* "${SMOKY_DRM:-/sys/class/drm}"/renderD*; do
     case "${n##*/}" in *-*) continue ;; esac
