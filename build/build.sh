@@ -124,7 +124,7 @@ update-desktop-database /usr/share/applications 2>/dev/null || true
 update-mime-database /usr/share/mime 2>/dev/null || true      # v1.20 : fichiers .eap-config (Wi-Fi eduroam)
 
 # 3. Services : smoky-boot (mode graphique au démarrage) et smokyd (moteur de SMOKY Helper)
-systemctl enable smoky-boot.service smokyd.service smoky-grub.service
+systemctl enable smoky-boot.service smokyd.service smoky-grub.service smoky-veille-calme.service
 # Mises à jour : SMOKY télécharge et prépare (smoky-maj-auto.timer), mais ne redémarre jamais tout seul.
 # bootc-fetch-apply-updates redémarre le PC sans prévenir : désactivé.
 systemctl enable smoky-maj-auto.timer

@@ -263,6 +263,31 @@ struct Shared {
     state_json: String,
     /// mode appliqué au matériel (pour « ventilos auto ») : BEAST aussi pendant un jeu sur secteur
     mode: Mode,
+    /// v1.28 : veille imminente, réglages de BEAST rendus jusqu'au réveil (depuis quand, déjà appliqué)
+    veille: Option<(Instant, bool)>,
+}
+
+/// Réglages de BEAST repris au plus tard après ce temps ÉVEILLÉ, même si l'annonce du réveil n'arrive jamais (veille
+/// annulée). `Instant` n'avance pas pendant la veille.
+const VEILLE_MAX: Duration = Duration::from_secs(60);
+
+/// « veille avant » : attend que la boucle ait mis les réglages de SECTEUR, 4 s au plus ; une veille n'est jamais empêchée.
+/// « veille apres » : la boucle remet ceux de BEAST.
+fn veille(arg: &str, shared: &Mutex<Shared>, wake: &Reveil) -> String {
+    let quand = Instant::now();
+    match arg {
+        "avant" => shared.lock().unwrap().veille = Some((quand, false)),
+        "apres" => shared.lock().unwrap().veille = None,
+        _ => return "err veille avant | apres".into(),
+    }
+    wake.sonner();
+    while arg == "avant" && quand.elapsed() < Duration::from_secs(4) {
+        sleep(Duration::from_millis(50));
+        if shared.lock().unwrap().veille.map_or(true, |(_, fait)| fait) {
+            return "ok veille avant".into();
+        }
+    }
+    if arg == "avant" { "err réglages de veille pas encore appliqués".into() } else { "ok veille apres".into() }
 }
 
 /// Traite une commande reçue sur le socket. Réponse sur une ligne : « ok … » ou « err … ».
@@ -270,6 +295,9 @@ fn handle(cmd: &str, root: &Path, shared: &Mutex<Shared>, wake: &Reveil) -> Stri
     let mut parts = cmd.split_whitespace();
     let verb = parts.next().unwrap_or("");
     let arg = parts.next().unwrap_or("");
+    if verb == "veille" {
+        return veille(arg, shared, wake); // rien à enregistrer
+    }
     let path = settings_path();
     let mut g = shared.lock().unwrap();
 
@@ -604,7 +632,7 @@ fn main() {
     }
 
     let settings = Settings::load(&settings_path());
-    let shared = Arc::new(Mutex::new(Shared { settings, state_json: String::new(), mode: Mode::Secteur }));
+    let shared = Arc::new(Mutex::new(Shared { settings, state_json: String::new(), mode: Mode::Secteur, veille: None }));
     let wake = Arc::new(Reveil::new());
 
     if !once {
@@ -659,6 +687,7 @@ fn main() {
     let mut profil_mis: Option<&str> = None;
     // Réglage « jeu » permis au relevé d'avant ; laissé de côté pour cette partie (profil d'énergie choisi à la main)
     let (mut permis_prec, mut jeu_refuse) = (false, false);
+    let mut dort_prec = false;
 
     loop {
         let mut snap = sys.snapshot();
@@ -716,7 +745,24 @@ fn main() {
         }
         permis_prec = permis;
         let en_jeu = permis && !jeu_refuse;
-        let materiel = if en_jeu { Mode::Beast } else { mode };
+        // v1.28 : trois veilles en BEAST mesurées à 7-8 % de veille matérielle, contre 99-100 % en SECTEUR et SILENT. Le mode
+        // affiché, le choix de l'utilisateur et le XG Mobile ne bougent pas : seulement profil d'énergie, ventilateurs, PL1.
+        let annonce = {
+            let mut g = shared.lock().unwrap();
+            if g.veille.is_some_and(|(t, _)| t.elapsed() > VEILLE_MAX) {
+                g.veille = None;
+            }
+            g.veille.is_some()
+        };
+        let dort = annonce && conf.veille_calme;
+        let materiel = match if en_jeu { Mode::Beast } else { mode } {
+            Mode::Beast if dort => Mode::Secteur,
+            m => m,
+        };
+        if dort != dort_prec && (en_jeu || mode == Mode::Beast) {
+            log(if dort { "veille : réglages de SECTEUR jusqu'au réveil" } else { "réveil : réglages de BEAST remis" });
+        }
+        dort_prec = dort;
         if nom_jeu != nom_prec {
             match &nom_jeu {
                 Some(n) => log(&format!("jeu : {} ({})", n, if en_jeu {
@@ -807,7 +853,7 @@ fn main() {
         }
 
         // Limite longue du processeur selon le mode (réaffirmée : le micrologiciel la remet parfois)
-        let pl1_mode = if en_jeu { conf.pl1_jeu } else { conf.pl1(mode) };
+        let pl1_mode = if dort { conf.pl1(materiel) } else if en_jeu { conf.pl1_jeu } else { conf.pl1(mode) };
         // Régulateur thermique (v1.22) : la PL1 descend avec la PL2, jamais au-dessus de celle du mode
         let temp_max = smokyd::regul::temp_max(mode, conf.temp_max).filter(|_| conf.apply_profiles);
         if !once {
@@ -862,6 +908,11 @@ fn main() {
             }
         }
         chaleur.suivait = limite_chaleur.is_some();
+        if annonce {
+            if let Some(v) = shared.lock().unwrap().veille.as_mut() {
+                v.1 = true; // « smokyctl veille avant » attendait ceci
+            }
+        }
 
         // RTX 3050 Ti interne : limite maximale en BEAST, celle d'usine ailleurs (v1.04). sysfs seulement à chaque
         // relevé ; nvidia-smi seulement si elle est déjà éveillée, à un changement de mode, quand elle apparaît ou

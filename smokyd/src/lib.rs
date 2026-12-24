@@ -455,6 +455,8 @@ pub struct Config {
     pub pl1_jeu: Option<u32>,
     /// Température tenue par le régulateur hors SILENT (°C) ; None : pas de régulateur (v1.22).
     pub temp_max: Option<f32>,
+    /// Rendre les réglages de BEAST le temps d'une veille (v1.28).
+    pub veille_calme: bool,
 }
 
 /// PL1 par défaut en SECTEUR. Mesure du 17 déc. (smoky-chaleur, 30 s à fond, SECTEUR) avec la limite du
@@ -468,7 +470,7 @@ pub const PL1_JEU_DEFAUT: u32 = 35;
 impl Default for Config {
     fn default() -> Self {
         Config { poll_secs: 3, apply_profiles: true, pl1_silent: None, pl1_secteur: Some(PL1_SECTEUR_DEFAUT), pl1_beast: None, rtx_max_beast: true,
-                 jeu_auto: true, pl1_jeu: Some(PL1_JEU_DEFAUT), temp_max: Some(regul::TEMP_MAX_DEFAUT) }
+                 jeu_auto: true, pl1_jeu: Some(PL1_JEU_DEFAUT), temp_max: Some(regul::TEMP_MAX_DEFAUT), veille_calme: true }
     }
 }
 
@@ -502,6 +504,7 @@ impl Config {
                     ("rtx_max_beast", v) => c.rtx_max_beast = !matches!(v, "0" | "false" | "non" | "no"),
                     ("jeu_auto", v) => c.jeu_auto = !matches!(v, "0" | "false" | "non" | "no"),
                     ("pl1_jeu", v) => c.pl1_jeu = parse_pl1(v).unwrap_or(c.pl1_jeu),
+                    ("veille_calme", v) => c.veille_calme = !matches!(v, "0" | "false" | "non" | "no"),
                     ("temp_max", v) => {
                         c.temp_max = match v {
                             "0" | "non" | "usine" => None,

@@ -244,3 +244,34 @@ fn commande_hostile_ne_salit_pas_le_journal() {
     assert!(b.dans(3, || b.journal().contains("commande : profil silent")).is_some());
     assert!(!b.journal().contains(['\x1b', '\r']), "{:?}", b.journal());
 }
+
+#[test]
+fn veille_en_beast_avec_les_reglages_de_secteur() {
+    let b = Banc::nouveau("veille", true, "");
+    assert!(b.commande("profil beast").starts_with("ok"));
+    assert!(b.dans(5, || b.materiel() == (60, "35".into())).is_some(), "{:?}", b.materiel());
+    // la réponse n'arrive qu'une fois tout réglé : la veille attend cette réponse
+    let t = Instant::now();
+    assert_eq!(b.commande("veille avant"), "ok veille avant\n");
+    assert!(t.elapsed() < Duration::from_secs(4), "{:?}", t.elapsed());
+    assert_eq!((b.profils().as_str(), b.materiel()), ("balanced performance balanced ", (30, "40".into())));
+    assert!(b.dans(3, || b.etat().contains("\"mode\":\"BEAST\",\"forced\":true")).is_some(), "le mode choisi reste : {}", b.etat());
+    assert!(b.commande("veille apres").starts_with("ok"));
+    assert!(b.dans(5, || b.materiel() == (60, "35".into())).is_some(), "{:?}", b.materiel());
+    assert_eq!(b.profils(), "balanced performance balanced performance ");
+    assert!(b.commande("veille nimporte").starts_with("err"));
+}
+
+#[test]
+fn veille_sans_rien_a_changer() {
+    let b = Banc::nouveau("veille-secteur", true, "");
+    assert_eq!(b.commande("veille avant"), "ok veille avant\n");
+    assert!(b.commande("veille apres").starts_with("ok"));
+    sleep(Duration::from_millis(1500));
+    assert_eq!((b.profils().as_str(), b.materiel()), ("balanced ", (30, "40".into())));
+    let c = Banc::nouveau("veille-coupee", true, "veille_calme=0\n");
+    c.commande("profil beast");
+    assert!(c.dans(5, || c.materiel() == (60, "35".into())).is_some());
+    assert_eq!(c.commande("veille avant"), "ok veille avant\n"); // coupé dans smokyd.conf : ni changement ni attente
+    assert_eq!(c.materiel(), (60, "35".into()));
+}
