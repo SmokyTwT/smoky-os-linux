@@ -13,14 +13,15 @@ ANCIENS = ICI / "anciens/v1_26"
 sys.path[:0] = [str(ICI), str(ICI.parent / "notify"), str(ANCIENS)]
 import pont  # noqa: E402
 from pont import SYSTEME, Pont  # noqa: E402
-sys.path.insert(0, str(SYSTEME / "usr/lib/smoky-planner"))
+ANCIEN_PLANNER = str(ICI.parent / "planner/ancien")                    # l'ancien Planner complet (Python), figé
+sys.path.insert(0, ANCIEN_PLANNER)
 sys.path.insert(0, str(SYSTEME / "usr/libexec/smoky-helper"))        # l'ancien smoky_auto se charge par son chemin
 from test_avis_repetes import Scene  # noqa: E402
 from test_session_auto import WPCTL  # noqa: E402
 
 GRAINE = int(os.environ.get("GRAINE", "1227"))                   # fixe : la construction ne dépend jamais du hasard
 TIRAGES = float(os.environ.get("TIRAGES", "1"))
-os.environ["SMOKY_PLANNER_LIB"] = str(SYSTEME / "usr/lib/smoky-planner")
+os.environ["SMOKY_PLANNER_LIB"] = ANCIEN_PLANNER
 
 
 def ancien(nom):
@@ -160,7 +161,7 @@ class Planner(Base):
                 self.assertEqual(self.pont.periodes(liste), a.periodes(liste))
 
     def test_agenda_a_relire(self):
-        """La règle appliquée aussi par le programme lancé (smoky_planner.reminders.a_actualiser)."""
+        """La règle appliquée aussi par le programme lancé (smoky-planner --actualiser)."""
         from smoky_planner import reminders
         n = datetime(2026, 12, 8, 8, 30)
         for h in self.tirages(150):

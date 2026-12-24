@@ -67,7 +67,7 @@ fn contraste_du_texte() {
 fn aucune_couleur_en_dur_hors_du_theme() {
     let ici = Path::new(env!("CARGO_MANIFEST_DIR"));
     let mut fichiers = ["composants", "outils", "panneau-claude"].map(|f| ici.join(format!("ui/{f}.slint"))).to_vec();
-    for appli in ["../musique/ui", "../jeux/ui", "../moniteur/ui", "../budget/ui"] {
+    for appli in ["../musique/ui", "../jeux/ui", "../moniteur/ui", "../budget/ui", "../planner/ui"] {
         fichiers.extend(std::fs::read_dir(ici.join(appli)).unwrap().map(|e| e.unwrap().path()).filter(|p| p.is_file()));
     }
     for f in fichiers {

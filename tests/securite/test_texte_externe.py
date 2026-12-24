@@ -20,7 +20,7 @@ ICI = Path(__file__).resolve().parent
 DEPOT = ICI.parents[1] / "system"
 SYSTEME = DEPOT if (DEPOT / "usr/lib/smoky-ui").is_dir() else Path("/")      # dépôt, ou fichiers installés (image)
 LIBS = SYSTEME / "usr/lib"
-APPLIS = ("campus", "fichiers", "nas", "planner", "visionneuse")
+APPLIS = ("campus", "fichiers", "nas", "visionneuse")
 sys.path.insert(0, str(ICI))
 from lecture_qml import blocs, expression, feuilles  # noqa: E402
 
@@ -34,15 +34,14 @@ PIXEL = bytes.fromhex("47494638396101000100800000ffffff00000021f90401000000002c0
 ECRIT_PAR_NOUS = {
     "nombres calculés ou mis en forme dans le QML":
         r"Math\.round\(.*\)|chiffre\(.*\)|go\(.*\)|.*\.length( - 1)?|modelData\.(degres|trmin|charge|mhz|retard|max|percent)"
-        r"|files\.count|win\.selCount|ev\.caches|win\.partiel\.count|pages\.current|viewer\.(pageCount|index|total)|d\.batterie\.sante",
+        r"|files\.count|win\.selCount|ev\.caches|pages\.current|viewer\.(pageCount|index|total)|d\.batterie\.sante",
     "dates, heures et durées écrites par nos applis":
-        r"(\w+\.)*(when|quand|due|day|date|last|time|year|month(Short|Label.*)|weekYear|range|long)|colonne\.modelData\.label"
-        r"|planner\.(hm|dueLabel|untilFor|dateLabel)\(.*\)",
+        r"(\w+\.)*(when|quand|due|day|date|last|time|year|month(Short|Label.*)|weekYear|range|long)",
     "montants et tailles écrits par nos applis":
         r"modelData\.(amount|size)"
         r"|(compte|carte)\.modelData\.(balance|progress|percent|advice|info)|viewer\.info|files\.undoText",
     "étiquettes fixes passées par le même fichier":
-        r"(ap|af|ts|mi|dlg)\.(label|text|heading)|value|t\.unite|modelData\.(t|kind|sens)|ech\.modelData\.etatTexte|details\.ev\.kind",
+        r"(ap|af|ts|mi|dlg)\.(label|text|heading)|value|t\.unite|modelData\.(t|kind|sens)|ech\.modelData\.etatTexte",
     "mode et mesures publiés par smokyd": r"root\.(mode|stat|battery|avis|bigValue)|d\.mode|t\.valeur|d\.smokyd\.avis_titre",
 }
 NOUS = re.compile("|".join(f"(?:{r})" for r in ECRIT_PAR_NOUS.values()))
@@ -96,12 +95,6 @@ class Statique(unittest.TestCase):
         self.assertIn("PlainText", p2)
         self.assertEqual(externes("win.prochain.title"), ["win.prochain.title"])
 
-    def test_noms_courts_de_la_liste_blanche(self):
-        """« win.partiel » est dans la liste blanche : il ne désigne que cette propriété-là."""
-        for appli, nom, source in (("planner", "partiel", "planner.nextExam"),):
-            s = (LIBS / f"smoky-{appli}/smoky_{appli}/main.qml").read_text()
-            self.assertEqual(re.findall(rf"property \w+ {nom}\b(.*)", s), [": " + source])
-
     def test_tout_texte_externe_est_en_texte_brut(self):
         fautes, vus = [], 0
         for f in fichiers_qml():
@@ -111,7 +104,7 @@ class Statique(unittest.TestCase):
                 vus += 1
                 if texte and "textFormat: Text.PlainText" not in proprietes and externes(texte):
                     fautes.append(f"{f.relative_to(SYSTEME)}:{ligne} : {', '.join(externes(texte))}")
-        self.assertGreater(vus, 150)                 # les QML ont bien été lus
+        self.assertGreater(vus, 100)                 # les QML ont bien été lus
         self.assertEqual(fautes, [], "\nAjoute « textFormat: Text.PlainText » (ou, si le texte est écrit par nous, "
                                      "ECRIT_PAR_NOUS) :\n" + "\n".join(fautes))
 
@@ -197,33 +190,6 @@ class Dynamique(unittest.TestCase):
         self.pilote("widgets", SMOKY_PLASMOIDS=_PLASMOIDES)
         self.assertEqual(sorted(set(self.s.demandes)), [])
 
-    def test_planner_emploi_du_temps_importe(self):
-        """Un vrai fichier .ics piégé, lu par l'import de Planner."""
-        p = self.p
-        jour = datetime(2026, 12, 15)
-        evs = ""
-        for i, (h, titre) in enumerate(((9, "planner-titre"), (10, "planner-conflit"), (14, "planner-partiel"))):
-            debut = jour.replace(hour=h) + timedelta(days=i // 2)
-            evs += ("BEGIN:VEVENT\r\nUID:%d\r\nDTSTART:%s\r\nDTEND:%s\r\nSUMMARY:%s\r\nLOCATION:%s\r\nDESCRIPTION:%s\r\nEND:VEVENT\r\n" % (
-                i, f"{debut:%Y%m%dT%H%M%S}", f"{debut + timedelta(hours=2):%Y%m%dT%H%M%S}",
-                p(titre) + (" Examen" if i == 2 else ""), p("planner-salle"), p("planner-prof")))
-        ics = self.ecrire("edt.ics", "BEGIN:VCALENDAR\r\nVERSION:2.0\r\n" + evs + "END:VCALENDAR\r\n")
-        code = ("import sys; from pathlib import Path; from smoky_planner import ics, model as m\n"
-                "pl = m.Planner(Path(sys.argv[2])); n = pl.import_events(pl.new_source(sys.argv[3], 'https://exemple.fr/edt.ics'),"
-                " ics.parse(Path(sys.argv[1]).read_text()))\n"
-                "for s in pl.sessions: s.teacher = s.teacher or sys.argv[4]\n"
-                "pl.add_homework(sys.argv[5], sys.argv[6], '2026-12-16'); pl.save(); print(n)")
-        r = subprocess.run([sys.executable, "-c", code, ics, self.d / "planner.json", p("planner-source"), p("planner-enseignant"),
-                            p("planner-devoir"), p("planner-matiere")], capture_output=True, text=True, timeout=60,
-                           env=self.env(PYTHONPATH=LIBS / "smoky-planner", SMOKY_PLANNER_NOW="2026-12-15T08:00"))
-        self.assertEqual(r.stdout.strip(), "3", r.stderr)
-        base = dict(SMOKY_PLANNER_DIR=self.d, SMOKY_PLANNER_NO_SYNC="1", SMOKY_PLANNER_NOW="2026-12-15T08:00")
-        for etat in ({}, {"SMOKY_PLANNER_FICHE": "1"}, {"SMOKY_PLANNER_OUVRIR": "modifierDevoir"},
-                     {"SMOKY_PLANNER_COURS": p("planner-choix")}):
-            with self.subTest(etat=sorted(etat)):
-                self.s.demandes.clear()
-                self.assertEqual(self.lancer("planner", **base, **etat), [])
-
     def test_campus_contenu_moodle(self):
         p, now, site = self.p, int(time.time()), "https://moodle.exemple.fr"
         mod = {"id": 1, "name": p("campus-module"), "modname": "resource", "url": site,
@@ -297,8 +263,7 @@ class HorsQml(unittest.TestCase):
 
     def test_corps_des_notifications(self):
         """Le corps d'une notification est balisé (norme freedesktop), le titre non : seul le corps est échappé."""
-        for lib, appel in (("smoky-planner", "from smoky_planner.reminders import notify as f"),
-                           ("smoky-nas", "from smoky_nas.core import _notify as f")):
+        for lib, appel in (("smoky-nas", "from smoky_nas.core import _notify as f"),):
             with self.subTest(lib=lib):
                 cmd = self.python("import sys, json, subprocess\nvu = []\nsubprocess.run = lambda c, **k: vu.append(c)\n"
                                   + appel + "\nf('Titre & <b>', sys.argv[1]); print(json.dumps(vu[0]))", self.PIEGE, libs=[lib])

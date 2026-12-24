@@ -59,7 +59,7 @@ component Cours inherits Rectangle {
         }
         // la salle à côté si elle tient, sinon sur sa ligne
         if root.reste > 14px && !root.serre && s.salle != "" && !root.salle-a-cote : Texte { text: s.salle; color: Theme.dim; font-size: Theme.sizeCaption; min-width: 0px; accessible-role: none; }
-        if root.reste > (root.salle-a-cote || s.salle == "" ? 14px : 32px) && !root.serre && s.prof != "" : Texte { text: s.prof; color: Theme.dim; font-size: Theme.sizeCaption; min-width: 0px; accessible-role: none; }
+        if root.reste > (root.salle-a-cote || s.salle == "" ? 14px : 32px) + (root.caches > 0 ? 18px : 0px) && !root.serre && s.prof != "" : Texte { text: s.prof; color: Theme.dim; font-size: Theme.sizeCaption; min-width: 0px; accessible-role: none; }
     }
     mot := Text { visible: false; text: s.long; font-family: Theme.text; font-weight: 600; font-size: root.serre ? 12px : 13px; accessible-role: none; }
     entier := Text { visible: false; text: s.titre; font-family: Theme.text; font-weight: 600; font-size: root.police; accessible-role: none; }

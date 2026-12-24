@@ -9,3 +9,4 @@ Terminal=false
 Categories=Office;Calendar;Education;
 Keywords=emploi du temps;agenda;cours;devoirs;ade;ics;calendrier;
 StartupNotify=true
+StartupWMClass=smoky-planner
