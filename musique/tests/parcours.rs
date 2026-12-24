@@ -371,3 +371,15 @@ fn recherche_et_autorisation_debloquees_quand_le_moteur_tombe() {
     b.agir(Action::PlusDeResultats);
     assert_eq!(b.a.recherche.morceaux.len(), 20);
 }
+
+#[test]
+fn trousseau_muet_puis_reponse_tardive() {
+    let garde = || Action::IdentifiantsLus(Ok(Some(Identifiants { nom: "ancien".into(), donnees: Secret("x".into()) })));
+    let mut b = Banc::nouveau();
+    b.agir(Action::Annuler);
+    assert_eq!(b.a.connexion, Connexion::Deconnecte, "on n'attend pas le trousseau pour toujours");
+    b.a.agir(Action::SeConnecter, b.t);
+    b.agir(garde());
+    assert_eq!(b.a.connexion, Connexion::Navigateur, "la réponse tardive ne remplace pas la connexion en cours");
+    assert!(!b.m.recu.iter().any(|c| matches!(c, Commande::ConnecterAvec(_))));
+}

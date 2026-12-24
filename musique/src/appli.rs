@@ -200,6 +200,8 @@ impl Appli {
     pub fn agir(&mut self, action: Action, t: Instant) -> Vec<Effet> {
         use Action::*;
         match action {
+            // réponse tardive d'un trousseau que l'utilisateur n'a pas attendu
+            IdentifiantsLus(_) if self.connexion != Connexion::Ouverture => vec![],
             IdentifiantsLus(Ok(Some(i))) => {
                 self.identifiants = Some(i);
                 self.reconnecter()
