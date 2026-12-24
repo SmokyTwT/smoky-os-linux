@@ -341,6 +341,12 @@ Source de vérité : `system/usr/lib/smoky-ui/qml/Smoky/Theme.qml` (Notes la rel
   (copie **non chiffrée** de Documents / Images / Bureau, dossier « Mes dossiers », format des archives inchangé), `smoky-scrub`
   (détecte sans réparer : données en un exemplaire), `smokyctl centre` (`centre.rs`, `json.rs`). Le jeton de Campus est lu dans un
   fil : `online` n'attend jamais, `token` attend. **À mesurer** : `thermald` / `intel_lpmd` et limites MMIO (rubrique Énergie du diag).
+- v1.26 (pas encore vue sur le Z13) : espace de travail Rust à la racine (`socle/`, `musique/`, `jeux/`, Slint 1.19 en rendu logiciel ;
+  `AboutSlint` obligatoire par sa licence ; `cargo test --workspace --locked`, job CI `applis-rust`) ; smokyd reste à part, sans
+  dépendance. `smoky-lanceur` : le nom d'appel choisit le lanceur (`/usr/bin/smoky-epic`… sont des liens) ; sans argument il
+  affiche versions et empreintes. **À vérifier** : `smoky-jeux --liste` (format d'Epic déduit de projets tiers), Fortnite par le lien
+  Epic, `-silent` de Steam, adresses `steam://` de gestion ; Musique : le son sort-il avec ce compte (librespot n° 1649), sinon
+  Spotify officiel (`smoky-appli spotify`). Réglage par jeu : `~/.config/smoky/jeu-par-jeu.conf`.
 - **Noyau et pilote figés (audit du 24 déc.)** : 7.2.15 n'est plus maintenu. Remplaçant possible : `ghcr.io/ublue-os/akmods` et
   `akmods-nvidia-open` (`main-44`, 7.3.x, même clé publique que `build/cles/`). Refuser un noyau ≥ 7.3 avec un pilote < 620.85.02
   (veille profonde de la RTX perdue). Image de test d'abord, accord de Smoky obligatoire.
