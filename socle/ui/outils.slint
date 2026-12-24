@@ -1,0 +1,182 @@
+// Briques des applis de réglages et de chiffres (Moniteur, Budget) : mêmes formes que les composants QML du même rôle.
+import { Theme } from "theme.slint";
+import { Texte, Titre, Actionnable } from "composants.slint";
+
+export component Paragraphe inherits Texte {
+    wrap: word-wrap;
+    overflow: clip;
+    color: Theme.dim;
+    font-size: 13px;
+    vertical-alignment: top;
+    min-width: 0px;
+}
+
+// Titre de carte en capitales
+export component Legende inherits Titre {
+    font-size: Theme.sizeSection;
+    color: Theme.silver;
+    letter-spacing: 1px;
+    wrap: word-wrap;
+    min-width: 0px;
+}
+
+// Chiffre et son nom. Un montant ne se coupe pas : il rétrécit jusqu'à la taille d'une légende.
+export component Tuile inherits Rectangle {
+    in property <string> nom;
+    in property <string> valeur;
+    in property <color> encre: Theme.ink;
+    in property <bool> grande;
+    property <length> taille: grande ? 28px : Theme.sizeTitle;
+    min-height: grande ? 78px : 64px;
+    vertical-stretch: 0;
+    horizontal-stretch: 1;
+    min-width: 80px;
+    background: Theme.raised;
+    border-radius: Theme.radiusSm;
+    accessible-role: text;
+    accessible-label: nom + " : " + valeur;
+    mesure := Text { visible: false; text: root.valeur; font-family: v.font-family; font-weight: v.font-weight; font-size: root.taille; accessible-role: none; }
+    VerticalLayout {
+        padding-left: 14px; padding-right: 14px;
+        alignment: center;
+        spacing: 2px;
+        Texte { text: root.nom; color: Theme.dim; font-size: Theme.sizeCaption; min-width: 0px; accessible-role: none; }
+        v := Texte {
+            text: root.valeur;
+            color: root.encre;
+            min-width: 0px;
+            font-family: root.grande ? Theme.display : Theme.text;
+            font-weight: root.grande ? 300 : 600;
+            font-size: max(Theme.sizeCaption, min(root.taille, root.taille * ((root.width - 30px) / max(1px, mesure.preferred-width))));
+            accessible-role: none;
+        }
+    }
+}
+
+// Barre de progression ; au-delà de 1 : pleine, braise
+export component Jauge inherits Rectangle {
+    in property <string> nom;
+    in property <float> valeur;
+    in property <color> teinte: Theme.silver;
+    height: 6px;
+    border-radius: 3px;
+    background: Theme.track;
+    accessible-role: progress-indicator;
+    accessible-label: nom;
+    accessible-value: round(max(0, valeur) * 100) + " %";
+    Rectangle {
+        x: 0;
+        width: root.width * root.valeur.clamp(0, 1);
+        border-radius: 3px;
+        background: root.valeur > 1 ? Theme.ember : root.teinte;
+    }
+}
+
+// Choix ou geste, teinté quand il est actif (Chip.qml)
+export component Puce inherits Actionnable {
+    in property <string> texte;
+    in property <bool> active;
+    in property <bool> choix;                // un choix parmi d'autres, sinon un bouton
+    in property <color> teinte: Theme.glacier;
+    in property <length> marge: 16px;
+    nom: texte;
+    height: Theme.touch;
+    vertical-stretch: 0;
+    horizontal-stretch: 0;
+    min-width: max(Theme.touch, min(t.preferred-width, 60px) + 2 * marge);
+    preferred-width: max(Theme.touch, t.preferred-width + 2 * marge);
+    accessible-role: button;
+    accessible-checkable: choix;
+    accessible-checked: active;
+    opacity: root.actif ? 1 : 0.45;
+    background: active ? teinte.with-alpha(0.16) : root.survol || root.appui ? Theme.hover : Theme.raised;
+    border-width: 1px;
+    border-color: active ? teinte.with-alpha(0.65) : Theme.strokeStrong;
+    animate background { duration: Theme.fast; }
+    t := Texte {
+        x: root.marge;
+        width: root.width - 2 * root.marge;
+        horizontal-alignment: center;
+        text: root.texte;
+        font-weight: root.active ? 600 : 400;
+        accessible-role: none;
+    }
+}
+
+// Action à confirmer : un premier appui arme, un second dans les 4 s exécute ; Échap désarme. Une touche gardée enfoncée
+// ne confirme pas toute seule.
+export component BoutonConfirme inherits Rectangle {
+    in property <string> texte;
+    in property <string> confirmation: "Toucher encore pour confirmer";
+    in property <string> nom: texte;
+    out property <bool> arme;
+    callback confirme();
+    function appuyer() {
+        if (arme) { arme = false; root.confirme(); } else { arme = true; }
+    }
+    height: Theme.touch;
+    vertical-stretch: 0;
+    horizontal-stretch: 0;
+    min-width: t.preferred-width + 28px;
+    preferred-width: t.preferred-width + 28px;
+    border-radius: Theme.radiusMd;
+    background: arme ? Theme.dangerFill : zone.has-hover ? Theme.hover : Theme.raised;
+    border-width: 1px;
+    border-color: arme ? Theme.ember : Theme.strokeStrong;
+    animate background { duration: Theme.fast; }
+    accessible-role: button;
+    accessible-label: arme ? confirmation : nom;
+    accessible-description: arme ? "Activer encore pour confirmer, Échap pour annuler" : "Action à confirmer : activer deux fois de suite";
+    accessible-action-default => { root.appuyer(); }
+    Timer { interval: 4s; running: root.arme; triggered => { root.arme = false; } }
+    portee := FocusScope {
+        focus-on-click: false;
+        key-pressed(e) => {
+            if (e.text == " " || e.text == Key.Return) {
+                if (!e.repeat) { root.appuyer(); }
+                return accept;
+            }
+            if (e.text == Key.Escape && root.arme) { root.arme = false; return accept; }
+            return reject;
+        }
+        zone := TouchArea { mouse-cursor: pointer; clicked => { root.appuyer(); } }
+    }
+    t := Texte { text: root.arme ? root.confirmation : root.texte; color: root.arme ? Theme.emberSoft : Theme.ink; overflow: clip; accessible-role: none; }
+    if portee.has-focus : Rectangle {
+        x: 2px; y: 2px;
+        width: root.width - 4px; height: root.height - 4px;
+        border-radius: root.border-radius - 2px;
+        border-width: 2px;
+        border-color: Theme.ink;
+    }
+}
+
+// Page qui défile : jamais de largeur en trop, une barre fine à droite quand il reste à voir
+export component Defilante inherits Rectangle {
+    in property <length> marge: Theme.space4;
+    in property <length> ecart: Theme.space4;
+    in-out property <length> position <=> f.content-y;
+    out property <length> contenu-hauteur: f.content-height;
+    clip: true;
+    f := Flickable {
+        interactive: self.content-height > self.height;
+        content-width: self.width;
+        content-height: max(self.height, corps.preferred-height);
+        corps := VerticalLayout {
+            x: 0; y: 0;
+            width: root.width;
+            height: f.content-height;
+            padding: root.marge;
+            spacing: root.ecart;
+            @children
+        }
+    }
+    if f.content-height > f.height + 1px : Rectangle {
+        x: root.width - 5px;
+        y: 3px - f.content-y / f.content-height * (root.height - 6px);
+        width: 3px;
+        height: max(24px, f.height / f.content-height * (root.height - 6px));
+        border-radius: 1.5px;
+        background: Theme.faint.with-alpha(0.6);
+    }
+}

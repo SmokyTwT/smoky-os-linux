@@ -283,13 +283,31 @@ export component Curseur inherits Rectangle {
 export component BarreTitre inherits Rectangle {
     in property <string> titre;
     in property <string> contexte;
+    in property <bool> claude;               // le nom de l'appli ouvre le panneau Claude
+    callback demander();
     height: Theme.titleBar + 8px;
     background: Theme.bar;
     Rectangle { y: parent.height - 1px; height: 1px; background: Theme.stroke; }
     HorizontalLayout {
-        padding-left: Theme.space4; padding-right: Theme.space3;
+        padding-left: root.claude ? Theme.space2 : Theme.space4; padding-right: Theme.space3;
         spacing: Theme.space3;
-        Titre { text: root.titre; font-size: Theme.sizeAppName; overflow: clip; horizontal-stretch: 0; }
+        if !root.claude : Titre { text: root.titre; font-size: Theme.sizeAppName; overflow: clip; horizontal-stretch: 0; }
+        if root.claude : VerticalLayout {
+            alignment: center;
+            Actionnable {
+                nom: "Demander à Claude";
+                width: nom-appli.preferred-width;
+                height: Theme.touch;
+                background: self.survol || self.appui ? Theme.glacier.with-alpha(0.12) : transparent;
+                clique => { root.demander(); }
+                nom-appli := HorizontalLayout {
+                    padding-left: Theme.space2; padding-right: Theme.space2;
+                    spacing: Theme.space2;
+                    Titre { text: root.titre; font-size: Theme.sizeAppName; overflow: clip; }
+                    VerticalLayout { alignment: center; Icone { source: @image-url("icones/etoile.svg"); teinte: Theme.glacier; width: 14px; height: 14px; } }
+                }
+            }
+        }
         Texte { text: root.contexte; color: Theme.dim; font-size: Theme.sizeCaption; horizontal-stretch: 1; min-width: 0px; }
         VerticalLayout { alignment: center; HorizontalLayout { spacing: Theme.space2; @children } }
     }

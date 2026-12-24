@@ -45,3 +45,21 @@ pub fn endormir_les_aides() {
         .detach();
     });
 }
+
+/// « Moins d'animations » (Helper → Apparence) ou animations coupées dans les réglages de Plasma.
+pub fn animations_reduites() -> bool {
+    let c = crate::fichiers::config();
+    std::fs::read_to_string(c.join("animations")).is_ok_and(|t| t.trim() == "reduites")
+        || std::fs::read_to_string(c.with_file_name("kdeglobals")).is_ok_and(|t| sans_animation(&t))
+}
+
+fn sans_animation(kdeglobals: &str) -> bool {
+    let facteur = |l: &str| l.strip_prefix("AnimationDurationFactor=").and_then(|v| v.trim().parse::<f32>().ok());
+    kdeglobals.lines().filter_map(facteur).next_back() == Some(0.0)
+}
+
+#[test]
+fn facteur_de_plasma() {
+    assert!(sans_animation("[KDE]\nAnimationDurationFactor=0\n"));
+    assert!(!sans_animation("[KDE]\nAnimationDurationFactor=0.7\n") && !sans_animation(""));
+}

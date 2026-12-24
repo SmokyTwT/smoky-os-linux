@@ -5614,10 +5614,15 @@ dependencies = [
 name = "smoky-socle"
 version = "0.1.0"
 dependencies = [
+ "base64 0.22.1",
  "blocking",
+ "i-slint-core",
  "png",
+ "rustix 1.1.7",
  "secret-service",
+ "serde_json",
  "slint",
+ "slint-build",
  "tokio",
 ]
 

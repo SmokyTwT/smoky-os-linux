@@ -48,7 +48,10 @@ fn contraste_du_texte() {
         ("dim", "bg raised hover surface bar"),
         ("faint", "bg raised surface"),
         ("glacier", "bg raised surface"),
-        ("emberSoft", "dangerFill"),
+        ("emberSoft", "dangerFill bg"),
+        ("ember", "bg raised surface"),
+        ("mint", "bg raised surface"),
+        ("amber", "bg raised surface"),
         ("bg", "silver ink"),
     ];
     for (texte, fonds) in paires {
@@ -63,7 +66,7 @@ fn contraste_du_texte() {
 #[test]
 fn aucune_couleur_en_dur_hors_du_theme() {
     let ici = Path::new(env!("CARGO_MANIFEST_DIR"));
-    let mut fichiers = vec![ici.join("ui/composants.slint")];
+    let mut fichiers = ["composants", "outils", "panneau-claude"].map(|f| ici.join(format!("ui/{f}.slint"))).to_vec();
     for appli in ["../musique/ui", "../jeux/ui"] {
         fichiers.extend(std::fs::read_dir(ici.join(appli)).unwrap().map(|e| e.unwrap().path()).filter(|p| p.is_file()));
     }

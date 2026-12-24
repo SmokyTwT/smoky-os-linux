@@ -1,0 +1,154 @@
+// Panneau « Claude » commun aux applis (src/assistant.rs). Tout texte est montré tel quel.
+import { Theme } from "theme.slint";
+import { Texte, Bouton, Champ, BarreTitre } from "composants.slint";
+import { Paragraphe, Puce, Defilante } from "outils.slint";
+
+export { Theme }
+export struct Echange { moi: bool, texte: string }
+
+component Bulle inherits Rectangle {
+    in property <Echange> e;
+    height: t.preferred-height + 24px;
+    border-radius: Theme.radiusMd;
+    background: e.moi ? Theme.glacier.with-alpha(0.14) : Theme.surface;
+    border-width: 1px;
+    border-color: e.moi ? Theme.glacier.with-alpha(0.4) : Theme.stroke;
+    // un champ en lecture seule : le texte peut être choisi et copié
+    t := TextInput {
+        x: 14px; y: 12px;
+        width: root.width - 28px;
+        height: self.preferred-height;
+        read-only: true;
+        single-line: false;
+        wrap: word-wrap;
+        text: root.e.texte != "" ? root.e.texte : "Claude réfléchit…";
+        color: root.e.texte != "" ? Theme.ink : Theme.dim;
+        font-family: Theme.text;
+        font-size: 15px;
+        selection-background-color: Theme.glacier;
+        selection-foreground-color: Theme.bg;
+        accessible-role: text;
+        accessible-label: (root.e.moi ? "Toi : " : "Claude : ") + self.text;
+    }
+}
+
+export component PanneauClaude inherits Window {
+    in property <string> appli;
+    in property <[Echange]> echanges;
+    in property <string> erreur;
+    in property <bool> occupe;
+    in property <bool> installe: true;
+    in property <bool> a-connecter;
+    in property <bool> joindre: true;
+    in-out property <string> question <=> champ.texte;
+    out property <bool> au-bout: fil.position <= -(fil.contenu-hauteur - fil.height) + 2px;
+    out property <length> defilement: -fil.position;
+    callback envoyer(string);
+    callback arreter();
+    callback effacer();
+    callback connecter();
+    callback changer-joindre(bool);
+    callback fermer();
+    public function ecrire() { champ.prendre-focus(); }
+
+    title: "Claude · " + appli;
+    background: Theme.bg;
+    default-font-family: Theme.text;
+    default-font-size: Theme.sizeBody;
+    preferred-width: 440px;
+    preferred-height: 680px;
+    min-width: 340px;
+    min-height: 420px;
+
+    // la réponse s'écrit : on la suit, sauf si l'utilisateur est remonté lire
+    property <bool> suivre: true;
+    function bas() { fil.position = min(0px, -(fil.contenu-hauteur - fil.height)); }
+    function defiler(sens: float) {
+        fil.position = (fil.position - sens * fil.height * 0.8).clamp(min(0px, -(fil.contenu-hauteur - fil.height)), 0px);
+        suivre = au-bout;
+    }
+    function poser(q: string) {
+        if (occupe || q == "") { return; }
+        champ.texte = "";
+        suivre = true;
+        root.envoyer(q);
+    }
+
+    FocusScope {
+        focus-on-tab-navigation: false;
+        capture-key-pressed(e) => {
+            if (e.text == Key.Escape) { root.fermer(); return accept; }
+            if (e.text == Key.PageUp) { root.defiler(-1); return accept; }
+            if (e.text == Key.PageDown) { root.defiler(1); return accept; }
+            return reject;
+        }
+        VerticalLayout {
+            BarreTitre {
+                titre: "Claude";
+                contexte: "dans " + root.appli;
+                if root.echanges.length > 0 : Puce { texte: "Effacer"; clique => { root.effacer(); } }
+            }
+            VerticalLayout {
+                padding: Theme.space4;
+                spacing: Theme.space3;
+                fil := Defilante {
+                    vertical-stretch: 1;
+                    marge: 0px;
+                    ecart: Theme.space3;
+                    changed contenu-hauteur => { if (root.suivre) { root.bas(); } }
+                    changed position => { root.suivre = root.au-bout; }
+                    for e in root.echanges : HorizontalLayout {
+                        vertical-stretch: 0;
+                        if e.moi : Rectangle { width: 40px; }
+                        Bulle { e: e; }
+                    }
+                    if root.echanges.length == 0 : Texte {
+                        vertical-stretch: 0;
+                        wrap: word-wrap;
+                        overflow: clip;
+                        font-size: 16px;
+                        text: root.installe ? "Pose une question sur ce que montre " + root.appli + "."
+                            : "Pour commencer, connecte ton compte Claude. C'est à faire une seule fois, pour toutes les applis.";
+                    }
+                    if root.echanges.length == 0 && root.installe : VerticalLayout {
+                        vertical-stretch: 0;
+                        spacing: Theme.space2;
+                        for q in ["Résume ce que je vois", "Explique-moi simplement", "Pose-moi des questions pour réviser"] : Puce {
+                            texte: q;
+                            clique => { root.poser(q); }
+                        }
+                    }
+                    Rectangle { vertical-stretch: 1; }
+                }
+                if root.erreur != "" : Paragraphe { text: root.erreur; color: Theme.emberSoft; font-size: 14px; accessible-role: text; }
+                if root.a-connecter : Bouton { principal: true; texte: "Connecter Claude"; clique => { root.connecter(); } }
+                Puce {
+                    texte: root.joindre ? "Joindre la fenêtre : oui" : "Joindre la fenêtre : non";
+                    active: root.joindre;
+                    choix: true;
+                    clique => { root.changer-joindre(!root.joindre); }
+                }
+                HorizontalLayout {
+                    spacing: Theme.space2;
+                    champ := Champ {
+                        nom: "Ta question";
+                        exemple: "Ta question";
+                        horizontal-stretch: 1;
+                        valide(q) => { root.poser(q); }
+                    }
+                    Bouton {
+                        texte: root.occupe ? "Arrêter" : "Envoyer";
+                        principal: !root.occupe;
+                        actif: root.occupe || champ.texte != "";
+                        clique => { if (root.occupe) { root.arreter(); } else { root.poser(champ.texte); } }
+                    }
+                }
+                Paragraphe {
+                    font-size: Theme.sizeCaption;
+                    text: root.joindre ? "À l'envoi, ta question, le texte et l'image de la fenêtre partent chez Anthropic, avec ton compte Claude."
+                        : "À l'envoi, seule la conversation part chez Anthropic, avec ton compte Claude.";
+                }
+            }
+        }
+    }
+}
