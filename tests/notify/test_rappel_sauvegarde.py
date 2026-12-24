@@ -1,4 +1,4 @@
-"""v1.24 : rappel « dernière sauvegarde : il y a N jours » : discret, rare, jamais en jeu ni en silence.
+"""v1.25 : rappel « dernière sauvegarde : il y a N jours » : discret, rare, jamais en jeu ni en silence.
     python3 -m unittest discover -s tests/notify
 """
 import importlib.util, json, os, shutil, sys, tempfile, unittest

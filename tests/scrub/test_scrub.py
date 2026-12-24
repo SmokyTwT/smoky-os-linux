@@ -1,4 +1,4 @@
-"""v1.24 : contrôle mensuel du disque (/usr/libexec/smoky/scrub) avec un faux btrfs : rythme, secteur, jeu, reprise, erreurs.
+"""v1.25 : contrôle mensuel du disque (/usr/libexec/smoky/scrub) avec un faux btrfs : rythme, secteur, jeu, reprise, erreurs.
     python3 -m unittest discover -s tests/scrub
 """
 import importlib.util, json, os, shutil, signal, subprocess, sys, tempfile, time, unittest

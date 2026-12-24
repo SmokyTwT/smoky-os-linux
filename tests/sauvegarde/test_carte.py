@@ -363,7 +363,7 @@ s["auto"] = [i is not None and i.objectName(), bool(QAccessible.queryAccessibleI
         self.assertIn("enable --now smoky-sauvegarde.timer", self.journal.read_text())
 
     def test_mes_documents(self):
-        """v1.24 : taille montrée avant de choisir, refus clair sans clé, copie, fichier retrouvé et remis à côté du sien."""
+        """v1.25 : taille montrée avant de choisir, refus clair sans clé, copie, fichier retrouvé et remis à côté du sien."""
         img = self.home / "Images"
         img.mkdir()
         (img / ("vacances à la mer avec un nom vraiment très long " * 3 + ".jpg")).write_bytes(PDF)

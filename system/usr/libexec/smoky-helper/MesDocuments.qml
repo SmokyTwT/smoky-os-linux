@@ -1,4 +1,4 @@
-// SMOKY Helper, carte « Sauvegarde », partie « Mes documents » (v1.24) : Documents, Images et Bureau copiés sur une clé à
+// SMOKY Helper, carte « Sauvegarde », partie « Mes documents » (v1.25) : Documents, Images et Bureau copiés sur une clé à
 // chaque sauvegarde, et retour d'un fichier (commande « smoky-sauvegarde documents », sauvegarde.py).
 // Noms de fichiers et de dossiers : toujours en texte brut.
 import QtQuick

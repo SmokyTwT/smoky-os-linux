@@ -378,7 +378,7 @@ print(f'{int((time.time()-max(r))//86400)} j' if r else 'aucune réussie')" "${X
       break
     done
   done
-  # Batterie critique (v1.24) : 8 = éteindre, 2 = hiberner, 1 = veille, 0 = rien ; vide = choix de Plasma
+  # Batterie critique (v1.25) : 8 = éteindre, 2 = hiberner, 1 = veille, 0 = rien ; vide = choix de Plasma
   if command -v kreadconfig6 >/dev/null 2>&1; then
     pd() { kreadconfig6 --file powerdevilrc --group BatteryManagement --key "$1" 2>/dev/null; }
     echo "batterie basse à $(pd BatteryLowLevel) %, critique à $(pd BatteryCriticalLevel) % : action $(pd BatteryCriticalAction) (8 = éteindre)"

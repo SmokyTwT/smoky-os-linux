@@ -1,4 +1,4 @@
-"""v1.24 : rapport : BIOS, certificats Microsoft, usure de la batterie, limites de puissance MSR et MMIO, qui les pose, contrôle du
+"""v1.25 : rapport : BIOS, certificats Microsoft, usure de la batterie, limites de puissance MSR et MMIO, qui les pose, contrôle du
 disque. Faux /sys, rien de privé.
     python3 -m unittest discover -s tests/diag
 """

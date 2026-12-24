@@ -3,6 +3,7 @@
 Système d'exploitation personnel pour **ASUS ROG Flow Z13 (GZ301ZE)** et **XG Mobile RTX 3080 (GC31S)**.
 Image Fedora atomique (bootc) avec KDE Plasma / KWin, pilote NVIDIA et SMOKY Helper.
 
+> Version 1.25 : **sûreté et vitesse**. Extinction propre à 5 % de batterie (au lieu de la veille), sauvegarde de Documents / Images / Bureau et rappel, contrôle mensuel du disque (`smoky-scrub`), centre de contrôle en Rust (`smokyctl centre`), Notes / Campus / Planner / Helper plus rapides à ouvrir, KeePassXC à la demande, rapport : micrologiciel, certificats et toutes les limites de puissance.
 > Version 1.24 : construction réparée (le découpage de la version d'avant n'est plus repris : paquets 32 bits), relecture des v1.22 et v1.23 (limites d'usine rendues à l'arrêt de smokyd, capteur tardif ou en panne, Epic s'ouvre toujours, réponse de Claude coupée signalée), Fichiers ne lance plus `lsblk` toutes les 4 s. Contient la v1.23, jamais publiée seule.
 > Version 1.23 : carte NVIDIA lue par `smokyctl carte` (Rust, 2 ms au lieu de 79 ms ; le script Python `stats` disparaît), diag : régulateur thermique et réglage des jeux.
 > Version 1.22 : régulateur thermique du processeur (90 °C tenus hors batterie, puissance ajustée chaque seconde), préréglages de jeu Qualité / Équilibré / Perf max, Claude dans chaque appli (sans clé d'API).

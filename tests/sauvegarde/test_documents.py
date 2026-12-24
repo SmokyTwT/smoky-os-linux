@@ -1,4 +1,4 @@
-"""v1.24 : Documents, Images et Bureau dans la sauvegarde. Ce qui est pris et laissé, copie qui ne recopie pas, anciennes
+"""v1.25 : Documents, Images et Bureau dans la sauvegarde. Ce qui est pris et laissé, copie qui ne recopie pas, anciennes
 versions, clé pleine / retirée / qui ment, index piégé, retour d'un fichier sans jamais écraser celui du PC.
     python3 -m unittest discover -s tests/sauvegarde
 """
