@@ -1,15 +1,16 @@
 """Centre de contrôle avec de vraies commandes : lentes, absentes ou en erreur (faux nmcli, bluetoothctl, wpctl,
-kscreen-doctor, busctl, smokyctl et SMOKY Helper ; vrai script « centre » ; moteur « executable » fidèle à Plasma).
+kscreen-doctor, busctl, smokyctl et SMOKY Helper ; vrai « smokyctl centre » ; moteur « executable » fidèle à Plasma).
     QT_QPA_PLATFORM=offscreen python3 -m unittest discover -s tests/plasma
 """
-import json, os, tempfile, time, unittest
+import json, os, shutil, tempfile, time, unittest
 from pathlib import Path
 import test_widgets as tw
 from test_widgets import HERE, PLASMOIDS, QML_UI, QColor, QPointF, QQuickView, QTest, QTimer, QUrl, Qt, find_text, textes
 from PySide6.QtCore import QObject, QProcess, QProcessEnvironment, Signal, Slot
 
-_depot = HERE.parents[1] / "system/usr/libexec/smoky/centre"
-CENTRE = os.environ.get("SMOKY_CENTRE_SCRIPT") or (str(_depot) if _depot.exists() else "/usr/libexec/smoky/centre")
+_construits = [HERE.parents[1] / "smokyd/target" / p / "smokyctl" for p in ("debug", "release")]
+SMOKYCTL = os.environ.get("SMOKY_CTL") or max((str(p) for p in _construits if p.is_file()), default=None,
+                                              key=os.path.getmtime) or shutil.which("smokyctl")
 
 ETAT = {"wifi": "enabled", "ssid": "eduroam", "bt": "yes", "vol": "0.40", "muet": "", "rot": "1", "mode": "1"}
 # Chaque fausse commande note son appel, attend « <nom>.lent » secondes, sort avec « <nom>.code », sinon change l'état.
@@ -91,7 +92,7 @@ class Moteur(QObject):
             self.donnees.emit(s, c["data"])
         p.finished.connect(fini)
         self.scene.lancees.append(s)
-        p.start("/bin/sh", ["-c", s.replace("/usr/libexec/smoky/centre", CENTRE)
+        p.start("/bin/sh", ["-c", s.replace("smokyctl centre", f"{SMOKYCTL} centre")
                             .replace("/run/smoky/state.json", f"{self.scene.d}/state.json")])
 
 
@@ -137,6 +138,7 @@ class Scene:
         v.engine().warnings.connect(lambda ws: self.erreurs.extend(x.toString() for x in ws))
         v.setSource(QUrl.fromLocalFile(str(PLASMOIDS / "org.smoky.centre/contents/ui/main.qml")))
         v.resize(*panneau); v.show()
+        self.affiche = time.time()
         self.r = v.rootObject()
 
     def fermer(self):
@@ -159,12 +161,19 @@ class Scene:
         t = find_text(self.r, titre)
         return [x for x in t.parentItem().childItems() if x is not t and x.property("text") is not None][0].property("text")
 
+    def panneau_pose(self):
+        """Un toucher pendant les toutes premières images de la fenêtre se perd (2 sur 200 mesurés, machine chargée). L'état
+        arrive maintenant plus vite que cela ; une main, jamais."""
+        QTest.qWait(max(1, int(300 - (time.time() - self.affiche) * 1000)))
+
     def toucher(self, texte):
+        self.panneau_pose()
         t = find_text(self.r, texte)
         QTest.mouseClick(self.v, Qt.LeftButton, Qt.NoModifier, t.mapToScene(QPointF(t.width() / 2, t.height() / 2)).toPoint())
 
     def glisser(self, nom, part):
         from PySide6.QtQuick import QQuickItem
+        self.panneau_pose()
         p = self.r.findChild(QQuickItem, nom)
         QTest.mouseClick(self.v, Qt.LeftButton, Qt.NoModifier, p.mapToScene(QPointF(p.width() * part, p.height() / 2)).toPoint())
 
@@ -181,6 +190,7 @@ class Scene:
             self.v.grabWindow().save(f"{os.environ['SMOKY_WIDGETS_CAPTURE']}/{nom}.png")
 
 
+@unittest.skipUnless(SMOKYCTL, "smokyctl pas construit (cd smokyd && cargo build)")
 class Actions(unittest.TestCase):
     TUILES = {"Wi-Fi": ("nmcli", "nmcli radio wifi off", "désactivé"), "Bluetooth": ("bluetoothctl", "bluetoothctl power off", "désactivé"),
               "Écran": ("kscreen-doctor", "kscreen-doctor output.eDP-1.mode.2", "60 Hz avec chargeur"),

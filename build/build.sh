@@ -109,7 +109,7 @@ if command -v grub2-mkfont >/dev/null && [[ -f "$police" ]]; then
 else
   echo "AVERTISSEMENT : polices du menu de démarrage non générées (menu texte)"
 fi
-chmod 0755 /usr/libexec/smoky/grub-sync /usr/libexec/smoky/animations /usr/libexec/smoky/appliquer-theme /usr/libexec/smoky/police /usr/libexec/smoky/maj /usr/libexec/smoky/sante /usr/libexec/smoky/purger-qmlcache /usr/libexec/smoky/centre /usr/libexec/smoky/thermique /usr/libexec/smoky/retirer-bazzite /usr/libexec/smoky/applis /usr/libexec/smoky/diag /usr/libexec/smoky/reveils /usr/libexec/smoky/unites-connues /usr/libexec/smoky/autonomie
+chmod 0755 /usr/libexec/smoky/grub-sync /usr/libexec/smoky/animations /usr/libexec/smoky/appliquer-theme /usr/libexec/smoky/police /usr/libexec/smoky/maj /usr/libexec/smoky/sante /usr/libexec/smoky/purger-qmlcache /usr/libexec/smoky/thermique /usr/libexec/smoky/retirer-bazzite /usr/libexec/smoky/applis /usr/libexec/smoky/diag /usr/libexec/smoky/reveils /usr/libexec/smoky/unites-connues /usr/libexec/smoky/autonomie
 
 # 2. Droits : la fenêtre et le lanceur sont exécutables
 chmod 0755 /usr/bin/smoky-appli /usr/bin/smoky-eduroam /usr/bin/smoky-sauvegarde /usr/libexec/smoky/recherche

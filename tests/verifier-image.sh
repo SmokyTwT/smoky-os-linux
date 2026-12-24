@@ -94,14 +94,14 @@ if [[ -f /usr/share/smoky/coins-arrondis.kwin ]]; then
 else
   echo "  info  coins arrondis : effet non compilé pour ce KWin (fenêtres non arrondies)"
 fi
-check "barre façon maquette (centre, mesures)" bash -c 'test -x /usr/libexec/smoky/centre && test -s /usr/share/plasma/plasmoids/org.smoky.centre/contents/ui/main.qml && test -s /usr/share/smoky/barre/smoky.png'
-check "barre du haut identique à la maquette (script unique, son dans le centre)" bash -c 'grep -q "AppletOrder" /usr/share/plasma/shells/org.kde.plasma.desktop/contents/updates/smoky-zzzzzz-zone-v4.js && grep -q "centre son" /usr/libexec/smoky/centre'
+check "barre façon maquette (centre, mesures)" bash -c 'test -x /usr/bin/smokyctl && test -s /usr/share/plasma/plasmoids/org.smoky.centre/contents/ui/main.qml && test -s /usr/share/smoky/barre/smoky.png'
+check "barre du haut identique à la maquette (script unique, son dans le centre)" bash -c 'grep -q "AppletOrder" /usr/share/plasma/shells/org.kde.plasma.desktop/contents/updates/smoky-zzzzzz-zone-v4.js && grep -q "centre + .son " /usr/share/plasma/plasmoids/org.smoky.centre/contents/ui/main.qml'
 check "barre du haut (logo smoky, menu au dock)" bash -c 'grep -q Unbounded /usr/share/plasma/plasmoids/org.smoky.logo/contents/ui/main.qml && grep -q "start-here" /usr/share/plasma/shells/org.kde.plasma.desktop/contents/updates/smoky-zzzzzz-zone-v4.js'
 check "barre : un seul script (plus d'empilement smoky-z*.js)" bash -c 'test "$(ls /usr/share/plasma/shells/org.kde.plasma.desktop/contents/updates/smoky-z*.js | wc -l)" = 1'
 check "icônes du dock comme la maquette (tuile, trait #EDEDF0)" bash -c 'for n in smoky-notes smoky-planner smoky-budget smoky-campus smoky-fichiers firefox utilities-terminal systemsettings start-here; do grep -q "#EDEDF0" /usr/share/icons/Smoky/apps/scalable/$n.svg || exit 1; done'
 check "v1.23 : carte NVIDIA lue par smokyctl (plus de Python relancé par la barre)" bash -c 'XDG_RUNTIME_DIR=$(mktemp -d) smokyctl carte | python3 -c "import json,sys; assert \"gpu\" in json.load(sys.stdin)" && test ! -e /usr/libexec/smoky/stats && ! grep -rq "smoky/stats" /usr/share/plasma/plasmoids /usr/libexec/smoky'
 check "v1.24 : limites d'usine rendues à l'arrêt de smokyd" bash -c 'grep -q "^ExecStopPost=-/usr/bin/smokyd rendre" /usr/lib/systemd/system/smokyd.service && SMOKY_SYSFS_ROOT=$(mktemp -d) SMOKY_RUN_DIR=$(mktemp -d) timeout 5 smokyd rendre'
-check "centre de contrôle : état lisible"      bash -c '/usr/libexec/smoky/centre etat | python3 -c "import json,sys; d=json.load(sys.stdin); assert set(d) >= {\"wifi\",\"bt\",\"screen\",\"brightness\"}"'
+check "centre de contrôle : état lu par smokyctl (plus de Python relancé par le panneau)" bash -c 'smokyctl centre etat | python3 -c "import json,sys; d=json.load(sys.stdin); assert set(d) >= {\"wifi\",\"bt\",\"screen\",\"sound\",\"brightness\"}" && test ! -e /usr/libexec/smoky/centre && ! grep -rq "libexec/smoky/centre" /usr/share/plasma/plasmoids /usr/libexec'
 check "SMOKY VISIONNEUSE installée"          bash -c 'test -x /usr/bin/smoky-visionneuse && grep -q "application/pdf=smoky-visionneuse" /etc/xdg/mimeapps.list'
 check "rendu PDF (QtPdf ou poppler)"         bash -c 'python3 -c "from PySide6 import QtPdf" 2>/dev/null || command -v pdftoppm'
 check "SMOKY FICHIERS installé"               bash -c 'test -x /usr/bin/smoky-fichiers && test -s /usr/share/applications/smoky-fichiers.desktop'
@@ -410,7 +410,7 @@ rm -rf "$tmp"
 # Centre de contrôle : bouton Rotation (quart de tour via kscreen-doctor)
 tmp=$(mktemp -d)
 if [[ -d /tests/centre ]]; then
-  if (cd "$tmp" && SMOKY_CENTRE_SCRIPT=/usr/libexec/smoky/centre PYTHONDONTWRITEBYTECODE=1 \
+  if (cd "$tmp" && PYTHONDONTWRITEBYTECODE=1 \
         timeout 60 python3 /tests/lancer.py discover -s /tests/centre) >"$tmp/log" 2>&1; then
     ok "bouton Rotation : $(grep -o 'Ran [0-9]* tests' "$tmp/log")"
   else
@@ -529,7 +529,7 @@ check "v1.14 : Planner, cours en même temps" bash -c 'grep -q "def disposer" /u
 check "v1.14 : Campus, échéances et Tout télécharger" bash -c 'grep -q "def synchroniser" /usr/lib/smoky-campus/smoky_campus/echeances.py && grep -q "def downloadCourse" /usr/lib/smoky-campus/smoky_campus/app.py'
 check "v1.14 : Fichiers, éjection, recherche en fond, annuler la corbeille" bash -c 'grep -q "^def eject" /usr/lib/smoky-fichiers/smoky_fichiers/core.py && grep -q "^def search_iter" /usr/lib/smoky-fichiers/smoky_fichiers/core.py && grep -q "def undoTrash" /usr/lib/smoky-fichiers/smoky_fichiers/app.py'
 check "v1.14 : Moniteur sobre (nvidia-smi espacé) et carte smokyd" bash -c 'grep -q "SMOKY_NVIDIA_SMI" /usr/lib/smoky-moniteur/smoky_moniteur/core.py && grep -q "def smokyd" /usr/lib/smoky-moniteur/smoky_moniteur/core.py'
-check "v1.14 : centre de contrôle, tuile Son" bash -c 'grep -q "muet" /usr/libexec/smoky/centre && grep -q "muet" /usr/share/plasma/plasmoids/org.smoky.centre/contents/ui/main.qml'
+check "v1.14 : centre de contrôle, tuile Son" bash -c 'smokyctl centre aide | grep -q "centre muet" && grep -q "muet" /usr/share/plasma/plasmoids/org.smoky.centre/contents/ui/main.qml'
 check "v1.14 : Visionneuse, décodage borné (image://photo)" bash -c 'grep -q "image://photo" /usr/lib/smoky-visionneuse/smoky_visionneuse/app.py'
 check "v1.14 : lanceurs tiers en HTTPS strict, sans curl | bash" bash -c 'for f in smoky-epic smoky-ounce2nx smoky-horizon smoky-claude; do grep -q -- "--proto-redir =https" /usr/bin/$f || exit 1; done; ! grep -vE "^[[:space:]]*#" /usr/bin/smoky-claude | grep -qE "curl[^|]*\| *bash"'
 check "v1.15 : Notes, pages infinies (infinies.json)" bash -c 'grep -q "infinies.json" /usr/lib/smoky-notes/smoky_notes/model.py'

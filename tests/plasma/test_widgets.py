@@ -183,9 +183,9 @@ class Widgets(unittest.TestCase):
         v = self.check("org.smoky.centre", "desktop", 340, 700, "centre")
         r = v.rootObject()
         QTest.qWait(150)
-        for label, cmd in (("80 %", "smokyctl charge 80"), ("Wi-Fi", "/usr/libexec/smoky/centre wifi off"),
-                           ("Écran", "/usr/libexec/smoky/centre hz 60"),
-                           ("Rotation", "/usr/libexec/smoky/centre tourner")):
+        for label, cmd in (("80 %", "smokyctl charge 80"), ("Wi-Fi", "smokyctl centre wifi off"),
+                           ("Écran", "smokyctl centre hz 60"),
+                           ("Rotation", "smokyctl centre tourner")):
             t = find_text(r, label)
             self.assertIsNotNone(t, label)
             c = t.mapToScene(QPointF(t.width() / 2, t.height() / 2))
@@ -201,7 +201,7 @@ class Widgets(unittest.TestCase):
         c = piste.mapToScene(QPointF(piste.width() / 2, piste.height() / 2))
         QTest.mouseClick(v, Qt.LeftButton, Qt.NoModifier, c.toPoint())
         QTest.qWait(60)
-        self.assertTrue(any(x.startswith("/usr/libexec/smoky/centre son ") for x in v._log.calls), v._log.calls)
+        self.assertTrue(any(x.startswith("smokyctl centre son ") for x in v._log.calls), v._log.calls)
 
     # ---- centre de contrôle au doigt (Z13 en tablette : pas de survol, cibles ≥ 44 px, rien de coupé)
     def test_centre_cibles_tactiles_44_px(self):
@@ -262,8 +262,8 @@ class Widgets(unittest.TestCase):
         global CENTRE
         old = CENTRE
         try:
-            for muet, attendu, detail in ((False, "/usr/libexec/smoky/centre muet on", "40 %"),
-                                          (True, "/usr/libexec/smoky/centre muet off", "coupé")):
+            for muet, attendu, detail in ((False, "smokyctl centre muet on", "40 %"),
+                                          (True, "smokyctl centre muet off", "coupé")):
                 CENTRE = dict(old, sound=dict(old["sound"], muted=muet))
                 v, errors = load("org.smoky.centre", "desktop", 340, 700)
                 QTest.qWait(120)
@@ -300,7 +300,7 @@ class Widgets(unittest.TestCase):
         c = piste.mapToScene(QPointF(piste.width() * 0.8, -8))
         QTest.mouseClick(v, Qt.LeftButton, Qt.NoModifier, c.toPoint())
         QTest.qWait(60)
-        self.assertTrue(any(x.startswith("/usr/libexec/smoky/centre lum ") for x in v._log.calls), v._log.calls)
+        self.assertTrue(any(x.startswith("smokyctl centre lum ") for x in v._log.calls), v._log.calls)
 
     def test_centre_ne_lit_smokyd_que_panneau_ouvert(self):
         """Le bouton de la barre n'affiche rien de smokyd : pas de « cat state.json » toutes les 5 s pour rien."""

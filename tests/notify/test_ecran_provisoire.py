@@ -1,15 +1,16 @@
 """Tuile Écran : 60 ou 120 Hz jusqu'au prochain branchement ou débranchement, puis l'automatique revient seul.
-Vrai script « centre » et vrai smoky_notify, faux kscreen-doctor ; un choix fait dans Helper reste permanent.
+Vrai « smokyctl centre » et vrai smoky_notify, faux kscreen-doctor ; un choix fait dans Helper reste permanent.
     python3 -m unittest discover -s tests/notify
 """
-import importlib.util, json, os, subprocess, tempfile, unittest
+import importlib.util, json, os, shutil, subprocess, tempfile, unittest
 from pathlib import Path
 from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[2]
 NOTIFY = os.environ.get("SMOKY_NOTIFY", str(ROOT / "system/usr/libexec/smoky-helper/smoky_notify.py"))
-_depot = ROOT / "system/usr/libexec/smoky/centre"
-CENTRE = os.environ.get("SMOKY_CENTRE_SCRIPT") or (str(_depot) if _depot.exists() else "/usr/libexec/smoky/centre")
+_construits = [ROOT / "smokyd/target" / p / "smokyctl" for p in ("debug", "release")]
+SMOKYCTL = os.environ.get("SMOKY_CTL") or max((str(p) for p in _construits if p.is_file()), default=None,
+                                              key=os.path.getmtime) or shutil.which("smokyctl")
 
 KSCREEN = '''#!/bin/sh
 cd {d}
@@ -19,6 +20,7 @@ else [ -e refus ] && exit 9; echo "${{1##*.}}" > mode; fi
 '''
 
 
+@unittest.skipUnless(SMOKYCTL, "smokyctl pas construit (cd smokyd && cargo build)")
 class EcranProvisoire(unittest.TestCase):
     def setUp(self):
         d = self.d = Path(tempfile.mkdtemp())
@@ -50,11 +52,11 @@ class EcranProvisoire(unittest.TestCase):
         return {"1": 120, "2": 60}[(self.d / "mode").read_text().strip()]
 
     def tuile(self, hz):
-        r = subprocess.run(["/usr/bin/python3", CENTRE, "hz", str(hz)], env=self.env, capture_output=True, text=True, timeout=30)
+        r = subprocess.run([SMOKYCTL, "centre", "hz", str(hz)], env=self.env, capture_output=True, text=True, timeout=30)
         return r.stdout.strip()
 
     def etat(self):
-        r = subprocess.run(["/usr/bin/python3", CENTRE, "etat"], env=self.env, capture_output=True, text=True, timeout=30)
+        r = subprocess.run([SMOKYCTL, "centre", "etat"], env=self.env, capture_output=True, text=True, timeout=30)
         return json.loads(r.stdout)["screen"]
 
     def helper(self, auto):
