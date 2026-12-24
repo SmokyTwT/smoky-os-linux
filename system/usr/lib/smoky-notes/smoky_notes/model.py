@@ -27,8 +27,10 @@ jamais toute seule.
 
 from __future__ import annotations
 
+import contextlib
 import errno
 import filecmp
+import gc
 import json
 import math
 import os
@@ -282,7 +284,12 @@ class Notebook:
 
     @staticmethod
     def open(path: Path) -> "Notebook":
-        path, abimes = Path(path), []
+        with _sans_ramasse_miettes():
+            return Notebook._ouvrir(Path(path))
+
+    @staticmethod
+    def _ouvrir(path: Path) -> "Notebook":
+        abimes, decodeur = [], json.JSONDecoder(parse_float=_Nombres().__getitem__)
         meta = lire_cahier(path, abimes)
         nb = Notebook(path, meta.get("name", path.name), paper=meta.get("paper", "lignes"))
         nb._abimes = abimes
@@ -290,7 +297,7 @@ class Notebook:
             page = Page(p["id"], p.get("bg", nb.paper))
             f = path / f"page-{page.id}.json"
             avant = len(abimes)
-            traits = _lire(f, lambda d: [Stroke.from_json(s) for s in d.get("strokes", [])], abimes)
+            traits = _lire(f, lambda d: [Stroke.from_json(s) for s in d.get("strokes", [])], abimes, decodeur)
             nb.perdues += traits is None and len(abimes) > avant
             page.strokes = traits or []
             page.formulas = Notebook._read_formulas(path / f"formules-{page.id}.json", abimes)
@@ -328,6 +335,10 @@ class Notebook:
                     continue          # fichier abîmé : on essaie la copie de sécurité
         for page in pages:
             if page.pdf_source:
+                continue
+            # un trait entièrement hors de l'A4 a son premier point hors de l'A4 : sans aucun, rien à mesurer (cas courant)
+            if page.id not in tailles and not page.formulas and not any(
+                    s.points and (s.points[0][0] - s.width > PAGE_W or s.points[0][1] - s.width > PAGE_H) for s in page.strokes):
                 continue
             x1, y1, dehors = 0.0, 0.0, False
             for s in page.strokes:
@@ -528,12 +539,34 @@ def est_cahier(path: Path) -> bool:
     return (path / "notebook.json").exists() or (path / "notebook.json.bak").exists()
 
 
-def _lire(f: Path, lire, abimes: list):
+class _Nombres(dict):
+    """Un seul objet par nombre écrit dans un cahier : les coordonnées ont une décimale et se répètent sans arrêt. Un gros
+    cahier (500 000 points) prend deux fois moins de mémoire."""
+    def __missing__(self, texte):
+        n = self[texte] = float(texte)
+        return n
+
+
+@contextlib.contextmanager
+def _sans_ramasse_miettes():
+    """Pendant qu'on crée des centaines de milliers d'objets tous gardés, il les reparcourt sans rien trouver à rendre
+    (un quart du temps d'ouverture d'un gros cahier)."""
+    actif = gc.isenabled()
+    gc.disable()
+    try:
+        yield
+    finally:
+        if actif:
+            gc.enable()
+
+
+def _lire(f: Path, lire, abimes: list, decodeur=None):
     """`f` passé par `lire`, sinon sa copie de sécurité ; None si aucun n'est lisible. Les fichiers présents mais
     illisibles (coupés, vides, secteur défectueux, contenu inattendu) sont ajoutés à `abimes`."""
     for candidate in (f, f.with_suffix(".json.bak")):
         try:
-            return lire(json.loads(candidate.read_text()))
+            texte = candidate.read_text()
+            return lire(json.loads(texte) if decodeur is None else decodeur.decode(texte))
         except FileNotFoundError:
             continue
         except (OSError, ValueError, TypeError, AttributeError, KeyError):
