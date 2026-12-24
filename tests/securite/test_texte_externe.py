@@ -13,6 +13,7 @@ taille de police trompaient le lecteur. Trois familles de tests :
 import html, http.server, json, os, re, subprocess, sys, tempfile, threading, time, unittest
 from datetime import datetime, timedelta
 from pathlib import Path
+from unittest import mock
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 ICI = Path(__file__).resolve().parent
@@ -327,6 +328,24 @@ class HorsQml(unittest.TestCase):
                 self.assertEqual(cmd[-2], "Titre & <b>")
                 self.assertNotRegex(cmd[-1], "[<>]")
                 self.assertEqual(html.unescape(cmd[-1]), self.PIEGE)
+
+    def test_corps_des_rappels_de_cours(self):
+        """Les mêmes règles pour les rappels, envoyés par le service de session : le vrai programme, jusqu'à notify-send."""
+        sys.path.insert(0, str(ICI.parent / "session"))
+        from pont import Pont
+        with tempfile.TemporaryDirectory() as t:
+            d = Path(t)
+            (d / "planner.json").write_text(json.dumps({"sessions": [{"id": "1", "title": "TD & <b>", "kind": "TD", "room": self.PIEGE,
+                                                                      "start": "2026-12-08T10:15", "end": "2026-12-08T12:15"}]}))
+            f = d / "notify-send"
+            f.write_text(f"#!{sys.executable}\nimport json, sys\nopen({str(d / 'vu')!r}, 'w').write(json.dumps(sys.argv))\n"); f.chmod(0o755)
+            env = {"SMOKY_PLANNER_DIR": t, "SMOKY_PLANNER_NOW": "2026-12-08T10:05", "PATH": f"{t}:{os.environ['PATH']}"}
+            with mock.patch.dict(os.environ, env):
+                p = Pont(); p("rappels", {}, True); p.fermer()
+            cmd = json.loads((d / "vu").read_text())
+        self.assertEqual(cmd[-2], "Dans 10 min : TD & <b>")
+        self.assertNotRegex(cmd[-1], "[<>]")
+        self.assertEqual(html.unescape(cmd[-1]), f"10:15 · {self.PIEGE}")
 
     def test_notes_cahier_au_nom_balise(self):
         """Cahier créé depuis un PDF « <b>….pdf » : titre, dialogue des dossiers et infobulles montrent le nom exact."""

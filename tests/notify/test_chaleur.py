@@ -1,12 +1,15 @@
 """Alerte « Le ventilateur ne tourne pas » : utile, rare, jamais pour ce qui est normal sur le Z13 (mesures v0.87 à v0.90).
     python3 -m unittest discover -s tests/notify
 """
-import importlib.util, os, shutil, sys, tempfile, unittest
+import os, shutil, sys, tempfile, unittest
 from pathlib import Path
 from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).parent))
-from test_avis_repetes import NOTIFY, Scene
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "session"))
+import pont  # noqa: E402
+from pont import Pont  # noqa: E402
+from test_avis_repetes import Scene  # noqa: E402
 
 
 def capteurs(racine, cpu, gpu=0, label="cpu_fan", nom="asus"):
@@ -29,10 +32,8 @@ class Regle(unittest.TestCase):
 
     def neuf(self):
         """smoky-notify (re)lancé."""
-        spec = importlib.util.spec_from_file_location("smoky_notify", NOTIFY)
-        self.m = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(self.m)
-        self.c = self.m.Chaleur(self.m.Avis())
+        self.m = Pont()
+        self.c = pont.Chaleur(self.m)
 
     def pendant(self, secondes, temp, fans="auto", courbes=True, pas=3):
         """smokyd écrit toutes les `pas` secondes ; nombre d'alertes."""
@@ -95,11 +96,10 @@ class Regle(unittest.TestCase):
 
     def test_ventilateur_relu_rarement_quand_il_tourne(self):
         capteurs(self.d, 5000)
-        with mock.patch.object(self.m, "ventilateur_cpu", return_value=5000) as lu:
-            self.pendant(300, 90)
-            self.assertLessEqual(lu.call_count, 11)
-            self.pendant(300, 70)
-            self.assertLessEqual(lu.call_count, 11)
+        self.pendant(300, 90)
+        self.assertTrue(1 <= self.c.lectures <= 11, self.c.lectures)
+        self.pendant(300, 70)
+        self.assertLessEqual(self.c.lectures, 11)
 
 
 class Service(unittest.TestCase):
@@ -110,12 +110,8 @@ class Service(unittest.TestCase):
         s.env["SMOKY_SYSFS_ROOT"] = str(s.d)
         capteurs(s.d, 0)
         s.faux("notify-send", "echo helper")
-        lanceur = s.d / "lancer.py"
-        lanceur.write_text(f"import sys; sys.path.insert(0, {str(Path(NOTIFY).parent)!r})\n"
-                           "import smoky_notify as m\nm.Chaleur.DUREE = 0.3\nm.main()\n")
-        s.etat()
-        with mock.patch(f"{Scene.__module__}.NOTIFY", str(lanceur)):
-            s.demarrer()
+        s.env["SMOKY_NOTIFY_CHALEUR"] = "0.3"
+        s.etat(); s.demarrer()
         for _ in range(8):
             s.etat(cpu_temp_c=91, helper={"fans": "auto", "fan_curves": True})
         s.attendre(lambda: s.appels("smoky-helper")); s.calme()

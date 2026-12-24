@@ -275,7 +275,7 @@ fn tuile_ecran() -> String {
 }
 
 // ---- fréquence choisie depuis la tuile : dans le dossier d'exécution de smoky-notify (effacé à la fin de la session),
-// jamais dans le réglage permanent de Helper (~/.config/smoky/hz-auto). Même format dans smoky_notify.hz_provisoire.
+// jamais dans le réglage permanent de Helper (~/.config/smoky/hz-auto). Même format dans session/src/bureau.rs (provisoire).
 
 fn variable(nom: &str) -> Option<PathBuf> {
     std::env::var_os(nom).filter(|v| !v.is_empty()).map(PathBuf::from)

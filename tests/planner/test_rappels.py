@@ -2,7 +2,9 @@
 import os, stat, sys, tempfile, unittest
 from pathlib import Path
 sys.path.insert(0, os.environ.get("SMOKY_PLANNER_LIB", str(Path(__file__).resolve().parents[2] / "system/usr/lib/smoky-planner")))
-from smoky_planner import ics, model as m, reminders as r
+from smoky_planner import ics, model as m, reminders as r  # noqa: E402
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "session"))
+from pont import Pont  # noqa: E402
 
 
 class Base(unittest.TestCase):
@@ -16,6 +18,8 @@ class Base(unittest.TestCase):
         fake.write_text(f'#!/bin/sh\necho "$@" >> {self.log}\n')
         fake.chmod(fake.stat().st_mode | stat.S_IEXEC)
         os.environ["PATH"] = f"{fake.parent}:{os.environ['PATH']}"
+        self.pont = Pont()
+        self.addCleanup(self.pont.fermer)
         self.p = m.Planner()
         self.p.add_session(title="TD Allemand", start="2026-12-08T10:15", end="2026-12-08T12:15",
                            room="B204", weekly_until="2027-01-19")
@@ -28,7 +32,7 @@ class Base(unittest.TestCase):
 
     def at(self, t, sent):
         os.environ["SMOKY_PLANNER_NOW"] = t
-        return r.check(self.p, sent)
+        return self.pont.check(self.p, sent)
 
 
 class Rappels(Base):
@@ -48,19 +52,18 @@ class Rappels(Base):
         self.assertEqual(self.at("2026-12-08T21:00", sent), [])
         self.assertIn("Pour demain : 1 devoir", self.log.read_text())
 
-    def test_un_tour_par_minute_a_l_heure_juste(self):
-        for t, attendu in ((0, 60), (59.9, 0.1), (125, 55)):          # réveil au début de la minute suivante
-            self.assertAlmostEqual(r.attente(t), attendu, delta=0.06)
-            self.assertGreaterEqual((t + r.attente(t)) % 60, 0.04)     # jamais juste avant : le rappel attendrait 60 s
+    def test_reveil_a_l_heure_juste_du_prochain_rappel(self):
+        """Le service dort jusque-là (avant : un réveil par minute)."""
+        for t, attendu in (("07:00", "10:00"), ("09:59:59", "10:00"), ("10:00", "18:00"), ("17:59", "18:00"), ("18:00", None)):
+            os.environ["SMOKY_PLANNER_NOW"] = f"2026-12-08T{t}"
+            prochain = self.pont("prochain")
+            jour = "2026-12-08" if attendu else "2026-12-09"            # ensuite : les devoirs du jour, au matin
+            self.assertEqual(prochain, f"{jour}T{attendu or '07:00'}:00", t)
 
     def test_service_complet_une_passe(self):
         os.environ["SMOKY_PLANNER_NOW"] = "2026-12-08T10:00"
-        os.environ["SMOKY_PLANNER_ONCE"] = "1"
-        try:
-            r.main()
-            r.main()   # 2e passage : le rappel est mémorisé dans rappels.json, pas de doublon
-        finally:
-            os.environ.pop("SMOKY_PLANNER_ONCE")
+        self.pont("rappels", None, True, True)
+        self.pont("rappels", None, True, True)   # service relancé : le rappel est mémorisé dans rappels.json, pas de doublon
         self.assertEqual(self.log.read_text().count("TD Allemand"), 1)
 
 

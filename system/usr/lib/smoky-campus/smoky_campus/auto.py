@@ -1,6 +1,6 @@
 """SMOKY CAMPUS — mise à jour des échéances sans fenêtre : python3 -P -m smoky_campus.auto (v1.20).
 
-Lancé au plus toutes les 12 h par les rappels de SMOKY PLANNER (smoky_planner/campus.py), qui ont déjà vérifié le réseau.
+Lancé (smoky-campus-echeances.service) au plus toutes les 12 h par le service de session, qui a déjà vérifié le réseau.
 Lit seulement les devoirs, leur état et les activités datées (ni contenus, ni notes, ni fichiers), puis les reporte dans
 Planner. Ne déverrouille jamais le trousseau : fermé, il ferait surgir une demande de mot de passe sans raison visible.
 

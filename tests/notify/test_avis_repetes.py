@@ -1,20 +1,23 @@
 """Avis de smoky-notify : chacun une fois, même quand le matériel hésite (câble, chargeur, batterie, smokyd ou
 smoky-notify redémarrés, réveil de veille) ; « Ne pas déranger » de Plasma respecté.
-Le vrai smoky_notify.py tourne contre un faux smokyd (fichiers de /run/smoky) et de fausses commandes qui notent leurs appels.
+Le vrai smoky-session tourne contre un faux smokyd (fichiers de /run/smoky) et de fausses commandes qui notent leurs appels.
     python3 -m unittest discover -s tests/notify
 """
 import json, os, subprocess, sys, tempfile, time, unittest
 from datetime import datetime, timedelta
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[2]
-NOTIFY = os.environ.get("SMOKY_NOTIFY", str(ROOT / "system/usr/libexec/smoky-helper/smoky_notify.py"))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "session"))
+from pont import SESSION, UNITES  # noqa: E402
+
 FAUX = ("notify-send", "kscreen-doctor", "qdbus6", "balooctl6", "plasma-apply-desktoptheme",
         "plasma-apply-wallpaperimage", "kwriteconfig6", "systemctl", "smoky-helper")
 
 
 class Scene:
     """Faux smokyd et fausse session : écrit l'état comme smokyd (fichier à côté, puis renommé) et relit les appels."""
+
+    COMMANDE = (SESSION, "--service")
 
     def __init__(self, ne_pas_deranger="false", **env):
         self.d = Path(tempfile.mkdtemp())
@@ -70,7 +73,7 @@ class Scene:
             time.sleep(0.05)
 
     def demarrer(self):
-        self.p = subprocess.Popen([sys.executable, NOTIFY], env=self.env, stdout=subprocess.DEVNULL,
+        self.p = subprocess.Popen([*self.COMMANDE], env=self.env, stdout=subprocess.DEVNULL,
                                   stderr=subprocess.PIPE, text=True)
         self.attendre(lambda: self.appels("kscreen-doctor"))      # premier état traité
         self.calme()
@@ -334,15 +337,15 @@ exit 0""")
 
 class Service(unittest.TestCase):
     def test_commande_du_service_demarre(self):
-        """La commande exacte de smoky-notify.service (module lancé depuis son dossier) tourne et annonce BEAST."""
-        unite = Path(NOTIFY).parents[2] / "lib/systemd/user/smoky-notify.service"
+        """La commande exacte de smoky-notify.service tourne et annonce BEAST."""
+        unite = UNITES / "smoky-notify.service"
         lignes = dict(l.split("=", 1) for l in unite.read_text().splitlines() if "=" in l and not l.startswith("#"))
-        self.assertEqual(lignes["WorkingDirectory"], "/usr/libexec/smoky-helper")
+        programme, *args = lignes["ExecStart"].split()
+        self.assertEqual(programme, "/usr/bin/smoky-session")
         s = Scene()
         self.addCleanup(s.arreter)
         s.etat()
-        s.p = subprocess.Popen([sys.executable, *lignes["ExecStart"].split()[1:]], env=s.env, cwd=Path(NOTIFY).parent,
-                               stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)
+        s.p = subprocess.Popen([SESSION, *args], env=s.env, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)
         s.attendre(lambda: s.appels("kscreen-doctor")); s.calme()
         s.etat("BEAST", forced=True)
         s.attendre(lambda: s.avis("Mode BEAST"))

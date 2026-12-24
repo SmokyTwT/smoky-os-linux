@@ -1,16 +1,15 @@
 [Unit]
-Description=SMOKY OS : notifications (XG Mobile détecté, mode BEAST)
+Description=SMOKY OS : service de session (avis, modes, écran, jeu et cours, rappels de Planner)
 PartOf=graphical-session.target
 After=graphical-session.target
 
 [Service]
-# « -m » depuis son dossier : le code déjà compilé dans l'image est repris (≈ 1 Mo de moins que le script recompilé à
-# chaque session) ; -S : bibliothèque standard seulement
-WorkingDirectory=/usr/libexec/smoky-helper
-ExecStart=/usr/bin/python3 -S -m smoky_notify
+# Un seul programme, en Rust, qui dort entre deux événements (session/ dans le dépôt)
+ExecStart=/usr/bin/smoky-session --service
 Restart=on-failure
 RestartSec=10
-# Taux d'écran choisi depuis la tuile : effacé à la fin de la session, gardé si le service est relancé après une panne
+# Taux d'écran choisi depuis la tuile et pause des tâches de fond : effacés à la fin de la session, gardés si le service est
+# relancé après une panne
 RuntimeDirectory=smoky-notify
 RuntimeDirectoryMode=0700
 RuntimeDirectoryPreserve=restart

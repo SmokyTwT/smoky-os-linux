@@ -1,7 +1,8 @@
 """SMOKY PLANNER — le réseau est-il là, et peut-on s'en servir sans rien coûter ? (v1.20)
 
-Demandé seulement quand une actualisation est due (toutes les 12 h), par le passage existant des rappels :
-1. pause posée par smoky-notify (en jeu, en cours sur batterie) : on attend, comme la sauvegarde et la synchro NAS ;
+Demandé par la fenêtre quand une actualisation est due (toutes les 12 h). Le service de session applique les mêmes règles
+(session/src/reseau.rs ; test d'équivalence : tests/session) :
+1. pause posée par le service de session (en jeu, en cours sur batterie) : on attend, comme la sauvegarde et la synchro NAS ;
 2. aucune route par défaut (/proc/net) : hors ligne. Lecture de deux petits fichiers, aucun programme lancé ;
 3. NetworkManager : portail de connexion pas encore passé, ou connexion limitée (partage du téléphone) : on attend.
 Sans NetworkManager, une route suffit : l'essai se fait, et un échec espace les suivants.

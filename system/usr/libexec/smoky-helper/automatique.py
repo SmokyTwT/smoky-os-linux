@@ -1,5 +1,5 @@
 """SMOKY Helper, carte « Automatique » : les interrupteurs de smoky_auto.py (~/.config/smoky/auto.json) et ce qui se
-passe en ce moment. smoky-notify suit le fichier : un choix fait ici s'applique tout de suite.
+passe en ce moment. Le service de session suit le fichier : un choix fait ici s'applique tout de suite.
 
 Le jeu vient de l'état de smokyd, déjà relu par Helper ; les cours sont lus (par un programme à part) quand la carte
 arrive à l'écran et au retour dans la fenêtre. Aucun minuteur ici.
@@ -96,7 +96,7 @@ class Automatique(QObject):
             self.change.emit()
         if not self._lecture:
             self._lecture = True
-            threading.Thread(target=lambda: self._lus.emit(smoky_auto.periodes(smoky_auto.lire_seances()[1])), daemon=True).start()
+            threading.Thread(target=lambda: self._lus.emit(smoky_auto.cours()), daemon=True).start()
 
     def _recevoir(self, periodes):
         self._lecture, self._periodes = False, periodes

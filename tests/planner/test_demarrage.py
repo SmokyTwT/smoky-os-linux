@@ -36,9 +36,9 @@ class Demarrage(unittest.TestCase):
             self.assertEqual(lignes, ["LOURDS : "], r.stderr[-1500:])
 
     def test_rappels_sans_le_reseau_en_memoire(self):
-        """Service de fond : http, ssl et email pesaient 4,3 Mo en permanence. Chargés s'il y a de quoi actualiser."""
+        """http, ssl et email ne sont chargés que s'il y a de quoi actualiser."""
         code = ("import sys\nfrom smoky_planner import model as m, reminders as r\np = m.Planner()\n"
-                "r.actualiser(p); r.check(p, {})\nprint([x for x in %r if x in sys.modules])\n"
+                "r.actualiser(p)\nprint([x for x in %r if x in sys.modules])\n"
                 "p.sources.append(p.new_source('ADE', 'https://ade.exemple.fr/cal.ics'))\n"
                 "r.actualiser(p, lambda url: 'BEGIN:VCALENDAR\\nEND:VCALENDAR\\n')\n"
                 "print('smoky_planner.ics' in sys.modules)" % (LOURDS,))

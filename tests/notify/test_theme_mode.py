@@ -1,8 +1,11 @@
-"""Barre et dock qui suivent le mode (smoky_notify.sync_theme) sans toucher un thème personnel.
+"""Barre et dock qui suivent le mode (smoky-session, session/src/bureau.rs) sans toucher un thème personnel.
     python3 -m unittest discover -s tests/notify
 """
-import importlib.util, os, stat, tempfile, unittest
+import os, stat, sys, tempfile, unittest
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "session"))
+from pont import Pont  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[2]
 THEMES = Path(os.environ.get("SMOKY_DESKTOPTHEMES", ROOT / "system/usr/share/plasma/desktoptheme"))
@@ -17,9 +20,7 @@ class Theme(unittest.TestCase):
         f.chmod(f.stat().st_mode | stat.S_IEXEC)
         os.environ["XDG_CONFIG_HOME"] = str(self.tmp)
         os.environ["SMOKY_APPLY_THEME"] = str(f)
-        spec = importlib.util.spec_from_file_location("smoky_notify", os.environ.get("SMOKY_NOTIFY", str(ROOT / "system/usr/libexec/smoky-helper/smoky_notify.py")))
-        self.m = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(self.m)
+        self.m = Pont()
 
     def actif(self, nom):
         (self.tmp / "plasmarc").write_text(f"[Theme]\nname={nom}\n")
@@ -53,8 +54,7 @@ class Verrouillage(Theme):
         k = self.tmp / "kw"
         k.write_text(f'#!/bin/sh\necho "$@" >> {self.tmp}/kw.log\n'); k.chmod(0o755)
         os.environ["SMOKY_KWRITECONFIG"] = str(k)
-        spec = importlib.util.spec_from_file_location("smoky_notify", os.environ.get("SMOKY_NOTIFY", str(ROOT / "system/usr/libexec/smoky-helper/smoky_notify.py")))
-        self.m = importlib.util.module_from_spec(spec); spec.loader.exec_module(self.m)
+        self.m = Pont()
 
     def ecrits(self):
         f = self.tmp / "kw.log"

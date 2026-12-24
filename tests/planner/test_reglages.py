@@ -3,14 +3,18 @@ Aucune clé nouvelle dans planner.json (« reminder_minutes », « notes », « 
 version plus ancienne relit et réécrit tout sans rien perdre (testé avec les classes de la v1.11, test_devoirs.py).
     QT_QPA_PLATFORM=offscreen python3 -m unittest discover -s tests/planner
 """
-import json, os, re, shutil, sys, tempfile, unittest
+import json, os, re, shutil, sys, tempfile, time, unittest
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 ICI = Path(__file__).resolve().parent
 LIB = os.environ.get("SMOKY_PLANNER_LIB", str(ICI.parents[1] / "system/usr/lib/smoky-planner"))
 sys.path[:0] = [LIB, str(ICI)]
-from smoky_planner import ics, model as m, reminders as r  # noqa: E402
+from smoky_planner import ics, model as m  # noqa: E402
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "session"))
+from pont import Pont  # noqa: E402
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "notify"))
+from test_avis_repetes import Scene  # noqa: E402
 import test_ergonomie as erg  # noqa: E402  (fenêtre ouverte aux largeurs du Z13, détecteur partagé)
 from test_devoirs import relire_et_reecrire_en_v111  # noqa: E402
 
@@ -44,16 +48,19 @@ class Base(unittest.TestCase):
         self.b = a.Backend(self.p)
         # notifications retenues au lieu d'être envoyées
         self.notifs = []
-        self.notify, r.notify = r.notify, lambda titre, *_: self.notifs.append(titre)
+        self.pont = Pont()
 
     def tearDown(self):
-        r.notify = self.notify
+        self.pont.fermer()
         for k, v in self.avant.items():
             os.environ.pop(k, None) if v is None else os.environ.__setitem__(k, v)
         self.tmp.cleanup()
 
     def relu(self):
         return m.Planner(self.p.path)
+
+    def check(self, p, sent):
+        return self.pont.check(p, sent, lambda titre, *_: self.notifs.append(titre))
 
 
 class DelaiRappel(Base):
@@ -63,7 +70,7 @@ class DelaiRappel(Base):
         p, sent, out = self.relu(), {}, []
         for minute in range(0, 76):
             os.environ["SMOKY_PLANNER_NOW"] = f"2026-12-15T{9 + minute // 60:02d}:{minute % 60:02d}"
-            if r.check(p, sent):
+            if self.check(p, sent):
                 out.append(75 - minute)
         return out
 
@@ -86,59 +93,38 @@ class DelaiRappel(Base):
         self.p.add_session(title="Partiel Allemand", start="2026-12-16T09:00", end="2026-12-16T11:00")
         self.b.setReminder(0)
         os.environ["SMOKY_PLANNER_NOW"] = "2026-12-15T18:30"
-        r.check(self.relu(), {})
+        self.check(self.relu(), {})
         self.assertEqual(self.notifs, ["Demain : Partiel Allemand", "Pour demain : 1 devoir"])
         os.environ["SMOKY_PLANNER_NOW"] = "2026-12-16T08:50"
-        self.assertEqual([k for k in r.check(self.relu(), {}) if k.startswith("cours:")], [])
+        self.assertEqual([k for k in self.check(self.relu(), {}) if k.startswith("cours:")], [])
 
     def test_delai_raccourci_apres_un_premier_rappel(self):
         sent = {}
         self.b.setReminder(60)
         os.environ["SMOKY_PLANNER_NOW"] = "2026-12-15T09:20"
-        self.assertEqual(len(r.check(self.relu(), sent)), 1)
+        self.assertEqual(len(self.check(self.relu(), sent)), 1)
         self.b.setReminder(5)                                             # rappelé 55 min avant, il en veut un à 5 min
-        self.assertEqual(r.check(self.relu(), sent), [])
+        self.assertEqual(self.check(self.relu(), sent), [])
         os.environ["SMOKY_PLANNER_NOW"] = "2026-12-15T10:11"
-        self.assertEqual(len(r.check(self.relu(), sent)), 1)
-        self.assertEqual(r.check(self.relu(), sent), [])
+        self.assertEqual(len(self.check(self.relu(), sent)), 1)
+        self.assertEqual(self.check(self.relu(), sent), [])
 
     def test_service_en_marche_prend_le_nouveau_delai_sans_relance_ni_reveil_de_plus(self):
-        """La boucle du service tourne (une seule fois lancée) ; l'appli change le délai entre deux passages."""
-        os.environ["SMOKY_PLANNER_NOW"] = "2026-12-15T09:50"               # 25 min avant : rien avec 15 min
-        pauses, lectures, test = [], [], self
+        """Le vrai service tourne (une seule fois lancé) ; l'appli change le délai : l'écriture du fichier le réveille."""
+        s = Scene(SMOKY_PLANNER_DIR=str(self.d), SMOKY_PLANNER_NOW="2026-12-15T09:50")      # 25 min avant : rien avec 15 min
+        self.addCleanup(s.arreter)
+        s.etat(); s.demarrer(); s.calme()
 
-        class Fini(Exception):
-            pass
-
-        class PlannerCompte(m.Planner):
-            def load(self):
-                lectures.append(1)
-                super().load()
-
-        class Horloge:
-            time = staticmethod(lambda: 0.0)
-
-            @staticmethod
-            def sleep(s):
-                pauses.append((s, len(lectures), list(test.notifs)))
-                if len(pauses) == 3:
-                    test.b.setReminder(30)
-                if len(pauses) == 5:
-                    raise Fini
-
-        # état des rappels : dossier de l'essai (SMOKY_PLANNER_DIR)
-        vraie_horloge, vrai_planner = r.time, m.Planner
-        r.time, m.Planner = Horloge, PlannerCompte
-        try:
-            with self.assertRaises(Fini):
-                r.main()
-        finally:
-            r.time, m.Planner = vraie_horloge, vrai_planner
-        self.assertEqual({round(s) for s, _, _ in pauses}, {60})           # un réveil par minute, pas un de plus
-        self.assertEqual([n for _, n, _ in pauses], [1, 1, 1, 2, 2])       # fichier relu une fois, au changement
-        self.assertEqual(pauses[2][2], [])
-        self.assertEqual(pauses[3][2], ["Dans 25 min : TD Allemand"])      # dès le passage suivant
-        self.assertEqual(pauses[4][2], pauses[3][2])                       # et une seule fois
+        def reveils():
+            t = Path(f"/proc/{s.p.pid}/status").read_text()
+            return int(t.split("\nvoluntary_ctxt_switches:")[1].split()[0])
+        avant = reveils(); time.sleep(2)
+        self.assertEqual(reveils() - avant, 0)
+        self.assertEqual(s.avis("Dans"), [])
+        self.b.setReminder(30)
+        s.attendre(lambda: s.avis("Dans"), 5); s.calme()
+        self.assertEqual(len(s.avis("Dans 25 min : TD Allemand")), 1)
+        self.assertEqual(len(s.avis("Dans")), 1)
 
 
 class Notes(Base):

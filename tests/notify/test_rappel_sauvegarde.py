@@ -1,13 +1,13 @@
 """v1.25 : rappel « dernière sauvegarde : il y a N jours » : discret, rare, jamais en jeu ni en silence.
     python3 -m unittest discover -s tests/notify
 """
-import importlib.util, json, os, shutil, sys, tempfile, unittest
+import json, os, shutil, sys, tempfile, unittest
 from datetime import datetime, timedelta
 from pathlib import Path
 from unittest import mock
 
-sys.path.insert(0, str(Path(__file__).parent))
-from test_avis_repetes import NOTIFY
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "session"))
+from pont import Pont, RappelSauvegarde  # noqa: E402
 
 
 class Rappel(unittest.TestCase):
@@ -21,11 +21,9 @@ class Rappel(unittest.TestCase):
         self.neuf()
 
     def neuf(self):
-        spec = importlib.util.spec_from_file_location("smoky_notify", NOTIFY)
-        self.m = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(self.m)
+        self.m = Pont()
         with mock.patch.object(self.m.time, "monotonic", lambda: self.t):
-            self.r = self.m.RappelSauvegarde()
+            self.r = RappelSauvegarde(self.m)
 
     def ecrire(self, ou, d):
         p = self.d / ou
@@ -74,11 +72,15 @@ class Rappel(unittest.TestCase):
         self.assertEqual(self.heures(3), [(40, "tes documents")])
 
     def test_texte(self):
-        with mock.patch.object(self.m, "notify", return_value="ouvrir") as avis, mock.patch.object(self.m.subprocess, "Popen") as p:
-            self.m.rappeler_sauvegarde((20, "tes documents"))
-        self.assertEqual(avis.call_args[0][0], "Dernière sauvegarde : il y a 20 jours")
-        self.assertEqual(avis.call_args[1]["urgency"], "low")
-        self.assertEqual(p.call_args[0][0], ["smoky-helper", "--ouvrir", "sauvegarde"])
+        for nom, suite in (("notify-send", "echo ouvrir"), ("smoky-helper", "")):
+            f = self.d / nom
+            f.write_text(f'#!/bin/sh\nprintf "%s|" {nom} "$@" >> {self.d}/log\n{suite}\n'); f.chmod(0o755)
+        with mock.patch.dict(os.environ, PATH=f"{self.d}:{os.environ['PATH']}"):
+            self.m("rappeler_sauvegarde", 20, "tes documents")
+        journal = (self.d / "log").read_text()
+        self.assertIn("|Dernière sauvegarde : il y a 20 jours|", journal)
+        self.assertIn("|-u|low|", journal)
+        self.assertTrue(journal.endswith("|smoky-helper|--ouvrir|sauvegarde|"), journal)
 
 
 if __name__ == "__main__":

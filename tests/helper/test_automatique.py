@@ -11,6 +11,8 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from test_fenetre import DIR, FONTS, SILENT   # noqa: E402
 from test_demarrage import UI                 # noqa: E402
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "session"))
+from pont import SESSION                      # noqa: E402
 
 PILOTE = r"""
 import json, os, sys, time
@@ -30,8 +32,8 @@ for f in sorted(Path(os.environ.get("SMOKY_FONTS_DIR", "/usr/share/fonts/smoky")
 app.setFont(QFont(os.environ.get("POLICE", "Inter")))
 QAccessible.setActive(True)
 lectures = []
-vraie = smoky_auto.lire_seances
-smoky_auto.lire_seances = lambda: lectures.append(1) or vraie()
+vraie = smoky_auto.cours
+smoky_auto.cours = lambda: lectures.append(1) or vraie()
 helper = h.Helper()
 auto = helper.automatique
 engine = QQmlApplicationEngine()
@@ -91,10 +93,9 @@ class Carte(unittest.TestCase):
 
     def piloter(self, scenario, largeur=460, hauteur=860, **env):
         (self.d / "scenario.py").write_text(scenario)
-        lib = ROOT / "system/usr/lib/smoky-planner"
         e = dict(os.environ, QT_QPA_PLATFORM="offscreen", HOME=str(self.d), XDG_CONFIG_HOME=str(self.d / "cfg"),
                  SMOKY_RUN_DIR=str(self.d), SMOKY_PLANNER_DIR=str(self.d / "planner"), SMOKY_ESSAIS="/dev/null",
-                 SMOKY_NOUVEAUTES="/dev/null", **({"SMOKY_PLANNER_LIB": str(lib)} if lib.is_dir() else {}), **FONTS)
+                 SMOKY_NOUVEAUTES="/dev/null", SMOKY_SESSION=SESSION, **FONTS)
         e.update(env)
         r = subprocess.run([sys.executable, "-c", PILOTE, str(DIR), UI, str(self.d / "scenario.py"), str(largeur), str(hauteur)],
                            env=e, capture_output=True, text=True, timeout=90)
@@ -138,11 +139,12 @@ clic("autoCours"); clic("autoSon"); s["remis"] = [fichier(), acc("autoSon")[1]]
         s = self.piloter(r"""
 montrer(); s["depart"] = [acc("autoEcran")[1], texte("autoEcran"), tous("autoEcran")[0].height() >= 44]
 clic("autoEcran"); s["coupe"] = [fichier(), acc("autoEcran")[1], smoky_auto.ecran_voulu()]
-smoky_auto.Ecrans(None).laisser("abc"); clic("autoEcran"); s["remis"] = [smoky_auto.ecran_voulu(), smoky_auto.Ecrans(None).laisses()]
+retenus = smoky_auto.dossier_etat() / "auto-ecrans.json"; retenus.parent.mkdir(parents=True); retenus.write_text('{"laisses": ["abc"]}')
+clic("autoEcran"); s["remis"] = [smoky_auto.ecran_voulu(), retenus.exists()]
 """, XDG_STATE_HOME=str(self.d / "etat"))
         self.assertEqual(s["depart"], [True, "Sur un vidéoprojecteur : oui", True])
         self.assertEqual(s["coupe"], [{"jeu": True, "cours": True, "ecran": False}, False, False])
-        self.assertEqual(s["remis"], [True, []])            # coupé puis remis : les écrans retenus sont oubliés
+        self.assertEqual(s["remis"], [True, False])            # coupé puis remis : les écrans retenus sont oubliés
 
     def test_ce_qui_se_passe_et_le_materiel(self):
         s = self.piloter(r"""
