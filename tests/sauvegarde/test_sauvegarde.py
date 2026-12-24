@@ -339,7 +339,7 @@ class Restaurer(Bac):
     def test_refuse_si_l_appli_est_ouverte(self):
         self.modifier()
         avant = self.photo()
-        self.appli_ouverte("/usr/bin/python3", "-m", "smoky_planner.reminders", pid=1)       # relit le fichier : ne gêne pas
+        self.appli_ouverte("/usr/bin/smoky-planner", "--actualiser", pid=1)       # relit le fichier : ne gêne pas
         self.appli_ouverte("/usr/bin/python3", "-m", "smoky_campus.app", "smokycampus://token=x", pid=2)
         self.appli_ouverte("/usr/bin/python3", "-m", "smoky_nas.app", "sync", pid=3)
         self.appli_ouverte("/usr/bin/python3", "-m", "smoky_notes.main", pid=4)
@@ -351,6 +351,28 @@ class Restaurer(Bac):
         self.assertEqual(self.photo(), avant)
         self.assertEqual(list(restauration.dossier_avant().iterdir()), [])
         self.assertEqual(sources.applis_ouvertes([("campus", "cache.json"), ("reglages", "smoky/nas.json")]), ["Campus", "NAS"])
+
+    def test_applis_en_rust_ouvertes(self):
+        """Budget et Planner ne s'appellent plus « python3 -m … » : la fenêtre ouverte doit rester reconnue."""
+        voulus = [("budget", "budget.json"), ("planner", "planner.json")]
+        self.appli_ouverte("smoky-planner", "devoir", "Lire", pid=1)
+        self.appli_ouverte("smoky-planner", "--actualiser", pid=2)
+        self.assertEqual(sources.applis_ouvertes(voulus), [])
+        self.appli_ouverte("/usr/bin/smoky-planner", pid=3)
+        self.appli_ouverte("smoky-budget", "--ouvrir", "x", pid=4)
+        self.assertEqual(sources.applis_ouvertes(voulus), ["Budget", "Planner"])
+        self.assertEqual(sources.applis_ouvertes(voulus[:1]), ["Budget"])
+
+    def test_fichiers_en_rust_ouvert(self):
+        """SMOKY Fichiers garde ses favoris en mémoire ; il s'ouvre aussi sur un dossier."""
+        voulus = [("reglages", "smoky-fichiers.json")]
+        self.appli_ouverte("smoky-fichiers", "--capture", "/tmp/x.png", pid=1)
+        self.assertEqual(sources.applis_ouvertes(voulus), [])
+        for pid, args in enumerate(([], ["/home/x/Images"], ["file:///home/x"]), 2):
+            self.appli_ouverte("/usr/bin/smoky-fichiers", *args, pid=pid)
+            self.assertEqual(sources.applis_ouvertes(voulus), ["Fichiers"])
+            self.assertEqual(sources.applis_ouvertes([("budget", "budget.json")]), [])
+            (self.d / f"proc/{pid}/cmdline").write_bytes(b"autre\0")
 
     def test_appli_ouverte_pendant_le_remplacement(self):
         """Notes ouvert juste après le contrôle : il réécrirait ses anciennes pages. Tout est remis, et c'est dit."""
