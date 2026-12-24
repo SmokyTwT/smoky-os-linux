@@ -352,17 +352,19 @@ class Restaurer(Bac):
         self.assertEqual(sources.applis_ouvertes([("campus", "cache.json"), ("reglages", "smoky/nas.json")]), ["Campus", "NAS"])
 
     def test_applis_en_rust_ouvertes(self):
-        """v1.28 : /usr/bin/smoky-budget (Rust depuis la v1.27) ne passe plus par « python3 -m » : la restauration ne le voyait pas,
-        et il réécrivait ses anciennes données par-dessus."""
-        budget = [("budget", "budget.json")]
-        self.appli_ouverte("/usr/bin/smoky-jeux", pid=1)
-        self.assertEqual(sources.applis_ouvertes(budget), [])
-        self.appli_ouverte("/usr/bin/smoky-budget", "--ouvrir", "comptes", pid=2)
-        self.appli_ouverte("smoky-nas", pid=3)
-        self.assertEqual(sources.applis_ouvertes(budget), ["Budget"])
-        self.assertEqual(sources.applis_ouvertes([("reglages", "smoky/nas.json")]), ["NAS"])
-        self.appli_ouverte("/usr/bin/smoky-nas", "sync", pid=4)
-        self.assertEqual(sources.applis_ouvertes(budget), ["Budget", "la synchro du NAS"])
+        """Budget, Planner et NAS ne s'appellent plus « python3 -m … » : la fenêtre ouverte doit rester reconnue."""
+        voulus = [("budget", "budget.json"), ("planner", "planner.json"), ("reglages", "smoky/nas.json")]
+        self.appli_ouverte("smoky-planner", "devoir", "Lire", pid=1)
+        self.appli_ouverte("smoky-planner", "--actualiser", pid=2)
+        self.appli_ouverte("smoky-nas", "--version", pid=5)
+        self.assertEqual(sources.applis_ouvertes(voulus), [])
+        self.appli_ouverte("/usr/bin/smoky-planner", pid=3)
+        self.appli_ouverte("smoky-budget", "--ouvrir", "x", pid=4)
+        self.appli_ouverte("/usr/bin/smoky-nas", pid=6)
+        self.assertEqual(sources.applis_ouvertes(voulus), ["Budget", "NAS", "Planner"])
+        self.assertEqual(sources.applis_ouvertes(voulus[:1]), ["Budget"])
+        self.appli_ouverte("/usr/bin/smoky-nas", "sync", pid=7)                    # synchro de fond : quoi qu'on remette
+        self.assertEqual(sources.applis_ouvertes(voulus[:1]), ["Budget", "la synchro du NAS"])
 
     def test_appli_ouverte_pendant_le_remplacement(self):
         """Notes ouvert juste après le contrôle : il réécrirait ses anciennes pages. Tout est remis, et c'est dit."""

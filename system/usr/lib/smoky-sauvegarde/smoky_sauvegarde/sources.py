@@ -246,6 +246,8 @@ def remettre_adresses(rel: str, contenu: bytes, actuel: bytes | None) -> tuple[b
 
 # ---------------------------------------------------------------- applis ouvertes
 
+# v1.28 : Budget, Planner et NAS sont des programmes (Rust) ; leurs modules restent reconnus, sans gêner
+PROGRAMMES = {"smoky-budget": "budget", "smoky-planner": "planner", "smoky-nas": "nas"}
 MODULES = {"notes": "smoky_notes", "budget": "smoky_budget", "planner": "smoky_planner", "campus": "smoky_campus"}
 MODULES_REGLAGES = {"smoky/nas.json": ("smoky_nas", "NAS"), "smoky-fichiers.json": ("smoky_fichiers", "Fichiers")}
 
@@ -276,9 +278,11 @@ def applis_ouvertes(chemins) -> list[str]:
     # v1.21 : lancées sans fenêtre par le service de session (smoky_campus.auto), elles écrivent les fichiers de Campus et de Planner
     fond = {"smoky_campus.auto"} if {"smoky_campus", "smoky_planner"} & set(voulus) else set()
     for argv in _commandes():
-        nom = argv[0].rsplit("/", 1)[-1]                     # appli en Rust : le programme porte son nom
-        if nom.startswith("smoky-") and not argv[0].endswith((".py", ".sh")):
-            argv = ["", "-m", nom.replace("-", "_") + ".app", *argv[1:]]
+        appli = PROGRAMMES.get(os.path.basename(argv[0]))
+        if appli and f"smoky_{appli}" in voulus and (len(argv) < 2 or argv[1] in ("", "--ouvrir")):
+            trouves.add(voulus[f"smoky_{appli}"])
+        if appli == "nas" and argv[1:2] == ["sync"]:         # la synchro de fond copie les fichiers en cours de remplacement
+            trouves.add("la synchro du NAS")
         for avant, arg in zip(argv, argv[1:]):
             module, _, partie = arg.partition(".")
             if avant == "-m" and arg in fond:
