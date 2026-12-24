@@ -51,6 +51,8 @@ export component Fenetre inherits Window {
     min-height: 460px;
     property <bool> etroit: self.width < Mesures.etroit;
     forward-focus: clavier;
+    // l'élément choisi vient de disparaître (page changée, « Jouer » remplacé) : les flèches doivent encore répondre
+    public function reprendre() { clavier.focus(); }
 
     clavier := FocusScope {
         focus-on-tab-navigation: false;
