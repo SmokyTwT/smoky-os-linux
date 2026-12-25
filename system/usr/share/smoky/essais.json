@@ -106,11 +106,5 @@
   "titre": "Veille en BEAST, puis rapport",
   "comment": "En BEAST, mets le PC en veille une heure, réveille-le et crée un rapport (Helper, Système) : regarde s'il est resté froid et combien la batterie a perdu.",
   "depuis": "1.13"
- },
- {
-  "id": "bureau-leger",
-  "titre": "Essayer le bureau « SMOKY (léger) »",
-  "comment": "Déconnecte-toi, choisis « SMOKY (léger) » à la connexion. Essaie barre, dock, touche Windows, son, veille. Pour revenir : choisis Plasma.",
-  "depuis": "1.30"
  }
 ]
