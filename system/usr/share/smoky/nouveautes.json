@@ -1,5 +1,15 @@
 [
   {
+    "version": "1.31",
+    "points": [
+      "Bureau léger : Steam, Epic et les autres applis en fond ont leur icône dans la barre, avec « Ouvrir » et leur menu.",
+      "Bureau léger : Wi-Fi depuis la barre. Le mot de passe est gardé dans le trousseau ; eduroam ouvre son assistant.",
+      "Bureau léger : centre de contrôle avec volume, luminosité, Bluetooth, « Ne pas déranger », écran et mode SMOKY.",
+      "Bureau léger : Windows+V montre les derniers textes copiés. Rien n'est écrit sur le disque, et les mots de passe signalés sont ignorés.",
+      "Bureau léger : toucher la recherche d'applis demande le clavier tactile."
+    ]
+  },
+  {
     "version": "1.30",
     "points": [
       "Nouveau bureau léger à l'essai : barre, dock, fond, recherche d'applis et notifications refaits en Rust, sans le bureau de KDE.",
