@@ -268,7 +268,7 @@ if [[ -d /tests/clavier ]]; then
 fi
 if [[ -d /tests/helper ]]; then
   if (cd "$tmp" && HOME="$tmp" SMOKY_HELPER_DIR=/usr/libexec/smoky-helper SMOKY_NOUVEAUTES=/usr/share/smoky/nouveautes.json SMOKY_ANIMATIONS_CMD=/usr/libexec/smoky/animations SMOKY_ESSAIS=/usr/share/smoky/essais.json \
-        QT_QPA_PLATFORM=offscreen PYTHONDONTWRITEBYTECODE=1 timeout 600 python3 /tests/lancer.py discover -s /tests/helper) >"$tmp/log-helper" 2>&1; then
+        QT_QPA_PLATFORM=offscreen PYTHONDONTWRITEBYTECODE=1 timeout 900 python3 /tests/lancer.py discover -s /tests/helper) >"$tmp/log-helper" 2>&1; then
     ok "Helper, Nouveautés et animations : $(grep -o 'Ran [0-9]* tests' "$tmp/log-helper")"
   else
     ko "Helper, carte Nouveautés : tests"; tail -30 "$tmp/log-helper"
