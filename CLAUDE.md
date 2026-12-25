@@ -294,6 +294,8 @@ Source de vérité : `system/usr/lib/smoky-ui/qml/Smoky/Theme.qml` (Notes la rel
   au moindre doute `NonPris`, fond en image ; `pdf.json` à part). `cosign` n'est plus dans l'image (`skopeo` signe et vérifie).
   **À vérifier** : `Metered` sur le partage du téléphone (`u 1` ou `u 3`), eduroam réel, fenêtre Notes qui passe devant.
 - Tests lancés dans l'image : les vraies commandes sont dans /usr/bin ; ne jamais supposer qu'une commande est absente.
+  Pour simuler une absence : un `PATH` qui ne contient que les programmes du test. Et une machine de CI peut se figer plus d'une
+  seconde : un test ne compte pas sur la vitesse de frappe ni sur la durée d'un message.
 - **Double signature (mesuré en CI, v1.18)** : les modules NVIDIA d'Universal Blue portent deux signataires dans un même PKCS#7 ;
   le noyau en accepte un seul valide, `openssl cms -verify` les veut tous. `build/signatures.py` cherche « ublue kernel » parmi eux
   et vérifie SA signature. Un refus affiche tous les signataires : chercher la clé, ne jamais assouplir le contrôle.
