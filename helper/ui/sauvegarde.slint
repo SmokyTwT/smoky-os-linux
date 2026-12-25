@@ -81,7 +81,7 @@ component Documents inherits VerticalLayout {
 
 // Copie locale des cours, du budget, de l'emploi du temps et des réglages
 export component Sauvegardes inherits Carte {
-    cle: "sauvegarde"; titre: "Sauvegarde"; paresseuse: true;
+    cle: "sauvegarde"; titre: Pont.page == "sauvegarde" ? "" : "Sauvegarde"; paresseuse: true;
     VerticalLayout {
         spacing: 2px;
         Paragraphe { text: Pont.s.titre; color: Pont.s.pret && Pont.s.retard ? Theme.amber : Theme.ink; font-size: Theme.sizeTitle; font-weight: 600; }
@@ -130,7 +130,7 @@ export component Sauvegardes inherits Carte {
         choix: true; active: Pont.s.auto; actif: Pont.s.libre;
         clique => { Pont.sauver("auto", self.active ? "non" : "oui", ""); }
     }
-    Note { text: "Seulement si un fichier a changé, si la clé est là et si la batterie n'est pas basse. Les " + Pont.s.garder + " dernières sauvegardes sont gardées."; }
+    Note { text: "Les " + Pont.s.garder + " dernières sont gardées."; }
 
     if Pont.s.pret : Documents { }
 
@@ -177,7 +177,7 @@ export component Sauvegardes inherits Carte {
         }
     }
 
-    Note { text: "L'archive n'est pas chiffrée : toute personne qui l'a peut la lire. Aucun mot de passe ni jeton n'y entre."; color: Theme.ink; }
+    Note { text: "Pas chiffrée : garde-la chez toi. Aucun mot de passe n'y entre."; color: Theme.ink; }
     Geste {
         texte: Pont.details ? "Masquer le détail" : "Ce qui n'y est pas";
         dit: Pont.details ? "Masquer ce qui n'est pas sauvegardé" : "Voir ce qui n'est pas sauvegardé";

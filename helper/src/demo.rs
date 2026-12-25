@@ -13,8 +13,9 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::sync::{Arc, Mutex};
 
-pub const ECRANS: [&str; 13] = [
+pub const ECRANS: [&str; 17] = [
     "secteur", "silent", "beast", "xg-actif", "hors-ligne", "nouveautes", "retour", "jeu", "restaurer", "documents", "xg", "xg-pret", "xg-erreur",
+    "jeux", "style", "systeme", "sauvegarde",
 ];
 
 pub struct Banc {
@@ -96,7 +97,7 @@ impl Banc {
         if ecran != "nouveautes" {
             b.ecrire("home/.config/smoky/nouveautes-vues", "1.29\n");
         }
-        b.ecrire("nouveautes.json", r#"[{"version":"1.29","points":["Helper en Rust : plus léger, mêmes réglages.","Fenêtre large : deux colonnes.","Un relevé ne redessine que ce qui a changé.","Une commande sans réponse est dite."]}]"#);
+        b.ecrire("nouveautes.json", r#"[{"version":"1.29","points":["Helper en Rust : plus léger, mêmes réglages.","Accueil plus court : le reste est rangé dans quatre pages.","Un relevé ne redessine que ce qui a changé.","Une commande sans réponse est dite."]}]"#);
         b.ecrire(
             "essais.json",
             r#"[{"id":"a","titre":"Veille en BEAST","comment":"Ferme le capot dix minutes, puis rouvre : la batterie n'a presque pas bougé.","depuis":"1.0"},{"id":"b","titre":"Stylet dans SMOKY Notes","comment":"","depuis":"1.0"}]"#,
@@ -194,6 +195,10 @@ pub fn capturer(fichier: &str, options: &[&str]) -> ExitCode {
                 p.invoke_sauver("voir".into(), "smoky-20261223-192705.zip".into(), "".into());
                 p.set_details(true);
             }
+            "jeux" | "style" | "systeme" | "sauvegarde" => {
+                i.aller(nom);
+                p.invoke_vue(nom.into(), true);
+            }
             "documents" => {
                 p.invoke_vue("sauvegarde".into(), true);
                 passer(&e, &i, 600);
@@ -202,9 +207,11 @@ pub fn capturer(fichier: &str, options: &[&str]) -> ExitCode {
             }
             _ => {}
         }
-        if ["restaurer", "documents"].contains(&nom) {
+        if ["restaurer", "documents", "jeux", "style", "systeme", "sauvegarde"].contains(&nom) {
             passer(&e, &i, 600);
-            i.ouvrir("sauvegarde");
+            if ["restaurer", "documents"].contains(&nom) {
+                i.ouvrir("sauvegarde");
+            }
             passer(&e, &i, 900);
         }
         _i = i;

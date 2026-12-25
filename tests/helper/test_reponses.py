@@ -84,7 +84,10 @@ class Reponses(unittest.TestCase):
         self.b.programme("kdialog", "exit 1")                                 # annulé : rien
         f.toucher("Sauvegarder dans un autre dossier", ms=200)
         self.assertEqual(len(self.b.faits()), 1)
-        (self.b.d / "bin/kdialog").unlink()
+        f.fermer()
+        (self.b.d / "bin/kdialog").unlink()                                   # absent : dans l'image, le vrai est dans /usr/bin
+        f = Fenetre(self.b, PATH=str(self.b.d / "bin")); self.addCleanup(f.fermer)
+        f("passer", ms=400)
         f.toucher("Sauvegarder dans un autre dossier", ms=200)
         self.assertTrue(any("impossible d'ouvrir le choix de dossier" in t for t in f("textes")))
 

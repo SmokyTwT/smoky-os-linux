@@ -112,6 +112,8 @@ struct Presentation {
     debut: Option<Instant>,
 }
 
+const EN_PAUSE: &str = "Diaporama en pause : toucher la photo pour reprendre";
+
 pub struct Interface {
     pub fenetre: Fenetre,
     o: RefCell<Ouvert>,
@@ -1369,13 +1371,21 @@ impl Interface {
         self.minuteries.barre.stop();
         self.montrer_barre(true);
         self.veiller();
-        self.dire("Diaporama en pause : toucher la photo pour reprendre");
+        self.dire(EN_PAUSE);
+    }
+
+    /// Repris ou arrêté : « toucher pour reprendre » n'a plus lieu d'être.
+    fn taire_la_pause(&self) {
+        if self.pont().get_message() == EN_PAUSE {
+            self.pont().set_message("".into());
+        }
     }
 
     fn reprendre(self: &Rc<Self>) {
         self.figer();
         self.o.borrow_mut().photo.remettre();
         self.etat_diaporama("lecture");
+        self.taire_la_pause();
         self.montrer_barre(false);
         self.armer_diaporama();
         self.veiller();
@@ -1387,6 +1397,7 @@ impl Interface {
             return;
         }
         self.etat_diaporama("");
+        self.taire_la_pause();
         self.minuteries.diapo.stop();
         self.montrer_barre(true);
         self.plein_ecran(self.plein_avant.get());

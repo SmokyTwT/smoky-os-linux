@@ -41,7 +41,7 @@ class Carte(unittest.TestCase):
     def situation(self):
         t = self.f("textes")
         t = t[t.index("Automatique") + 1:]
-        return t[:next(i for i, x in enumerate(t) if x.startswith("En jeu : "))]
+        return t[:next(i for i, x in enumerate(t) if x == "En jeu")]
 
     def coche(self, n):
         return self.f.gestes()[n][1]

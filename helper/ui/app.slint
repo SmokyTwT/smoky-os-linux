@@ -1,6 +1,6 @@
 import { Theme, Titre, Paragraphe, BarreTitre, Defilante, Toast } from "@smoky";
 import { Pont, Possible, Mesure, Version, Essai, Archive, Dossier, Trouve, Automatique, Sauvegarde, Apercu } from "pont.slint";
-import { Accent } from "briques.slint";
+import { Accent, Geste, Entree } from "briques.slint";
 import {
     HorsLigne, Nouveautes, Direct, Mode, Graphique, Ecran, Clavier, Charge, Automatismes, Jeux, Ventilateurs, Police, Animations, Parcours, Systeme
 } from "cartes.slint";
@@ -9,54 +9,64 @@ import { FenetreXg } from "xg.slint";
 
 export { Pont, Theme, FenetreXg, Possible, Mesure, Version, Essai, Archive, Dossier, Trouve, Automatique, Sauvegarde, Apercu }
 
-component Materiel inherits VerticalLayout {
-    spacing: 14px;
+// Ce qui se règle tous les jours ; le reste est derrière les quatre entrées
+component Reglages inherits VerticalLayout {
+    horizontal-stretch: 1;
+    preferred-width: 0px;
+    spacing: 12px;
     alignment: start;
     if Pont.en-ligne : Mode { }
     if Pont.en-ligne : Graphique { }
-    if Pont.o-ecran.length > 0 : Ecran { }
-    if Pont.en-ligne && Pont.o-clavier.length > 0 : Clavier { }
+    if Pont.en-ligne : Ventilateurs { }
     if Pont.en-ligne : Charge { }
 }
 
-component Colonne inherits VerticalLayout {
-    spacing: 14px;
+component Entrees inherits VerticalLayout {
+    spacing: 12px;
     alignment: start;
-    if Pont.en-ligne : Direct { }
-    Materiel { }
-    Automatismes { }
-    Jeux { }
-    if Pont.en-ligne : Ventilateurs { }
-    Police { }
-    Animations { }
-    if Pont.essais.length > 0 : Parcours { }
-    Systeme { }
-    Sauvegardes { }
+    HorizontalLayout {
+        spacing: 12px;
+        Entree { texte: "Jeux et cours"; clique => { Pont.aller("jeux"); } }
+        Entree { texte: "Écran et style"; clique => { Pont.aller("style"); } }
+    }
+    HorizontalLayout {
+        spacing: 12px;
+        Entree {
+            texte: "Système";
+            avis: Pont.retour || Pont.controle != "" || Pont.maj-genre == 2 ? "À voir" : Pont.maj-prete ? "Mise à jour prête" : "";
+            encre: Pont.maj-prete && !Pont.retour && Pont.controle == "" ? Theme.glacier : Theme.emberSoft;
+            clique => { Pont.aller("systeme"); }
+        }
+        Entree { texte: "Sauvegarde"; clique => { Pont.aller("sauvegarde"); } }
+    }
 }
 
-// Fenêtre large : deux colonnes de hauteurs voisines
-component Gauche inherits VerticalLayout {
-    horizontal-stretch: 1;
-    preferred-width: 0px;
-    spacing: 14px;
+component Page inherits VerticalLayout {
+    in property <string> nom: Pont.page;
+    property <bool> tout: nom == "tout";
+    spacing: 12px;
     alignment: start;
-    Materiel { }
-    if Pont.en-ligne : Ventilateurs { }
-    Jeux { }
-    Police { }
-    Animations { }
-    if Pont.essais.length > 0 : Parcours { }
-}
-
-component Droite inherits VerticalLayout {
-    horizontal-stretch: 1;
-    preferred-width: 0px;
-    spacing: 14px;
-    alignment: start;
-    if Pont.en-ligne : Direct { }
-    Automatismes { }
-    Systeme { }
-    Sauvegardes { }
+    if !tout : HorizontalLayout {
+        spacing: Theme.space3;
+        Geste { texte: "‹  Retour"; dit: "Retour"; horizontal-stretch: 0; min-width: self.preferred-width; clique => { Pont.aller(""); } }
+        Titre {
+            text: nom == "jeux" ? "Jeux et cours" : nom == "style" ? "Écran et style" : nom == "systeme" ? "Système" : "Sauvegarde";
+            font-size: Theme.sizeTitle;
+            vertical-alignment: center;
+            horizontal-stretch: 1;
+        }
+    }
+    if tout && Pont.en-ligne : Direct { }
+    if tout : Reglages { }
+    if tout || nom == "jeux" : Jeux { }
+    if tout || nom == "jeux" : Automatismes { }
+    if (tout || nom == "style") && Pont.o-ecran.length > 0 : Ecran { }
+    if (tout || nom == "style") && Pont.en-ligne && Pont.o-clavier.length > 0 : Clavier { }
+    if tout || nom == "style" : Police { }
+    if tout || nom == "style" : Animations { }
+    if tout || nom == "systeme" : Systeme { }
+    if (tout || nom == "systeme") && Pont.essais.length > 0 : Parcours { }
+    if tout || nom == "sauvegarde" : Sauvegardes { }
 }
 
 export component Fenetre inherits Window {
@@ -66,12 +76,14 @@ export component Fenetre inherits Window {
     default-font-family: Theme.text;
     default-font-size: Theme.sizeBody;
     preferred-width: 460px;
-    preferred-height: 860px;
+    preferred-height: 860px;   // tout l'accueil sans défiler
     min-width: 400px;
     min-height: 600px;
-    property <bool> large: self.width >= 860px;
+    property <bool> accueil: Pont.page == "";
+    property <bool> large: accueil && self.width >= 860px;
+    property <length> colonne: min(self.width - 2 * marge, 720px);   // une page reste lisible sur un grand écran
     property <length> marge: 18px;
-    property <length> utile: (large ? (self.width - 2 * marge - 14px) / 2 : self.width - 2 * marge) - 2 * Theme.space5;
+    property <length> utile: (large ? (self.width - 2 * marge - 12px) / 2 : accueil ? self.width - 2 * marge : colonne) - 2 * Theme.space5;
     forward-focus: clavier;
 
     function mesurer() {
@@ -82,6 +94,9 @@ export component Fenetre inherits Window {
     init => { mesurer(); }
     changed utile => { mesurer(); }
     changed height => { mesurer(); }
+
+    property <string> ici: Pont.page;
+    changed ici => { page.position = 0px; clavier.focus(); }
 
     property <int> cible: Pont.cible-tour;
     changed cible => { page.aller(page.position + page.absolute-position.y + 14px - Pont.cible); }
@@ -98,6 +113,7 @@ export component Fenetre inherits Window {
     clavier := FocusScope {
         focus-on-tab-navigation: false;
         key-pressed(e) => {
+            if (e.text == Key.Escape && !root.accueil) { Pont.aller(""); return accept; }
             if (e.text == Key.DownArrow) { page.aller(page.position - 60px); return accept; }
             if (e.text == Key.UpArrow) { page.aller(page.position + 60px); return accept; }
             if (e.text == Key.PageDown) { page.aller(page.position - page.height * 0.8); return accept; }
@@ -134,17 +150,32 @@ export component Fenetre inherits Window {
             page := Defilante {
                 vertical-stretch: 1;
                 marge: root.marge;
-                ecart: 14px;
+                ecart: 12px;
                 function aller(y: length) { self.position = y.clamp(min(0px, self.height - self.contenu-hauteur), 0px); }
                 if !Pont.en-ligne : HorsLigne { }
-                if Pont.versions.length > 0 : Nouveautes { }
-                if !root.large : Colonne { }
-                if root.large : HorizontalLayout {
-                    spacing: 14px;
-                    Gauche { }
-                    Droite { }
+                if Pont.versions.length > 0 && (root.accueil || Pont.page == "tout") : Nouveautes { }
+                // une mise à jour qui n'a pas démarré se dit dès l'accueil
+                if root.accueil && Pont.retour : Systeme { }
+                if root.accueil && !root.large && Pont.en-ligne : Direct { }
+                if root.accueil && !root.large : Reglages { }
+                if root.accueil && !root.large : Entrees { }
+                if !root.accueil : HorizontalLayout {
+                    alignment: center;
+                    Page { width: root.colonne; }
                 }
-                if Pont.pied != "" : Paragraphe { text: Pont.pied; font-size: Theme.sizeCaption; horizontal-alignment: center; }
+                if root.large : HorizontalLayout {
+                    spacing: 12px;
+                    VerticalLayout {
+                        horizontal-stretch: 1;
+                        preferred-width: 0px;
+                        spacing: 12px;
+                        alignment: start;
+                        if Pont.en-ligne : Direct { }
+                        Entrees { }
+                    }
+                    Reglages { }
+                }
+                if Pont.pied != "" && (Pont.pied-message || Pont.page == "systeme" || Pont.page == "tout") : Paragraphe { text: Pont.pied; font-size: Theme.sizeCaption; horizontal-alignment: center; }
                 Rectangle { vertical-stretch: 1; }
             }
         }

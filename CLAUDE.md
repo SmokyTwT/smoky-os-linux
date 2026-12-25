@@ -294,6 +294,8 @@ Source de vérité : `system/usr/lib/smoky-ui/qml/Smoky/Theme.qml` (Notes la rel
   au moindre doute `NonPris`, fond en image ; `pdf.json` à part). `cosign` n'est plus dans l'image (`skopeo` signe et vérifie).
   **À vérifier** : `Metered` sur le partage du téléphone (`u 1` ou `u 3`), eduroam réel, fenêtre Notes qui passe devant.
 - Tests lancés dans l'image : les vraies commandes sont dans /usr/bin ; ne jamais supposer qu'une commande est absente.
+  Pour simuler une absence : un `PATH` qui ne contient que les programmes du test. Et une machine de CI peut se figer plus d'une
+  seconde : un test ne compte pas sur la vitesse de frappe ni sur la durée d'un message.
 - **Double signature (mesuré en CI, v1.18)** : les modules NVIDIA d'Universal Blue portent deux signataires dans un même PKCS#7 ;
   le noyau en accepte un seul valide, `openssl cms -verify` les veut tous. `build/signatures.py` cherche « ublue kernel » parmi eux
   et vérifie SA signature. Un refus affiche tous les signataires : chercher la clé, ne jamais assouplir le contrôle.
@@ -362,7 +364,7 @@ Source de vérité : `system/usr/lib/smoky-ui/qml/Smoky/Theme.qml` (Notes la rel
   inconnue (écran du hub ?). **SMOKY Helper (Python) ouvert : 618 réveils/s, 7,3 % d'un cœur** (la piste des 554/s du 23 déc.).
   Relevé ASUS : ≈ 5 ms par fichier. plasmashell 256 Mo propres, kwin 243 Mo. Signature d'image pas exigée.
 - v1.28 (pas encore vue sur le Z13) :
-  - `planner/`, `fichiers/`, `nas/`, `visionneuse/` en Rust. Restent en Python : Notes, Campus, Helper, et des modèles sans fenêtre
+  - `planner/`, `fichiers/`, `nas/`, `visionneuse/` en Rust. Restent en Python : Notes, Campus (Helper jusqu'à la v1.29), et des modèles sans fenêtre
     (`smoky_budget`, `smoky_planner`, `smoky_fichiers/core.py`, celui-ci seulement référence des tests). **Toute appli portée dont les
     données sont sauvegardées s'ajoute à `PROGRAMMES` de `sources.py`** (oublié pour Budget en v1.27 : restauration possible par-dessus).
   - **Fichiers** : tout ce qui écrit passe par `fichiers/src/appels.rs` (pannes provoquées avant chaque geste dans les tests).
@@ -370,6 +372,13 @@ Source de vérité : `system/usr/lib/smoky-ui/qml/Smoky/Theme.qml` (Notes la rel
     un écran débranché : contournés dans `visionneuse/`.
   - **Veille en BEAST** : `smoky-veille-calme.service` → `smokyctl veille avant|apres` ; `veille_calme=0` pour comparer. **À mesurer** :
     20 min de veille en BEAST, `journalctl -t smoky-veille` (≥ 90 %, « balanced/powersave »). Autres mesures : `docs/autonomie-et-jeu.md`.
+- v1.29 (pas encore vue sur le Z13) : `helper/` remplace `smoky_helper.py` et `smoky_xg.py` (`smoky-helper --xg`, lancé par
+  smoky-session). Restent `essais.py` et `smoky_auto.py`. Ancienne fenêtre figée dans `tests/helper/anciens/v1_27/` (937 appuis comparés).
+  **Demande de Smoky (25 déc.) : « allégé Helper, ya trop de trucs dedans »** → accueil court (batterie, mode, carte graphique, ventilateurs,
+  charge) sans défiler, quatre pages derrière (`Pont.page`), une phrase courte au plus par réglage. Garder cette règle : un nouveau
+  réglage va dans une page, pas à l'accueil. `page=tout` : tout à la suite, pour les tests seulement.
+  **618 réveils/s : cause probable, pas prouvée** = souris sur la fenêtre (471/s aussi si le % de batterie bouge ; jauges de
+  température sans animation). **À mesurer** : `sudo /usr/libexec/smoky/reveils 10`, Helper ouvert, sans puis avec la souris.
 - **Noyau et pilote figés (audit du 24 déc.)** : 7.2.15 n'est plus maintenu. Remplaçant possible : `ghcr.io/ublue-os/akmods` et
   `akmods-nvidia-open` (`main-44`, 7.3.x, même clé publique que `build/cles/`). Refuser un noyau ≥ 7.3 avec un pilote < 620.85.02
   (veille profonde de la RTX perdue). Image de test d'abord, accord de Smoky obligatoire.

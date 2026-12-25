@@ -68,6 +68,7 @@ export component Saisie inherits Champ {
 component Case inherits Actionnable {
     in property <Possible> o;
     in property <string> titre;
+    // l'explication du choix actif est à côté du titre ; ici, seulement le nom (dit en entier par le lecteur d'écran)
     nom: (titre != "" ? titre + " : " : "") + o.nom + (o.sub != "" ? ", " + o.sub : "");
     actif: o.actif;
     accessible-checkable: true;
@@ -77,14 +78,13 @@ component Case inherits Actionnable {
     vertical-stretch: 1;
     min-width: 0px;
     preferred-width: 0px;
-    min-height: max(o.sub != "" ? 58px : Theme.touch, corps.preferred-height);
+    min-height: max(Theme.touch, corps.preferred-height);
     background: o.choisi ? Accent.teinte.with-alpha(0.16) : root.survol || root.appui ? Theme.hover : Theme.raised;
     border-width: o.choisi ? 1.5px : 1px;
     border-color: o.choisi ? Accent.teinte : Theme.strokeStrong;
     animate background { duration: Theme.fast; }
     corps := VerticalLayout {
-        padding: Theme.space2;
-        spacing: 2px;
+        padding: 4px;
         alignment: center;
         Paragraphe {
             text: root.o.nom;
@@ -94,23 +94,23 @@ component Case inherits Actionnable {
             font-weight: root.o.choisi ? 600 : 400;
             accessible-role: none;
         }
-        if root.o.sub != "" : Paragraphe {
-            text: root.o.sub;
-            horizontal-alignment: center;
-            color: root.o.actif ? Theme.dim : Theme.faint;
-            font-size: Theme.sizeCaption;
-            accessible-role: none;
-        }
     }
 }
 
-// Un seul choix actif. Moins de 104 px par bouton : deux par ligne plutôt que des mots coupés.
+// Un seul choix actif, son explication à droite du titre. Moins de 92 px par bouton : deux par ligne plutôt que des mots coupés.
 export component Choix inherits VerticalLayout {
     in property <string> titre;
     in property <string> carte;
     in property <[Possible]> options;
-    property <int> par-ligne: options.length > 2 && Pont.carte < options.length * 104px ? 2 : max(1, options.length);
-    spacing: Theme.space2;
+    property <int> par-ligne: options.length > 2 && Pont.carte < options.length * 92px ? 2 : max(1, options.length);
+    spacing: 10px;
+    property <string> explication: options[0].choisi ? options[0].sub : options[1].choisi ? options[1].sub : options[2].choisi ? options[2].sub
+        : options[3].choisi ? options[3].sub : "";
+    HorizontalLayout {
+        spacing: Theme.space3;
+        Legende { text: root.titre; }
+        Paragraphe { text: root.explication; font-size: Theme.sizeCaption; horizontal-alignment: right; vertical-alignment: center; horizontal-stretch: 1; min-width: 0px; }
+    }
     for l in ceil(root.options.length / root.par-ligne) : HorizontalLayout {
         spacing: Theme.space2;
         for i in min(root.par-ligne, root.options.length - l * root.par-ligne) : Case {
@@ -120,5 +120,69 @@ export component Choix inherits VerticalLayout {
         }
         // dernière ligne incomplète : le bouton garde la largeur des autres
         if root.options.length < (l + 1) * root.par-ligne : Rectangle { horizontal-stretch: 1; min-width: 0px; preferred-width: 0px; }
+    }
+}
+
+// Une page de réglages, depuis l'accueil
+export component Entree inherits Actionnable {
+    in property <string> texte;
+    in property <string> avis;               // seulement s'il y a quelque chose à voir
+    in property <color> encre: Theme.glacier;
+    nom: texte + (avis != "" ? ", " + avis : "");
+    horizontal-stretch: 1;
+    min-width: 0px;
+    preferred-width: 0px;
+    min-height: max(56px, corps-entree.preferred-height);
+    border-radius: Theme.radiusLg;
+    background: root.survol || root.appui ? Theme.hover : Theme.surface;
+    border-width: 1px;
+    border-color: avis != "" ? encre : Theme.stroke;
+    changed focalise => { if (self.focalise) { Pont.suivre(self.absolute-position.y, self.height); } }
+    corps-entree := HorizontalLayout {
+        padding-left: Theme.space4; padding-right: Theme.space3; padding-top: Theme.space2; padding-bottom: Theme.space2;
+        spacing: Theme.space2;
+        VerticalLayout {
+            alignment: center;
+            horizontal-stretch: 1;
+            Paragraphe { text: root.texte; color: Theme.ink; font-size: Theme.sizeBody; accessible-role: none; }
+            if root.avis != "" : Paragraphe { text: root.avis; color: root.encre; font-size: Theme.sizeCaption; accessible-role: none; }
+        }
+        Texte { text: "›"; color: Theme.dim; font-size: Theme.sizeTitle; vertical-alignment: center; accessible-role: none; }
+    }
+}
+
+// Oui ou non : toute la ligne se touche
+export component Interrupteur inherits Actionnable {
+    in property <string> texte;
+    in property <string> dit;
+    in property <string> phrase;
+    in property <bool> oui;
+    nom: dit;
+    accessible-description: phrase;
+    accessible-checkable: true;
+    accessible-checked: oui;
+    min-width: 0px;
+    min-height: max(Theme.touch, ligne.preferred-height);
+    background: root.survol || root.appui ? Theme.hover : transparent;
+    changed focalise => { if (self.focalise) { Pont.suivre(self.absolute-position.y, self.height); } }
+    ligne := HorizontalLayout {
+        padding-top: 6px; padding-bottom: 6px;
+        spacing: Theme.space3;
+        VerticalLayout {
+            alignment: center;
+            horizontal-stretch: 1;
+            Paragraphe { text: root.texte; color: Theme.ink; font-size: Theme.sizeBody; accessible-role: none; }
+            Paragraphe { text: root.phrase; font-size: Theme.sizeCaption; accessible-role: none; }
+        }
+        VerticalLayout {
+            alignment: center;
+            Rectangle {
+                width: 46px; height: 28px; border-radius: 14px;
+                background: root.oui ? Theme.glacier : Theme.raised;
+                border-width: 1px;
+                border-color: root.oui ? Theme.glacier : Theme.faint;
+                Rectangle { x: root.oui ? 22px : 4px; width: 20px; height: 20px; border-radius: 10px; background: root.oui ? Theme.bg : Theme.dim; }
+            }
+        }
     }
 }

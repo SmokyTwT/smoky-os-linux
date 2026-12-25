@@ -14,6 +14,23 @@ ESSAIS = [{"id": "a", "titre": "Veille", "comment": "Ferme le capot : regarde.",
           {"id": "b", "titre": "Stylet", "comment": "", "depuis": "1.0"}]
 
 
+# v1.29, fenêtre allégée : ces phrases de l'ancienne sont raccourcies ou retirées ; tout le reste se compare mot à mot.
+RETIREES = ("Rétroéclairage du clavier ASUS.", "Puissance : sur secteur", "Auto : discrets sur batterie", "Fenêtres, bureau et applis.",
+            "Pour les jeux Windows de Steam", "Menus, fenêtres, barre et applis.", "Tes réponses vont dans", "Notifications en silence",
+            "Pendant les CM, TD, TP", "Coupé une fois, au début", "Seulement si un fichier a changé", "L'archive n'est pas chiffrée",
+            "En jeu : ", "En cours : ", "Couper le son en cours : ", "Sur un vidéoprojecteur : ")
+ECOURTEES = {"S'applique au prochain lancement d'un jeu Steam ou Epic.", "Reconnecte-toi pour tout redessiner.", "Une seconde touche efface la réponse.",
+             "Notifications coupées, sauvegarde et synchro en pause", "Notifications coupées, sauf le prochain cours", "Il revient à la fin du cours",
+             "Notifications coupées sur l'écran externe", "En jeu", "En cours", "Couper le son en cours", "Sur un vidéoprojecteur",
+             "Les 10 dernières sont gardées.", "Pas chiffrée : garde-la chez toi. Aucun mot de passe n'y entre."}
+
+
+def comparables(textes, gestes):
+    """L'explication d'un choix n'est plus écrite que pour le choix actif : elle se compare par le nom dit de chaque bouton."""
+    dits = {m for n in gestes for m in (n.partition(" : ")[2].partition(", ")[2],) if m}
+    return sorted(t for t in textes if not t.startswith(RETIREES) and t not in ECOURTEES and t not in dits)
+
+
 def etat(base, **plus):
     e = copy.deepcopy(base)
     aide = plus.pop("helper", {})
@@ -75,7 +92,7 @@ def derouler(ancienne, cas):
             f.calme()
             g = {n: v for n, v in f.gestes().items() if n not in NOUVEAUX}
             textes = sorted({l for t in f("textes") for l in t.split("\n")})
-            journal.append((quoi, resultat, b.faits(), fichiers(b), sorted(g.items()), textes))
+            journal.append((quoi, resultat, b.faits(), fichiers(b), sorted(g.items()), comparables(textes, g)))
             return set(g)
         depart = note("ouverture")
         for n in sorted(depart):
@@ -144,7 +161,8 @@ def sauvegarder(ancienne, plus, echoue=""):
         def note(n, r):
             f.calme(80)
             textes = {l.replace(str(b.d), "…") for t in f("textes") for l in t.split("\n")}
-            journal.append((n, r, b.faits(), sorted((k, v) for k, v in f.gestes().items() if k not in NOUVEAUX), sorted(textes - {GESTES[17][1]})))      # le mot tapé n'est pas un texte
+            g = {k: v for k, v in f.gestes().items() if k not in NOUVEAUX}
+            journal.append((n, r, b.faits(), sorted(g.items()), comparables(textes - {GESTES[17][1]}, g)))      # le mot tapé n'est pas un texte
         note("ouverture", None)
         for g in GESTES:
             if isinstance(g, tuple):

@@ -464,7 +464,9 @@ fn pdf(e: &SansEcran, d: &Path) {
     e.taille(700, 1200);
     m.calme();
     let bas = m.i.sous((350.0, 130.0)).1;
-    assert!(bas.0 == r.0 && (bas.2 - r.2).abs() < 0.12, "{r:?} {bas:?}");
+    // d'un bout à l'autre du document : la ligne peut tomber entre deux pages (bas de l'une, haut de la suivante)
+    let ligne = |p: (usize, f64, f64)| p.0 as f64 + p.2;
+    assert!((ligne(bas) - ligne(r)).abs() < 0.12, "{r:?} {bas:?}");
     e.taille(1536, 960);
 
     // aller à une page, puis reprise à la page lue
@@ -531,8 +533,9 @@ fn diaporama(e: &SansEcran, d: &Path) {
     m.touche(" ");
     assert_eq!((m.diapo().as_str(), m.zoom()), ("lecture", 1.0));
     m.touche(" ");
+    assert!(m.i.pont().get_message().contains("pour reprendre"));
     m.presser("Reprendre");
-    assert_eq!(m.diapo(), "lecture");
+    assert_eq!((m.diapo().as_str(), m.i.pont().get_message().as_str()), ("lecture", ""));
     // une autre fenêtre prend la main
     m.i.activer(false);
     m.attendre("pause", || m.diapo() == "pause");
