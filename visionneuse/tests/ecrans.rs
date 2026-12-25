@@ -533,8 +533,9 @@ fn diaporama(e: &SansEcran, d: &Path) {
     m.touche(" ");
     assert_eq!((m.diapo().as_str(), m.zoom()), ("lecture", 1.0));
     m.touche(" ");
+    assert!(m.i.pont().get_message().contains("pour reprendre"));
     m.presser("Reprendre");
-    assert_eq!(m.diapo(), "lecture");
+    assert_eq!((m.diapo().as_str(), m.i.pont().get_message().as_str()), ("lecture", ""));
     // une autre fenêtre prend la main
     m.i.activer(false);
     m.attendre("pause", || m.diapo() == "pause");
