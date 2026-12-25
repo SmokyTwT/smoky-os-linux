@@ -146,6 +146,13 @@ fn gestes(e: &SansEcran) {
     d.touche(Key::Home);
     d.viser("mo");
     assert_eq!(courant(), "Montagne.png");
+    // une autre touche finit le mot, même moins d'une seconde après : « notes », pas « monotes »
+    d.touche(Key::Escape);
+    d.viser("notes");
+    assert_eq!(courant(), "notes.txt");
+    d.touche(Key::Home);
+    d.viser("mo");
+    assert_eq!(courant(), "Montagne.png");
     // Espace, puis Maj + flèche étend
     d.touche(" ");
     d.avec(Key::Shift, Key::RightArrow);

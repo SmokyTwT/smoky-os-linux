@@ -938,6 +938,7 @@ impl Fichiers {
     /// Toucher ou clic : ouvre, ou sélectionne si une sélection est en cours.
     pub fn cliquer(&mut self, i: usize, maj: bool, ctrl: bool, droit: bool) {
         let Some(p) = self.entrees.get(i).map(|e| e.chemin.clone()) else { return };
+        self.oublier_frappe();
         if maj && !droit {
             self.etendre(i);
             self.courant = i;
@@ -1034,8 +1035,8 @@ impl Fichiers {
         }
     }
 
-    #[cfg(test)]
-    fn oublier_frappe(&mut self) {
+    /// Une autre touche ou un clic finit le mot : le suivant repart de zéro, même tapé aussitôt.
+    pub fn oublier_frappe(&mut self) {
         self.frappe = None;
     }
 

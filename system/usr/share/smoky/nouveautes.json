@@ -5,7 +5,8 @@
       "Nouveau bureau léger à l'essai : barre, dock, fond, recherche d'applis et notifications refaits en Rust, sans le bureau de KDE.",
       "Pour l'essayer : à l'écran de connexion, choisis « SMOKY (léger) ». Plasma reste intact et proposé d'office.",
       "Il manque encore les icônes de Steam et d'Epic dans la barre, la liste des Wi-Fi et l'historique du presse-papiers.",
-      "S'il ne démarre pas deux fois de suite, le PC rouvre Plasma tout seul et te le dit."
+      "S'il ne démarre pas deux fois de suite, le PC rouvre Plasma tout seul et te le dit.",
+      "Fichiers : taper un nouveau mot juste après une autre touche désigne enfin le bon fichier."
     ]
   },
   {
