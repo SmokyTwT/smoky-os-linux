@@ -31,6 +31,18 @@ impl Doigts<'_> {
     fn ecrire(&self, t: &str) {
         t.chars().for_each(|c| self.touche(c.to_string().as_str()));
     }
+    /// Désigne un fichier par ses premières lettres. Machine figée pendant la frappe : au bout d'une seconde l'appli commence un
+    /// autre mot, comme prévu (« no », puis « tes » désigne « TD 3 ») ; le mot est donc retapé.
+    fn viser(&self, debut: &str) {
+        loop {
+            let t = Instant::now();
+            self.ecrire(debut);
+            if t.elapsed() < Duration::from_millis(900) {
+                return;
+            }
+            self.1.avancer(1100);
+        }
+    }
     fn appuyer(&self, x: f32, y: f32, ms: u64, button: PointerEventButton) {
         let position = LogicalPosition::new(x, y);
         self.envoyer(WindowEvent::PointerMoved { position });
@@ -132,7 +144,7 @@ fn gestes(e: &SansEcran) {
     d.touche(Key::End);
     assert_eq!(courant(), "TD 3 - Intégrales.pdf");
     d.touche(Key::Home);
-    d.ecrire("mo");
+    d.viser("mo");
     assert_eq!(courant(), "Montagne.png");
     // Espace, puis Maj + flèche étend
     d.touche(" ");
@@ -149,7 +161,8 @@ fn gestes(e: &SansEcran) {
     assert!(d.voit("1 élément remis en place") && c("notes.txt").exists());
 
     // ---- renommer au clavier : F2, le nom entier est choisi
-    d.ecrire("notes");
+    d.viser("notes");
+    assert_eq!(courant(), "notes.txt");
     d.touche(" ");
     d.touche(Key::F2);
     assert_eq!((i.pont().get_boite().as_str(), d.focus().as_str()), ("renommer", "Nouveau nom"));
@@ -159,7 +172,8 @@ fn gestes(e: &SansEcran) {
     d.avec(Key::Control, "a");
     d.ecrire("mes notes.txt");
     d.touche(Key::Return);
-    assert!(i.pont().get_boite() == "" && c("mes notes.txt").exists() && !c("notes.txt").exists());
+    let noms = || std::fs::read_dir(b.m("Cours L2")).unwrap().flatten().map(|e| e.file_name()).collect::<Vec<_>>();
+    assert!(i.pont().get_boite() == "" && c("mes notes.txt").exists() && !c("notes.txt").exists(), "{} · {} · {:?}", i.pont().get_boite(), regard::texte(i.fenetre.window()), noms());
     assert_eq!((courant().as_str(), d.focus().as_str()), ("mes notes.txt", "Cours L2"));
     // Échap ferme sans rien changer ; Suppr dans le champ ne jette rien
     d.touche(" ");
@@ -247,7 +261,7 @@ fn gestes(e: &SansEcran) {
     std::fs::set_permissions(c("jeu.sh"), PermissionsExt::from_mode(0o755)).unwrap();
     i.geste("vue");
     i.geste("vue");
-    d.ecrire("jeu");
+    d.viser("jeu");
     d.touche(Key::Return);
     assert_eq!((i.pont().get_boite().as_str(), d.focus().as_str()), ("lancer", "Annuler"));
     d.touche(Key::Return);
