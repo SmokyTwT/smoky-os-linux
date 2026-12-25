@@ -11,6 +11,8 @@ pub struct Appli {
     pub nom: String,
     pub commande: Vec<String>,
     pub icone: String,
+    /// `StartupWMClass` : nom que ses fenêtres se donnent quand ce n'est pas celui du fichier
+    classe: String,
     /// nom, autres mots-clés : sans accents ni majuscules
     mots: String,
 }
@@ -78,6 +80,7 @@ fn commande(exec: &str) -> Option<Vec<String>> {
 fn lire(id: &str, texte: &str) -> Option<Appli> {
     let mut section = false;
     let (mut nom, mut nom_fr, mut exec, mut icone, mut mots) = (String::new(), String::new(), None, String::new(), String::new());
+    let mut classe = String::new();
     let (mut appli, mut montree) = (false, true);
     for l in texte.lines() {
         if l.starts_with('[') {
@@ -92,6 +95,7 @@ fn lire(id: &str, texte: &str) -> Option<Appli> {
             "Name[fr]" => nom_fr = v.into(),
             "Exec" => exec = commande(&v.replace("\\\\", "\\")),
             "Icon" => icone = v.into(),
+            "StartupWMClass" => classe = v.to_lowercase(),
             "Type" => appli = v == "Application",
             "NoDisplay" | "Hidden" | "Terminal" => montree &= v != "true",
             "OnlyShowIn" => montree &= kde(),
@@ -102,7 +106,7 @@ fn lire(id: &str, texte: &str) -> Option<Appli> {
     }
     let nom = propre(if nom_fr.is_empty() { &nom } else { &nom_fr }, 60);
     let mots = simple(&format!("{nom} {}", propre(&mots, 400)));
-    Some(Appli { id: id.into(), commande: exec.filter(|_| appli && montree && !nom.is_empty())?, nom, icone, mots })
+    Some(Appli { id: id.into(), commande: exec.filter(|_| appli && montree && !nom.is_empty())?, nom, icone, classe, mots })
 }
 
 pub fn toutes(donnees: &[PathBuf]) -> Vec<Appli> {
@@ -122,6 +126,16 @@ pub fn toutes(donnees: &[PathBuf]) -> Vec<Appli> {
     let rang = |a: &Appli| EPINGLEES.iter().position(|e| *e == a.id).unwrap_or(EPINGLEES.len());
     v.sort_by_cached_key(|a| (rang(a), simple(&a.nom)));
     v
+}
+
+pub fn epinglees(v: &[Appli]) -> impl Iterator<Item = usize> {
+    v.iter().enumerate().filter(|(_, a)| EPINGLEES.contains(&a.id.as_str())).map(|(i, _)| i)
+}
+
+/// L'appli à qui appartient une fenêtre.
+pub fn de_fenetre(v: &[Appli], id: &str) -> Option<usize> {
+    let id = id.to_lowercase();
+    v.iter().position(|a| a.id.to_lowercase() == id).or_else(|| v.iter().position(|a| !id.is_empty() && a.classe == id))
 }
 
 /// Indices des applis qui contiennent tous les mots ; celles dont le nom commence ainsi d'abord.

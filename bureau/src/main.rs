@@ -4,6 +4,7 @@
 mod applis;
 mod avis;
 mod bus;
+mod dock;
 mod etat;
 mod fond;
 mod horloge;
@@ -79,6 +80,10 @@ pub enum Geste {
     Agir(u32, i32),
     Ecarter(u32),
     ToutEcarter,
+    /// rang dans le dock
+    Dock(usize),
+    /// numéro du dock touché
+    RappelerDock(u32),
 }
 
 #[derive(Clone, Default)]
@@ -106,6 +111,8 @@ pub struct Bureau {
     demande_carte: slint::Timer,
     beast: bool,
     fonds: Vec<fond::Fond>,
+    docks: Vec<dock::UnDock>,
+    fenetres: kwin::Fenetres,
     gestes: Gestes,
     envoi: UnboundedSender<Demande>,
     debut: Instant,
@@ -168,6 +175,7 @@ impl Bureau {
             self.barres.push(UneBarre { ui, surface });
             self.accorder();
         }
+        self.ajouter_dock(qh, o);
     }
 
     /// Met les textes à jour ; une valeur identique ne redessine rien.
@@ -270,10 +278,11 @@ fn lancer() -> Result<(), Box<dyn std::error::Error>> {
     let mut b = Bureau {
         etats: Etats::new(&globaux, &qh)?, barres: Vec::new(), dire: dire.clone(),
         reseau: Reseau::Inconnu, son: None, smokyd: None, carte: None, demande_carte: slint::Timer::default(),
-        beast: false, fonds: Vec::new(), gestes: gestes.clone(), envoi: bus::ouvrir(dire.clone()), debut: Instant::now(),
+        beast: false, fonds: Vec::new(), docks: Vec::new(), fenetres: kwin::Fenetres::new(&globaux, &qh), gestes: gestes.clone(), envoi: bus::ouvrir(dire.clone()), debut: Instant::now(),
         registre: Default::default(), silence: false, affiches: None, osd: None, panneau: None, applis: Vec::new(), trouvees: Vec::new(),
         donnees: applis::donnees(), question: None, osd_voulu: None, session_tenue: false, fini: false,
     };
+    b.applis = applis::toutes(&b.donnees);
     b.relire_smokyd();
     son::surveiller(move |s| { let _ = dire.send(Nouvelle::Son(s)); });
     loop {
@@ -310,7 +319,7 @@ fn main() -> ExitCode {
         }
         ["--capture", fichier, ecran, taille] => return capture(fichier, ecran, taille),
         _ => {
-            println!("SMOKY OS : bureau léger\n\n  smoky-bureau --service    lancé par la session « SMOKY (léger) »\n  smoky-bureau --session    ouvre cette session ; Plasma prend la place après deux échecs\n  smoky-bureau --capture <fichier.png> <silent|beast|secours|applis|recus|avis|osd> <largeurxhauteur>");
+            println!("SMOKY OS : bureau léger\n\n  smoky-bureau --service    lancé par la session « SMOKY (léger) »\n  smoky-bureau --session    ouvre cette session ; Plasma prend la place après deux échecs\n  smoky-bureau --capture <fichier.png> <silent|beast|secours|applis|recus|avis|osd|dock> <largeurxhauteur>");
             return if args.is_empty() { ExitCode::SUCCESS } else { ExitCode::from(64) };
         }
     }
@@ -331,7 +340,7 @@ fn capture(fichier: &str, ecran: &str, taille: &str) -> ExitCode {
     };
     socle::capture::polices_du_depot();
     let e = socle::capture::sans_ecran(1.25);
-    if matches!(ecran, "applis" | "recus" | "avis" | "osd") {
+    if matches!(ecran, "applis" | "recus" | "avis" | "osd" | "dock") {
         return panneau::capture(Path::new(fichier), ecran, &e, (l, h));
     }
     let Ok(ui) = Barre::new() else { return ExitCode::FAILURE };

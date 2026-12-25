@@ -12,9 +12,11 @@ publish = false
 [dependencies]
 smoky-socle = { path = "../socle", default-features = false }
 smokyd = { path = "../smokyd" }
-slint = { version = "=1.19.1", default-features = false, features = ["std", "compat-1-18", "renderer-software", "image-default-formats"] }
+slint = { version = "=1.19.1", default-features = false, features = ["std", "compat-1-18", "renderer-software"] }
 smithay-client-toolkit = { version = "0.20", default-features = false, features = ["calloop", "xkbcommon"] }
 wayland-protocols = { version = "0.32", features = ["client", "staging"] }
+# Liste des fenêtres de KWin (src/kwin.rs)
+wayland-protocols-plasma = { version = "0.3", features = ["client"] }
 rustix = { version = "1", features = ["event", "fs", "time"] }
 # Un seul fil pour tout le D-Bus, qui dort entre deux signaux
 zbus = { version = "6", default-features = false, features = ["tokio", "proxy", "service"] }

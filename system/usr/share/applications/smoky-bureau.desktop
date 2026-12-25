@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=SMOKY (light)
+Name[fr]=Bureau SMOKY (léger)
+Exec=/usr/bin/smoky-bureau --service
+Icon=smoky
+NoDisplay=true
+# KWin ne donne la liste des fenêtres qu'aux programmes qui la demandent ici
+X-KDE-Wayland-Interfaces=org_kde_plasma_window_management

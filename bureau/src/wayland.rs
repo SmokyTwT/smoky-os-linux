@@ -140,6 +140,11 @@ impl Surface {
         }
     }
 
+    /// Marge du bas seulement ; prise en compte avec la prochaine taille.
+    pub fn marge_basse(&self, m: i32) {
+        self.couche.set_margin(0, 0, m, 0);
+    }
+
     pub fn marge(&self, m: i32) {
         self.couche.set_margin(m, m, m, m);
         self.couche.commit();
@@ -300,10 +305,14 @@ impl OutputHandler for Bureau {
     fn new_output(&mut self, _: &Connection, qh: &QueueHandle<Self>, o: wl_output::WlOutput) {
         self.ajouter_ecran(qh, &o);
     }
-    fn update_output(&mut self, _: &Connection, _: &QueueHandle<Self>, _: wl_output::WlOutput) {}
+    /// Écran tourné, déplacé, autre échelle : la place du dock est à revoir.
+    fn update_output(&mut self, _: &Connection, _: &QueueHandle<Self>, _: wl_output::WlOutput) {
+        self.fenetres.change = true;
+    }
     fn output_destroyed(&mut self, _: &Connection, _: &QueueHandle<Self>, o: wl_output::WlOutput) {
         self.barres.retain(|b| b.surface.sortie.as_ref() != Some(&o));
         self.fonds.retain(|f| f.sortie != o);
+        self.docks.retain(|d| d.surface.sortie.as_ref() != Some(&o));
     }
 }
 

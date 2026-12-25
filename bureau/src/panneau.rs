@@ -52,19 +52,20 @@ fn systeme(argv: &'static [&'static str]) {
 impl Bureau {
     pub fn surfaces(&mut self) -> impl Iterator<Item = &mut Surface> {
         self.barres.iter_mut().map(|b| &mut b.surface).chain(self.affiches.iter_mut().map(|x| &mut x.1)).chain(self.osd.iter_mut().map(|x| &mut x.1))
-            .chain(self.panneau.iter_mut().map(|x| &mut x.1))
+            .chain(self.panneau.iter_mut().map(|x| &mut x.1)).chain(self.docks.iter_mut().map(|d| &mut d.surface))
     }
 
     /// Le compositeur a retiré cette surface (écran débranché).
     pub fn retirer(&mut self, s: &WlSurface) {
         self.barres.retain(|b| !b.surface.est(s));
         self.fonds.retain(|f| !f.est(s));
+        self.docks.retain(|d| !d.surface.est(s));
         self.affiches.take_if(|x| x.1.est(s));
         self.osd.take_if(|x| x.1.est(s));
         self.panneau.take_if(|x| x.1.est(s));
     }
 
-    fn ms(&self) -> u64 {
+    pub fn ms(&self) -> u64 {
         self.debut.elapsed().as_millis() as u64
     }
 
@@ -208,6 +209,8 @@ impl Bureau {
                 let o = self.registre.fermer(id, 2);
                 self.dire_avis(o);
             }
+            Geste::RappelerDock(n) => self.rappeler_dock(n),
+            Geste::Dock(rang) => self.toucher_dock(rang),
             Geste::ToutEcarter => {
                 let o = self.registre.vider();
                 self.dire_avis(o);
@@ -235,11 +238,12 @@ impl Bureau {
         if let Some((texte, valeur)) = self.osd_voulu.take() {
             self.montrer_osd(qh, texte, valeur, ms + OSD_MS);
         }
+        let dock = self.regler_docks(ms);
         if !self.session_tenue && ms >= TENUE_MS {
             self.session_tenue = true;
             session::finie();
         }
-        [self.registre.prochaine(), self.osd.as_ref().map(|o| o.2), (!self.session_tenue).then_some(TENUE_MS)].into_iter().flatten().min()
+        [self.registre.prochaine(), self.osd.as_ref().map(|o| o.2), (!self.session_tenue).then_some(TENUE_MS), dock].into_iter().flatten().min()
             .map(|f| Duration::from_millis(f.saturating_sub(ms)))
     }
 
@@ -305,6 +309,18 @@ pub fn capture(fichier: &Path, ecran: &str, e: &socle::capture::SansEcran, (l, h
             ui.set_avis(v());
             montrer(&ui);
             e.taille(l, ui.get_voulue().ceil() as u32);
+            garde = Box::new(ui);
+        }
+        "dock" => {
+            let Ok(ui) = crate::Dock::new() else { return ExitCode::FAILURE };
+            let d = applis::donnees();
+            let t = applis::toutes(&d);
+            let mut v: Vec<_> = applis::epinglees(&t).map(|i| crate::dock::ligne(&t[i].nom, crate::dock::icone(&d, &t[i].icone), 0, false)).collect();
+            if let Some(x) = v.get_mut(1) { (x.fenetres, x.active) = (2, true); }
+            v.push(crate::dock::ligne("Jeu sans icône", None, 1, false));
+            ui.set_applis(ModelRc::new(VecModel::from(v)));
+            montrer(&ui);
+            e.taille(l, h);
             garde = Box::new(ui);
         }
         "osd" => {
