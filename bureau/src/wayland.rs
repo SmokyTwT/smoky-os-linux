@@ -281,8 +281,7 @@ impl LayerShellHandler for Bureau {
     }
     fn configure(&mut self, _: &Connection, _: &QueueHandle<Self>, c: &LayerSurface, conf: LayerSurfaceConfigure, _: u32) {
         if let Some(f) = self.fonds.iter_mut().find(|f| f.est(c.wl_surface())) {
-            f.configurer(conf.new_size);
-            f.peindre(&self.etats.shm, self.beast);
+            f.configurer(conf.new_size); // peint une fois, après toutes les réponses reçues ensemble
             return;
         }
         let compositeur = self.etats.compositeur.clone();

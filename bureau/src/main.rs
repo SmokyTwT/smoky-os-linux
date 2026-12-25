@@ -208,9 +208,6 @@ impl Bureau {
         let beast = self.smokyd.as_ref().and_then(|e| e.get("mode")).and_then(Val::texte) == Some("BEAST");
         if self.beast != beast {
             self.beast = beast;
-            for f in &mut self.fonds {
-                f.peindre(&self.etats.shm, beast);
-            }
         }
         if beast && !self.demande_carte.running() {
             let demander = {
@@ -297,6 +294,7 @@ fn lancer() -> Result<(), Box<dyn std::error::Error>> {
             x.dessiner(&qh);
         }
         for f in &mut b.fonds {
+            f.peindre(&b.etats.shm, b.beast);
             f.alleger();
         }
         if b.fini {

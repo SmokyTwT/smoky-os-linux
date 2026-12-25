@@ -19,8 +19,6 @@ pub struct Fond {
     /// en points ; 0 : pas encore donnée
     taille: (u32, u32),
     peint: Option<(bool, (u32, u32))>,
-    /// image donnée au compositeur : mode et taille
-    image: Option<(bool, f64, f64)>,
     tampon: Option<(SlotPool, Buffer)>,
 }
 
@@ -41,10 +39,10 @@ fn image(beast: bool, large: bool) -> Option<(usize, usize, Vec<u8>)> {
 }
 
 /// Partie de l'image à montrer pour remplir l'écran sans déformer : (x, y, largeur, hauteur).
-fn cadre(image: (f64, f64), ecran: (f64, f64)) -> (f64, f64, f64, f64) {
+fn cadre(image: (f64, f64), ecran: (f64, f64)) -> [usize; 4] {
     let r = (image.0 / ecran.0).min(image.1 / ecran.1);
     let (l, h) = (ecran.0 * r, ecran.1 * r);
-    ((image.0 - l) / 2.0, (image.1 - h) / 2.0, l, h)
+    [(image.0 - l) / 2.0, (image.1 - h) / 2.0, l, h].map(|v| v as usize)
 }
 
 impl Fond {
@@ -58,7 +56,7 @@ impl Fond {
         couche.set_exclusive_zone(-1);
         couche.set_keyboard_interactivity(KeyboardInteractivity::None);
         couche.commit();
-        Some(Fond { sortie: sortie.clone(), couche, vue, taille: (0, 0), peint: None, image: None, tampon: None })
+        Some(Fond { sortie: sortie.clone(), couche, vue, taille: (0, 0), peint: None, tampon: None })
     }
 
     pub fn est(&self, s: &WlSurface) -> bool {
@@ -67,7 +65,9 @@ impl Fond {
 
     pub fn configurer(&mut self, t: (u32, u32)) {
         self.taille = t;
-        self.peint = None; // une réponse est attendue, même à taille égale
+        if self.peint.is_some_and(|p| p.1 == t) {
+            self.couche.commit(); // rien à redessiner : la réponse seule
+        }
     }
 
     pub fn peindre(&mut self, shm: &sctk::shm::Shm, beast: bool) {
@@ -75,29 +75,26 @@ impl Fond {
             return;
         }
         self.peint = Some((beast, self.taille));
-        if let Some((_, l, h)) = self.image.filter(|i| i.0 == beast) {
-            self.cadrer(l, h); // écran tourné : la même image, montrée autrement
-            self.couche.commit();
+        // écran tourné : image redonnée entière, tous les compositeurs redessinent alors tout le fond
+        let Some((l, h, points)) = image(beast, self.taille.0.max(self.taille.1) > 1920) else { return };
+        // recadrée ici : wlroots place mal une partie d'image sur un écran tourné
+        let [x, y, lc, hc] = cadre((l as f64, h as f64), (self.taille.0 as f64, self.taille.1 as f64));
+        let octets = lc * hc * 4;
+        if octets == 0 {
             return;
         }
-        let Some((l, h, points)) = image(beast, self.taille.0.max(self.taille.1) > 1920) else { return };
-        let Ok(mut reserve) = SlotPool::new(points.len(), shm) else { return };
-        let Ok((tampon, toile)) = reserve.create_buffer(l as i32, h as i32, l as i32 * 4, wl_shm::Format::Xrgb8888) else { return };
-        toile[..points.len()].copy_from_slice(&points);
-        self.cadrer(l as f64, h as f64);
+        let Ok(mut reserve) = SlotPool::new(octets, shm) else { return };
+        let Ok((tampon, toile)) = reserve.create_buffer(lc as i32, hc as i32, lc as i32 * 4, wl_shm::Format::Xrgb8888) else { return };
+        for (vers, de) in toile[..octets].chunks_exact_mut(lc * 4).zip(points.chunks_exact(l * 4).skip(y)) {
+            vers.copy_from_slice(&de[x * 4..(x + lc) * 4]);
+        }
+        self.vue.set_destination(self.taille.0 as i32, self.taille.1 as i32);
         let s = self.couche.wl_surface();
         if tampon.attach_to(s).is_ok() {
-            s.damage_buffer(0, 0, l as i32, h as i32);
+            s.damage_buffer(0, 0, lc as i32, hc as i32);
             self.couche.commit();
             self.tampon = Some((reserve, tampon));
-            self.image = Some((beast, l as f64, h as f64));
         }
-    }
-
-    fn cadrer(&self, l: f64, h: f64) {
-        let c = cadre((l, h), (self.taille.0 as f64, self.taille.1 as f64));
-        self.vue.set_source(c.0, c.1, c.2, c.3);
-        self.vue.set_destination(self.taille.0 as i32, self.taille.1 as i32);
     }
 
     /// Le compositeur a fini de copier l'image : 9 à 16 Mo rendus.
@@ -110,7 +107,7 @@ impl Fond {
 
 #[test]
 fn remplit_sans_deformer() {
-    assert_eq!(cadre((1920.0, 1200.0), (1536.0, 960.0)), (0.0, 0.0, 1920.0, 1200.0));
-    let (x, y, l, h) = cadre((1920.0, 1200.0), (960.0, 1536.0));
-    assert_eq!((x, y, l, h), (585.0, 0.0, 750.0, 1200.0));
+    assert_eq!(cadre((1920.0, 1200.0), (1536.0, 960.0)), [0, 0, 1920, 1200]);
+    assert_eq!(cadre((1920.0, 1200.0), (960.0, 1536.0)), [585, 0, 750, 1200]);
+    assert_eq!(cadre((2560.0, 1600.0), (2560.0, 1440.0)), [0, 80, 2560, 1440]);
 }
