@@ -73,7 +73,7 @@ class Carte(Bac):
         self.assertTrue(self.dit(f, "Restauration annulée : tout est comme avant"))
         self.toucher(f, "Voir ce qui n'est pas sauvegardé")
         self.assertEqual(len([t for t in f("textes") if "trousseau" in t]), 1)
-        self.assertIn("n'est pas chiffrée", " ".join(f("textes")))
+        self.assertIn("Pas chiffrée : garde-la chez toi", " ".join(f("textes")))
         self.assertEqual(f("coupes"), [])
 
     def test_erreurs_en_francais(self):

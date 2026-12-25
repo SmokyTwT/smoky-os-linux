@@ -13,6 +13,9 @@ class Autonomie(unittest.TestCase):
     def setUp(self):
         self.d = Path(tempfile.mkdtemp(prefix="autonomie"))
         self.addCleanup(shutil.rmtree, self.d, True)
+        # Faux compteurs en mémoire : sur un disque chargé (CI du 25 déc.), le fil qui les fait avancer restait bloqué pendant la mesure.
+        self.m = Path(tempfile.mkdtemp(prefix="autonomie", dir="/dev/shm" if os.access("/dev/shm", os.W_OK) else None))
+        self.addCleanup(shutil.rmtree, self.m, True)
         for nom, v in dict(type="Battery", status="Discharging", capacity=78, power_now=6000000, energy_now=30000000,
                            energy_full=54000000, voltage_now=15000000).items():
             self.sys(f"class/power_supply/BAT0/{nom}", v)
@@ -32,7 +35,7 @@ class Autonomie(unittest.TestCase):
         for nom, corps in (("nvidia-smi", ""), ("iw", 'echo "Power save: on"'),
                            ("kscreen-doctor", '''echo '{"outputs":[{"enabled":true,"currentModeId":"2","modes":[{"id":"2","refreshRate":59.99}]}]}' ''')):
             (b / nom).write_text(f"#!/bin/sh\necho {nom} >> {self.d}/lances\n{corps}\n"); (b / nom).chmod(0o755)
-        self.env = dict(os.environ, SMOKY_PROC=str(self.d / "proc"), SMOKY_SYS=str(self.d / "sys"), SMOKY_RUN_DIR=str(self.d / "run"),
+        self.env = dict(os.environ, SMOKY_PROC=str(self.m / "proc"), SMOKY_SYS=str(self.m / "sys"), SMOKY_RUN_DIR=str(self.d / "run"),
                         XDG_STATE_HOME=str(self.d / "etat"), SMOKY_AUTONOMIE_PAS="0.2", PATH=f"{b}:/usr/bin:/bin")
 
     def ecrire(self, f, v):
@@ -40,7 +43,7 @@ class Autonomie(unittest.TestCase):
         t = f.with_suffix(".ecrit"); t.write_text(f"{v}\n"); os.replace(t, f)      # jamais de fichier vide à lire
 
     def sys(self, rel, v):
-        self.ecrire(self.d / "sys" / rel, v)
+        self.ecrire(self.m / "sys" / rel, v)
 
     def compteurs(self, s):
         """État des compteurs après s secondes : C10 30 % du temps, cœurs au repos 80 %, RTX endormie."""
@@ -55,7 +58,7 @@ class Autonomie(unittest.TestCase):
         self.sys("bus/pci/devices/0000:01:00.0/power/runtime_active_time", 5000)
         self.sys("bus/pci/devices/0000:01:00.0/power/runtime_suspended_time", int(s * 1000))
         self.sys("class/net/wlo1/statistics/rx_bytes", int(s * 1e6)); self.sys("class/net/wlo1/statistics/tx_bytes", 0)
-        p = self.d / "proc"
+        p = self.m / "proc"
         self.ecrire(p / "stat", f"cpu 1 2\nctxt {int(s * 400)}\nprocesses {int(s * 2)}")
         self.ecrire(p / "interrupts", f"     CPU0\n  LOC: {int(s * 300)}  Local timer interrupts")
         hz = os.sysconf("SC_CLK_TCK")
@@ -115,9 +118,9 @@ class Autonomie(unittest.TestCase):
         self.assertEqual(out.stdout.split(), ["C1E", "C10", "E2", "E9", "E10"], out.stderr)
 
     def test_ne_reveille_pas_la_carte_et_ne_change_rien(self):
-        avant = {f: f.read_bytes() for f in (self.d / "sys").rglob("*") if f.is_file()}
+        avant = {f: f.read_bytes() for f in (self.m / "sys").rglob("*") if f.is_file()}
         self.assertEqual(self.lancer("0.02", vie=False).returncode, 0)
-        self.assertEqual({f: f.read_bytes() for f in (self.d / "sys").rglob("*") if f.is_file()}, avant)
+        self.assertEqual({f: f.read_bytes() for f in (self.m / "sys").rglob("*") if f.is_file()}, avant)
         self.assertEqual(sorted((self.d / "lances").read_text().split()), ["iw", "kscreen-doctor"])
 
     def test_cout_de_la_mesure(self):
@@ -127,8 +130,8 @@ class Autonomie(unittest.TestCase):
 
     def test_branche_ou_sans_compteurs(self):
         self.sys("class/power_supply/BAT0/status", "Charging")
-        shutil.rmtree(self.d / "sys/devices/system/cpu/cpuidle")
-        shutil.rmtree(self.d / "sys/bus")
+        shutil.rmtree(self.m / "sys/devices/system/cpu/cpuidle")
+        shutil.rmtree(self.m / "sys/bus")
         out = self.lancer("0.02", vie=False).stdout
         self.assertIn("ATTENTION : batterie « Charging »", out)
         self.assertNotIn("W en moyenne", out)
