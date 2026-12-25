@@ -27,8 +27,14 @@ export component Panneau inherits Window {
     in property <[LigneAppli]> applis;
     in property <[LigneAvis]> avis;
     in property <bool> silence;
+    in property <bool> voulu;                // choisi à la main dans le centre de contrôle
     in-out property <int> choisie;
     in-out property <string> demande <=> recherche.texte;
+    // clavier tactile : la recherche a la main, et où elle est
+    out property <bool> saisie: root.genre == 0 && recherche.focalise;
+    out property <length> champ-x: menu.x + 16px;
+    out property <length> champ-y: menu.y + 16px;
+    out property <length> champ-large: menu.width - 32px;
     // touché une fois, à confirmer : "deconnecter", "redemarrer", "eteindre"
     property <string> a-confirmer;
     callback fermer();
@@ -127,7 +133,7 @@ export component Panneau inherits Window {
                 horizontal-stretch: 1;
                 alignment: center;
                 Titre { text: "Avis"; font-size: 15px; }
-                if root.silence : Texte { text: "Silence demandé (jeu, cours)"; font-size: 12px; color: Theme.dim; }
+                if root.silence : Texte { text: root.voulu ? "Ne pas déranger" : "Silence demandé (jeu, cours)"; font-size: 12px; color: Theme.dim; }
             }
             if root.avis.length > 0 : Bouton { texte: "Tout écarter"; clique => { root.tout-ecarter(); } }
         }

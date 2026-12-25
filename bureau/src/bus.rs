@@ -2,7 +2,7 @@
 //! démons de KDE attendent du bureau (kwin.rs).
 
 use crate::avis::{self, Avis, Ordre};
-use crate::{Nouvelle, etat, kwin, reseau};
+use crate::{Nouvelle, etat, kwin, reseau, wifi, zone};
 use futures_util::StreamExt;
 use smithay_client_toolkit::reexports::calloop::channel::Sender;
 use std::collections::{HashMap, HashSet};
@@ -102,7 +102,7 @@ impl Notifications {
     async fn action_invoked(e: &SignalEmitter<'_>, id: u32, action_key: &str) -> zbus::Result<()>;
 }
 
-async fn session(dire: Sender<Nouvelle>, mut demandes: UnboundedReceiver<Demande>) -> zbus::Result<()> {
+async fn session(dire: Sender<Nouvelle>, mut demandes: UnboundedReceiver<Demande>, applis: UnboundedReceiver<zone::Ordre>) -> zbus::Result<()> {
     let bus = zbus::connection::Builder::session()
         .serve_at(CHEMIN, Notifications { dire: dire.clone(), silences: HashSet::new() })
         .build().await?;
@@ -112,6 +112,13 @@ async fn session(dire: Sender<Nouvelle>, mut demandes: UnboundedReceiver<Demande
     if let Err(e) = kwin::servir(&bus, &dire).await {
         eprintln!("SMOKY bureau : touches de KWin : {e}");
     }
+    let (b, d) = (bus.clone(), dire.clone());
+    tokio::spawn(async move {
+        let d = std::sync::Arc::new(move |x| { let _ = d.send(Nouvelle::Zone(x)); });
+        if let Err(e) = zone::suivre(b, d, applis, None).await {
+            eprintln!("SMOKY bureau : icônes des applis : {e}");
+        }
+    });
     let mut departs = zbus::fdo::DBusProxy::new(&bus).await?.receive_name_owner_changed_with_args(&[(2, "")]).await?;
     let serveur = bus.object_server().interface::<_, Notifications>(CHEMIN).await?;
     loop {
@@ -148,17 +155,28 @@ async fn session(dire: Sender<Nouvelle>, mut demandes: UnboundedReceiver<Demande
     }
 }
 
-pub fn ouvrir(dire: Sender<Nouvelle>) -> UnboundedSender<Demande> {
+/// Les trois entrées du fil D-Bus.
+pub struct Envois {
+    pub demandes: UnboundedSender<Demande>,
+    pub zone: UnboundedSender<zone::Ordre>,
+    pub wifi: UnboundedSender<wifi::Ordre>,
+}
+
+pub fn ouvrir(dire: Sender<Nouvelle>) -> Envois {
     let (envoi, demandes) = unbounded_channel();
+    let (vers_zone, applis) = unbounded_channel();
+    let (vers_wifi, sans_fil) = unbounded_channel();
     let _ = std::thread::Builder::new().name("dbus".into()).spawn(move || {
         let Ok(rt) = tokio::runtime::Builder::new_current_thread().enable_all().build() else { return };
         let d = dire.clone();
         rt.spawn(reseau::suivre_toujours(move |r| { let _ = d.send(Nouvelle::Reseau(r)); }));
-        if let Err(e) = rt.block_on(session(dire.clone(), demandes)) {
+        let d = dire.clone();
+        rt.spawn(wifi::servir(std::sync::Arc::new(move |x| { let _ = d.send(Nouvelle::Wifi(x)); }), sans_fil, None));
+        if let Err(e) = rt.block_on(session(dire.clone(), demandes, applis)) {
             eprintln!("SMOKY bureau : D-Bus : {e}");
         }
         // sans bus de session, plus de session : le service est relancé
         let _ = dire.send(Nouvelle::BusPerdu);
     });
-    envoi
+    Envois { demandes: envoi, zone: vers_zone, wifi: vers_wifi }
 }

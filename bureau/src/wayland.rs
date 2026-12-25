@@ -7,6 +7,7 @@ use slint::platform::software_renderer::RepaintBufferType;
 use slint::platform::{PointerEventButton, WindowEvent};
 use slint::{LogicalPosition, PhysicalSize};
 use smithay_client_toolkit as sctk;
+use sctk::activation::ActivationState;
 use sctk::compositor::{CompositorHandler, CompositorState, Region};
 use sctk::globals::GlobalData;
 use sctk::output::{OutputHandler, OutputState};
@@ -46,6 +47,10 @@ pub struct Etats {
     souris: Option<ThemedPointer>,
     tactile: Option<wl_touch::WlTouch>,
     clavier: Option<WlKeyboard>,
+    pub jetons: Option<ActivationState>,
+    /// siège et numéro du dernier appui : preuve, pour le compositeur, que l'utilisateur vient d'agir
+    pub appui: Option<(wl_seat::WlSeat, u32)>,
+    siege: Option<wl_seat::WlSeat>,
     /// un seul doigt compte : (numéro, surface, dernier point)
     doigt: Option<(i32, wl_surface::WlSurface, LogicalPosition)>,
 }
@@ -66,6 +71,9 @@ impl Etats {
             souris: None,
             tactile: None,
             clavier: None,
+            jetons: ActivationState::bind(g, qh).ok(),
+            appui: None,
+            siege: None,
             doigt: None,
         })
     }
@@ -161,6 +169,10 @@ impl Surface {
         self.couche.wl_surface() == s
     }
 
+    pub fn wl(&self) -> &wl_surface::WlSurface {
+        self.couche.wl_surface()
+    }
+
     fn physique(&self) -> PhysicalSize {
         let n = |v: u32| ((v as f64 * self.echelle).round() as u32).clamp(1, 16384);
         PhysicalSize::new(n(self.taille.0), n(self.taille.1))
@@ -235,6 +247,12 @@ impl Surface {
 }
 
 impl Bureau {
+    fn appuye(&mut self, s: &wl_surface::WlSurface, serie: u32, p: LogicalPosition) {
+        self.etats.appui = self.etats.siege.clone().map(|x| (x, serie));
+        if self.au_clavier().is_some_and(|x| x.est(s)) {
+            self.touche_ici(p.x, p.y);
+        }
+    }
     fn surface(&mut self, s: &wl_surface::WlSurface) -> Option<&mut Surface> {
         self.surfaces().find(|x| x.est(s))
     }
@@ -326,6 +344,9 @@ impl PointerHandler for Bureau {
             if let (PointerEventKind::Enter { .. }, Some(p)) = (&e.kind, &self.etats.souris) {
                 let _ = p.set_cursor(conn, CursorIcon::Default);
             }
+            if let PointerEventKind::Press { serial, .. } = &e.kind {
+                self.appuye(&e.surface, *serial, position);
+            }
             let Some(x) = self.surface(&e.surface) else { continue };
             let bouton = |b: u32| match b {
                 BOUTON_GAUCHE => PointerEventButton::Left,
@@ -348,11 +369,12 @@ impl PointerHandler for Bureau {
 /// Le doigt devient une souris qui s'en va quand il se lève. Le stylet aussi : le compositeur le traduit pour qui ne parle pas
 /// le protocole des tablettes graphiques.
 impl TouchHandler for Bureau {
-    fn down(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_touch::WlTouch, _: u32, _: u32, s: wl_surface::WlSurface, id: i32, p: (f64, f64)) {
+    fn down(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_touch::WlTouch, serie: u32, _: u32, s: wl_surface::WlSurface, id: i32, p: (f64, f64)) {
         if self.etats.doigt.is_some() {
             return;
         }
         let position = point(p);
+        self.appuye(&s, serie, position);
         if let Some(x) = self.surface(&s) {
             x.envoyer(WindowEvent::PointerMoved { position });
             x.envoyer(WindowEvent::PointerPressed { position, button: PointerEventButton::Left });
@@ -419,14 +441,15 @@ impl KeyboardHandler for Bureau {
             x.envoyer(WindowEvent::WindowActiveChanged(false));
         }
     }
-    fn press_key(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &WlKeyboard, _: u32, e: KeyEvent) {
-        if let (Some(text), Some((_, x))) = (touche(&e), &self.panneau) {
+    fn press_key(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &WlKeyboard, serie: u32, e: KeyEvent) {
+        self.etats.appui = self.etats.siege.clone().map(|s| (s, serie));
+        if let (Some(text), Some(x)) = (touche(&e), self.au_clavier()) {
             x.envoyer(WindowEvent::KeyPressed { text });
         }
     }
     fn repeat_key(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &WlKeyboard, _: u32, _: KeyEvent) {}
     fn release_key(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &WlKeyboard, _: u32, e: KeyEvent) {
-        if let (Some(text), Some((_, x))) = (touche(&e), &self.panneau) {
+        if let (Some(text), Some(x)) = (touche(&e), self.au_clavier()) {
             x.envoyer(WindowEvent::KeyReleased { text });
         }
     }
@@ -439,7 +462,10 @@ impl SeatHandler for Bureau {
     }
     fn new_seat(&mut self, _: &Connection, _: &QueueHandle<Self>, _: wl_seat::WlSeat) {}
     fn new_capability(&mut self, _: &Connection, qh: &QueueHandle<Self>, siege: wl_seat::WlSeat, c: Capability) {
+        self.copies.siege(&siege, qh);
+        self.saisie.siege(&siege, qh);
         let e = &mut self.etats;
+        e.siege = Some(siege.clone());
         match c {
             Capability::Pointer if e.souris.is_none() => {
                 let s = e.compositeur.create_surface(qh);

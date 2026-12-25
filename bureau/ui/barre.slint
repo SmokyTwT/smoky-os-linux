@@ -1,4 +1,5 @@
 import { Theme, Texte, Titre, Icone, Actionnable, Icones } from "@smoky";
+import { LigneZone, IconeAppli } from "volet.slint";
 
 export enum EtatReseau { inconnu, aucun, wifi, filaire }
 
@@ -31,10 +32,17 @@ export component Barre inherits Window {
     callback historique();
     callback helper();
     callback couper-son();
-    callback reglages();
-    callback reglages-reseau();
+    callback centre();
+    callback wifi();
+    callback zone(int);                      // clé de l’appli, 0 : toutes
+    in property <[LigneZone]> applis;        // applis en fond qui ont quelque chose à montrer
+    in property <int> applis-en-tout;
+    in property <bool> silence;              // « Ne pas déranger » choisi à la main
     property <color> accent: beast ? Theme.ember : Theme.glacier;
     property <bool> large: root.width >= 900px;
+    // les autres sont derrière la flèche
+    property <int> places: root.width >= 1300px ? 6 : root.large ? 1 : 0;
+    property <int> montrees: min(root.places, root.applis.length);
 
     title: "Barre SMOKY";
     background: transparent;
@@ -89,11 +97,28 @@ export component Barre inherits Window {
                 if root.batterie != "" : Texte { text: root.batterie; font-size: 13px; overflow: clip; color: root.batterie-basse ? Theme.emberSoft : Theme.ink; }
             }
         }
+        if root.applis-en-tout > root.montrees : Case {
+            nom: "Applis en fond : " + root.applis-en-tout;
+            icone: @image-url("icones/chevron.svg");
+            clique => { root.zone(0); }
+        }
+        for a[i] in root.applis : Rectangle {
+            width: i < root.montrees ? Theme.touch : 0px;
+            if i < root.montrees : Actionnable {
+                nom: a.nom + (a.attention ? ", demande ton attention" : "") + ", appli en fond";
+                au-clavier: false;
+                rayon: 10px;
+                background: self.survol || self.appui ? Theme.ink.with-alpha(0.10) : transparent;
+                clique => { root.zone(a.cle); }
+                IconeAppli { a: a; cote: 20px; x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; }
+                if a.attention : Rectangle { x: parent.width - 14px; y: 7px; width: 7px; height: 7px; border-radius: 3.5px; background: Theme.amber; }
+            }
+        }
         if root.reseau != EtatReseau.inconnu : Case {
             nom: root.reseau == EtatReseau.wifi ? "Wi-Fi connecté" : root.reseau == EtatReseau.filaire ? "Réseau par câble" : "Pas de réseau";
             icone: root.reseau == EtatReseau.wifi ? @image-url("icones/wifi.svg") : root.reseau == EtatReseau.filaire ? @image-url("icones/filaire.svg") : @image-url("icones/hors-ligne.svg");
             teinte: root.reseau == EtatReseau.aucun ? Theme.dim : Theme.ink;
-            clique => { root.reglages-reseau(); }
+            clique => { root.wifi(); }
         }
         if root.son != "" : Actionnable {
             nom: root.muet ? "Son coupé, le rendre" : "Son " + root.son + ", le couper";
@@ -110,7 +135,7 @@ export component Barre inherits Window {
             }
         }
         Actionnable {
-            nom: root.heure + (root.avis-gardes > 0 ? ", " + root.avis-gardes + " avis" : ", aucun avis");
+            nom: root.heure + (root.avis-gardes > 0 ? ", " + root.avis-gardes + " avis" : ", aucun avis") + (root.silence ? ", ne pas déranger" : "");
             au-clavier: false;
             rayon: 10px;
             width: h.preferred-width;
@@ -121,9 +146,10 @@ export component Barre inherits Window {
                 padding-left: 10px; padding-right: 10px;
                 spacing: 8px;
                 Texte { text: root.heure; font-size: 13px; font-weight: 500; overflow: clip; accessible-role: none; }
+                if root.silence : VerticalLayout { alignment: center; Icone { source: @image-url("icones/lune.svg"); width: 14px; height: 14px; teinte: Theme.glacier; } }
                 if root.avis-gardes > 0 : VerticalLayout { alignment: center; Rectangle { width: 7px; height: 7px; border-radius: 3.5px; background: Theme.glacier; } }
             }
         }
-        Case { nom: "Paramètres"; icone: @image-url("icones/centre.svg"); clique => { root.reglages(); } }
+        Case { nom: "Centre de contrôle"; icone: @image-url("icones/centre.svg"); clique => { root.centre(); } }
     }
 }
