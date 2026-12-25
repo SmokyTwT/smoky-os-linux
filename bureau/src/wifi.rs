@@ -318,12 +318,15 @@ impl Wifi {
                 None => self.bus.call_method(Some(NM), RACINE, Some(NM), "AddAndActivateConnection", &(reglages(ssid, &r.nom, s, passe.as_ref()), &c, &r.point)).await,
             }
         };
-        match timeout(PATIENCE, demande).await {
-            Ok(Ok(_)) => (self.dire)(Dite::Commence(r.nom.clone())),
+        let cree = match timeout(PATIENCE, demande).await {
+            Ok(Ok(m)) => {
+                (self.dire)(Dite::Commence(r.nom.clone()));
+                m.body().deserialize::<(OwnedObjectPath, OwnedObjectPath)>().ok().map(|(profil, _)| profil).filter(|_| r.profil.is_none())
+            }
             // le texte de l'erreur n'est pas répété : il vient d'un échange qui contenait le mot de passe
             _ => return self.echec(&format!("{} : NetworkManager a refusé la demande", r.nom)),
-        }
-        let dire = self.dire.clone();
+        };
+        let (dire, bus) = (self.dire.clone(), self.bus.clone());
         tokio::spawn(async move {
             let fin = async {
                 let mut partie = false;
@@ -341,6 +344,10 @@ impl Wifi {
                 None
             };
             if let Ok(Some(p)) = timeout(CONNEXION, fin).await {
+                if let Some(c) = cree {
+                    // créé à l'instant, jamais connecté : gardé, il ferait passer le réseau pour « enregistré » avec un mauvais mot de passe
+                    let _ = timeout(PATIENCE, bus.call_method(Some(NM), &c, Some("org.freedesktop.NetworkManager.Settings.Connection"), "Delete", &())).await;
+                }
                 dire(Dite::Echec(format!("{} : {}", r.nom, raison(p))));
             }
         });
@@ -493,9 +500,12 @@ mod tests {
             self.2
         }
     }
-    struct Profil;
+    struct Profil(UnboundedSender<String>);
     #[zbus::interface(name = "org.freedesktop.NetworkManager.Settings.Connection")]
     impl Profil {
+        fn delete(&self) {
+            let _ = self.0.send("profil supprimé".into());
+        }
         fn get_settings(&self) -> HashMap<String, HashMap<String, Variant<'static>>> {
             HashMap::from([
                 ("802-11-wireless".into(), HashMap::from([("ssid".into(), Variant::from(b"Maison".to_vec()))])),
@@ -515,7 +525,8 @@ mod tests {
             s.at(RACINE, General(true, fait.clone())).await.unwrap();
             s.at(CARTE, Appareil(100)).await.unwrap();
             s.at(CARTE, SansFil(fait.clone())).await.unwrap();
-            s.at("/org/freedesktop/NetworkManager/Settings/1", Profil).await.unwrap();
+            s.at("/org/freedesktop/NetworkManager/Settings/1", Profil(fait.clone())).await.unwrap();
+            s.at("/profil/9", Profil(fait.clone())).await.unwrap();
             let points = [("Maison", 40, 0x100), ("Maison", 90, 0x100), ("Café\u{202e}\n", 70, 0x100), ("eduroam", 50, 0x200), ("Neuf", 30, 0x400), ("", 99, 0x100)];
             for (i, (n, f, r)) in points.into_iter().enumerate() {
                 s.at(point(i as u32 + 1), Point(n, f, r)).await.unwrap();
@@ -549,6 +560,8 @@ mod tests {
                 Appareil::etat_change(e.signal_emitter(), n, a, r).await.unwrap();
             }
             attendre(&mut dites, |d| if let Dite::Echec(m) = d { assert_eq!(m, "Café : mot de passe refusé, ou signal trop faible"); Some(()) } else { None }).await;
+
+            assert_eq!(attendre(&mut faits, |f| f.starts_with("profil").then(|| f.clone())).await, "profil supprimé");
 
             // réseau enregistré : son profil, sans rien redemander ; puis Wi-Fi coupé
             ordres.send(Ordre::Ouvrir).unwrap();

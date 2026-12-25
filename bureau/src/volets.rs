@@ -185,6 +185,7 @@ impl Bureau {
     pub fn fermer_volet(&mut self) {
         if self.volet.take().is_some() {
             let _ = self.vers_wifi.send(wifi::Ordre::Fermer);
+            self.pousser_avis(12);
         }
         let e = &mut self.voletier;
         (e.ouverte, e.wifi, e.demande, e.a_deconnecter, e.centre, e.luminosite, e.profil) = (0, None, None, false, None, None, None);
@@ -208,7 +209,14 @@ impl Bureau {
         brancher(&ui, &self.gestes);
         let place = Place { nom: "smoky-volet", couche: Layer::Overlay, ancres: Anchor::all(), reserve: 0, taille: (0, 0), flou: false, clavier: true };
         self.volet = Surface::new(&self.etats, qh, None, toile, place).map(|surface| UnVolet { ui, surface, reseaux, menu, copies });
+        self.pousser_avis(crate::panneau::A_COTE);
         self.tourner(page, false);
+    }
+
+    fn pousser_avis(&self, droite: i32) {
+        if let Some((_, s)) = &self.affiches {
+            s.marge(12, droite);
+        }
     }
 
     /// Change de page sans fermer.
@@ -302,6 +310,14 @@ impl Bureau {
         v.ui.set_passe_minimum(if e.demande.as_ref().is_some_and(|r| r.securite == Securite::Sae) { 1 } else { 8 });
     }
 
+    /// Luminosité changée au clavier, volet ouvert.
+    pub fn luminosite_changee(&mut self, v: u32) {
+        if self.voletier.luminosite.is_some() {
+            self.voletier.luminosite = Some(v.min(100) as i32);
+            self.accorder_volet();
+        }
+    }
+
     fn message(&mut self, m: String) {
         match &self.volet {
             Some(v) => v.ui.set_message(m.into()),
@@ -354,6 +370,7 @@ impl Bureau {
                 }
                 if let Some(m) = erreur {
                     self.message(m);
+                    self.relire_centre(); // la glissière revient à la vraie valeur
                 }
                 self.accorder_volet();
             }

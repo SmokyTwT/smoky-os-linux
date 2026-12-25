@@ -13,6 +13,8 @@ use std::rc::Rc;
 use std::time::Duration;
 
 const LARGEUR_AVIS: u32 = 400;
+/// À gauche d'un volet ouvert (400 px et ses marges), sans le cacher.
+pub const A_COTE: i32 = 424;
 const OSD_MS: u64 = 1500;
 /// Session qui tient depuis une minute : le compteur d'échecs repart de zéro.
 const TENUE_MS: u64 = 60_000;
@@ -109,6 +111,9 @@ impl Bureau {
             Nouvelle::Menu => self.gestes.faire(Geste::Panneau(0)),
             Nouvelle::MenuCopies => self.gestes.faire(Geste::OuvrirVolet(crate::Page::Copies)),
             Nouvelle::Osd(texte, valeur) => {
+                if let (Some(v), true) = (valeur, texte == crate::kwin::LUMINOSITE) {
+                    self.luminosite_changee(v);
+                }
                 if self.osd.is_none() {
                     // posé par `a_l_heure`, qui sait créer une surface
                     self.osd_voulu = Some((texte, valeur));
@@ -269,7 +274,7 @@ impl Bureau {
         ui.on_ecarter(move |id| g.faire(Geste::Ecarter(id as u32)));
         let place = Place { nom: "smoky-avis", couche: Layer::Overlay, ancres: Anchor::TOP | Anchor::RIGHT, reserve: 0,
                             taille: (LARGEUR_AVIS, ui.get_voulue().ceil().clamp(1.0, 2000.0) as u32), flou: false, clavier: false };
-        self.affiches = Surface::new(&self.etats, qh, None, toile, place).map(|s| { s.marge(12); (ui, s) });
+        self.affiches = Surface::new(&self.etats, qh, None, toile, place).map(|s| { s.marge(12, if self.volet.is_some() { A_COTE } else { 12 }); (ui, s) });
     }
 
     fn montrer_osd(&mut self, qh: &QueueHandle<Bureau>, texte: String, valeur: Option<u32>, fin: u64) {
@@ -279,7 +284,7 @@ impl Bureau {
         ui.set_texte(texte.into());
         ui.set_valeur(valeur.map_or(-1, |v| v as i32));
         let place = Place { nom: "smoky-reglage", couche: Layer::Overlay, ancres: Anchor::BOTTOM, reserve: 0, taille: (280, 72), flou: false, clavier: false };
-        self.osd = Surface::new(&self.etats, qh, None, toile, place).map(|s| { s.marge(64); s.traverser(&self.etats.compositeur); (ui, s, fin) });
+        self.osd = Surface::new(&self.etats, qh, None, toile, place).map(|s| { s.marge(64, 64); s.traverser(&self.etats.compositeur); (ui, s, fin) });
     }
 }
 

@@ -89,6 +89,8 @@ impl Dispatch<OrgKdePlasmaWindow, ()> for Bureau {
     }
 }
 
+pub const LUMINOSITE: &str = "Luminosité";
+
 /// Les démons de KDE (touches de volume : kded6 ; luminosité : powerdevil) appellent plasmashell par ce nom.
 struct Osd(Sender<Nouvelle>);
 
@@ -110,11 +112,11 @@ impl Osd {
     }
     #[zbus(name = "brightnessChanged")]
     fn luminosite(&self, percent: i32) {
-        self.jauge("Luminosité", percent);
+        self.jauge(LUMINOSITE, percent);
     }
     #[zbus(name = "screenBrightnessChanged")]
     fn luminosite_ecran(&self, percent: i32, _id: String, _nom: String, _priorite: i32, _ecran: (i32, i32, i32, i32)) {
-        self.jauge("Luminosité", percent);
+        self.jauge(LUMINOSITE, percent);
     }
     #[zbus(name = "keyboardBrightnessChanged")]
     fn clavier(&self, percent: i32) {

@@ -153,8 +153,8 @@ impl Surface {
         self.couche.set_margin(0, 0, m, 0);
     }
 
-    pub fn marge(&self, m: i32) {
-        self.couche.set_margin(m, m, m, m);
+    pub fn marge(&self, m: i32, droite: i32) {
+        self.couche.set_margin(m, droite, m, m);
         self.couche.commit();
     }
 
