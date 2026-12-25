@@ -1,5 +1,13 @@
 [
   {
+    "version": "1.29",
+    "points": [
+      "SMOKY Helper est refait en Rust : il s'ouvre plus vite, prend bien moins de mémoire et garde tous ses réglages.",
+      "Helper ne se fige plus quand le système répond lentement, et dit clairement quand un réglage n'a pas pu être appliqué.",
+      "La fenêtre XG Mobile fait maintenant partie de Helper, avec les mêmes confirmations avant de brancher ou débrancher."
+    ]
+  },
+  {
     "version": "1.28",
     "points": [
       "SMOKY Planner, Fichiers, NAS et Visionneuse sont refaits en Rust : ouverture plus rapide, bien moins de mémoire, mêmes données.",
