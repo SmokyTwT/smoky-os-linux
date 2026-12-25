@@ -3,7 +3,7 @@ présentation sont éprouvés sur la vraie fenêtre par « cargo test -p smoky-v
 
 Programme : SMOKY_VISIONNEUSE, sinon celui qui vient d'être construit, sinon celui du système.
 """
-import os, resource, shutil, struct, subprocess, tempfile, time, unittest, zlib
+import os, resource, shutil, struct, subprocess, sys, tempfile, time, unittest, zlib
 from pathlib import Path
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")

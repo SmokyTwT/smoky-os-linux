@@ -226,9 +226,8 @@ impl Fil {
             Cle::Carreau(p, large, x, y, l, h) => (p, large, [x, y, l, h]),
         };
         if !self.poppler {
-            match self.image(&format!("page {p} {large} {} {} {} {}", z[0], z[1], z[2], z[3])) {
-                Ok(i) => return i,
-                Err(Repli) => {}
+            if let Ok(i) = self.image(&format!("page {p} {large} {} {} {} {}", z[0], z[1], z[2], z[3])) {
+                return i;
             }
         }
         let haut = (f64::from(large) * self.rapports.get(p as usize)?).round().max(1.0);

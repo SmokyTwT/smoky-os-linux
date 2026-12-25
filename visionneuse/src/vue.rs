@@ -113,7 +113,7 @@ impl Pages {
         self.rapports[i]
     }
     pub fn largeur(&self) -> f64 {
-        (self.l - 32.0).min(1100.0).max(1.0) * self.zoom
+        (self.l - 32.0).clamp(1.0, 1100.0) * self.zoom
     }
     pub fn marge(&self) -> f64 {
         ((self.l - self.largeur()) / 2.0).max(16.0)
