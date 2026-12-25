@@ -10,17 +10,17 @@ use std::path::PathBuf;
 const TOP_BATTERIE: f64 = 30.0;
 const TOP_SECTEUR: f64 = 10.0;
 
-const NOMS: [(&str, &str); 21] = [
+const NOMS: [(&str, &str); 22] = [
     ("firefox", "Navigateur"), ("firefox-bin", "Navigateur"), ("Isolated Web Co", "Navigateur"), ("Web Content", "Navigateur"),
     ("kwin_wayland", "Affichage (KWin)"), ("plasmashell", "Bureau (Plasma)"), ("konsole", "Terminal"), ("kate", "Éditeur"),
     ("steam", "Steam"), ("steamwebhelper", "Steam"), ("Xwayland", "Applis X11"), ("baloo_file", "Indexation"),
     ("systemsettings", "Paramètres"), ("discover", "Logithèque"), ("spectacle", "Capture d'écran"),
     ("smoky-moniteur", "SMOKY Moniteur"), ("smoky-budget", "SMOKY Budget"), ("smoky-fichiers", "SMOKY Fichiers"),
-    ("smoky-jeux", "SMOKY Jeux"), ("smoky-musique", "SMOKY Musique"), ("smoky-planner", "SMOKY Planner"),
+    ("smoky-jeux", "SMOKY Jeux"), ("smoky-musique", "SMOKY Musique"), ("smoky-planner", "SMOKY Planner"), ("smoky-nas", "SMOKY NAS"),
 ];
-const SMOKY: [(&str, &str); 6] = [
+const SMOKY: [(&str, &str); 5] = [
     ("smoky_notes", "SMOKY Notes"), ("smoky_campus", "SMOKY Campus"),
-    ("smoky_budget", "SMOKY Budget"), ("smoky_visionneuse", "SMOKY Visionneuse"),
+    ("smoky-visionneuse", "SMOKY Visionneuse"),
     ("smoky_helper", "SMOKY Helper"), ("smoky-helper", "SMOKY Helper"),
 ];
 

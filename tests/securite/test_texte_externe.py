@@ -20,7 +20,7 @@ ICI = Path(__file__).resolve().parent
 DEPOT = ICI.parents[1] / "system"
 SYSTEME = DEPOT if (DEPOT / "usr/lib/smoky-ui").is_dir() else Path("/")      # dépôt, ou fichiers installés (image)
 LIBS = SYSTEME / "usr/lib"
-APPLIS = ("campus", "nas", "visionneuse")
+APPLIS = ("campus",)
 sys.path.insert(0, str(ICI))
 from lecture_qml import blocs, expression, feuilles  # noqa: E402
 
@@ -104,7 +104,7 @@ class Statique(unittest.TestCase):
                 vus += 1
                 if texte and "textFormat: Text.PlainText" not in proprietes and externes(texte):
                     fautes.append(f"{f.relative_to(SYSTEME)}:{ligne} : {', '.join(externes(texte))}")
-        self.assertGreater(vus, 100)                 # les QML ont bien été lus
+        self.assertGreater(vus, 50)                  # les QML ont bien été lus
         self.assertEqual(fautes, [], "\nAjoute « textFormat: Text.PlainText » (ou, si le texte est écrit par nous, "
                                      "ECRIT_PAR_NOUS) :\n" + "\n".join(fautes))
 
@@ -210,25 +210,6 @@ class Dynamique(unittest.TestCase):
                                      SMOKY_CAMPUS_FILES=self.d / "docs", SMOKY_CAMPUS_DIR=self.d / "campus",
                                      SMOKY_PLANNER_DIR=self.d / "pl"), [])
 
-    def test_visionneuse_nom_de_photo(self):
-        from PySide6.QtGui import QImage
-        im = QImage(64, 64, QImage.Format_RGB32)
-        im.fill(0)
-        f = self.d / f'<img src="{self.s.adresse.replace("/", "&#47;")}&#47;photo">.png'
-        self.assertTrue(im.save(str(f)))
-        self.assertEqual(self.lancer("visionneuse", f), [])
-
-    def test_nas_partages_et_messages(self):
-        p, il_y_a = self.p, time.time() - 9 * 86400
-        self.ecrire("cfg/smoky/nas.json", {"adresse": "nas.local", "utilisateur": "smoky", "web": "", "paires": [
-            {"id": "a", "local": str(self.d), "partage": p("nas-partage"), "dossier": p("nas-dossier"), "sens": "sauvegarde",
-             "cree": int(il_y_a)}]})
-        self.ecrire("state/smoky/nas.json", {"a": {"ok": False, "quand": il_y_a, "message": p("nas-message")}})
-        # faux trousseau et faux rclone : le NAS répond avec un partage au nom piégé
-        self.ecrire("bin/secret", "#!/bin/sh\necho motdepasse\n").chmod(0o755)
-        self.ecrire("bin/rclone", "#!/bin/sh\ncase \"$1\" in obscure) echo x;; lsd) cat <<'FIN'\n"
-                    f"          -1 2026-01-01 00:00:00        -1 {p('nas-liste')}\nFIN\n;; *) exit 1;; esac\n").chmod(0o755)
-        self.assertEqual(self.lancer("nas", SMOKY_RCLONE=self.d / "bin/rclone", SMOKY_SECRET_TOOL=self.d / "bin/secret"), [])
 
 class HorsQml(unittest.TestCase):
     """Notifications, Notes (Qt Widgets), liens et fichiers de Campus."""
@@ -242,16 +223,6 @@ class HorsQml(unittest.TestCase):
                            capture_output=True, text=True, timeout=60)
         self.assertEqual(r.returncode, 0, r.stderr[-1500:])
         return json.loads(r.stdout)
-
-    def test_corps_des_notifications(self):
-        """Le corps d'une notification est balisé (norme freedesktop), le titre non : seul le corps est échappé."""
-        for lib, appel in (("smoky-nas", "from smoky_nas.core import _notify as f"),):
-            with self.subTest(lib=lib):
-                cmd = self.python("import sys, json, subprocess\nvu = []\nsubprocess.run = lambda c, **k: vu.append(c)\n"
-                                  + appel + "\nf('Titre & <b>', sys.argv[1]); print(json.dumps(vu[0]))", self.PIEGE, libs=[lib])
-                self.assertEqual(cmd[-2], "Titre & <b>")
-                self.assertNotRegex(cmd[-1], "[<>]")
-                self.assertEqual(html.unescape(cmd[-1]), self.PIEGE)
 
     def test_corps_des_rappels_de_cours(self):
         """Les mêmes règles pour les rappels, envoyés par le service de session : le vrai programme, jusqu'à notify-send."""

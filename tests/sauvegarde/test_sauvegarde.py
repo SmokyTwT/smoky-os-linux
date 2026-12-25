@@ -55,7 +55,6 @@ class Ecrire(Bac):
         # relu par les vraies applis
         from smoky_budget.model import Budget
         from smoky_campus import store
-        from smoky_nas import core as nas
         from smoky_notes.model import Folders, Notebook, list_notebooks
         from smoky_planner.model import Planner
         nb = Notebook.open(self.cahier)
@@ -72,7 +71,7 @@ class Ecrire(Bac):
         self.assertEqual({s.name: s.url.split("?")[-1] for s in p.sources}, {"Fac": "", "ADE": "resources=12,45&projectId=3"})
         self.assertEqual(store.Cache().data["courses"][0]["files"][0]["url"],
                          "https://moodle.fac.fr/pluginfile.php/9/TD1.pdf?forcedownload=1")
-        self.assertEqual(nas.load_config()["adresse"], "192.168.1.20")
+        self.assertEqual(json.loads((self.home / ".config/smoky/nas.json").read_text())["adresse"], "192.168.1.20")
 
     def test_aucun_secret_dans_l_archive(self):
         (self.cahier / "mots de passe.json").write_text('{"x": "JETONMOODLE"}')
@@ -353,15 +352,19 @@ class Restaurer(Bac):
         self.assertEqual(sources.applis_ouvertes([("campus", "cache.json"), ("reglages", "smoky/nas.json")]), ["Campus", "NAS"])
 
     def test_applis_en_rust_ouvertes(self):
-        """Budget et Planner ne s'appellent plus « python3 -m … » : la fenêtre ouverte doit rester reconnue."""
-        voulus = [("budget", "budget.json"), ("planner", "planner.json")]
+        """Budget, Planner et NAS ne s'appellent plus « python3 -m … » : la fenêtre ouverte doit rester reconnue."""
+        voulus = [("budget", "budget.json"), ("planner", "planner.json"), ("reglages", "smoky/nas.json")]
         self.appli_ouverte("smoky-planner", "devoir", "Lire", pid=1)
         self.appli_ouverte("smoky-planner", "--actualiser", pid=2)
+        self.appli_ouverte("smoky-nas", "--version", pid=5)
         self.assertEqual(sources.applis_ouvertes(voulus), [])
         self.appli_ouverte("/usr/bin/smoky-planner", pid=3)
         self.appli_ouverte("smoky-budget", "--ouvrir", "x", pid=4)
-        self.assertEqual(sources.applis_ouvertes(voulus), ["Budget", "Planner"])
+        self.appli_ouverte("/usr/bin/smoky-nas", pid=6)
+        self.assertEqual(sources.applis_ouvertes(voulus), ["Budget", "NAS", "Planner"])
         self.assertEqual(sources.applis_ouvertes(voulus[:1]), ["Budget"])
+        self.appli_ouverte("/usr/bin/smoky-nas", "sync", pid=7)                    # synchro de fond : quoi qu'on remette
+        self.assertEqual(sources.applis_ouvertes(voulus[:1]), ["Budget", "la synchro du NAS"])
 
     def test_fichiers_en_rust_ouvert(self):
         """SMOKY Fichiers garde ses favoris en mémoire ; il s'ouvre aussi sur un dossier."""

@@ -1,5 +1,0 @@
-#!/usr/bin/sh
-# SMOKY VISIONNEUSE : photos et PDF
-# -P : jamais de code pris dans le dossier courant (un « json.py » d'un zip téléchargé ou d'un TP serait exécuté)
-export PYTHONPATH=/usr/lib/smoky-visionneuse${PYTHONPATH:+:$PYTHONPATH}
-exec /usr/bin/python3 -P -m smoky_visionneuse.app "$@"

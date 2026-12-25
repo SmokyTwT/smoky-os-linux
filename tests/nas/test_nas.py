@@ -1,246 +1,117 @@
-"""SMOKY NAS : connexion, trousseau (jamais de mot de passe en clair), partages, synchros, fenêtre.
-rclone et secret-tool sont remplacés par de faux outils qui notent leurs appels.
-    QT_QPA_PLATFORM=offscreen python3 -m unittest discover -s tests/nas
+"""SMOKY NAS, synchro de fond : ce qui ne doit jamais arriver, et l'unité du minuteur. La fenêtre et la connexion : nas/tests (Rust).
+    python3 -m unittest discover -s tests/nas
 """
-import json, os, stat, subprocess, sys, tempfile, unittest
+import fcntl, json, os, shutil, subprocess, sys, unittest
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[2]
-LIB = os.environ.get("SMOKY_NAS_LIB", str(ROOT / "system/usr/lib/smoky-nas"))
-sys.path.insert(0, LIB)
-
-FAKE_RCLONE = r'''#!/usr/bin/env python3
-import json, os, sys
-log = os.environ["FAKE_LOG"]
-args = sys.argv[1:]
-entry = {"args": args, "pass_env": os.environ.get("RCLONE_SMB_PASS"), "config": os.environ.get("RCLONE_CONFIG")}
-if args[:1] == ["obscure"]:
-    pw = sys.stdin.read()
-    entry["stdin_len"] = len(pw)
-    print("OBS" + str(len(pw)))
-elif args[:1] == ["lsd"]:
-    if os.environ.get("FAKE_DENY"):
-        print("NT_STATUS_LOGON_FAILURE", file=sys.stderr); sys.exit(1)
-    print("          -1 2026-01-01 00:00:00        -1 Photos")
-    print("          -1 2026-01-01 00:00:00        -1 Cours et projets")
-elif args[:1] in (["copy"], ["bisync"]):
-    if os.environ.get("FAKE_FAIL"):
-        print("ERROR : connexion perdue", file=sys.stderr); sys.exit(3)
-with open(log, "a") as f:
-    f.write(json.dumps(entry) + "\n")
-'''
-FAKE_SECRET = r'''#!/usr/bin/env python3
-import json, os, sys
-store = os.environ["FAKE_SECRETS"]
-data = json.load(open(store)) if os.path.exists(store) else {}
-a = sys.argv[1:]
-if a[0] == "store":
-    i = a.index("service"); key = " ".join(a[i:])
-    data[key] = sys.stdin.read(); json.dump(data, open(store, "w"))
-elif a[0] == "lookup":
-    key = " ".join(a[1:])
-    if key not in data: sys.exit(1)
-    sys.stdout.write(data[key])
-elif a[0] == "clear":
-    data.pop(" ".join(a[1:]), None); json.dump(data, open(store, "w"))
-'''
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from outils import NAS, ROOT, Bac  # noqa: E402
 
 
-class Base(unittest.TestCase):
-    def setUp(self):
-        self.d = Path(tempfile.mkdtemp())
-        b = self.d / "bin"; b.mkdir()
-        for name, code in (("rclone", FAKE_RCLONE), ("secret-tool", FAKE_SECRET)):
-            f = b / name; f.write_text(code); f.chmod(f.stat().st_mode | stat.S_IEXEC)
-        self.log = self.d / "rclone.log"
-        os.environ.update(FAKE_LOG=str(self.log), FAKE_SECRETS=str(self.d / "trousseau.json"),
-                          XDG_CONFIG_HOME=str(self.d / "cfg"), XDG_STATE_HOME=str(self.d / "state"),
-                          SMOKY_RCLONE=str(b / "rclone"), SMOKY_SECRET_TOOL=str(b / "secret-tool"))
-        for k in ("FAKE_DENY", "FAKE_FAIL"):
-            os.environ.pop(k, None)
-        import importlib
-        import smoky_nas.core as core
-        self.core = importlib.reload(core)
-        self.local = self.d / "Cours"; self.local.mkdir()
+class Prudence(Bac):
+    def ordres(self, cote="nouveau"):
+        return [x["args"] for x in self.noté(cote) if x["args"][0] != "obscure"]
 
-    def calls(self):
-        return [json.loads(l) for l in self.log.read_text().splitlines()] if self.log.exists() else []
-
-    def connect(self):
-        c = self.core.load_config()
-        c.update(adresse="192.168.1.50", utilisateur="smoky")
-        shares = self.core.list_shares(c, "S3cret-pass")
-        self.core.secret_set("smoky", "192.168.1.50", "S3cret-pass")
-        self.core.save_config(c)
-        return c, shares
-
-
-class Connexion(Base):
-    def test_partages_et_mot_de_passe_jamais_en_clair(self):
-        c, shares = self.connect()
-        self.assertEqual(shares, ["Photos", "Cours et projets"])
-        cfg = (self.d / "cfg/smoky/nas.json").read_text()
-        self.assertNotIn("S3cret-pass", cfg)
-        self.assertNotIn("mot_de_passe", cfg)
-        for call in self.calls():
-            self.assertNotIn("S3cret-pass", json.dumps(call["args"]))          # jamais en argument (visible dans ps)
-            if call["args"][0] != "obscure":
-                self.assertEqual(call["pass_env"], "OBS11")                   # obscurci, en mémoire seulement
-                self.assertEqual(call["config"], "/dev/null")
-        lsd = [x for x in self.calls() if x["args"][0] == "lsd"][0]
-        self.assertTrue(lsd["args"][1].startswith(":smb,host=192.168.1.50,user=smoky:"))
-        self.assertEqual(self.core.secret_get("smoky", "192.168.1.50"), "S3cret-pass")
-
-    def test_mauvais_mot_de_passe(self):
-        os.environ["FAKE_DENY"] = "1"
-        c = dict(self.core.load_config(), adresse="nas.local", utilisateur="smoky")
-        with self.assertRaises(self.core.NasError) as e:
-            self.core.list_shares(c, "faux")
-        self.assertIn("refusé", str(e.exception))
-
-    def test_ancien_fichier_avec_mot_de_passe_nettoye(self):
-        p = self.d / "cfg/smoky/nas.json"; p.parent.mkdir(parents=True)
-        p.write_text(json.dumps({"adresse": "x", "utilisateur": "y", "mot_de_passe": "oups"}))
-        self.core.save_config(self.core.load_config())
-        self.assertNotIn("oups", p.read_text())
-
-
-class Synchros(Base):
     def test_sauvegarde_ne_supprime_jamais_sur_le_nas(self):
-        c, _ = self.connect()
-        p = self.core.new_pair(str(self.local), "Cours et projets", "S3", "sauvegarde")
-        cmd = self.core.pair_command(c, p, {})
-        self.assertEqual(cmd[0], "copy")
-        self.assertNotIn("sync", cmd[:1]); self.assertNotIn("--delete-excluded", cmd)
-        self.assertEqual(cmd[2], ":smb,host=192.168.1.50,user=smoky:Cours et projets/S3")
+        self.poser("nouveau", self.reglages(self.paire()))
+        self.assertEqual(self.synchro().returncode, 0)
+        (a,) = self.ordres()
+        self.assertEqual((a[0], a[2]), ("copy", ":smb,host=192.168.1.50,user=smoky:Photos/Cours"))
+        self.assertFalse([x for x in a if "delete" in x or x == "sync"])
 
-    def test_deux_sens_resync_seulement_la_premiere_fois(self):
-        c, _ = self.connect()
-        p = self.core.new_pair(str(self.local), "Photos", "", "deux sens")
-        c["paires"] = [p]; self.core.save_config(c)
-        st = self.core.sync_all(c)
-        self.assertTrue(st[p["id"]]["ok"])
-        self.core.sync_all(c)
-        bis = [x["args"] for x in self.calls() if x["args"][0] == "bisync"]
-        self.assertIn("--resync", bis[0]); self.assertNotIn("--resync", bis[1])
+    def test_sens_inconnu_ou_paire_abimee_ne_synchronise_rien(self):
+        """L'ancien prenait tout sens inconnu pour « deux sens », et un dossier vide pour le dossier courant."""
+        sans_dossier = self.paire(id="p3") | {"local": ""}
+        self.poser("nouveau", self.reglages(self.paire(sens="miroir"), {"local": "/", "sens": "deux sens"}, sans_dossier, 3))
+        self.assertEqual(self.synchro().returncode, 1)
+        self.assertEqual(self.ordres(), [])
+        e = self.lire("nouveau")
+        self.assertIn("sens inconnu", e["p1"]["message"])
+        self.assertEqual(e["p3"]["message"], "dossier du PC introuvable")
 
-    def test_echec_note_dans_l_etat(self):
-        c, _ = self.connect()
-        p = self.core.new_pair(str(self.local), "Photos", "pc", "sauvegarde")
-        c["paires"] = [p]
-        os.environ["FAKE_FAIL"] = "1"
-        st = self.core.sync_all(c)
-        self.assertFalse(st[p["id"]]["ok"])
-        self.assertIn("connexion perdue", st[p["id"]]["message"])
+    def test_nom_d_utilisateur_avec_virgule(self):
+        """Sans guillemets, rclone lirait « ,host=ailleurs » comme une option : le mot de passe partirait ailleurs."""
+        r = self.reglages(self.paire())
+        r["utilisateur"] = 'x,host=ailleurs"'
+        self.poser("nouveau", r)
+        self.synchro()
+        self.assertEqual(self.ordres()[0][2], ':smb,host=192.168.1.50,user="x,host=ailleurs""":Photos/Cours')
 
-    def test_dossier_inexistant_refuse(self):
-        with self.assertRaises(self.core.NasError):
-            self.core.new_pair(str(self.d / "nope"), "Photos", "", "sauvegarde")
+    def test_une_seule_synchro_a_la_fois(self):
+        """Le verrou est celui de l'ancienne version : le minuteur et l'appli ne se gênent pas."""
+        self.poser("nouveau", self.reglages(self.paire()), {})
+        with open(self.d / "nouveau/etat/smoky/nas.lock", "w") as f:
+            fcntl.flock(f, fcntl.LOCK_EX)
+            p = self.synchro()
+        self.assertEqual((p.returncode, p.stderr), (1, "SMOKY NAS : une synchronisation est déjà en cours\n"))
+        self.assertEqual(self.ordres(), [])
+        self.assertEqual(self.synchro().returncode, 0)
 
+    def test_outils_absents(self):
+        self.poser("nouveau", self.reglages(self.paire()))
+        p = self.synchro(SMOKY_SECRET_TOOL="/absent")
+        self.assertEqual((p.returncode, p.stderr), (1, "SMOKY NAS : le trousseau ne répond pas : déverrouille-le puis réessaie\n"))
+        self.assertEqual(self.synchro(SMOKY_RCLONE="/absent").returncode, 1)
+        self.assertEqual(self.lire("nouveau")["p1"]["message"], "rclone introuvable")
 
-class Alerte(Base):
-    """Alerte « pas de sauvegarde depuis 7 jours », une fois par jour au plus."""
-    JOUR = 86400
+    def test_sans_configuration_ne_fait_rien(self):
+        p = self.synchro()
+        self.assertEqual((p.returncode, p.stdout + p.stderr), (0, ""))
+        self.assertEqual(self.ordres(), [])
 
-    def paire(self):
-        c, _ = self.connect()
-        p = self.core.new_pair(str(self.local), "Photos", "pc", "sauvegarde")
-        c["paires"] = [p]; self.core.save_config(c)
-        return c, p
-
-    def test_rien_si_synchro_recente(self):
-        c, p = self.paire()
-        st = self.core.sync_all(c)
-        self.assertIsNone(self.core.alerte(c, st, st[p["id"]]["reussi"] + 6 * self.JOUR))
-
-    def test_alerte_apres_7_jours_d_echecs_une_fois_par_jour(self):
-        c, p = self.paire()
-        st = self.core.sync_all(c)
-        t0 = st[p["id"]]["reussi"]
-        os.environ["FAKE_FAIL"] = "1"
-        st = self.core.sync_all(c)                       # échec : « reussi » ne bouge pas
-        self.assertEqual(st[p["id"]]["reussi"], t0)
-        envoyes = []
-        noter = lambda *a: envoyes.append(a)
-        self.assertTrue(self.core.prevenir(c, st, t0 + 8 * self.JOUR, noter))
-        self.assertFalse(self.core.prevenir(c, st, t0 + 8 * self.JOUR + 1, noter))      # même jour (1 s après : jamais à cheval sur minuit)
-        self.assertTrue(self.core.prevenir(c, st, t0 + 9 * self.JOUR, noter))           # lendemain
-        titre, texte = envoyes[0]
-        self.assertEqual(titre, "Pas de sauvegarde sur le NAS depuis 8 jours")
-        self.assertIn("Cours → Photos : ERROR : connexion perdue", texte)
-
-    def test_paire_jamais_reussie_compte_depuis_sa_creation(self):
-        c, p = self.paire()
-        self.assertIsNone(self.core.alerte(c, {}, p["cree"] + 2 * self.JOUR))
-        self.assertIsNotNone(self.core.alerte(c, {}, p["cree"] + 7 * self.JOUR))
-
-    def test_ancien_etat_sans_reussi(self):
-        c, p = self.paire()
-        st = {p["id"]: {"ok": True, "quand": 1_000_000}}
-        self.assertEqual(self.core.jours_sans_synchro(p, st, 1_000_000 + 10 * self.JOUR), 10)
-
-    def test_commande_sync_previent(self):
-        c, p = self.paire()
-        b = self.d / "bin" / "notify-send"
-        b.write_text(f'#!/bin/sh\necho "$@" >> {self.d}/notifs\n'); b.chmod(0o755)
-        c["paires"][0]["cree"] -= 10 * self.JOUR; self.core.save_config(c)
-        os.environ["FAKE_FAIL"] = "1"
-        env = dict(os.environ, PATH=f"{self.d / 'bin'}:{os.environ['PATH']}", PYTHONPATH=LIB, QT_QPA_PLATFORM="offscreen")
-        r = subprocess.run([sys.executable, "-m", "smoky_nas.app", "sync"], env=env, capture_output=True, text=True, timeout=60)
-        self.assertEqual(r.returncode, 1)
-        self.assertIn("Pas de sauvegarde sur le NAS depuis 10 jours", (self.d / "notifs").read_text())
+    def test_commande_inconnue(self):
+        p = subprocess.run([NAS, "tout-effacer"], env=self.env("nouveau"), capture_output=True, text=True, timeout=30)
+        self.assertEqual(p.returncode, 2)
 
 
-class SauvegardeDonnees(Base):
-    def test_proposition_puis_ajout(self):
-        c, _ = self.connect()
-        maison = self.d / "maison"
-        (maison / "Documents/SMOKY Notes").mkdir(parents=True)
-        (maison / ".local/share/smoky-planner").mkdir(parents=True)
-        ancien = os.environ.get("HOME")
-        os.environ["HOME"] = str(maison); os.environ["XDG_DATA_HOME"] = str(maison / ".local/share")
-        try:
-            prop = self.core.proposition_sauvegarde(c)
-            self.assertEqual([x["nom"] for x in prop], ["Documents", "Planner"])     # pas de Budget : absent
-            nouvelles = self.core.ajouter_sauvegarde(c, "Photos")
-            self.assertEqual({p["sens"] for p in nouvelles}, {"sauvegarde"})
-            self.assertTrue(all(p["dossier"].startswith("SMOKY OS/") for p in nouvelles))
-            self.assertTrue(nouvelles[1]["dossier"].endswith("/Planner"))
-            self.assertEqual(self.core.proposition_sauvegarde(c), [])              # plus rien à proposer
-        finally:
-            os.environ.pop("XDG_DATA_HOME", None)
-            if ancien: os.environ["HOME"] = ancien
+@unittest.skipUnless(os.environ.get("SMOKY_VRAI_RCLONE"), "SMOKY_VRAI_RCLONE=/chemin/rclone (1.66 ou plus)")
+class VraiRclone(Bac):
+    """Les mêmes options, avec le vrai rclone, sur deux dossiers de cette machine."""
 
+    def setUp(self):
+        super().setUp()
+        (self.d / "bin/rclone").write_text(
+            f'#!{sys.executable}\nimport os, sys\nv = {os.environ["SMOKY_VRAI_RCLONE"]!r}\n'
+            'os.execv(v, [v] + [os.environ["HOME"] + "/nas/" + a.split(":", 2)[2] if a.startswith(":smb,") else a for a in sys.argv[1:]])\n')
+        self.poser("nouveau", self.reglages(self.paire(sens="deux sens")))
+        self.pc, self.nas = self.d / "pc/Cours", self.d / "nouveau/nas/Photos/Cours"
+        self.nas.mkdir(parents=True)
 
-class Batterie(Base):
-    def alim(self, online):
-        d = self.d / "ps"
-        (d / "AC0").mkdir(parents=True, exist_ok=True)
-        (d / "AC0/type").write_text("Mains\n"); (d / "AC0/online").write_text(f"{online}\n")
-        (d / "BAT0").mkdir(exist_ok=True); (d / "BAT0/type").write_text("Battery\n")
-        os.environ["SMOKY_POWER_SUPPLY"] = str(d)
+    def passer(self):
+        self.synchro(XDG_CACHE_HOME=str(self.d / "cache"))
+        return self.lire("nouveau")["p1"]
 
-    def tearDown(self):
-        os.environ.pop("SMOKY_POWER_SUPPLY", None)
+    def test_etat_perdu_garde_le_plus_recent(self):
+        (self.pc / "cours.txt").write_text("ancien, sur le PC")
+        os.utime(self.pc / "cours.txt", (1e9, 1e9))
+        (self.nas / "cours.txt").write_text("corrigé hier, sur le NAS")
+        self.assertTrue(self.passer()["ok"])
+        self.assertEqual((self.pc / "cours.txt").read_text(), "corrigé hier, sur le NAS")
 
-    def test_secteur_toujours(self):
-        self.alim(1)
-        self.assertFalse(self.core.attendre_sur_batterie({"p": {"quand": 1000}}, 1001))
+    def test_verrou_d_une_synchro_coupee(self):
+        (self.pc / "a.txt").write_text("a")
+        self.assertTrue(self.passer()["ok"])
+        base = next((self.d / "cache/rclone/bisync").glob("*.path1.lst"))
+        verrou = base.with_name(base.name.removesuffix(".path1.lst") + ".lck")
 
-    def test_batterie_toutes_les_2_h(self):
-        self.alim(0)
-        self.assertTrue(self.core.attendre_sur_batterie({"p": {"quand": 1000}}, 1000 + 3600))
-        self.assertFalse(self.core.attendre_sur_batterie({"p": {"quand": 1000}}, 1000 + 2 * 3600 + 1))
-        self.assertFalse(self.core.attendre_sur_batterie({}, 5000))                 # jamais synchronisé
-
-    def test_pc_sans_batterie(self):
-        os.environ["SMOKY_POWER_SUPPLY"] = str(self.d / "rien")
-        self.assertTrue(self.core.sur_secteur())
+        def coupee(expire):
+            verrou.write_text(json.dumps({"Session": "x", "PID": "1", "TimeRenewed": "2020-12-01T10:00:00Z", "TimeExpires": expire}))
+        (self.pc / "b.txt").write_text("b")
+        coupee("2099-01-01T00:00:00Z")
+        self.assertEqual(self.passer()["message"], "synchro précédente coupée, reprise au prochain passage")
+        for nom in ("b.txt", "c.txt"):                       # sans avant-dernière liste (code 7), puis avec
+            (self.pc / nom).write_text(nom)
+            coupee("2020-12-01T10:02:00Z")
+            st = self.passer()
+            self.assertTrue(st["ok"] and st["initialise"], st)
+            self.assertTrue((self.nas / nom).exists())
+        (self.pc / "a.txt").unlink()                          # et une suppression passe de nouveau normalement
+        self.assertTrue(self.passer()["ok"])
+        self.assertFalse((self.nas / "a.txt").exists())
 
 
 # Dans l'image construite, les tests sont lancés sans system/ à côté : prendre les unités installées.
-UNITES = next((d for d in (ROOT / "system/usr/lib/systemd/user", Path("/usr/lib/systemd/user"))
-               if (d / "smoky-nas-sync.service").is_file()), ROOT / "system/usr/lib/systemd/user")
+UNITES = next(d for d in (ROOT / "system/usr/lib/systemd/user", Path("/usr/lib/systemd/user")) if (d / "smoky-nas-sync.service").is_file())
 
 
 def cles(fichier: Path) -> dict:
@@ -258,19 +129,14 @@ def cles(fichier: Path) -> dict:
     return out
 
 
-class Minuteur(Base):
-    """Autonomie : NAS en pause (pas configuré) → systemd saute la synchro sans lancer Python."""
+class Minuteur(Bac):
+    """Autonomie : NAS en pause (pas configuré) → systemd saute la synchro sans rien lancer."""
+
     def test_synchro_sautee_sans_configuration(self):
         u = cles(UNITES / "smoky-nas-sync.service")
-        self.assertIn("%E/smoky/nas.json", u[("Unit", "ConditionPathExists")])
+        self.assertIn("%E/smoky/nas.json", u[("Unit", "ConditionPathExists")])       # %E = $XDG_CONFIG_HOME du compte
         self.assertEqual(u[("Service", "ExecStart")], ["/usr/bin/smoky-nas sync"])
         self.assertEqual(u[("Service", "Type")], ["oneshot"])
-
-    def test_meme_fichier_que_l_appli(self):
-        """%E = $XDG_CONFIG_HOME du compte : la condition regarde le fichier que l'appli écrit à la connexion."""
-        self.assertEqual(self.core.config_path(), Path(os.environ["XDG_CONFIG_HOME"]) / "smoky/nas.json")
-        self.connect()
-        self.assertTrue((Path(os.environ["XDG_CONFIG_HOME"]) / "smoky/nas.json").is_file())
 
     def test_minuteur_groupe_ses_reveils(self):
         t = cles(UNITES / "smoky-nas-sync.timer")
@@ -280,43 +146,20 @@ class Minuteur(Base):
 
     def test_condition_avec_systemd(self):
         """Évaluée par systemd lui-même (gestionnaire utilisateur) quand systemd-analyze est là."""
-        import shutil
         if not shutil.which("systemd-analyze"):
             self.skipTest("systemd-analyze absent")
-        run = self.d / "run"; run.mkdir(mode=0o700)
-        env = dict(os.environ, XDG_RUNTIME_DIR=str(run))
-        cond = "ConditionPathExists=%E/smoky/nas.json"
+        (self.d / "run").mkdir(mode=0o700)
+        env = dict(self.env("nouveau"), XDG_RUNTIME_DIR=str(self.d / "run"))
 
         def evalue():
-            return subprocess.run(["systemd-analyze", "--user", "condition", cond], env=env,
+            return subprocess.run(["systemd-analyze", "--user", "condition", "ConditionPathExists=%E/smoky/nas.json"], env=env,
                                   capture_output=True, text=True, timeout=30)
         r = evalue()
         if "Conditions" not in r.stdout + r.stderr:
             self.skipTest("gestionnaire utilisateur indisponible ici : " + (r.stderr.strip()[-200:]))
-        self.assertNotEqual(r.returncode, 0, r.stdout + r.stderr)          # pas configuré : sautée
-        self.assertIn(str(self.d / "cfg/smoky/nas.json"), r.stdout + r.stderr)
-        self.connect()
-        r = evalue()
-        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)             # configuré : la synchro tourne
-
-
-class Fenetre(Base):
-    def test_commande_sync_sans_synchro_ne_fait_rien(self):
-        env = dict(os.environ, PYTHONPATH=LIB)
-        r = subprocess.run([sys.executable, "-m", "smoky_nas.app", "sync"], env=env, capture_output=True, text=True, timeout=60)
-        self.assertEqual(r.returncode, 0, r.stderr)
-
-    def test_fenetre_s_ouvre(self):
-        c, _ = self.connect()
-        c["paires"] = [self.core.new_pair(str(self.local), "Photos", "pc", "sauvegarde")]
-        self.core.save_config(c)
-        shot = Path(os.environ.get("SMOKY_NAS_CAPTURE") or self.d / "nas.png")
-        env = dict(os.environ, PYTHONPATH=LIB, QT_QPA_PLATFORM="offscreen", SMOKY_NAS_SCREENSHOT=str(shot))
-        r = subprocess.run([sys.executable, "-m", "smoky_nas.app"], env=env, capture_output=True, text=True, timeout=90)
-        self.assertEqual(r.returncode, 0, r.stderr[-2000:])
-        self.assertTrue(shot.exists() and shot.stat().st_size > 10000, r.stderr[-2000:])
-        self.assertNotIn("ReferenceError", r.stderr)
-        self.assertNotIn("TypeError", r.stderr)
+        self.assertNotEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.poser("nouveau", self.reglages())
+        self.assertEqual(evalue().returncode, 0)
 
 
 if __name__ == "__main__":

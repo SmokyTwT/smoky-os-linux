@@ -246,8 +246,8 @@ def remettre_adresses(rel: str, contenu: bytes, actuel: bytes | None) -> tuple[b
 
 # ---------------------------------------------------------------- applis ouvertes
 
-# v1.28 : Budget, Planner et Fichiers sont des programmes (Rust) ; leurs modules restent reconnus, sans gêner
-PROGRAMMES = {"smoky-budget": "budget", "smoky-planner": "planner", "smoky-fichiers": "fichiers"}
+# v1.28 : Budget, Planner, Fichiers et NAS sont des programmes (Rust) ; leurs modules restent reconnus, sans gêner
+PROGRAMMES = {"smoky-budget": "budget", "smoky-planner": "planner", "smoky-fichiers": "fichiers", "smoky-nas": "nas"}
 MODULES = {"notes": "smoky_notes", "budget": "smoky_budget", "planner": "smoky_planner", "campus": "smoky_campus",
            "fichiers": "smoky_fichiers"}
 MODULES_REGLAGES = {"smoky/nas.json": ("smoky_nas", "NAS"), "smoky-fichiers.json": ("smoky_fichiers", "Fichiers")}
@@ -280,9 +280,11 @@ def applis_ouvertes(chemins) -> list[str]:
     fond = {"smoky_campus.auto"} if {"smoky_campus", "smoky_planner"} & set(voulus) else set()
     for argv in _commandes():
         appli = PROGRAMMES.get(os.path.basename(argv[0]))
-        if appli and MODULES[appli] in voulus and (len(argv) < 2 or argv[1] in ("", "--ouvrir")
-                                                 or appli == "fichiers" and not argv[1].startswith("--")):     # son dossier
-            trouves.add(voulus[MODULES[appli]])
+        if appli and f"smoky_{appli}" in voulus and (len(argv) < 2 or argv[1] in ("", "--ouvrir")
+                                                     or appli == "fichiers" and not argv[1].startswith("--")):     # son dossier
+            trouves.add(voulus[f"smoky_{appli}"])
+        if appli == "nas" and argv[1:2] == ["sync"]:         # la synchro de fond copie les fichiers en cours de remplacement
+            trouves.add("la synchro du NAS")
         for avant, arg in zip(argv, argv[1:]):
             module, _, partie = arg.partition(".")
             if avant == "-m" and arg in fond:

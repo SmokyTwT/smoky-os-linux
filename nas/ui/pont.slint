@@ -1,0 +1,41 @@
+export struct Synchro {
+    id: string,
+    nom: string,         // dossier du PC
+    vers: string,        // « → partage/dossier »
+    etat: string,
+    message: string,
+    reussie: bool,
+    jamais: bool,        // aucune tentative : ni réussie, ni en échec
+    alerte: bool,
+}
+
+export global Pont {
+    in property <bool> demo;
+    in property <string> message;            // passager
+    in property <string> etat;               // en haut, à côté du nom
+    in property <string> erreur;             // reste jusqu'au geste suivant
+    in property <bool> occupe;
+    in property <bool> connecte;
+    in property <string> adresse;
+    in property <string> utilisateur;
+    in property <[string]> partages;
+    in property <[Synchro]> synchros;
+    in property <string> proposition;        // « Documents, Planner, Budget », vide s'il n'y a rien à proposer
+
+    in-out property <string> partage;
+    in property <string> local;
+    in-out property <bool> deux-sens;
+
+    callback demander();
+    callback se-connecter(string, string, string);
+    callback rafraichir();
+    callback oublier();
+    callback parcourir();
+    callback ouvrir-web();
+    callback choisir-dossier();
+    // Vrai : ajoutée, le champ peut se vider
+    callback ajouter(string) -> bool;
+    callback sauvegarder();
+    callback retirer(string);
+    callback synchroniser();
+}

@@ -183,6 +183,7 @@ export component Champ inherits Rectangle {
     in property <string> exemple;
     in-out property <string> texte <=> saisie.text;
     in property <string> unite;              // après la valeur, alignée à droite
+    in property <bool> secret;               // mot de passe : des points à l'écran, rien pour le lecteur d'écran ni pour Claude
     out property <bool> focalise: saisie.has-focus;
     callback valide(string);
     public function prendre-focus() { saisie.focus(); }
@@ -208,6 +209,7 @@ export component Champ inherits Rectangle {
         width: root.width - 16px - root.droite; height: 100%;
         horizontal-alignment: root.unite == "" ? left : right;
         single-line: true;
+        input-type: root.secret ? InputType.password : InputType.text;
         vertical-alignment: center;
         color: Theme.ink;
         font-family: Theme.text;
@@ -216,7 +218,7 @@ export component Champ inherits Rectangle {
         selection-foreground-color: Theme.bg;
         accessible-role: text-input;
         accessible-label: root.nom;
-        accessible-value: self.text;
+        accessible-value: root.secret ? "" : self.text;
         accessible-placeholder-text: root.exemple;
         accepted => { root.valide(self.text); }
     }
