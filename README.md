@@ -3,7 +3,7 @@
 Système d'exploitation personnel pour **ASUS ROG Flow Z13 (GZ301ZE)** et **XG Mobile RTX 3080 (GC31S)**.
 Image Fedora atomique (bootc) avec KDE Plasma / KWin, pilote NVIDIA et SMOKY Helper.
 
-> Version 1.29 : **SMOKY Helper en Rust** (`helper/`, avec la fenêtre XG Mobile `--xg`) : mêmes commandes que l'ancien, vérifiées appui par appui, une image par relevé au lieu d'une animation continue.
+> Version 1.29 : **SMOKY Helper en Rust** (`helper/`, avec la fenêtre XG Mobile `--xg`) : mêmes commandes que l'ancien, vérifiées appui par appui, une image par relevé au lieu d'une animation continue. Fenêtre allégée : un accueil court et quatre pages.
 > Version 1.28 : **Planner, Fichiers, NAS et Visionneuse en Rust** (`planner/`, `fichiers/`, `nas/`, `visionneuse/`, mêmes fichiers dans les deux sens), veille en BEAST avec les réglages de SECTEUR, régulateur thermique qui ne limite plus pour un seul cœur en turbo, smokyd qui relit moins souvent les réglages ASUS, tâches de fond derrière les jeux.
 > Version 1.27 : **la session en Rust**. Service de session (`session/` : avis, fonds, fréquence d'écran, mode jeu, mode cours, rappels de Planner) à la place des deux Python résidents, SMOKY Moniteur (`moniteur/`) et SMOKY Budget (`budget/`, mêmes fichiers dans les deux sens), panneau Claude commun aux applis Rust, relecture de la v1.26 (Musique, Jeux, Steam, sauvegarde de documents).
 > Version 1.26 : **applis en Rust**. SMOKY Jeux (`jeux/` : Steam et Epic dans une seule bibliothèque, réglage par jeu), SMOKY Musique (`musique/` : lecteur Spotify Premium, librespot), socle graphique commun (`socle/`, Slint), tous les lanceurs dans `smoky-lanceur`, Spotify officiel à la demande.

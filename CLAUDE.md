@@ -371,7 +371,10 @@ Source de vérité : `system/usr/lib/smoky-ui/qml/Smoky/Theme.qml` (Notes la rel
   - **Veille en BEAST** : `smoky-veille-calme.service` → `smokyctl veille avant|apres` ; `veille_calme=0` pour comparer. **À mesurer** :
     20 min de veille en BEAST, `journalctl -t smoky-veille` (≥ 90 %, « balanced/powersave »). Autres mesures : `docs/autonomie-et-jeu.md`.
 - v1.29 (pas encore vue sur le Z13) : `helper/` remplace `smoky_helper.py` et `smoky_xg.py` (`smoky-helper --xg`, lancé par
-  smoky-session). Restent `essais.py` et `smoky_auto.py`. Ancienne fenêtre figée dans `tests/helper/anciens/v1_27/` (958 appuis comparés).
+  smoky-session). Restent `essais.py` et `smoky_auto.py`. Ancienne fenêtre figée dans `tests/helper/anciens/v1_27/` (937 appuis comparés).
+  **Demande de Smoky (25 déc.) : « allégé Helper, ya trop de trucs dedans »** → accueil court (batterie, mode, carte graphique, ventilateurs,
+  charge) sans défiler, quatre pages derrière (`Pont.page`), une phrase courte au plus par réglage. Garder cette règle : un nouveau
+  réglage va dans une page, pas à l'accueil. `page=tout` : tout à la suite, pour les tests seulement.
   **618 réveils/s : cause probable, pas prouvée** = souris sur la fenêtre (471/s aussi si le % de batterie bouge ; jauges de
   température sans animation). **À mesurer** : `sudo /usr/libexec/smoky/reveils 10`, Helper ouvert, sans puis avec la souris.
 - **Noyau et pilote figés (audit du 24 déc.)** : 7.2.15 n'est plus maintenu. Remplaçant possible : `ghcr.io/ublue-os/akmods` et
