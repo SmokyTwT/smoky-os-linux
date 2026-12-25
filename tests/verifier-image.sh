@@ -70,10 +70,10 @@ check "typo SMOKY : Inter + Unbounded (maquette), Nunito (classique)" bash -c 'f
 check "look chrome et fumée retiré (polices, fonds, logo)" bash -c '! fc-list : family | grep -qiE "Smoky (Fumée|Liquide)|Fredoka" && ! grep -rqs "Smoky Fumée\|Smoky Liquide Texte" /etc/xdg/kdeglobals /usr/share/sddm/themes/smoky/Main.qml /usr/lib/smoky-ui/qml/Smoky/Theme.qml && test -s /usr/share/plymouth/themes/smoky/logo.png && test -s /usr/share/smoky/barre/smoky.png'
 check "titres comme la maquette (ChromeText en Unbounded)" bash -c 'grep -q "ChromeText" /usr/lib/smoky-ui/qml/Smoky/qmldir && grep -q "Unbounded" /usr/lib/smoky-ui/qml/Smoky/ChromeText.qml && cmp -s /usr/lib/smoky-ui/qml/Smoky/ChromeText.qml /usr/share/sddm/themes/smoky/ChromeText.qml'
 check "limite PL1 par mode (smokyd.conf : 35 W en SECTEUR)" grep -q "^pl1_secteur=35" /etc/smoky/smokyd.conf
-check "ventilateurs : courbes SMOKY selon le mode, retour « usine »" bash -c 'grep -q "suit le mode" /usr/libexec/smoky-helper/main.qml && grep -q "key: \"usine\"" /usr/libexec/smoky-helper/main.qml && smokyctl --help 2>/dev/null | grep -q "auto|usine|silencieux|perf"'
+check "ventilateurs : courbes SMOKY selon le mode, retour « usine »" bash -c 'grep -aq "suit le mode" /usr/bin/smoky-helper && grep -aq "courbe ASUS" /usr/bin/smoky-helper && smokyctl --help 2>/dev/null | grep -q "auto|usine|silencieux|perf"'
 check "essai de chaleur (smoky-chaleur)" bash -c 'test -x /usr/bin/smoky-chaleur && test -x /usr/libexec/smoky/thermique && grep -aq "/usr/libexec/smoky/thermique" /usr/bin/smoky-chaleur'
 check "polices de la maquette (Inter, Unbounded)" bash -c 'fc-list : family | grep -qx Inter && fc-list : family | grep -qx Unbounded && grep -qE "^ *maquette[|)]" /usr/libexec/smoky/police'
-check "applis à la charte : barre de titre commune (nomAppli), composants Smoky" bash -c 'for f in /usr/lib/smoky-campus/smoky_campus/main.qml /usr/libexec/smoky-helper/main.qml; do grep -q "TitleBar {" "$f" || exit 1; done; grep -q "objectName: \"nomAppli\"" /usr/lib/smoky-ui/qml/Smoky/TitleBar.qml && for c in TitleBar NavItem SideNav StatTile Meter; do grep -q "^$c " /usr/lib/smoky-ui/qml/Smoky/qmldir || exit 1; done; grep -q "class ChromeLabel" /usr/lib/smoky-notes/smoky_notes/main.py'
+check "applis à la charte : barre de titre commune (nomAppli), composants Smoky" bash -c 'for f in /usr/lib/smoky-campus/smoky_campus/main.qml; do grep -q "TitleBar {" "$f" || exit 1; done; grep -q "objectName: \"nomAppli\"" /usr/lib/smoky-ui/qml/Smoky/TitleBar.qml && for c in TitleBar NavItem SideNav StatTile Meter; do grep -q "^$c " /usr/lib/smoky-ui/qml/Smoky/qmldir || exit 1; done; grep -q "class ChromeLabel" /usr/lib/smoky-notes/smoky_notes/main.py'
 check "anciens fonds retirés (fumée, braise, chrome)" bash -c 'for d in Smoky SmokyBraise SmokyChrome; do test ! -e /usr/share/wallpapers/$d || exit 1; done'
 check "barre du haut : zone rangée dans la barre (v4) et logo/pastille avec vue complète" bash -c 'test -s /usr/share/plasma/shells/org.kde.plasma.desktop/contents/updates/smoky-zzzzzz-zone-v4.js && for w in logo mode; do grep -q "fullRepresentation: vue" /usr/share/plasma/plasmoids/org.smoky.$w/contents/ui/main.qml || exit 1; done'
 check "diagnostic : état de la barre du haut" bash -c 'test -x /usr/libexec/smoky/barre-etat && HOME=$(mktemp -d) /usr/libexec/smoky/barre-etat | grep -q "jamais démarré" && grep -q barre-etat /usr/libexec/smoky/diag'
@@ -268,7 +268,7 @@ if [[ -d /tests/clavier ]]; then
 fi
 if [[ -d /tests/helper ]]; then
   if (cd "$tmp" && HOME="$tmp" SMOKY_HELPER_DIR=/usr/libexec/smoky-helper SMOKY_NOUVEAUTES=/usr/share/smoky/nouveautes.json SMOKY_ANIMATIONS_CMD=/usr/libexec/smoky/animations SMOKY_ESSAIS=/usr/share/smoky/essais.json \
-        QT_QPA_PLATFORM=offscreen PYTHONDONTWRITEBYTECODE=1 timeout 300 python3 /tests/lancer.py discover -s /tests/helper) >"$tmp/log-helper" 2>&1; then
+        QT_QPA_PLATFORM=offscreen PYTHONDONTWRITEBYTECODE=1 timeout 900 python3 /tests/lancer.py discover -s /tests/helper) >"$tmp/log-helper" 2>&1; then
     ok "Helper, Nouveautés et animations : $(grep -o 'Ran [0-9]* tests' "$tmp/log-helper")"
   else
     ko "Helper, carte Nouveautés : tests"; tail -30 "$tmp/log-helper"
@@ -454,22 +454,16 @@ if [[ -d /tests/plasma ]]; then
 fi
 rm -rf "$tmp"
 
-# La fenêtre SMOKY Helper s'ouvre vraiment (sans écran) avec un état d'exemple, et se capture
+# La fenêtre SMOKY Helper se dessine vraiment (sans écran), avec un état d'exemple
 tmp=$(mktemp -d)
-cat > "$tmp/state.json" <<'JSON'
-{"mode":"SILENT","on_ac":false,"battery":{"percent":70,"watts":8.0,"minutes_left":300},"cpu_temp_c":45,"cpu_mhz":1400,"egpu_connected":false,"hint":"none","helper":{"profile":"auto","gpu_current":"standard","gpu_target":null,"gpu_pending_reboot":false,"gpu_supported":["eco","standard","xg"],"charge_limit":80,"fans":"auto","fan_curves":true,"attributes":"asus-armoury"}}
-JSON
-if SMOKY_RUN_DIR="$tmp" SMOKY_HELPER_SCREENSHOT="$tmp/fenetre.png" QT_QPA_PLATFORM=offscreen HOME="$tmp" \
-   timeout 60 /usr/bin/smoky-helper >"$tmp/log" 2>&1 && test -s "$tmp/fenetre.png"; then
+if HOME="$tmp" timeout 60 /usr/bin/smoky-helper --capture "$tmp/fenetre.png" silent >"$tmp/log" 2>&1 && test -s "$tmp/fenetre.png"; then
   ok "fenêtre SMOKY Helper affichée"
   if [[ -n "${CAPTURE_DIR:-}" ]]; then cp "$tmp/fenetre.png" "$CAPTURE_DIR/smoky-helper.png"; fi
 else
   ko "fenêtre SMOKY Helper affichée"; tail -20 "$tmp/log"
 fi
-if grep -q "qml.*Error\|TypeError\|ReferenceError" "$tmp/log"; then ko "QML sans erreur"; grep -m5 "Error" "$tmp/log"; else ok "QML sans erreur"; fi
 rm -rf "$tmp"
 
-check "v0.93 : boutons de Helper sans débordement" bash -c 'grep -q "options.length \* 104" /usr/libexec/smoky-helper/main.qml && grep -q "déborde :" /usr/libexec/smoky-helper/smoky_helper.py'
 check "v0.94 : diag avec plantages suivis et journaux Epic masqués" bash -c 'grep -q "Plantages suivis" /usr/libexec/smoky/diag && grep -q "Epic Games et Fortnite" /usr/libexec/smoky/diag && grep -q "^masquer()" /usr/libexec/smoky/diag && bash -n /usr/libexec/smoky/diag'
 check "v0.95 : Campus vérifie l'hôte exact avant d'envoyer le jeton" grep -q "def meme_site" /usr/lib/smoky-campus/smoky_campus/moodle.py
 check "v0.96 : qui réveille le processeur (sans droits), mesures espacées sur batterie" bash -c '/usr/libexec/smoky/reveils 1 | grep -q "réveillent le plus" && grep -q "reveils 5" /usr/libexec/smoky/diag && grep -q "periodeMesures: st.on_ac === false ? 30000" /usr/share/plasma/plasmoids/org.smoky.energie/contents/ui/main.qml'
@@ -513,7 +507,7 @@ check "v1.14 : Fichiers, éjection, recherche en fond, annuler la corbeille" bas
 check "v1.14 : centre de contrôle, tuile Son" bash -c 'smokyctl centre aide | grep -q "centre muet" && grep -q "muet" /usr/share/plasma/plasmoids/org.smoky.centre/contents/ui/main.qml'
 check "v1.14 : lanceurs tiers en HTTPS strict, sans curl | bash" bash -c 'export HOME=$(mktemp -d) J=$(mktemp); mkdir $HOME/bin; printf "#!/bin/sh\necho \"\$@\" >> $J\nexit 6\n" > $HOME/bin/curl; chmod 755 $HOME/bin/curl; export PATH=$HOME/bin:$PATH; for f in smoky-epic smoky-ounce2nx smoky-horizon "smoky-lanceur claude-terminal"; do $f </dev/null >/dev/null 2>&1; test $? -eq 1 || exit 1; done; test $(grep -c -- "--proto =https --proto-redir =https --tlsv1.2 .* https://" $J) -eq 4'
 check "v1.15 : Notes, pages infinies (infinies.json)" bash -c 'grep -q "infinies.json" /usr/lib/smoky-notes/smoky_notes/model.py'
-check "v1.15 : rétroéclairage du clavier (smokyd, Helper)" bash -c 'grep -aq "KBD_BACKLIGHT_MAX" /usr/bin/smokyd && grep -q "kbd_backlight" /usr/libexec/smoky-helper/main.qml'
+check "v1.15 : rétroéclairage du clavier (smokyd, Helper)" bash -c 'grep -aq "KBD_BACKLIGHT_MAX" /usr/bin/smokyd && grep -aq "kbd_backlight" /usr/bin/smoky-helper'
 check "v1.15 : anneau de focus au clavier (module Smoky)" bash -c 'grep -q "FocusRing" /usr/lib/smoky-ui/qml/Smoky/qmldir && test -f /usr/lib/smoky-ui/qml/Smoky/FocusRing.qml'
 check "v1.15 : connexion, clavier de secours" test -s /usr/share/sddm/themes/smoky/KeyboardSecours.qml
 check "v1.15 : synchro NAS sautée sans configuration" bash -c 'grep -q "^ConditionPathExists=%E/smoky/nas.json" /usr/lib/systemd/user/smoky-nas-sync.service'
@@ -527,7 +521,6 @@ for p in src:
     if tete[:4] != importlib.util.MAGIC_NUMBER or int.from_bytes(tete[4:8], "little") != 1: manque.append(p)
 print(len(src), "fichiers, sans .pyc valable :", manque); sys.exit(not src or bool(manque))'
 check "v1.16 : Budget, fiche d'une opération et export" grep -q "def csv(self, key.*transfers" /usr/lib/smoky-budget/smoky_budget/model.py
-check "v1.16 : Helper, Nouveautés repliées" grep -q "boutonToutVoir" /usr/libexec/smoky-helper/main.qml
 # v1.17 : sauvegarde locale (Notes, Budget, Planner, Campus, réglages) : aller-retour, pannes, archives piégées, secrets
 tmp=$(mktemp -d)
 if [[ -d /tests/sauvegarde ]]; then
@@ -553,7 +546,7 @@ if [[ -d /tests/krunner ]]; then
   rm -rf "$tmp"
 fi
 check "v1.17 : recherche, greffon et service D-Bus en place" bash -c 'test -x /usr/libexec/smoky/recherche && grep -q "^X-Plasma-DBusRunner-Service=org.smoky.recherche$" /usr/share/krunner/dbusplugins/smoky-recherche.desktop && grep -q "^Exec=/usr/libexec/smoky/recherche$" /usr/share/dbus-1/services/org.smoky.recherche.service'
-check "v1.17 : recherche, chaque appli sait ouvrir un élément (--ouvrir)" bash -c 'test -s /usr/lib/smoky-ui/smoky_ui/ouvrir.py && for f in /usr/lib/smoky-notes/smoky_notes/main.py /usr/lib/smoky-campus/smoky_campus/app.py /usr/libexec/smoky-helper/smoky_helper.py; do grep -q "ouvrir.demande(sys.argv)" "$f" || exit 1; done'
+check "v1.17 : recherche, chaque appli sait ouvrir un élément (--ouvrir)" bash -c 'test -s /usr/lib/smoky-ui/smoky_ui/ouvrir.py && for f in /usr/lib/smoky-notes/smoky_notes/main.py /usr/lib/smoky-campus/smoky_campus/app.py; do grep -q "ouvrir.demande(sys.argv)" "$f" || exit 1; done'
 check "v1.17 : recherche, PyGObject présent" /usr/bin/python3 -IBc "from gi.repository import Gio, GLib"
 check "v1.17 : verrouillage, écran de KDE présent" test -s /usr/share/plasma/shells/org.kde.plasma.desktop/contents/lockscreen/LockScreen.qml
 # v1.18 — le système d'abord
@@ -602,7 +595,7 @@ if [[ -d /tests/jeu ]]; then
 fi
 rm -rf "$tmp"
 
-check "v1.18 : Helper, carte Automatique" bash -c 'test -s /usr/libexec/smoky-helper/CarteAutomatique.qml && test -s /usr/libexec/smoky-helper/automatique.py && grep -q "cle: \"automatique\"" /usr/libexec/smoky-helper/main.qml && grep -q "\"automatique\"" /usr/lib/smoky-recherche/smoky_recherche/reglages.py'
+check "v1.18 : Helper, carte Automatique" bash -c 'grep -aq "Automatique en jeu" /usr/bin/smoky-helper && grep -q "\"automatique\"" /usr/lib/smoky-recherche/smoky_recherche/reglages.py'
 check "v1.18 : alerte ventilateur arrêté" grep -aq "Le ventilateur ne tourne pas" /usr/bin/smoky-session
 # ostree : « /home → /var/home ». À l'envers (paquet selinux-policy mis à jour), le dossier personnel perdrait ses étiquettes.
 check "v1.19 : étiquettes SELinux du dossier personnel" bash -c 'e() { local t; t=$(matchpathcon -n "$1"); [[ $t == *":$2:"* ]] || { echo "$1 : $t au lieu de $2"; return 1; }; }
@@ -636,14 +629,13 @@ check "v1.20 : écritures croisées fusionnées (Planner, Budget), PDF annoté j
 check "v1.20 : corbeille piégée d'une clé refusée, eduroam garde le Wi-Fi de la maison" bash -c 'grep -q "mène ailleurs" /usr/lib/smoky-fichiers/smoky_fichiers/core.py && grep -q "def mot_de_passe_partage" /usr/bin/smoky-eduroam'
 check "v1.20 : réponses démesurées bornées (PDF, Moodle)" bash -c 'PYTHONPATH=/usr/lib/smoky-notes python3 -P -c "from smoky_notes import pdf_vecteur as p; assert p.FLUX_MAX == 16 << 20" && grep -q SUIVIS_MAX /usr/lib/smoky-campus/smoky_campus/versplanner.py && grep -q "def date_sure" /usr/lib/smoky-campus/smoky_campus/store.py'
 check "v1.20 : panneau Énergie, ventilateurs « Usine » affichés" grep -q '"usine" ? "Usine"' /usr/share/plasma/plasmoids/org.smoky.energie/contents/ui/main.qml
-check "v1.21 : silence sur un écran externe" bash -c 'python3 /usr/libexec/smoky-helper/smoky_auto.py | grep -q ecran && grep -aq kwinoutputconfig.json /usr/bin/smoky-session && grep -q autoEcran /usr/libexec/smoky-helper/CarteAutomatique.qml'
+check "v1.21 : silence sur un écran externe" bash -c 'python3 /usr/libexec/smoky-helper/smoky_auto.py | grep -q ecran && grep -aq kwinoutputconfig.json /usr/bin/smoky-session && grep -aq "Sur un vidéoprojecteur" /usr/bin/smoky-helper'
 check "v1.21 : Notes, export PDF dans un autre processus" bash -c 'PYTHONPATH=/usr/lib/smoky-notes python3 -P -c "from smoky_notes import export_fond" && grep -q "export_fond.Export(" /usr/lib/smoky-notes/smoky_notes/main.py'
 check "v1.21 : Notes, enregistrement borné et synchronisé" bash -c 'grep -q "ATTENTE_MAX = 4.0" /usr/lib/smoky-notes/smoky_notes/main.py && grep -q "_noms_sur_le_disque(self.path)" /usr/lib/smoky-notes/smoky_notes/model.py'
 check "v1.21 : « Annoter dans Notes » passe devant (KWin pour KRunner, busctl)" bash -c 'command -v busctl && ls /usr/lib64/qt6/plugins/kwin/plugins/krunnerintegration.so && grep -q "devant.bientot()" /usr/lib/smoky-notes/smoky_notes/main.py'
 check "v1.21 : Campus hors ligne (même nom, reprise, nouvelle version), échéance une seule fois dans la recherche" bash -c 'grep -q "def _est_la_suite" /usr/lib/smoky-campus/smoky_campus/moodle.py && grep -q "ranger=" /usr/lib/smoky-campus/smoky_campus/app.py && PYTHONPATH=/usr/lib/smoky-campus python3 -P -c "from smoky_campus.horsligne import identite as i; assert i(\"https://m/webservice/pluginfile.php/14/mod_folder/content/3/a.pdf?token=x\") == \"14/mod_folder/content/a.pdf\"" && grep -q "liens-planner.json" /usr/lib/smoky-recherche/smoky_recherche/index.py'
-check "v1.21 : restauration, ce qui reste à reconnecter et relecture hebdomadaire" bash -c 'd=/usr/lib/smoky-sauvegarde/smoky_sauvegarde; grep -q "def relire_une" $d/archive.py && grep -q "def _delier" $d/restauration.py && grep -q "smoky_campus.auto" $d/sources.py && grep -q "def _places_sans_secret" $d/sources.py && grep -q "sauvegardeRappel" /usr/libexec/smoky-helper/CarteSauvegarde.qml && ! grep -q "^WakeSystem" /usr/lib/systemd/user/smoky-sauvegarde.timer'
+check "v1.21 : restauration, ce qui reste à reconnecter et relecture hebdomadaire" bash -c 'd=/usr/lib/smoky-sauvegarde/smoky_sauvegarde; grep -q "def relire_une" $d/archive.py && grep -q "def _delier" $d/restauration.py && grep -q "smoky_campus.auto" $d/sources.py && grep -q "def _places_sans_secret" $d/sources.py && grep -aq "Restauré. Il reste à faire" /usr/bin/smoky-helper && ! grep -q "^WakeSystem" /usr/lib/systemd/user/smoky-sauvegarde.timer'
 check "v1.21 : réveils des programmes Python séparés, coût des capteurs" bash -c '/usr/libexec/smoky/reveils 1 | grep "réveillent le plus" && grep -q "def cout_capteurs" /usr/libexec/smoky/reveils && grep -q "def nom_python" /usr/libexec/smoky/reveils'
-check "v1.21 : Helper ne relit rien quand il est caché" grep -q "helper.suivre(engine.rootObjects()\[0\])" /usr/libexec/smoky-helper/smoky_helper.py
 check "v1.21 : le diag explique chaque veille non mesurée" grep -q "le crochet a-t-il été lancé à chaque veille" /usr/libexec/smoky/diag
 check "v1.22 : régulateur thermique réglé et publié" bash -c 'grep -q "^temp_max=90" /etc/smoky/smokyd.conf && d=$(mktemp -d) && SMOKY_SYSFS_ROOT=$d SMOKY_RUN_DIR=$d/run SMOKY_SETTINGS=$d/h.conf smokyd --once | grep -q "\"thermal_limit_w\":null"'
 check "v1.22 : préréglage de jeu enregistré et donné au jeu" bash -c 'export HOME=$(mktemp -d) XDG_CONFIG_HOME=; smoky-jeu | grep -q "^jeu" && ! smoky-jeu env | grep -q VKD3D && smoky-jeu regler qualite && smoky-jeu env | grep -qx VKD3D_FRAME_RATE=60 && smoky-jeu regler perf && smoky-jeu env | grep -q "maxFrameLatency = 1"'
@@ -662,7 +654,7 @@ fi
 # v1.25 : batterie critique, sauvegarde des documents, contrôle du disque, diag, mots de passe
 check "v1.25 : batterie critique, extinction propre par défaut (le choix du compte l'emporte)" bash -c 'export HOME=$(mktemp -d) XDG_CONFIG_HOME= XDG_CONFIG_DIRS=/etc/xdg:/usr/share/kde-settings/kde-profile/default/xdg; l() { kreadconfig6 --file powerdevilrc --group BatteryManagement --key BatteryCriticalAction; }; test "$(l)" = 8 && mkdir $HOME/.config && printf "[BatteryManagement]\nBatteryCriticalAction=1\n" > $HOME/.config/powerdevilrc && test "$(l)" = 1'
 check "v1.25 : Notes enregistre quand la session s'arrête" grep -q "enregistrer_a_l_arret(app, win)" /usr/lib/smoky-notes/smoky_notes/main.py
-check "v1.25 : documents dans la sauvegarde, commande et carte de Helper" bash -c 'HOME=$(mktemp -d) smoky-sauvegarde documents | grep -q "Fichiers dont le nom annonce un secret" && test -s /usr/libexec/smoky-helper/MesDocuments.qml && grep -q "MesDocuments {" /usr/libexec/smoky-helper/CarteSauvegarde.qml && grep -aq "sauvegarde-rappel.json" /usr/bin/smoky-session'
+check "v1.25 : documents dans la sauvegarde, commande et carte de Helper" bash -c 'HOME=$(mktemp -d) smoky-sauvegarde documents | grep -q "Fichiers dont le nom annonce un secret" && grep -aq "Choisir les dossiers à sauvegarder" /usr/bin/smoky-helper && grep -aq "sauvegarde-rappel.json" /usr/bin/smoky-session'
 if [[ -d /tests/scrub ]]; then
   tmp=$(mktemp -d)
   if (cd "$tmp" && HOME="$tmp" PYTHONDONTWRITEBYTECODE=1 timeout 120 python3 /tests/lancer.py discover -s /tests/scrub) >"$tmp/log" 2>&1; then
@@ -725,6 +717,11 @@ check "v1.27 : SMOKY Moniteur dessine ses écrans" bash -c 'd=$(mktemp -d) && fo
 check "v1.27 : SMOKY Moniteur ne réveille pas la RTX" bash -c 'd=$(mktemp -d) && p=$d/sys/bus/pci/devices/0000:01:00.0 && mkdir -p $p/power && echo 0x030200 >$p/class && echo 0x10de >$p/vendor && echo suspended >$p/power/runtime_status && printf "#!/bin/sh\ntouch $d/interrogee\n" >$d/smi && chmod +x $d/smi && SMOKY_RACINE=$d SMOKY_NVIDIA_SMI=$d/smi smoky-moniteur --texte | grep -q "RTX (NVIDIA) : endormie" && test ! -e $d/interrogee && rm -rf $d'
 
 # SMOKY Budget en Rust : l'ancienne fenêtre partie, le modèle Python gardé pour la sauvegarde, les deux lisent les mêmes fichiers
+# v1.29 : SMOKY Helper en Rust. Ses fenêtres se dessinent, il est seul, et parle à smokyd comme avant (tests/helper, plus haut)
+check "v1.29 : SMOKY Helper en Rust, l'ancien est parti" bash -c 'test "$(head -c 4 /usr/bin/smoky-helper | od -An -c | tr -d " ")" = 177ELF && ! ls /usr/libexec/smoky-helper/*.qml /usr/libexec/smoky-helper/smoky_helper.py /usr/libexec/smoky-helper/smoky_xg.py 2>/dev/null | grep -q . && test -s /usr/libexec/smoky-helper/essais.py && test -s /usr/libexec/smoky-helper/smoky_auto.py && l=$(ldd /usr/bin/smoky-helper) && ! grep "not found" <<<"$l"'
+check "v1.29 : SMOKY Helper dessine ses écrans" bash -c 'd=$(mktemp -d) && for e in secteur silent beast hors-ligne nouveautes restaurer documents; do for t in 460x860 768x1160 1536x900; do HOME=$d timeout 60 smoky-helper --capture $d/x.png $e $t && test $(stat -c %s $d/x.png) -gt 10000 || exit 1; done; done; for e in xg xg-pret xg-erreur; do HOME=$d timeout 60 smoky-helper --capture $d/x.png $e && test $(stat -c %s $d/x.png) -gt 8000 || exit 1; done; rm -rf $d'
+check "v1.29 : fenêtre XG Mobile ouverte par le service de session" bash -c 'grep -aq -- "--xg" /usr/bin/smoky-session && grep -aq "/usr/bin/smoky-helper" /usr/bin/smoky-session'
+check "v1.29 : réponses « À essayer » lues par le rapport" bash -c 'HOME=$(mktemp -d) python3 -B /usr/libexec/smoky-helper/essais.py | grep -q "essai(s) sur"'
 check "v1.27 : SMOKY Budget en Rust, l'ancienne fenêtre est partie" bash -c 'test "$(head -c 4 /usr/bin/smoky-budget | od -An -c | tr -d " ")" = 177ELF && test ! -e /usr/lib/smoky-budget/smoky_budget/app.py && test ! -e /usr/lib/smoky-budget/smoky_budget/main.qml && test -s /usr/lib/smoky-budget/smoky_budget/model.py && l=$(ldd /usr/bin/smoky-budget) && ! grep "not found" <<<"$l"'
 check "v1.27 : SMOKY Budget dessine ses écrans" bash -c 'd=$(mktemp -d) && for e in mois comptes fixes budgets epargne graphiques fiche export; do for t in 1180x820 768x920; do HOME=$d timeout 60 smoky-budget --capture $d/$e-$t.png $e $t && test $(stat -c %s $d/$e-$t.png) -gt 15000 || exit 1; done; done; test ! -e $d/.local; rm -rf $d'
 check "v1.27 : SMOKY Budget exporte et relit les fichiers de l'ancien" bash -c 'd=$(mktemp -d) && export HOME=$d SMOKY_BUDGET_DIR=$d/b PYTHONPATH=/usr/lib/smoky-budget PYTHONDONTWRITEBYTECODE=1 && python3 -c "

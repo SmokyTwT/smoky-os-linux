@@ -46,7 +46,7 @@ ECRIT_PAR_NOUS = {
 }
 NOUS = re.compile("|".join(f"(?:{r})" for r in ECRIT_PAR_NOUS.values()))
 # Fichiers sans donnée extérieure : Helper (smokyd, nouveautes.json, bootc), connexion (comptes et sessions du système).
-SANS_EXTERNE = ("smoky-helper/", "sddm/themes/", "look-and-feel/")
+SANS_EXTERNE = ("sddm/themes/", "look-and-feel/")
 
 
 def externes(expression):

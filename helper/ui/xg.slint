@@ -1,0 +1,79 @@
+import { Theme, Titre, Paragraphe, Bouton } from "@smoky";
+
+// « XG Mobile détecté » : question → travail → pret, ou erreur
+export component FenetreXg inherits Window {
+    in property <string> etape: "question";
+    in property <string> erreur;
+    callback beast();
+    callback redemarrer();
+    callback fermer();
+    callback deplacer();
+    title: "XG Mobile détecté";
+    icon: @image-url("../../system/usr/share/icons/hicolor/scalable/apps/smoky-helper.svg");
+    background: Theme.surface;
+    default-font-family: Theme.text;
+    default-font-size: Theme.sizeBody;
+    preferred-width: 520px;
+    preferred-height: 310px;
+    min-width: 420px;
+    min-height: 290px;
+    no-frame: true;
+    always-on-top: true;
+    forward-focus: principal;
+
+    // lueur braise en haut
+    Rectangle { x: 0; y: 0; width: 100%; height: root.height * 0.55; background: @linear-gradient(180deg, Theme.ember.with-alpha(0.2) 0%, Theme.ember.with-alpha(0) 100%); }
+    Rectangle { width: 100%; height: 100%; border-width: 1px; border-color: Theme.strokeStrong; }
+    // pas de barre de titre : la fenêtre se déplace par son fond
+    TouchArea { width: 100%; height: 100%; changed pressed => { if (self.pressed) { root.deplacer(); } } }
+
+    FocusScope {
+        focus-on-tab-navigation: false;
+        focus-on-click: false;
+        key-pressed(e) => {
+            if (e.text == Key.Escape && root.etape != "travail") { root.fermer(); return accept; }
+            return reject;
+        }
+        VerticalLayout {
+            x: 0; y: 0;
+            width: root.width; height: root.height;
+            padding: 28px;
+            spacing: Theme.space3;
+            Titre { text: "XG MOBILE"; color: Theme.emberSoft; font-size: Theme.sizeCaption; font-weight: 600; letter-spacing: 3px; }
+            Titre {
+                text: root.etape == "pret" ? "Prêt pour BEAST" : root.etape == "erreur" ? "BEAST impossible" : "RTX 3080 branchée";
+                font-size: root.width < 496px ? 28px : 34px;
+                font-weight: 300;
+                overflow: clip;
+            }
+            Paragraphe {
+                text: root.etape == "pret" ? "Enregistre ton travail, puis redémarre : la RTX 3080 s'active avant l'écran de connexion."
+                    : root.etape == "erreur" ? root.erreur
+                    : root.etape == "travail" ? "Enregistrement du mode XG Mobile…"
+                    : "Passer en BEAST ? Le bureau passe en braise, profil performances, écran à 120 Hz. La carte graphique s'active au prochain redémarrage.";
+                color: Theme.ink;
+                font-size: Theme.sizeBody;
+            }
+            Rectangle { vertical-stretch: 1; }
+            HorizontalLayout {
+                spacing: 10px;
+                Bouton {
+                    horizontal-stretch: 1;
+                    preferred-width: 0px;
+                    texte: root.etape == "erreur" ? "Fermer" : "Plus tard";
+                    actif: root.etape != "travail";
+                    clique => { root.fermer(); }
+                }
+                principal := Bouton {
+                    horizontal-stretch: 1;
+                    preferred-width: 0px;
+                    visible: root.etape != "erreur";
+                    danger: true;
+                    texte: root.etape == "pret" ? "Redémarrer maintenant" : "Passer en BEAST";
+                    actif: root.etape == "question" || root.etape == "pret";
+                    clique => { if (root.etape == "pret") { root.redemarrer(); } else { root.beast(); } }
+                }
+            }
+        }
+    }
+}

@@ -1,0 +1,112 @@
+export struct Possible { cle: string, nom: string, sub: string, actif: bool, choisi: bool }
+export struct Mesure { nom: string, valeur: string }
+export struct Version { version: string, points: [string] }
+export struct Essai { id: string, titre: string, comment: string, etat: string }
+export struct Archive { nom: string, date: string, voix: string, detail: string, bonne: bool }
+export struct Dossier { cle: string, nom: string, detail: string, present: bool, choisi: bool }
+export struct Trouve { reference: string, copie: string, nom: string, detail: string }
+export struct Automatique { titre: string, detail: string, erreur: string, jeu: bool, cours: bool, son: bool, ecran: bool }
+export struct Sauvegarde {
+    pret: bool, titre: string, retard: bool, detail: string, dossier: string, probleme: string, occupe: string, libre: bool,
+    defaut: bool, ailleurs: bool, note: string, auto: bool, garder: string, annuler: string, archives: int,
+    docs-titre: string, docs-retard: bool, docs-probleme: string, docs-faits: bool,
+    place: string, manque: bool, trouves: string,
+}
+export struct Apercu { nom: string, titre: string, change: bool, ouvertes: string }
+
+export global Pont {
+    // ---- état publié par smokyd
+    in property <bool> en-ligne;
+    in property <string> mode: "—";
+    in property <int> genre;                 // 0 : SECTEUR, 1 : SILENT, 2 : BEAST
+    in property <string> charge-lue: "—";
+    in property <float> charge-part;
+    in property <string> alimentation;
+    in property <string> alimentation-detail;
+    in property <[Mesure]> mesures;
+
+    // ---- nouveautés
+    in property <[Version]> versions;
+    in property <int> points;
+    in-out property <bool> tout-voir;
+
+    // ---- choix : un seul rappel, (carte, clé)
+    in property <[Possible]> o-mode;
+    in property <string> note-mode;
+    in property <[Possible]> o-gpu;
+    in property <bool> gpu-attente;
+    in property <bool> gpu-detecte;
+    in property <bool> gpu-actif;
+    in property <bool> gpu-apres;
+    in property <[Possible]> o-ecran;
+    in property <[Possible]> o-clavier;
+    in property <[Possible]> o-charge;
+    in property <[Possible]> o-jeux;
+    in property <[Possible]> o-ventilateurs;
+    in property <[Possible]> o-police;
+    in property <[Possible]> o-animations;
+    callback choisir(string, string);
+
+    // ---- parcours, système
+    in property <string> essais-titre;
+    in property <[Essai]> essais;
+    callback marquer(string, string);
+    in property <string> version;
+    in property <string> maj;
+    in property <int> maj-genre;             // 0 : information, 1 : prête, 2 : échec
+    in property <bool> maj-active: true;
+    in property <bool> maj-prete;
+    in property <string> controle;
+    in property <bool> retour;
+    callback agir(string);                   // redemarrer, debrancher, maj, garder, reessayer, diagnostic, lues, claude
+
+    // ---- automatique
+    in property <Automatique> automatique;
+    callback regler-auto(string, bool);
+
+    // ---- sauvegarde
+    in property <Sauvegarde> s;
+    in property <[string]> s-rappels;
+    in property <[Possible]> s-cles;
+    in property <[Archive]> s-archives;
+    in property <[string]> s-exclus;
+    in property <[Dossier]> s-dossiers;
+    in property <[string]> s-laisses;
+    in property <[string]> s-jamais;
+    in property <[Trouve]> s-trouves;
+    in property <Apercu> apercu;
+    in property <[string]> a-lignes;
+    in property <[string]> a-rappels;
+    in-out property <bool> choix-ouvert;
+    in-out property <bool> toutes;
+    in-out property <bool> details;
+    in-out property <bool> docs-ouverts;
+    in-out property <bool> recherche;
+    in-out property <string> mot;
+    callback sauver(string, string, string); // quoi, et ce qu'il faut
+
+    // ---- messages
+    in property <string> pied;
+    in property <bool> pied-message;         // une réponse, pas le nom du pilote : montrée sur toutes les pages
+    in property <string> toast;
+
+    // ---- accueil (« ») ou page : jeux, style, systeme, sauvegarde ; « tout » : tout à la suite, pour les tests
+    in-out property <string> page;
+    callback aller(string);
+
+    // ---- page : carte demandée (--ouvrir), focus au clavier, cartes qui ne lisent qu'à l'écran
+    in property <string> visee;
+    in property <int> visee-tour;
+    in-out property <length> carte: 380px;   // largeur utile d'une carte
+    in-out property <length> haut;
+    in-out property <length> bas: 800px;
+    in-out property <length> cible;
+    in-out property <int> cible-tour;
+    in-out property <length> focus-y;
+    in-out property <length> focus-h;
+    in-out property <int> focus-tour;
+    callback vue(string, bool);
+    callback arme(string, bool);
+    public function viser(y: length) { cible = y; cible-tour += 1; }
+    public function suivre(y: length, h: length) { focus-y = y; focus-h = h; focus-tour += 1; }
+}

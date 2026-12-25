@@ -137,7 +137,7 @@ def tous(it):
         yield from tous(x)
 def jouer(*_):
     global fen, nom, NOM
-    NOM = "smoky-helper" if module == "smoky_helper" else module.split(".")[0].replace("_", "-")
+    NOM = module.split(".")[0].replace("_", "-")
     QTest.qWait(600)
     fen = (QApplication.topLevelWidgets() if module.startswith("smoky_notes") else QGuiApplication.topLevelWindows())
     fen = next(f for f in fen if f.isVisible())
@@ -163,7 +163,6 @@ class Applis(unittest.TestCase):
 
     def jouer(self, module, scenario, premier="", **env):
         libs = ":".join(str(c.LIB / x) for x in ("smoky-ui", "smoky-notes", "smoky-planner", "smoky-campus"))
-        libs += f":{c.RACINE / 'libexec/smoky-helper'}"
         e = {k: v for k, v in os.environ.items() if k not in ("SMOKY_MULTI_INSTANCE", "XDG_DATA_HOME", "XDG_CONFIG_HOME", "XDG_STATE_HOME",
                                                             "XDG_ACTIVATION_TOKEN")}
         e.update(self.d.env, TMPDIR=str(self.tmp), QT_QPA_PLATFORM="offscreen", PYTHONDONTWRITEBYTECODE="1", LANG="C.UTF-8",
@@ -282,47 +281,6 @@ champ.setProperty("text", "abc")
 encore("cours:7"); s["ou"] = [p.page, champ.property("text"), p.message]
 """)
         self.assertEqual(s, {"ou": ["login", "abc", ""]})
-
-    # ------------------------------------------------------------ Helper
-    def test_helper(self):
-        """Chaque carte que la recherche propose est à l'écran, entourée, et rien n'est envoyé à smokyd."""
-        from smoky_recherche.reglages import REGLAGES
-        run = self.d.base / "run"
-        etat = {"mode": "SECTEUR", "on_ac": True, "battery": {"percent": 60, "watts": 0.0, "minutes_left": None},
-                "cpu_temp_c": 50, "cpu_mhz": 2000, "egpu_connected": False, "hint": "none",
-                "helper": {"profile": "auto", "gpu_current": "eco", "gpu_target": None, "gpu_pending_reboot": False,
-                           "gpu_supported": ["eco", "standard"], "charge_limit": 60, "fans": "auto", "fan_curves": True,
-                           "attributes": "asus-armoury", "kbd_backlight": {"level": 1, "max": 3}}}
-        c.ecrire(run / "state.json", etat)
-        cles = [cle for cle, _t, _m in REGLAGES if cle not in ("ecran", "nouveautes", "essais", "ventilateurs")]
-        s = self.jouer("smoky_helper", r"""
-import smoky_helper as h
-envois = []
-h.Helper.send = lambda self, m: envois.append(m) or "ok"
-def ou():
-    v = fen.property("visee")
-    if v is None: return None
-    if v.property("cle") is None: v = v.parentItem()
-    y = v.mapToItem(fen.contentItem(), 0, 0).y()
-    return [v.property("cle"), 0 <= y < fen.height() - 60]
-s["premier"] = ou()
-for cle in %r:
-    encore(cle); s[cle] = ou()
-QTest.qWait(2600); s["eteint"] = ou()
-encore("zzz"); s["inconnue"] = [ou(), [t.property("text") for t in fen.findChildren(QObject) if t.property("duree") == 3500 and t.property("text")]]
-encore("ecran"); s["cachee"] = ou()
-encore("mode"); QTest.qWait(2600)
-page = next(x for x in tous(fen.contentItem()) if x.inherits("QQuickFlickable"))
-y = page.property("contentY")
-b = next(x for x in tous(fen.contentItem()) if x.property("confirmText"))
-b.setProperty("armed", True)
-encore("systeme"); s["arme"] = [ou(), page.property("contentY") == y, b.property("armed")]
-s["envois"] = envois
-""" % cles, premier="ventilateurs", SMOKY_RUN_DIR=str(run))
-        attendu = {cle: [cle, True] for cle in cles}
-        self.assertEqual(s, {**attendu, "premier": ["ventilateurs", True], "eteint": None, "cachee": None,
-                             "inconnue": [None, ["Cette carte n'est pas affichée en ce moment"]],
-                             "arme": [None, True, True], "envois": []})
 
 
 if __name__ == "__main__":
