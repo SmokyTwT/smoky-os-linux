@@ -1,0 +1,78 @@
+import { Theme, Texte, Puce } from "@smoky";
+
+// Un nom donné par la Moodle : revient à la ligne, puis finit par « … » ; la première ligne est toujours là
+export component Lignes inherits Rectangle {
+    in property <string> texte;
+    in property <int> au-plus: 2;
+    in property <length> corps: Theme.sizeBody;
+    in property <int> graisse: 400;
+    height: min(t.preferred-height, une.preferred-height * root.au-plus + 1px);
+    min-width: 0px;
+    vertical-stretch: 0;
+    une := Texte { visible: false; text: "Ég"; font-size: root.corps; font-weight: root.graisse; accessible-role: none; }
+    t := Texte { x: 0; y: 0; width: 100%; height: 100%; text: root.texte; font-size: root.corps; font-weight: root.graisse; wrap: word-wrap; vertical-alignment: top; }
+}
+
+// Un bouton dans une liste : le clavier s'arrête à la liste, qui dessine l'anneau du bouton désigné
+export component PuceListe inherits Rectangle {
+    in property <string> texte;
+    in property <string> nom;
+    in property <bool> active;
+    in property <bool> actif: true;
+    in property <bool> anneau;
+    callback clique();
+    width: p.preferred-width;
+    height: Theme.touch;
+    horizontal-stretch: 0;
+    vertical-stretch: 0;
+    p := Puce {
+        width: 100%;
+        height: 100%;
+        marge: 14px;
+        texte: root.texte;
+        nom: root.nom;
+        active: root.active;
+        actif: root.actif;
+        au-clavier: false;
+        clique => { root.clique(); }
+    }
+    if root.anneau : Rectangle {
+        x: 2px; y: 2px;
+        width: root.width - 4px; height: root.height - 4px;
+        border-radius: Theme.radiusMd - 2px;
+        border-width: 2px;
+        border-color: Theme.ink;
+    }
+}
+
+// Un seul arrêt de Tab pour toute une liste : flèches d'un bouton à l'autre, Début et Fin, Entrée ou Espace
+export component ArretListe inherits FocusScope {
+    in property <int> liste;
+    callback bouger(int);
+    callback agir();
+    focus-on-click: false;
+    key-pressed(e) => {
+        if (e.text == Key.DownArrow || e.text == Key.RightArrow) { root.bouger(1); return accept; }
+        if (e.text == Key.UpArrow || e.text == Key.LeftArrow) { root.bouger(-1); return accept; }
+        if (e.text == Key.PageDown) { root.bouger(8); return accept; }
+        if (e.text == Key.PageUp) { root.bouger(-8); return accept; }
+        if (e.text == Key.Home) { root.bouger(-100000); return accept; }
+        if (e.text == Key.End) { root.bouger(100000); return accept; }
+        if (e.text == " " || e.text == Key.Return) { if (!e.repeat) { root.agir(); } return accept; }
+        return reject;
+    }
+}
+
+// Barre fine à droite d'une liste, quand il reste à voir
+export component Glissiere inherits Rectangle {
+    in property <length> position;           // négative
+    in property <length> contenu;
+    visible: root.contenu > root.height + 1px;
+    width: 3px;
+    Rectangle {
+        y: -root.position / max(1px, root.contenu) * root.height;
+        height: max(24px, root.height / max(1px, root.contenu) * root.height);
+        border-radius: 1.5px;
+        background: Theme.faint.with-alpha(0.6);
+    }
+}

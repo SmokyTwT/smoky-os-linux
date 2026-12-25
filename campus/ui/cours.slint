@@ -1,0 +1,233 @@
+import { Theme, Texte, Titre, Paragraphe, Legende, Verre, Puce, Defilante } from "@smoky";
+import { Pont, Ligne } from "pont.slint";
+import { Lignes, PuceListe, ArretListe, Glissiere } from "briques.slint";
+
+// « MES COURS » : un seul arrêt de Tab, sur le cours ouvert ; flèches pour se déplacer, Entrée ou Espace pour ouvrir
+export component ListeCours inherits Verre {
+    property <length> pas: 62px;
+    public function montrer(i: int) {
+        // changer de cours ne ramène pas la liste en haut : elle ne bouge que si la ligne n'est pas à l'écran
+        f.content-y = max(min(f.content-y, -i * pas), -(i * pas + pas) + f.height).min(0px);
+    }
+    function aller(i: int) { Pont.designer(max(0, min(Pont.cours.length - 1, i))); root.montrer(Pont.vise); }
+    VerticalLayout {
+        padding: 16px;
+        spacing: Theme.space2;
+        HorizontalLayout { Legende { text: "MES COURS"; vertical-stretch: 0; } }
+        portee := FocusScope {
+            vertical-stretch: 1;
+            enabled: Pont.cours.length > 0 && root.visible;
+            focus-on-click: false;
+            accessible-role: tab;
+            accessible-label: Pont.vise >= 0 && Pont.vise < Pont.cours.length ? Pont.cours[Pont.vise].nom : "Mes cours";
+            accessible-description: "Flèches pour changer de cours, Entrée pour ouvrir";
+            focus-gained(raison) => { Pont.cours-au-clavier = true; if (raison == FocusReason.tab-navigation) { root.aller(Pont.ouvert); } }
+            focus-lost => { Pont.cours-au-clavier = false; }
+            key-pressed(e) => {
+                if (e.text == Key.DownArrow) { root.aller(Pont.vise + 1); return accept; }
+                if (e.text == Key.UpArrow) { root.aller(Pont.vise - 1); return accept; }
+                if (e.text == Key.Home) { root.aller(0); return accept; }
+                if (e.text == Key.End) { root.aller(Pont.cours.length - 1); return accept; }
+                if (e.text == " " || e.text == Key.Return) { if (!e.repeat) { Pont.ouvrir-cours(Pont.vise); } return accept; }
+                return reject;
+            }
+            f := Flickable {
+                x: 0; y: 0;
+                width: parent.width;
+                height: parent.height;
+                content-width: self.width;
+                content-height: max(self.height, Pont.cours.length * root.pas - 4px);
+                interactive: self.content-height > self.height;
+                for c[i] in Pont.cours : Rectangle {
+                    property <bool> ouvert: i == Pont.ouvert;
+                    x: 0;
+                    y: i * root.pas;
+                    width: f.width;
+                    height: root.pas - 4px;
+                    border-radius: Theme.radiusSm;
+                    background: ouvert ? rgba(255, 255, 255, 0.08) : zone.has-hover ? rgba(255, 255, 255, 0.04) : transparent;
+                    accessible-role: tab;
+                    accessible-label: c.nom;
+                    accessible-description: c.abrege;
+                    accessible-item-selected: ouvert;
+                    accessible-item-index: i;
+                    accessible-item-count: Pont.cours.length;
+                    accessible-action-default => { Pont.ouvrir-cours(i); }
+                    zone := TouchArea { mouse-cursor: pointer; clicked => { Pont.ouvrir-cours(i); } }
+                    if ouvert : Rectangle { x: 0; y: 9px; width: 3px; height: parent.height - 18px; border-radius: 1.5px; background: Theme.glacier; }
+                    VerticalLayout {
+                        padding-left: 12px; padding-right: 12px;
+                        alignment: center;
+                        spacing: 2px;
+                        Texte { text: c.nom; color: ouvert ? Theme.ink : Theme.silver; font-weight: ouvert ? 600 : 400; min-width: 0px; accessible-role: none; }
+                        Texte { text: c.abrege; color: Theme.dim; font-size: Theme.sizeCaption; min-width: 0px; accessible-role: none; }
+                    }
+                    if portee.has-focus && Pont.vise == i : Rectangle {
+                        x: 2px; y: 2px;
+                        width: parent.width - 4px; height: parent.height - 4px;
+                        border-radius: Theme.radiusSm - 2px;
+                        border-width: 2px;
+                        border-color: Theme.ink;
+                    }
+                }
+            }
+        }
+    }
+    Glissiere { x: root.width - 7px; y: 40px; height: root.height - 54px; position: f.content-y; contenu: f.content-height; }
+}
+
+component VueLigne inherits Rectangle {
+    in property <Ligne> l;
+    in property <int> choisi: -1;            // bouton désigné
+    callback touche(int);
+    if l.genre == 0 : Legende {
+        x: 0; y: 0;
+        width: root.width;
+        height: root.height - 6px;
+        text: l.nom;
+        vertical-alignment: bottom;
+        overflow: elide;
+        accessible-role: text;
+    }
+    if l.genre != 0 : Rectangle {
+        background: Theme.raised;
+        border-top-left-radius: l.haut ? Theme.radiusMd : 0px;
+        border-top-right-radius: self.border-top-left-radius;
+        border-bottom-left-radius: l.bas ? Theme.radiusMd : 0px;
+        border-bottom-right-radius: self.border-bottom-left-radius;
+    }
+    if l.genre != 0 : HorizontalLayout {
+        padding-left: 14px; padding-right: 14px;
+        spacing: Theme.space2;
+        VerticalLayout {
+            alignment: center;
+            horizontal-stretch: 1;
+            spacing: 2px;
+            if l.genre == 1 : Lignes { texte: l.nom; }
+            if l.genre == 2 : HorizontalLayout {
+                alignment: start;
+                Texte { text: "▸ " + l.nom; color: Theme.dim; font-size: 13px; min-width: 0px; accessible-role: none; }
+                Texte { text: l.suite; color: Theme.dim; font-size: 13px; overflow: clip; accessible-role: none; }
+            }
+            if l.genre == 2 : HorizontalLayout {
+                padding-left: 13px;
+                alignment: start;
+                Texte { text: l.detail; color: l.nouvelle ? Theme.glacier : Theme.faint; font-size: Theme.sizeCaption; min-width: 0px; accessible-role: none; }
+            }
+        }
+        if l.genre == 1 : Texte { text: l.detail; color: Theme.dim; font-size: Theme.sizeCaption; overflow: clip; horizontal-stretch: 0; }
+        if l.bouton != "" : VerticalLayout {
+            alignment: center;
+            PuceListe { texte: l.bouton; nom: l.dit; active: l.fort; anneau: root.choisi == 0; clique => { root.touche(0); } }
+        }
+        if l.bouton2 != "" : VerticalLayout {
+            alignment: center;
+            PuceListe { texte: l.bouton2; nom: l.dit2; active: true; anneau: root.choisi == 1; clique => { root.touche(1); } }
+        }
+    }
+    if l.genre == 2 && !l.haut : Rectangle { x: 14px; y: 0; width: root.width - 28px; height: 1px; background: Theme.stroke; }
+}
+
+export component Contenu inherits Verre {
+    function borner(y: length) -> length { return max(y, f.height - f.content-height).min(0px); }
+    function rappeler() {
+        if (Pont.rang[0] >= 0 && Pont.rang[0] < Pont.lignes.length) {
+            f.content-y = root.borner(max(min(f.content-y, -Pont.lignes[Pont.rang[0]].y), f.height - Pont.lignes[Pont.rang[0]].y - Pont.lignes[Pont.rang[0]].h));
+        }
+    }
+    property <int> appel: Pont.appel;
+    changed appel => { root.rappeler(); }
+    VerticalLayout {
+        padding: 16px;
+        spacing: 10px;
+        HorizontalLayout {
+            vertical-stretch: 0;
+            spacing: Theme.space3;
+            // nom donné par la Moodle : trois lignes, puis « … »
+            VerticalLayout { alignment: center; horizontal-stretch: 1; Lignes { texte: Pont.nom-cours; au-plus: 3; corps: 20px; graisse: 600; } }
+            if Pont.tout != "" : VerticalLayout {
+                alignment: start;
+                Puce {
+                    texte: Pont.tout;
+                    nom: Pont.tout-dit;
+                    active: Pont.tout-actif;
+                    actif: Pont.tout-actif;
+                    teinte: Pont.annulable ? Theme.amber : Theme.glacier;
+                    clique => { Pont.tout-telecharger(); }
+                }
+            }
+        }
+        portee := ArretListe {
+            vertical-stretch: 1;
+            enabled: Pont.rang[0] >= 0 && root.visible;
+            accessible-role: button;
+            accessible-label: Pont.dit[0];
+            accessible-description: "Flèches pour passer d'un bouton à l'autre";
+            focus-gained => { Pont.entrer(0, true); }
+            focus-lost => { Pont.entrer(0, false); }
+            bouger(n) => { Pont.bouger(0, n); }
+            agir => { Pont.agir(0); }
+            f := Flickable {
+                x: 0; y: 0;
+                width: parent.width;
+                height: parent.height;
+                content-width: self.width;
+                content-height: max(self.height, Pont.hauteur);
+                content-y <=> Pont.defile;
+                interactive: self.content-height > self.height;
+                changed content-height => { self.content-y = root.borner(self.content-y); }
+                changed height => { self.content-y = root.borner(self.content-y); }
+                for l[i] in Pont.lignes : Rectangle {
+                    // hors de l'écran : une place vide
+                    property <bool> vue: l.y + f.content-y < f.height + 120px && l.y + l.h + f.content-y > -120px;
+                    x: 0;
+                    y: l.y;
+                    width: f.width - 10px;
+                    height: l.h;
+                    if vue : VueLigne {
+                        l: l;
+                        choisi: portee.has-focus && Pont.rang[0] == i ? Pont.bouton[0] : -1;
+                        touche(b) => { Pont.toucher(0, i, b); }
+                    }
+                }
+            }
+            if Pont.lignes.length == 0 : Paragraphe { x: 0; y: 0; width: parent.width; height: parent.height; text: "Aucun contenu pour ce cours"; horizontal-alignment: center; vertical-alignment: center; }
+            Glissiere { x: parent.width - 3px; y: 0; height: parent.height; position: f.content-y; contenu: f.content-height; }
+        }
+        if Pont.notes.length > 0 : Rectangle {
+            vertical-stretch: 0;
+            height: min(corps.preferred-height + 24px, max(140px, root.height * 0.38));
+            background: Theme.raised;
+            border-radius: Theme.radiusMd;
+            border-width: 1px;
+            border-color: Theme.stroke;
+            portee-notes := FocusScope {
+                enabled: notes.contenu-hauteur > notes.height + 1px && root.visible;
+                focus-on-click: false;
+                accessible-role: text;
+                accessible-label: "Mes notes, flèches pour défiler";
+                function aller(y: length) { notes.position = max(y, notes.height - notes.contenu-hauteur).min(0px); }
+                key-pressed(e) => {
+                    if (e.text == Key.DownArrow) { self.aller(notes.position - 44px); return accept; }
+                    if (e.text == Key.UpArrow) { self.aller(notes.position + 44px); return accept; }
+                    if (e.text == Key.PageDown) { self.aller(notes.position - notes.height); return accept; }
+                    if (e.text == Key.PageUp) { self.aller(notes.position + notes.height); return accept; }
+                    return reject;
+                }
+            }
+            if portee-notes.has-focus : Rectangle { border-radius: Theme.radiusMd; border-width: 2px; border-color: Theme.ink; }
+            notes := Defilante {
+                marge: 12px;
+                corps := VerticalLayout {
+                    spacing: 6px;
+                    Legende { text: "MES NOTES"; }
+                    for n in Pont.notes : HorizontalLayout {
+                        spacing: Theme.space3;
+                        Texte { text: n.nom; color: n.moyenne ? Theme.ink : Theme.dim; font-size: 13px; font-weight: n.moyenne ? 600 : 400; min-width: 0px; horizontal-stretch: 1; }
+                        Texte { text: n.note; font-weight: 600; overflow: clip; horizontal-stretch: 0; }
+                    }
+                }
+            }
+        }
+    }
+}

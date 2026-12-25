@@ -1,0 +1,79 @@
+// Ce que la fenêtre montre et ce qu'elle demande : tout est calculé par src/interface.rs.
+
+export struct Cours { nom: string, abrege: string }
+
+// Une ligne du contenu d'un cours, de hauteur connue : `genre` 0 titre de section, 1 activité, 2 fichier. `suite` : la fin du nom
+// d'un fichier (« .pdf »), jamais coupée. `haut`, `bas` : bords de la carte de l'activité. Un bouton sans texte n'est pas là.
+export struct Ligne {
+    genre: int, nom: string, suite: string, detail: string, nouvelle: bool, haut: bool, bas: bool,
+    y: length, h: length,
+    bouton: string, dit: string, fort: bool,
+    bouton2: string, dit2: string,
+}
+
+export struct Echeance {
+    groupe: string, groupe-retard: bool,
+    nom: string, cours: string, etat: string, teinte: color, quand: string, encre: color, note: string,
+    bord: color, visee: bool,
+    lien: string, planner: string, dit-planner: string, prevu: bool,
+}
+
+export struct Note { nom: string, note: string, moyenne: bool }
+
+export global Pont {
+    in property <bool> demo;
+    in property <string> message;
+    in property <bool> connecte;             // sinon : page de connexion
+    in property <string> occupe;             // « Mise à jour des cours… »
+    in property <bool> en-ligne;
+    in property <string> utilisateur;
+    in property <string> maj;                // « mis à jour le 14 déc. à 18:00 »
+
+    // connexion
+    in-out property <string> adresse;
+    in-out property <string> identifiant;
+    in-out property <string> mot-de-passe;
+    in property <bool> par-universite;
+    in property <bool> trousseau: true;
+
+    // cours
+    in property <[Cours]> cours;
+    in property <int> ouvert: -1;            // rang du cours montré
+    in-out property <int> vise: -1;          // rang du cours désigné au clavier
+    in-out property <bool> cours-au-clavier;
+    in property <string> nom-cours;
+    in property <[Ligne]> lignes;
+    in-out property <length> defile;         // position de la liste du contenu (négative)
+    in property <length> hauteur;            // du contenu
+    in property <[Note]> notes;
+    // « Tout télécharger » : vide, il n'y a rien à télécharger
+    in property <string> tout;
+    in property <string> tout-dit;
+    in property <bool> tout-actif;
+    in property <bool> annulable;
+
+    // échéances
+    in-out property <bool> a-rendre-ouvert;  // fenêtre étroite : la colonne prend la place du cours
+    in property <int> a-faire;
+    in property <[Echeance]> echeances;
+
+    // bouton désigné au clavier dans chaque liste (0 : contenu, 1 : échéances) : rang de la ligne, numéro du bouton, ce qu'il dit
+    in property <[int]> rang: [-1, -1];
+    in property <[int]> bouton: [0, 0];
+    in property <[string]> dit: ["", ""];
+    in property <int> appel;                 // change quand la ligne désignée doit revenir à l'écran
+
+    callback demander();
+    callback mettre-a-jour();
+    callback se-deconnecter();
+    callback verifier(string);
+    callback se-connecter();
+    callback page-universite();
+    callback ouvrir-cours(int);
+    callback designer(int);
+    callback tout-telecharger();
+    callback entrer(int, bool);              // liste, focus gagné ou perdu
+    callback bouger(int, int);               // liste, de combien de boutons
+    callback agir(int);
+    callback toucher(int, int, int);         // liste, ligne, bouton
+}
