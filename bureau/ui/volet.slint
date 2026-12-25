@@ -1,0 +1,405 @@
+import { Theme, Texte, Titre, Icone, Icones, Actionnable, Bouton, BoutonIcone, Pastille, Champ, Curseur } from "@smoky";
+
+export struct LigneZone { cle: int, nom: string, initiale: string, icone: image, avec-icone: bool, symbole: bool, attention: bool, ouvrable: bool }
+export struct LigneMenu { id: int, texte: string, actif: bool, separation: bool, case: bool, coche: bool, sous-menu: bool }
+// force : 0 à 2
+export struct LigneWifi { cle: int, nom: string, detail: string, force: int, connecte: bool, protege: bool }
+export struct LigneCopie { cle: int, texte: string }
+export struct EtatTuile { present: bool, allume: bool, detail: string }
+
+export enum Page { centre, wifi, zone, copies }
+export enum EtatMenu { lecture, pret, muet }
+
+// Icône d'une appli en fond : la sienne, ou son initiale.
+export component IconeAppli inherits Rectangle {
+    in property <LigneZone> a;
+    in property <length> cote: 22px;
+    width: cote; height: cote;
+    if a.avec-icone && !a.symbole : Image { width: 100%; height: 100%; source: root.a.icone; image-fit: contain; accessible-role: none; }
+    if a.avec-icone && a.symbole : Icone { width: root.cote; height: root.cote; source: root.a.icone; teinte: Theme.ink; }
+    if !a.avec-icone : Rectangle {
+        border-radius: 6px; background: Theme.raised; border-width: 1px; border-color: Theme.strokeStrong;
+        Titre { width: 100%; text: root.a.initiale; font-size: 11px; color: Theme.silver; horizontal-alignment: center; overflow: clip; accessible-role: none; }
+    }
+}
+
+component Tuile inherits Actionnable {
+    in property <string> titre;
+    in property <image> icone;
+    in property <EtatTuile> e;
+    in property <bool> bascule: true;
+    nom: titre + " : " + e.detail;
+    height: 62px;
+    horizontal-stretch: 1;
+    min-width: 0; preferred-width: 10px;
+    accessible-checkable: bascule;
+    accessible-checked: e.allume;
+    background: e.allume ? Theme.glacier.with-alpha(self.appui ? 0.24 : 0.14) : Theme.ink.with-alpha(self.survol || self.appui ? 0.12 : 0.07);
+    border-width: 1px;
+    border-color: e.allume ? Theme.glacier.with-alpha(0.45) : transparent;
+    HorizontalLayout {
+        padding-left: 12px; padding-right: 10px;
+        spacing: 10px;
+        VerticalLayout { alignment: center; Icone { source: root.icone; width: 20px; height: 20px; teinte: root.e.allume ? Theme.glacier : Theme.silver; } }
+        VerticalLayout {
+            alignment: center;
+            spacing: 2px;
+            horizontal-stretch: 1;
+            Texte { text: root.titre; font-size: 13px; font-weight: 600; accessible-role: none; }
+            Texte { text: root.e.detail; font-size: 12px; color: root.e.allume ? Theme.glacier : Theme.dim; accessible-role: none; }
+        }
+    }
+}
+
+component Glissiere inherits Rectangle {
+    in property <string> titre;
+    in property <float> valeur;
+    in property <string> lu;
+    in property <float> minimum;
+    callback regle(int);
+    height: 72px;
+    border-radius: Theme.radiusMd;
+    background: Theme.ink.with-alpha(0.05);
+    Texte { x: 14px; y: 8px; width: parent.width - 28px; height: 18px; text: root.titre; font-size: 12px; color: Theme.dim; accessible-role: none; }
+    Texte { x: 14px; y: 8px; width: parent.width - 28px; height: 18px; text: root.lu; font-size: 12px; color: Theme.silver; horizontal-alignment: right; accessible-role: none; }
+    Curseur {
+        x: 6px; y: 26px; width: parent.width - 12px;
+        nom: root.titre; lu: root.lu;
+        valeur: root.valeur; maximum: 100; pas: 5; suivi: true;
+        bouge(v) => { root.regle(max(root.minimum, round(v))); }
+        pose(v) => { root.regle(max(root.minimum, round(v))); }
+    }
+}
+
+component Centre inherits VerticalLayout {
+    in property <EtatTuile> wifi;
+    in property <EtatTuile> bluetooth;
+    in property <EtatTuile> silence;
+    in property <EtatTuile> ecran;
+    in property <EtatTuile> rotation;
+    in property <EtatTuile> copies;
+    in property <int> volume;                // -1 : aucune sortie son
+    in property <bool> muet;
+    in property <int> luminosite;            // -1 : rien à régler
+    in property <string> profil;             // vide : smokyd ne répond pas
+    callback toucher(string);
+    callback regler(string, int);
+    spacing: 10px;
+    HorizontalLayout {
+        spacing: 10px;
+        Tuile { titre: "Wi-Fi"; icone: @image-url("icones/wifi.svg"); e: root.wifi; bascule: false; clique => { root.toucher("wifi"); } }
+        Tuile { titre: "Bluetooth"; icone: @image-url("icones/bluetooth.svg"); e: root.bluetooth; actif: root.bluetooth.present; clique => { root.toucher("bt"); } }
+    }
+    HorizontalLayout {
+        spacing: 10px;
+        Tuile { titre: "Ne pas déranger"; icone: @image-url("icones/lune.svg"); e: root.silence; clique => { root.toucher("silence"); } }
+        Tuile { titre: "Presse-papiers"; icone: @image-url("icones/copies.svg"); e: root.copies; bascule: false; actif: root.copies.present; clique => { root.toucher("copies"); } }
+    }
+    HorizontalLayout {
+        spacing: 10px;
+        Tuile { titre: "Écran"; icone: @image-url("icones/ecran.svg"); e: root.ecran; actif: root.ecran.present; clique => { root.toucher("hz"); } }
+        Tuile { titre: "Rotation"; icone: @image-url("icones/tourner.svg"); e: root.rotation; bascule: false; actif: root.rotation.present; clique => { root.toucher("tourner"); } }
+    }
+    if root.volume >= 0 : Glissiere {
+        titre: "Volume"; valeur: root.muet ? 0 : root.volume; lu: root.muet ? "coupé" : root.volume + " %";
+        regle(v) => { root.regler("son", v); }
+    }
+    if root.luminosite >= 0 : Glissiere {
+        titre: "Luminosité"; valeur: root.luminosite; lu: root.luminosite + " %"; minimum: 1;
+        regle(v) => { root.regler("lum", v); }
+    }
+    Texte { text: root.profil == "" ? "Mode SMOKY : le moteur ne répond pas" : "Mode SMOKY"; font-size: 12px; color: Theme.dim; }
+    if root.profil != "" : HorizontalLayout {
+        spacing: 6px;
+        for p in [{ cle: "auto", nom: "Auto" }, { cle: "silent", nom: "Silent" }, { cle: "secteur", nom: "Secteur" }, { cle: "beast", nom: "Beast" }] : Pastille {
+            texte: p.nom; choisie: root.profil == p.cle; horizontal-stretch: 1;
+            clique => { root.toucher("profil " + p.cle); }
+        }
+    }
+    HorizontalLayout {
+        spacing: 10px;
+        Bouton { texte: "SMOKY Helper"; horizontal-stretch: 1; clique => { root.toucher("helper"); } }
+        Bouton { texte: "Paramètres"; horizontal-stretch: 1; clique => { root.toucher("parametres"); } }
+    }
+}
+
+component ListeWifi inherits VerticalLayout {
+    in property <[LigneWifi]> reseaux;
+    in property <string> vide;               // à la place de la liste
+    callback choisir(int);
+    callback toucher(string);
+    spacing: 4px;
+    if root.vide != "" : Texte { text: root.vide; color: Theme.dim; wrap: word-wrap; min-height: 44px; }
+    for r in root.reseaux : Actionnable {
+        nom: r.nom + ", " + r.detail + (r.force == 2 ? ", signal fort" : r.force == 1 ? ", signal moyen" : ", signal faible");
+        height: 54px;
+        background: r.connecte ? Theme.glacier.with-alpha(0.14) : self.survol || self.appui ? Theme.ink.with-alpha(0.08) : transparent;
+        clique => { root.choisir(r.cle); }
+        HorizontalLayout {
+            padding-left: 12px; padding-right: 12px;
+            spacing: 12px;
+            VerticalLayout {
+                alignment: center;
+                Icone {
+                    width: 20px; height: 20px;
+                    source: r.force == 2 ? @image-url("icones/wifi.svg") : r.force == 1 ? @image-url("icones/wifi-moyen.svg") : @image-url("icones/wifi-faible.svg");
+                    teinte: r.connecte ? Theme.glacier : Theme.ink;
+                }
+            }
+            VerticalLayout {
+                alignment: center;
+                horizontal-stretch: 1;
+                spacing: 2px;
+                Texte { text: r.nom; font-weight: r.connecte ? 600 : 400; accessible-role: none; }
+                Texte { text: r.detail; font-size: 12px; color: r.connecte ? Theme.glacier : Theme.dim; accessible-role: none; }
+            }
+            if r.protege : VerticalLayout { alignment: center; Icone { source: @image-url("icones/cadenas.svg"); width: 16px; height: 16px; teinte: Theme.dim; } }
+        }
+    }
+    HorizontalLayout {
+        padding-top: 8px;
+        Bouton { texte: "Paramètres réseau"; horizontal-stretch: 1; clique => { root.toucher("parametres-reseau"); } }
+    }
+}
+
+component MotDePasse inherits VerticalLayout {
+    in property <string> reseau;
+    in property <int> minimum;
+    in-out property <string> passe <=> champ.texte;
+    out property <bool> focalise: champ.focalise;
+    out property <length> haut: champ.absolute-position.y;
+    out property <length> gauche: champ.absolute-position.x;
+    out property <length> large: champ.width;
+    callback valider();
+    callback annuler();
+    property <bool> visible-un-temps;
+    property <bool> bon: champ.texte.character-count >= root.minimum;
+    spacing: 10px;
+    Texte { text: "Mot de passe de « " + root.reseau + " »"; wrap: word-wrap; }
+    champ := Champ {
+        nom: "Mot de passe du réseau"; exemple: "Mot de passe"; secret: !root.visible-un-temps;
+        valide => { if (root.bon) { root.valider(); } }
+    }
+    Texte { text: root.minimum > 1 ? "Au moins " + root.minimum + " caractères. Gardé dans le trousseau." : "Gardé dans le trousseau."; font-size: 12px; color: Theme.dim; wrap: word-wrap; }
+    HorizontalLayout {
+        spacing: 8px;
+        Bouton { texte: root.visible-un-temps ? "Cacher" : "Voir"; clique => { root.visible-un-temps = !root.visible-un-temps; } }
+        Bouton { texte: "Annuler"; horizontal-stretch: 1; clique => { root.annuler(); } }
+        Bouton { texte: "Se connecter"; principal: true; actif: root.bon; clique => { root.valider(); } }
+    }
+    init => { champ.prendre-focus(); }
+}
+
+component EntreeMenu inherits Actionnable {
+    in property <LigneMenu> m;
+    nom: m.texte + (m.sous-menu ? ", sous-menu" : m.case ? (m.coche ? ", coché" : ", non coché") : "");
+    actif: m.actif && !m.separation;
+    rayon: Theme.radiusSm;
+    height: m.separation ? 9px : 44px;
+    background: self.survol || self.appui ? Theme.ink.with-alpha(0.08) : transparent;
+    if m.separation : Rectangle { x: 12px; y: 4px; width: parent.width - 24px; height: 1px; background: Theme.strokeStrong; }
+    if !m.separation : HorizontalLayout {
+        padding-left: 12px; padding-right: 12px;
+        spacing: 10px;
+        if m.case : VerticalLayout {
+            alignment: center;
+            Rectangle {
+                width: 14px; height: 14px; border-radius: 4px; border-width: 1.5px; border-color: m.coche ? Theme.glacier : Theme.faint;
+                if m.coche : Rectangle { width: 6px; height: 6px; border-radius: 2px; background: Theme.glacier; }
+            }
+        }
+        Texte { text: m.texte; horizontal-stretch: 1; color: m.actif ? Theme.ink : Theme.faint; accessible-role: none; }
+        if m.sous-menu : Texte { text: "›"; color: Theme.dim; overflow: clip; accessible-role: none; }
+    }
+}
+
+component Zone inherits VerticalLayout {
+    in property <[LigneZone]> applis;
+    in property <int> ouverte;               // cle ; 0 : aucune
+    in property <[LigneMenu]> menu;
+    in property <EtatMenu> etat;
+    in property <bool> dans-un-sous-menu;
+    callback deplier(int);
+    callback ouvrir(int);
+    callback choisir(int, bool);
+    callback remonter();
+    spacing: 4px;
+    if root.applis.length == 0 : Texte { text: "Aucune appli en fond."; color: Theme.dim; min-height: 44px; }
+    for a in root.applis : VerticalLayout {
+        Actionnable {
+            nom: a.nom + (a.attention ? ", demande ton attention" : "") + (a.cle == root.ouverte ? ", replier" : ", déplier");
+            height: 52px;
+            background: a.cle == root.ouverte ? Theme.ink.with-alpha(0.08) : self.survol || self.appui ? Theme.ink.with-alpha(0.05) : transparent;
+            clique => { root.deplier(a.cle == root.ouverte ? 0 : a.cle); }
+            HorizontalLayout {
+                padding-left: 12px; padding-right: 12px;
+                spacing: 12px;
+                VerticalLayout { alignment: center; IconeAppli { a: a; cote: 24px; } }
+                Texte { text: a.nom; font-weight: 600; horizontal-stretch: 1; accessible-role: none; }
+                if a.attention : VerticalLayout { alignment: center; Rectangle { width: 8px; height: 8px; border-radius: 4px; background: Theme.amber; } }
+            }
+        }
+        if a.cle == root.ouverte : VerticalLayout {
+            padding-left: 12px; padding-top: 6px; padding-bottom: 8px;
+            if a.ouvrable && !root.dans-un-sous-menu : HorizontalLayout { padding-bottom: 6px; Bouton { texte: "Ouvrir"; principal: true; horizontal-stretch: 1; clique => { root.ouvrir(a.cle); } } }
+            if root.dans-un-sous-menu : EntreeMenu { m: { id: 0, texte: "‹  Retour", actif: true, separation: false, case: false, coche: false, sous-menu: false }; clique => { root.remonter(); } }
+            if root.etat == EtatMenu.lecture : Texte { text: "…"; color: Theme.dim; min-height: 44px; }
+            if root.etat == EtatMenu.muet : Texte { text: "Cette appli ne répond pas."; color: Theme.dim; min-height: 44px; }
+            if root.etat == EtatMenu.pret && root.menu.length == 0 && !a.ouvrable : Texte { text: "Rien à proposer."; color: Theme.dim; min-height: 44px; }
+            for m in root.menu : EntreeMenu { m: m; clique => { root.choisir(m.id, m.sous-menu); } }
+        }
+    }
+}
+
+component Copies inherits VerticalLayout {
+    in property <[LigneCopie]> textes;
+    callback reprendre(int);
+    callback oublier(int);
+    callback tout-oublier();
+    spacing: 6px;
+    Texte { text: "Textes copiés depuis la connexion, en mémoire seulement. Les mots de passe signalés par leur appli n'y entrent pas."; font-size: 12px; color: Theme.dim; wrap: word-wrap; }
+    if root.textes.length == 0 : Texte { text: "Rien de copié."; color: Theme.dim; min-height: 44px; }
+    for t in root.textes : HorizontalLayout {
+        spacing: 4px;
+        Actionnable {
+            nom: "Copier de nouveau : " + t.texte;
+            height: 56px;
+            horizontal-stretch: 1; min-width: 0; preferred-width: 10px;
+            background: self.survol || self.appui ? Theme.ink.with-alpha(0.12) : Theme.ink.with-alpha(0.05);
+            clique => { root.reprendre(t.cle); }
+            Texte { x: 12px; y: (parent.height - self.height) / 2; width: parent.width - 24px; height: min(36px, self.preferred-height); vertical-alignment: top; text: t.texte; font-size: 13px; wrap: word-wrap; accessible-role: none; }
+        }
+        VerticalLayout { alignment: center; BoutonIcone { nom: "Oublier ce texte"; icone: Icones.croix; clique => { root.oublier(t.cle); } } }
+    }
+    if root.textes.length > 0 : HorizontalLayout { padding-top: 4px; Bouton { texte: "Tout oublier"; horizontal-stretch: 1; clique => { root.tout-oublier(); } } }
+}
+
+// Panneaux de droite de la barre : centre de contrôle, Wi-Fi, applis en fond, presse-papiers. Toucher à côté ferme.
+export component Volet inherits Window {
+    in property <bool> classique <=> Theme.classique;
+    in property <Page> page;
+    in property <bool> retour;               // venu du centre
+    in property <string> message;
+    // centre
+    in property <EtatTuile> wifi;
+    in property <EtatTuile> bluetooth;
+    in property <EtatTuile> silence;
+    in property <EtatTuile> ecran;
+    in property <EtatTuile> rotation;
+    in property <EtatTuile> tuile-copies;
+    in property <int> volume: -1;
+    in property <bool> muet;
+    in property <int> luminosite: -1;
+    in property <string> profil;
+    callback toucher(string);
+    callback regler(string, int);
+    // Wi-Fi
+    in property <[LigneWifi]> reseaux;
+    in property <string> wifi-vide;
+    in property <bool> wifi-carte;
+    in property <bool> wifi-actif;
+    in property <string> reseau-demande;     // mot de passe attendu pour ce réseau
+    in property <int> passe-minimum: 8;
+    callback choisir-reseau(int);
+    callback donner-passe(string);
+    callback annuler-passe();
+    // applis en fond
+    in property <[LigneZone]> applis;
+    in property <int> ouverte;
+    in property <[LigneMenu]> menu;
+    in property <EtatMenu> etat-menu;
+    in property <bool> dans-un-sous-menu;
+    callback deplier(int);
+    callback ouvrir-appli(int);
+    callback choisir-menu(int, bool);
+    callback remonter();
+    // presse-papiers
+    in property <[LigneCopie]> copies;
+    callback reprendre(int);
+    callback oublier(int);
+    callback tout-oublier();
+
+    callback fermer();
+    callback revenir();
+    // clavier tactile : le champ du mot de passe a la main, et où il est
+    out property <bool> saisie;
+    out property <string> texte-saisi;
+    out property <length> champ-x;
+    out property <length> champ-y;
+    out property <length> champ-large;
+
+    title: "Volet SMOKY";
+    background: Theme.bg.with-alpha(0.45);
+    forward-focus: clavier;
+    public function commencer() { clavier.focus(); }
+    clavier := FocusScope {
+        capture-key-pressed(e) => {
+            if (e.text == Key.Escape) { if (root.reseau-demande != "") { root.annuler-passe(); } else { root.fermer(); } return accept; }
+            return reject;
+        }
+    }
+    TouchArea { clicked => { root.fermer(); } }
+
+    carte := Rectangle {
+        x: root.width - self.width - 12px; y: 12px;
+        width: min(400px, root.width - 24px);
+        height: min(root.height - 24px, contenu.preferred-height + 76px + pied.height);
+        border-radius: Theme.radiusLg;
+        border-width: 1px;
+        border-color: Theme.strokeStrong;
+        background: Theme.surface.with-alpha(0.97);
+        TouchArea { }
+        entete := HorizontalLayout {
+            x: root.retour ? 6px : 16px; y: 8px; width: parent.width - self.x - 12px; height: 48px;
+            spacing: 4px;
+            if root.retour : VerticalLayout { alignment: center; BoutonIcone { nom: "Revenir au centre de contrôle"; icone: Icones.retour; clique => { root.revenir(); } } }
+            Titre {
+                text: root.page == Page.centre ? "Centre de contrôle" : root.page == Page.wifi ? "Wi-Fi" : root.page == Page.zone ? "Applis en fond" : "Presse-papiers";
+                font-size: 15px; horizontal-stretch: 1;
+            }
+            if root.page == Page.wifi && root.wifi-carte : VerticalLayout {
+                alignment: center;
+                Bouton { texte: root.wifi-actif ? "Couper" : "Allumer"; clique => { root.toucher(root.wifi-actif ? "wifi off" : "wifi on"); } }
+            }
+        }
+        Flickable {
+            x: 16px; y: 60px; width: parent.width - 32px; height: parent.height - 60px - 16px - pied.height;
+            content-height: contenu.preferred-height;
+            contenu := VerticalLayout {
+                x: 0; y: 0; width: parent.width;
+                alignment: start;
+                if root.page == Page.centre : Centre {
+                    wifi: root.wifi; bluetooth: root.bluetooth; silence: root.silence; ecran: root.ecran; rotation: root.rotation; copies: root.tuile-copies;
+                    volume: root.volume; muet: root.muet; luminosite: root.luminosite; profil: root.profil;
+                    toucher(q) => { root.toucher(q); } regler(q, v) => { root.regler(q, v); }
+                }
+                if root.page == Page.wifi && root.reseau-demande == "" : ListeWifi {
+                    reseaux: root.reseaux; vide: root.wifi-vide;
+                    choisir(i) => { root.choisir-reseau(i); } toucher(q) => { root.toucher(q); }
+                }
+                if root.page == Page.wifi && root.reseau-demande != "" : MotDePasse {
+                    reseau: root.reseau-demande; minimum: root.passe-minimum;
+                    valider => { root.donner-passe(self.passe); } annuler => { root.annuler-passe(); }
+                    changed focalise => { root.saisie = self.focalise; }
+                    changed passe => { root.texte-saisi = self.passe; }
+                    changed haut => { root.champ-y = self.haut; root.champ-x = self.gauche; root.champ-large = self.large; }
+                    init => { root.saisie = true; }
+                }
+                if root.page == Page.zone : Zone {
+                    applis: root.applis; ouverte: root.ouverte; menu: root.menu; etat: root.etat-menu; dans-un-sous-menu: root.dans-un-sous-menu;
+                    deplier(c) => { root.deplier(c); } ouvrir(c) => { root.ouvrir-appli(c); } choisir(i, s) => { root.choisir-menu(i, s); } remonter => { root.remonter(); }
+                }
+                if root.page == Page.copies : Copies {
+                    textes: root.copies;
+                    reprendre(i) => { root.reprendre(i); } oublier(i) => { root.oublier(i); } tout-oublier => { root.tout-oublier(); }
+                }
+            }
+        }
+        pied := Rectangle {
+            x: 16px; y: parent.height - self.height - 8px; width: parent.width - 32px;
+            height: root.message == "" ? 0px : m.preferred-height + 16px;
+            m := Texte { x: 0; width: 100%; height: 100%; visible: root.message != ""; text: root.message; wrap: word-wrap; font-size: 13px; color: Theme.emberSoft; accessible-role: text; }
+        }
+    }
+    changed reseau-demande => { if (root.reseau-demande == "") { root.saisie = false; clavier.focus(); } }
+}

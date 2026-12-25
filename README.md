@@ -3,6 +3,7 @@
 Système d'exploitation personnel pour **ASUS ROG Flow Z13 (GZ301ZE)** et **XG Mobile RTX 3080 (GC31S)**.
 Image Fedora atomique (bootc) avec KDE Plasma / KWin, pilote NVIDIA et SMOKY Helper.
 
+> Version 1.31 : le **bureau léger** (à l'essai) gagne les icônes des applis en fond, le Wi-Fi dans la barre, un centre de contrôle, l'historique du presse-papiers (en mémoire seulement) et le clavier tactile dans la recherche. Plasma reste la session par défaut.
 > Version 1.30 : **bureau léger, à l'essai** (`bureau/`, `smoky-bureau`) : barre, dock, fond, lanceur et notifications en Rust, sans plasmashell, dans une session de plus à l'écran de connexion. Plasma reste intact et proposé d'office. Étude et suite : `docs/bureau-leger.md`.
 > Version 1.29 : **SMOKY Helper en Rust** (`helper/`, avec la fenêtre XG Mobile `--xg`) : mêmes commandes que l'ancien, vérifiées appui par appui, une image par relevé au lieu d'une animation continue. Fenêtre allégée : un accueil court et quatre pages.
 > Version 1.28 : **Planner, Fichiers, NAS et Visionneuse en Rust** (`planner/`, `fichiers/`, `nas/`, `visionneuse/`, mêmes fichiers dans les deux sens), veille en BEAST avec les réglages de SECTEUR, régulateur thermique qui ne limite plus pour un seul cœur en turbo, smokyd qui relit moins souvent les réglages ASUS, tâches de fond derrière les jeux.

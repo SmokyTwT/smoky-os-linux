@@ -89,6 +89,8 @@ impl Dispatch<OrgKdePlasmaWindow, ()> for Bureau {
     }
 }
 
+pub const LUMINOSITE: &str = "Luminosité";
+
 /// Les démons de KDE (touches de volume : kded6 ; luminosité : powerdevil) appellent plasmashell par ce nom.
 struct Osd(Sender<Nouvelle>);
 
@@ -110,11 +112,11 @@ impl Osd {
     }
     #[zbus(name = "brightnessChanged")]
     fn luminosite(&self, percent: i32) {
-        self.jauge("Luminosité", percent);
+        self.jauge(LUMINOSITE, percent);
     }
     #[zbus(name = "screenBrightnessChanged")]
     fn luminosite_ecran(&self, percent: i32, _id: String, _nom: String, _priorite: i32, _ecran: (i32, i32, i32, i32)) {
-        self.jauge("Luminosité", percent);
+        self.jauge(LUMINOSITE, percent);
     }
     #[zbus(name = "keyboardBrightnessChanged")]
     fn clavier(&self, percent: i32) {
@@ -148,6 +150,7 @@ trait Composant {
 /// fichier de réglages des raccourcis ne change pas. Compte sans cette entrée (jamais ouvert dans Plasma) : pas de touche, le logo ouvre.
 const COMPOSANT: &str = "plasmashell";
 const LANCEUR: &str = "activate application launcher";
+const PRESSE_PAPIERS: &str = "show-on-mouse-pos";
 /// « présent », sans toucher aux touches enregistrées
 const PRESENT: u32 = 2;
 
@@ -155,25 +158,38 @@ pub async fn servir(bus: &zbus::Connection, dire: &Sender<Nouvelle>) -> zbus::Re
     bus.object_server().at("/org/kde/osdService", Osd(dire.clone())).await?;
     bus.request_name("org.kde.plasmashell").await?;
     let r = RaccourcisProxy::new(bus).await?;
-    let connues = r.actions(&[COMPOSANT, "", "", ""]).await?;
-    let Some(action) = connues.iter().find(|a| a.len() == 4 && a[1] == LANCEUR) else {
+    // Meta+V de Plasma ; selon les versions, l'historique est inscrit à l'un ou à l'autre de ces noms
+    for composant in [COMPOSANT, "klipper"] {
+        match reprendre(bus, &r, composant, PRESSE_PAPIERS, dire, || Nouvelle::MenuCopies).await {
+            Ok(true) => break,
+            Ok(false) => {}
+            Err(e) => eprintln!("SMOKY bureau : raccourci du presse-papiers : {e}"),
+        }
+    }
+    if !reprendre(bus, &r, COMPOSANT, LANCEUR, dire, || Nouvelle::Menu).await? {
         eprintln!("SMOKY bureau : touche Windows non enregistrée par Plasma, laissée libre");
-        return Ok(());
-    };
+    }
+    Ok(())
+}
+
+/// Faux : Plasma n'a jamais enregistré ce raccourci sur ce compte.
+async fn reprendre(bus: &zbus::Connection, r: &RaccourcisProxy<'_>, composant: &str, voulue: &'static str, dire: &Sender<Nouvelle>, nouvelle: fn() -> Nouvelle) -> zbus::Result<bool> {
+    let connues = r.actions(&[composant, "", "", ""]).await?;
+    let Some(action) = connues.iter().find(|a| a.len() == 4 && a[1] == voulue) else { return Ok(false) };
     let action: Vec<&str> = action.iter().map(String::as_str).collect();
     let touches = r.lire(&action).await?;
     r.inscrire(&action).await?;
     r.touches(&action, &touches, PRESENT).await?;
-    let mut appuis = ComposantProxy::new(bus).await?.receive_presse().await?;
+    let mut appuis = ComposantProxy::builder(bus).path(format!("/component/{composant}")).build().await?.receive_presse().await?;
     let dire = dire.clone();
     tokio::spawn(async move {
         while let Some(a) = appuis.next().await {
-            if a.args().is_ok_and(|a| a.action == LANCEUR) {
-                let _ = dire.send(Nouvelle::Menu);
+            if a.args().is_ok_and(|a| a.action == voulue) {
+                let _ = dire.send(nouvelle());
             }
         }
     });
-    Ok(())
+    Ok(true)
 }
 
 /// Chaque fenêtre est priée de se fermer, et peut demander d'enregistrer. Faux : l'une d'elles est restée ouverte.

@@ -32,9 +32,14 @@ pub enum Ordre {
     Fermee(u32, u32),
 }
 
+/// Marques de sens d'écriture et signes invisibles : un nom de réseau ou d'appli pourrait s'en servir pour se faire passer pour un autre.
+fn trompeur(c: &char) -> bool {
+    matches!(c, '\u{200b}' | '\u{200e}' | '\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2060}'..='\u{2069}' | '\u{feff}')
+}
+
 /// Texte d'une autre appli : brut, sans caractère de contrôle, borné.
 pub fn propre(t: &str, max: usize) -> String {
-    let t: String = t.trim().chars().take(max * 2).map(|c| if c == '\n' { c } else if c.is_control() { ' ' } else { c }).collect();
+    let t: String = t.trim().chars().filter(|c| !trompeur(c)).take(max * 2).map(|c| if c == '\n' { c } else if c.is_control() { ' ' } else { c }).collect();
     if t.chars().count() <= max { t } else { t.chars().take(max - 1).chain(['…']).collect() }
 }
 
