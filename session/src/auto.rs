@@ -59,6 +59,22 @@ pub fn reglages() -> Reglages {
     Reglages { jeu: oui("jeu"), cours: oui("cours"), son: oui("son"), ecran: oui("ecran") }
 }
 
+/// Change un interrupteur (« jeu », « cours », « son », « ecran ») et garde les autres clés du fichier, aussi celles d'une autre
+/// version : le même fichier que smoky_auto.py.
+pub fn regler(cle: &str, oui: bool) -> std::io::Result<()> {
+    let r = reglages();
+    if cle == "ecran" && oui && !r.ecran {
+        // on repart de zéro : les écrans pour lesquels Smoky avait remis les notifications sont oubliés
+        fs::remove_file(Ecrans::retenus()).or_else(|e| if e.kind() == std::io::ErrorKind::NotFound { Ok(()) } else { Err(e) })?;
+    }
+    let f = ecrit::config().join("smoky/auto.json");
+    let mut o = ecrit::objet(&f);
+    for (c, v) in [("jeu", r.jeu), ("cours", r.cours), (cle, oui)] {
+        o.insert(c.into(), Val::Bool(v));
+    }
+    ecrit::remplacer(&f, &(ecrit::json_indente(&Val::Objet(o)) + "\n"))
+}
+
 // ---------------------------------------------------------------- cours
 /// Cours qui se suivent ou se chevauchent réunis. Durées impossibles écartées.
 pub fn periodes(seances: &[(Quand, Quand, bool)]) -> Vec<(Quand, Quand)> {

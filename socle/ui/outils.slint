@@ -111,7 +111,9 @@ export component BoutonConfirme inherits Rectangle {
     in property <string> texte;
     in property <string> confirmation: "Toucher encore pour confirmer";
     in property <string> nom: texte;
+    in property <bool> actif: true;
     out property <bool> arme;
+    out property <bool> focalise: portee.has-focus;
     callback confirme();
     forward-focus: portee;
     function appuyer() {
@@ -129,10 +131,13 @@ export component BoutonConfirme inherits Rectangle {
     animate background { duration: Theme.fast; }
     accessible-role: button;
     accessible-label: arme ? confirmation : nom;
+    accessible-enabled: actif;
     accessible-description: arme ? "Activer encore pour confirmer, Échap pour annuler" : "Action à confirmer : activer deux fois de suite";
-    accessible-action-default => { root.appuyer(); }
+    accessible-action-default => { if (root.actif) { root.appuyer(); } }
+    opacity: actif ? 1 : 0.45;
     Timer { interval: 4s; running: root.arme; triggered => { root.arme = false; } }
     portee := FocusScope {
+        enabled: root.actif;
         focus-on-click: false;
         key-pressed(e) => {
             if (e.text == " " || e.text == Key.Return) {
@@ -142,7 +147,7 @@ export component BoutonConfirme inherits Rectangle {
             if (e.text == Key.Escape && root.arme) { root.arme = false; return accept; }
             return reject;
         }
-        zone := TouchArea { mouse-cursor: pointer; clicked => { root.appuyer(); } }
+        zone := TouchArea { enabled: root.actif; mouse-cursor: pointer; clicked => { root.appuyer(); } }
     }
     t := Texte { text: root.arme ? root.confirmation : root.texte; color: root.arme ? Theme.emberSoft : Theme.ink; overflow: clip; accessible-role: none; }
     if portee.has-focus : Rectangle {

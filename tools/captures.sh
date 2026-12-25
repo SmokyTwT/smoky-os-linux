@@ -28,13 +28,11 @@ capturer() {  # nom, variable de capture, commande…
   rm -rf "$maison"
 }
 
-capturer helper      SMOKY_HELPER_SCREENSHOT      python3 "$RACINE/system/usr/libexec/smoky-helper/smoky_helper.py"
-capturer xg-mobile   SMOKY_XG_SCREENSHOT          python3 "$RACINE/system/usr/libexec/smoky-helper/smoky_xg.py"
 for a in campus; do
   capturer "$a" "SMOKY_${a^^}_SCREENSHOT" env PYTHONPATH="$LIB/smoky-$a" python3 -m "smoky_$a.app"
 done
 # Applis en Rust : leur écran de démonstration
-for a in budget fichiers jeux moniteur musique nas planner visionneuse; do
+for a in budget fichiers helper jeux moniteur musique nas planner visionneuse; do
   nice cargo build -q --manifest-path "$RACINE/Cargo.toml" --locked -p "smoky-$a" && "$RACINE/target/debug/smoky-$a" --capture "$SORTIE/$a.png" && echo "ok    $a" || { echo "ÉCHEC $a"; echec=1; }
 done
 capturer notes       SMOKY_NOTES_SCREENSHOT       env PYTHONPATH="$LIB/smoky-notes" python3 -m smoky_notes.main

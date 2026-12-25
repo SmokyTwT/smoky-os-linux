@@ -1,0 +1,153 @@
+import { Theme, Titre, Paragraphe, BarreTitre, Defilante, Toast } from "@smoky";
+import { Pont, Possible, Mesure, Version, Essai, Archive, Dossier, Trouve, Automatique, Sauvegarde, Apercu } from "pont.slint";
+import { Accent } from "briques.slint";
+import {
+    HorsLigne, Nouveautes, Direct, Mode, Graphique, Ecran, Clavier, Charge, Automatismes, Jeux, Ventilateurs, Police, Animations, Parcours, Systeme
+} from "cartes.slint";
+import { Sauvegardes } from "sauvegarde.slint";
+import { FenetreXg } from "xg.slint";
+
+export { Pont, Theme, FenetreXg, Possible, Mesure, Version, Essai, Archive, Dossier, Trouve, Automatique, Sauvegarde, Apercu }
+
+component Materiel inherits VerticalLayout {
+    spacing: 14px;
+    alignment: start;
+    if Pont.en-ligne : Mode { }
+    if Pont.en-ligne : Graphique { }
+    if Pont.o-ecran.length > 0 : Ecran { }
+    if Pont.en-ligne && Pont.o-clavier.length > 0 : Clavier { }
+    if Pont.en-ligne : Charge { }
+}
+
+component Colonne inherits VerticalLayout {
+    spacing: 14px;
+    alignment: start;
+    if Pont.en-ligne : Direct { }
+    Materiel { }
+    Automatismes { }
+    Jeux { }
+    if Pont.en-ligne : Ventilateurs { }
+    Police { }
+    Animations { }
+    if Pont.essais.length > 0 : Parcours { }
+    Systeme { }
+    Sauvegardes { }
+}
+
+// Fenêtre large : deux colonnes de hauteurs voisines
+component Gauche inherits VerticalLayout {
+    horizontal-stretch: 1;
+    preferred-width: 0px;
+    spacing: 14px;
+    alignment: start;
+    Materiel { }
+    if Pont.en-ligne : Ventilateurs { }
+    Jeux { }
+    Police { }
+    Animations { }
+    if Pont.essais.length > 0 : Parcours { }
+}
+
+component Droite inherits VerticalLayout {
+    horizontal-stretch: 1;
+    preferred-width: 0px;
+    spacing: 14px;
+    alignment: start;
+    if Pont.en-ligne : Direct { }
+    Automatismes { }
+    Systeme { }
+    Sauvegardes { }
+}
+
+export component Fenetre inherits Window {
+    title: "SMOKY Helper";
+    icon: @image-url("../../system/usr/share/icons/hicolor/scalable/apps/smoky-helper.svg");
+    background: Theme.bg;
+    default-font-family: Theme.text;
+    default-font-size: Theme.sizeBody;
+    preferred-width: 460px;
+    preferred-height: 860px;
+    min-width: 400px;
+    min-height: 600px;
+    property <bool> large: self.width >= 860px;
+    property <length> marge: 18px;
+    property <length> utile: (large ? (self.width - 2 * marge - 14px) / 2 : self.width - 2 * marge) - 2 * Theme.space5;
+    forward-focus: clavier;
+
+    function mesurer() {
+        Pont.carte = utile;
+        Pont.haut = page.absolute-position.y;
+        Pont.bas = root.height;
+    }
+    init => { mesurer(); }
+    changed utile => { mesurer(); }
+    changed height => { mesurer(); }
+
+    property <int> cible: Pont.cible-tour;
+    changed cible => { page.aller(page.position + page.absolute-position.y + 14px - Pont.cible); }
+    property <int> tour-focus: Pont.focus-tour;
+    changed tour-focus => {
+        // focus arrivé au clavier : la page défile juste assez pour le montrer
+        if (Pont.focus-y - 12px < page.absolute-position.y) {
+            page.aller(page.position + page.absolute-position.y + 12px - Pont.focus-y);
+        } else if (Pont.focus-y + Pont.focus-h + 12px > root.height) {
+            page.aller(page.position + root.height - 12px - Pont.focus-y - Pont.focus-h);
+        }
+    }
+
+    clavier := FocusScope {
+        focus-on-tab-navigation: false;
+        key-pressed(e) => {
+            if (e.text == Key.DownArrow) { page.aller(page.position - 60px); return accept; }
+            if (e.text == Key.UpArrow) { page.aller(page.position + 60px); return accept; }
+            if (e.text == Key.PageDown) { page.aller(page.position - page.height * 0.8); return accept; }
+            if (e.text == Key.PageUp) { page.aller(page.position + page.height * 0.8); return accept; }
+            if (e.text == Key.Home) { page.aller(0px); return accept; }
+            if (e.text == Key.End) { page.aller(-page.contenu-hauteur); return accept; }
+            return reject;
+        }
+        VerticalLayout {
+            x: 0; y: 0;
+            width: root.width;
+            height: root.height;
+            BarreTitre {
+                titre: "Helper";
+                claude: true;
+                demander => { Pont.agir("claude"); }
+                VerticalLayout {
+                    alignment: center;
+                    // pastille du mode : glacier SILENT, argent SECTEUR, braise BEAST
+                    Rectangle {
+                        width: m.preferred-width + 42px;
+                        height: 28px;
+                        border-radius: 14px;
+                        background: Accent.teinte.with-alpha(0.12);
+                        border-width: 1px;
+                        border-color: Accent.teinte.with-alpha(0.55);
+                        accessible-role: text;
+                        accessible-label: "Mode " + Pont.mode;
+                        Rectangle { x: 14px; width: 6px; height: 6px; border-radius: 3px; background: Accent.teinte; }
+                        m := Titre { x: 28px; text: Pont.mode; font-size: 12px; letter-spacing: 1.6px; overflow: clip; accessible-role: none; }
+                    }
+                }
+            }
+            page := Defilante {
+                vertical-stretch: 1;
+                marge: root.marge;
+                ecart: 14px;
+                function aller(y: length) { self.position = y.clamp(min(0px, self.height - self.contenu-hauteur), 0px); }
+                if !Pont.en-ligne : HorsLigne { }
+                if Pont.versions.length > 0 : Nouveautes { }
+                if !root.large : Colonne { }
+                if root.large : HorizontalLayout {
+                    spacing: 14px;
+                    Gauche { }
+                    Droite { }
+                }
+                if Pont.pied != "" : Paragraphe { text: Pont.pied; font-size: Theme.sizeCaption; horizontal-alignment: center; }
+                Rectangle { vertical-stretch: 1; }
+            }
+        }
+    }
+    Toast { texte: Pont.toast; largeur-fenetre: root.width; y: root.height - self.height - Theme.space6; }
+}

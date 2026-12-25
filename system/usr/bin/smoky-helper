@@ -1,3 +1,0 @@
-#!/usr/bin/sh
-# Lance la fenêtre SMOKY Helper (l'équivalent de G-Helper pour SMOKY OS).
-exec /usr/bin/python3 /usr/libexec/smoky-helper/smoky_helper.py "$@"

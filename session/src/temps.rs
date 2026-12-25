@@ -222,13 +222,15 @@ pub fn iso_avec_fuseau() -> String {
     format!("{}{signe}{:02}:{:02}", q.iso(), a / 3600, a % 3600 / 60)
 }
 
-/// Jour local d'une date ISO ; sans fuseau, elle est déjà locale.
-pub fn jour_local(iso: &str) -> Option<i64> {
+/// Heure locale d'une date ISO ; sans fuseau, elle est déjà locale.
+pub fn heure_locale(iso: &str) -> Option<Quand> {
     let (q, d) = Quand::lire(iso)?;
-    Some(match d {
-        None => q.jour(),
-        Some(d) => decomposer((q.0 - d).div_euclid(SECONDE)).0.jour(),
-    })
+    Some(d.map_or(q, |d| decomposer((q.0 - d).div_euclid(SECONDE)).0))
+}
+
+/// Jour local d'une date ISO.
+pub fn jour_local(iso: &str) -> Option<i64> {
+    heure_locale(iso).map(Quand::jour)
 }
 
 /// Fuseau du PC sans l'heure d'été, tel qu'il est gardé dans semaine.json : « -3600 CET/CEST » (toute l'année).

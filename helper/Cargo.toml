@@ -1,0 +1,22 @@
+# SMOKY Helper : le panneau de contrôle du PC (modes, cartes graphiques, écran, charge, ventilateurs, sauvegarde…). Il demande, smokyd
+# fait : aucun droit particulier ici.
+[package]
+name = "smoky-helper"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.95"
+description = "SMOKY OS : réglages du PC"
+license = "MIT"
+publish = false
+
+[dependencies]
+smoky-socle = { path = "../socle", default-features = false }
+# Lecture de JSON : le même code que smokyd
+smokyd = { path = "../smokyd" }
+# Interrupteurs automatiques, cours, dates, fichiers et programmes lancés : le même code que le service de session
+smoky-session = { path = "../session" }
+slint = { version = "=1.19.1", default-features = false, features = ["std", "compat-1-18", "unstable-winit-030"] }
+rustix = { version = "1", features = ["process"] }
+
+[build-dependencies]
+slint-build = "=1.19.1"

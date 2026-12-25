@@ -27,7 +27,7 @@ class Scene:
             self.faux(n, "exit 0")
         self.faux("busctl", f'echo "b {ne_pas_deranger}"')
         fen = self.d / "fenetre.py"
-        fen.write_text(f"open({str(self.d / 'log')!r}, 'a').write('fenetre\\n')\n")
+        fen.write_text(f"#!/usr/bin/python3\nopen({str(self.d / 'log')!r}, 'a').write(' '.join(['fenetre', *__import__('sys').argv[1:]]) + '\\n')\n"); fen.chmod(0o755)
         self.env = dict(os.environ, PATH=f"{self.d}/bin:/usr/bin:/bin", SMOKY_RUN_DIR=str(self.d / "run"),
                         XDG_CONFIG_HOME=str(self.d / "cfg"), XDG_RUNTIME_DIR=str(self.d / "session"),
                         HOME=str(self.d), XDG_STATE_HOME=str(self.d / "etat"), SMOKY_PLANNER_DIR=str(self.d / "planner"),
@@ -106,7 +106,7 @@ class Repetitions(unittest.TestCase):
             s.etat(hint="xg_detected", egpu_connected=True)
             s.etat()
         s.calme()
-        self.assertEqual(s.appels("fenetre"), ["fenetre"])
+        self.assertEqual(s.appels("fenetre"), ["fenetre --xg"])
 
     def test_xg_rebranche_plus_tard_redemande(self):
         """Un vrai débranchement (plus long que le temps de repos) puis un nouveau branchement : la question revient."""
@@ -118,7 +118,7 @@ class Repetitions(unittest.TestCase):
             s.etat()
         s.etat(hint="xg_detected", egpu_connected=True)
         s.attendre(lambda: len(s.appels("fenetre")) > 1); s.calme()
-        self.assertEqual(s.appels("fenetre"), ["fenetre"] * 2)
+        self.assertEqual(s.appels("fenetre"), ["fenetre --xg"] * 2)
 
     def test_beast_relache_une_fois_meme_si_l_xg_masque_l_avis(self):
         """smokyd montre « XG Mobile détecté » à la place de « BEAST relâché », puis remontre ce dernier : déjà dit."""
@@ -250,7 +250,7 @@ class NePasDeranger(unittest.TestCase):
         s.etat(); s.demarrer()
         s.etat(hint="xg_detected", egpu_connected=True)
         s.attendre(lambda: s.appels("fenetre") or s.avis("XG Mobile")); s.calme()
-        self.assertEqual(s.appels("fenetre"), ["fenetre"])
+        self.assertEqual(s.appels("fenetre"), ["fenetre --xg"])
 
 
 class Attente(unittest.TestCase):
