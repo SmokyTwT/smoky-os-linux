@@ -1,5 +1,16 @@
 [
   {
+    "version": "1.28",
+    "points": [
+      "SMOKY Planner, Fichiers, NAS et Visionneuse sont refaits en Rust : ouverture plus rapide, bien moins de mémoire, mêmes données.",
+      "Veille en mode BEAST : le PC prend les réglages calmes de SECTEUR pour dormir, puis remet BEAST au réveil.",
+      "Fichiers : une copie continue si tu fermes la fenêtre, et l'original n'est effacé qu'une fois la copie relue en entier.",
+      "La limite de chaleur ne se déclenche plus quand un seul cœur chauffe pendant la navigation : elle ne refroidissait rien.",
+      "Planner : la salle s'affiche aussi quand deux cours tombent en même temps.",
+      "Restaurer une sauvegarde : Budget, Planner, Fichiers et NAS ouverts sont de nouveau reconnus, à fermer avant."
+    ]
+  },
+  {
     "version": "1.27",
     "points": [
       "SMOKY Budget et SMOKY Moniteur sont refaits en Rust. Tes comptes et ton historique sont repris tels quels.",
