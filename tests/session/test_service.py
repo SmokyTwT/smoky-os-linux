@@ -147,19 +147,18 @@ class Unites(unittest.TestCase):
         self.assertEqual(residents, {"smoky-notify.service"})
 
     def test_programmes_lances_a_la_demande(self):
-        for u, module in (("smoky-planner-actualiser", "smoky_planner.reminders"), ("smoky-campus-echeances", "smoky_campus.auto")):
+        for u, commande in (("smoky-planner-actualiser", "smoky-planner --actualiser"), ("smoky-campus-echeances", "python3 -P -m smoky_campus.auto")):
             t = (UNITES / f"{u}.service").read_text()
             self.assertIn("Type=oneshot", t)
-            self.assertIn(f"ExecStart=/usr/bin/python3 -P -m {module}\n", t)
+            self.assertIn(f"ExecStart=/usr/bin/{commande}\n", t)
             self.assertNotIn("[Install]", t)
-            lib = SYSTEME / "usr/lib" / module.split("_planner")[0].split("_campus")[0].replace("smoky", "smoky-" + module.split(".")[0].split("_")[1])
-            self.assertTrue((lib / (module.replace(".", "/") + ".py")).is_file(), lib)
+        self.assertTrue((SYSTEME / "usr/lib/smoky-campus/smoky_campus/auto.py").is_file())
 
     @unittest.skipUnless(shutil.which("systemd-analyze"), "systemd-analyze absent")
     def test_unites_lisibles_par_systemd(self):
         with tempfile.TemporaryDirectory() as d:
             for u in ("smoky-notify", "smoky-planner-actualiser", "smoky-campus-echeances"):
-                t = (UNITES / f"{u}.service").read_text().replace("/usr/bin/smoky-session", "/bin/true")
+                t = (UNITES / f"{u}.service").read_text().replace("/usr/bin/smoky-session", "/bin/true").replace("/usr/bin/smoky-planner", "/bin/true")
                 Path(d, f"{u}.service").write_text(t)
             r = subprocess.run(["systemd-analyze", "verify", "--man=no", *map(str, Path(d).glob("*.service"))], capture_output=True, text=True,
                                env={**os.environ, "SYSTEMD_UNIT_PATH": f"{d}:"})

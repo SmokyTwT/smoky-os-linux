@@ -3,7 +3,7 @@
 //!
 //! Slint ne donne pas l'arbre d'une fenêtre par son interface publique : `i-slint-core` est figé à la version exacte.
 
-use i_slint_core::accessibility::AccessibleStringProperty;
+use i_slint_core::accessibility::{AccessibilityAction, AccessibleStringProperty, SupportedAccessibilityAction};
 use i_slint_core::item_tree::{ItemRc, ParentItemTraversalMode};
 use i_slint_core::items::{ComplexText, InputType, Opacity, Orientation, SimpleText, TextInput};
 use i_slint_core::window::WindowInner;
@@ -62,6 +62,11 @@ pub fn texte(w: &Window) -> String {
     lignes.join("\n")
 }
 
+/// Un élément a-t-il le focus ? Non quand celui qui l'avait vient de disparaître : le clavier ne répondrait plus.
+pub fn a_le_focus(w: &Window) -> bool {
+    WindowInner::from_pub(w).focus_item.borrow().upgrade().is_some()
+}
+
 /// Pour les tests : le nom que le lecteur d'écran dit pour l'élément qui a le focus, vide s'il n'en a pas.
 pub fn nom_du_focus(w: &Window) -> String {
     let mut i = WindowInner::from_pub(w).focus_item.borrow().upgrade();
@@ -72,6 +77,45 @@ pub fn nom_du_focus(w: &Window) -> String {
         i = e.parent_item(ParentItemTraversalMode::StopAtPopups);
     }
     String::new()
+}
+
+/// Pour les tests : ce qui s'actionne, tel que le lecteur d'écran le voit.
+pub struct Geste {
+    pub nom: String,
+    pub actif: bool,
+    /// choisi ou non ; `None` si ce n'est pas un choix
+    pub coche: Option<bool>,
+    /// place dans la fenêtre : x, y, largeur, hauteur
+    pub place: [f32; 4],
+    element: ItemRc,
+}
+
+impl Geste {
+    /// Comme le lecteur d'écran : même effet qu'un toucher.
+    pub fn actionner(&self) {
+        self.element.accessible_action(&AccessibilityAction::Default);
+    }
+}
+
+pub fn gestes(w: &Window) -> Vec<Geste> {
+    let mut l = vec![];
+    ItemRc::new_root(WindowInner::from_pub(w).component()).visit_descendants(|i| {
+        let dit = |p| i.accessible_string_property(p).map(String::from);
+        if i.supported_accessibility_actions().contains(SupportedAccessibilityAction::Default) && montre(i) {
+            let g = i.geometry();
+            let p = i.map_to_window(g.origin);
+            l.push(Geste {
+                nom: dit(AccessibleStringProperty::Label).unwrap_or_default(),
+                actif: dit(AccessibleStringProperty::Enabled).as_deref() != Some("false"),
+                coche: (dit(AccessibleStringProperty::Checkable).as_deref() == Some("true"))
+                    .then(|| dit(AccessibleStringProperty::Checked).as_deref() == Some("true")),
+                place: [p.x, p.y, g.width(), g.height()],
+                element: i.clone(),
+            });
+        }
+        ControlFlow::<()>::Continue(())
+    });
+    l
 }
 
 /// Pour les tests : les textes montrés qui ne tiennent pas dans leur place ou sortent de la fenêtre.

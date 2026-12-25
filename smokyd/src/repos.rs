@@ -26,8 +26,8 @@ pub const ECART_C: f32 = 5.0;
 pub struct Leger {
     pub prise: Vec<Option<String>>,
     pub batterie: Vec<Option<String>>,
+    /// câble du XG Mobile ; `egpu_enable` ne change que sur commande (`Lents`), inutile de le lire toutes les 3 s
     pub xg: Option<bool>,
-    pub egpu: Option<bool>,
     pub temp_c: Option<f32>,
     pub courbe_perdue: bool,
 }
@@ -66,7 +66,6 @@ impl Veilleur {
             prise: self.prises.iter().map(|p| sys.read(p)).collect(),
             batterie: self.batteries.iter().map(|p| sys.read(p)).collect(),
             xg: asus::read_flag(sys.root(), "egpu_connected"),
-            egpu: asus::read_flag(sys.root(), "egpu_enable"),
             temp_c: self.temp.as_ref().and_then(|p| sys.read_num(p)).map(|m| (m / 1000.0) as f32),
             courbe_perdue: self.ventilos.as_deref().is_some_and(asus::courbe_coupee),
         }
@@ -83,7 +82,7 @@ impl Leger {
         };
         chaud
             || self.courbe_perdue
-            || (&self.prise, &self.batterie, self.xg, self.egpu) != (&avant.prise, &avant.batterie, avant.xg, avant.egpu)
+            || (&self.prise, &self.batterie, self.xg) != (&avant.prise, &avant.batterie, avant.xg)
     }
 }
 
@@ -182,7 +181,7 @@ mod tests {
 
     fn leger() -> Leger {
         Leger { prise: vec![Some("0".into())], batterie: vec![Some("Discharging".into())], xg: Some(false),
-                egpu: Some(false), temp_c: Some(46.0), courbe_perdue: false }
+                temp_c: Some(46.0), courbe_perdue: false }
     }
 
     #[test]
@@ -218,7 +217,6 @@ mod tests {
             Leger { batterie: vec![Some("Charging".into())], ..a.clone() },
             Leger { xg: Some(true), ..a.clone() },
             Leger { xg: None, ..a.clone() },
-            Leger { egpu: Some(true), ..a.clone() },
             Leger { temp_c: Some(51.0), ..a.clone() },
             Leger { temp_c: None, ..a.clone() },
             Leger { courbe_perdue: true, ..a.clone() },

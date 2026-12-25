@@ -88,12 +88,12 @@ class Toast(unittest.TestCase):
 
 class Applis(unittest.TestCase):
     """v1.03 : toutes les applis QML passent par le Toast partagé ; plus de pilule maison sans largeur bornée
-    (Planner et Visionneuse laissaient un long message sortir de la fenêtre)."""
+    (Visionneuse laissait un long message sortir de la fenêtre)."""
     def test_un_seul_composant_de_message(self):
         racine = ROOT / "system/usr/lib"
         if not racine.is_dir():
             self.skipTest("sources des applis absentes (image)")
-        for appli in ("fichiers", "planner", "campus", "visionneuse"):
+        for appli in ("campus",):
             with self.subTest(appli=appli):
                 qml = (racine / f"smoky-{appli}/smoky_{appli}/main.qml").read_text()
                 self.assertRegex(qml, r"\bToast\s*\{")

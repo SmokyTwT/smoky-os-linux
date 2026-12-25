@@ -4,7 +4,7 @@ PartOf=graphical-session.target
 After=plasma-kwin_wayland.service
 Before=plasma-kded6.service plasma-powerdevil.service
 ConditionEnvironment=SMOKY_LEGER=1
-# cinq arrêts en deux minutes : les fenêtres sont priées de se fermer, puis Plasma s'ouvre
+# cinq arrêts en deux minutes : les fenêtres sont priées de se fermer, puis retour à l'écran de connexion
 StartLimitIntervalSec=120
 StartLimitBurst=5
 OnFailure=smoky-leger-abandon.service

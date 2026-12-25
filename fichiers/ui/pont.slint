@@ -1,0 +1,86 @@
+// Ce que l'interface montre et demande. Les textes arrivent prêts : noms rendus visibles, tailles, dates.
+export struct Fiche {
+    nom: string,
+    genre: string,
+    ou: string,                              // dossier du fichier, dans une recherche
+    taille: string,
+    date: string,
+    dit: string,                             // description pour le lecteur d'écran
+    cache: bool,
+    choisie: bool,
+    image: image,
+    vignette: bool,
+}
+
+export struct Lieu { nom: string, detail: string, image: image, ici: bool, favori: bool, disque: bool, bouton: string, actif: bool }
+export struct Ligne { nom: string, valeur: string, copie: string }
+export struct Appli { nom: string, image: image }
+export struct Entree { texte: string, geste: string, coche: bool }
+export struct Lancement { nom: string, texte: string, detail: string, bouton: string, autre: bool }
+
+export global Pont {
+    // dossier montré
+    in property <string> titre-fenetre: "SMOKY FICHIERS";
+    in property <string> titre;
+    in property <[string]> fil;
+    in property <int> nombre;                // éléments
+    in property <[Fiche]> fiches;            // calculées seulement quand on les voit
+    in property <int> courant;
+    in property <string> vide;               // ce qu'on dit d'un dossier vide
+    in property <string> conseil;
+    in property <bool> liste;
+    in property <bool> corbeille;
+    in property <bool> avant;
+    in property <bool> apres;
+    in-out property <string> recherche;
+    // sélection et presse-papiers
+    in property <int> choisis;
+    in property <bool> dossier-seul;
+    in property <bool> pdf-seul;
+    in property <string> coller;
+    in property <bool> occupe;
+    // volet
+    in property <[Lieu]> lieux;
+    in property <[Lieu]> disques;
+    // messages
+    in property <string> message;
+    in property <string> annulable;
+    // boîtes : "", "menu", "autres", "nouveau", "renommer", "proprietes", "avec", "lancer"
+    in-out property <string> boite;
+    in property <string> nom-propose;
+    in property <string> cible;
+    in property <[Ligne]> lignes;
+    in property <bool> calcul;
+    in property <[Appli]> applis;
+    in property <bool> toutes;
+    in property <Lancement> lancement;
+    in property <bool> demo;
+    in-out property <bool> au-clavier;       // le dernier geste vient du clavier : l'anneau se voit
+
+    callback demander();
+    callback geste(string);
+    callback aller(int);                     // morceau du fil
+    callback lieu(int);
+    callback retirer(int);
+    callback disque(int);
+    callback ejecter(int);
+    callback cliquer(int, bool, bool, bool); // élément, Maj, Ctrl, bouton droit
+    callback maintenir(int);
+    callback touche(KeyEvent, int, int, bool) -> bool; // colonnes, rangées par page, anneau à l'écran
+    callback raccourci(KeyEvent, bool) -> bool;
+    callback chercher(string);
+    callback nommer(string) -> bool;
+    callback avec(int);
+    callback confirmer(bool);
+    callback echelle(float);
+    pure callback court(string, float) -> string; // le nom raccourci au milieu : l'extension reste lisible
+}
+
+export global Signes {
+    out property <image> precedent: @image-url("icones/precedent.svg");
+    out property <image> suivant: @image-url("icones/suivant.svg");
+    out property <image> haut: @image-url("icones/haut.svg");
+    out property <image> ejecter: @image-url("icones/ejecter.svg");
+    out property <image> coche: @image-url("icones/coche.svg");
+    out property <image> plus: @image-url("icones/plus.svg");
+}

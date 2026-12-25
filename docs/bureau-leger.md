@@ -25,9 +25,32 @@ mémoire = PSS ; réveils = changements de contexte volontaires en 60 s). Le con
 
 Les 391 réveils/s de plasmashell sur le Z13 viennent de l'usage réel (widgets, deux écrans), pas reproduits ici. xembedsniproxy, gmenudbusmenuproxy et kaccess s'arrêtent sans serveur X : non mesurés.
 
-**`smoky-bureau` (barre seule)**, dans sway 1.9 sans écran, 1920×1200 à 125 % : ≈ 5 Mo de données et bibliothèques, plus le programme
-lui-même (33 Mo en construction de développement, version finale à mesurer) ; 12 réveils en 60 s, échecs de connexion au son et au
-réseau compris (absents du conteneur). **À mesurer sur le Z13.**
+**`smoky-bureau`** (barre, fond, dock, avis, lanceur fermé), dans sway 1.9 sans écran, 1920×1200 à 125 % : 45 Mo de PSS en
+construction de développement, dont 36 Mo pour le programme lui-même (59 Mo sur le disque, non optimisé), 5 Mo d'images partagées et
+≈ 4 Mo de données ; 12 réveils en 60 s, essais de connexion au réseau et au son compris (absents du conteneur). La version finale sera
+plus petite ; **à mesurer sur le Z13** (diag, « Coût du bureau », les mêmes mesures dans les deux sessions).
+
+## La session « SMOKY (léger) »
+
+- Un choix de plus sur l'écran de connexion ; **Plasma reste présélectionné à chaque connexion** (`RememberLastSession=false`).
+- `smoky-bureau --session` prépare l'environnement et lance `smoky-leger.target` : KWin, `smoky-bureau`, kded6, powerdevil, l'agent
+  polkit, le trousseau, les démarrages automatiques (moins kdeconnectd et discover-notifier). Une veille, un verrouillage ou un arrêt
+  passent par logind et KWin, comme dans Plasma.
+- **Panne** : la barre est relancée ; cinq arrêts en deux minutes, et les fenêtres sont priées de se fermer avant de revenir à l'écran de
+  connexion. Une session qui tient moins d'une minute compte comme un échec ; après deux de suite, la choisir ouvre Plasma, qui
+  l'explique. Seul fichier écrit : `~/.local/state/smoky/leger-echecs`.
+- **Réglages de Plasma** : `smoky-bureau` n'en écrit aucun. Le raccourci du lanceur est repris de celui de Plasma sans modifier
+  `kglobalshortcutsrc` (vérifié octet pour octet avec KWin 6.8.4) ; `smoky-session` ne change ni fond, ni thème, ni écran de
+  verrouillage dans cette session. KWin, kded6 et powerdevil gardent, eux, leurs propres fichiers, communs aux deux sessions.
+- **Revenir en arrière** : choisir Plasma à la connexion ; rien à défaire.
+
+### Ce qui manque par rapport à Plasma
+
+Icônes de la zone de notification (Steam, Epic… restent ouverts sans icône) ; centre de contrôle (les boutons ouvrent Helper ou
+Paramètres) ; liste des Wi-Fi depuis la barre ; historique du presse-papiers ; clavier tactile dans la recherche du lanceur ; menu
+d'une appli dans la barre ; widgets et icônes sur le bureau ; recherche de fichiers et calcul dans le lanceur ; « Ne pas déranger »
+choisi à la main ; reprise des fenêtres à la connexion ; question « enregistrer ? » des applis X11 à la fermeture ; lecteur d'écran sur
+la barre et le dock ; vidéos et images dans les avis ; aperçu des fenêtres dans le dock.
 
 ## Inventaire
 

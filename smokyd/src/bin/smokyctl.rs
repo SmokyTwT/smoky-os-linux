@@ -10,6 +10,7 @@
 //!   smokyctl charge <20-100>          limite de charge de la batterie
 //!   smokyctl ventilos <auto|usine|silencieux|perf>
 //!   smokyctl clavier <0-3>            rétroéclairage du clavier (0 = éteint)
+//!   smokyctl veille <avant|apres>     lancé par smoky-veille-calme.service : BEAST rend ses réglages le temps d'une veille
 //!   smokyctl carte                    pour les widgets : carte NVIDIA, sans réveiller une carte endormie (carte.rs)
 //!   smokyctl centre <etat|wifi|bt|son|…>   centre de contrôle, pour les widgets : lecture et réglages de la session (centre.rs)
 //!   smokyctl suivre [planner] <jeton> pour les widgets : attend un changement et l'affiche (smokyd/src/suivre.rs)
@@ -210,6 +211,7 @@ fn main() {
         }
         Some("ventilos") => print_reply(&send(&format!("ventilos {}", a1))),
         Some("clavier") => print_reply(&send(&format!("clavier {}", a1))),
+        Some("veille") => print_reply(&send(&format!("veille {}", a1))),
         Some("carte") => println!("{}", carte::json()),
         Some("centre") => {
             let (texte, code) = centre::commande(&args[1..]);

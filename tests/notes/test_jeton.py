@@ -76,16 +76,6 @@ class Jeton(unittest.TestCase):
                 self.assertEqual(self.ouvrir(jeton), ([None], ["/cours/Été 1.pdf"]))
                 self.assertEqual(self.kwin.call_count, 1)
 
-    def test_fichiers_ne_donne_pas_son_propre_jeton(self):
-        """Celui qui a lancé Fichiers est déjà utilisé : le transmettre fait demander l'attention au lieu de passer devant."""
-        lib = Path(LIB).parent / "smoky-fichiers"
-        if not lib.is_dir():
-            self.skipTest("SMOKY Fichiers absent d'ici")
-        r = subprocess.run([sys.executable, "-c", "import sys; sys.path.insert(0, sys.argv[1]); from smoky_fichiers import applis; "
-                            "e = applis.environnement(); print('XDG_ACTIVATION_TOKEN' in e, e['TEMOIN'])", str(lib)],
-                           capture_output=True, text=True, env={**os.environ, "XDG_ACTIVATION_TOKEN": "vieux", "TEMOIN": "1"})
-        self.assertEqual(r.stdout.split(), ["False", "1"], r.stderr[-500:])
-
 
 # Faux KWin : ses réponses sont celles d'un vrai (5.27.11, écran virtuel), relues par « busctl --json=short ».
 BUSCTL = """#!/bin/sh

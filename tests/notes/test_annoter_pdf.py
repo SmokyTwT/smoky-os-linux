@@ -590,22 +590,18 @@ sys.exit(p.main())
 
 
 class DeFichiersANotes(Base):
-    """Vrais processus : l'action de Fichiers, le vrai .desktop, deux lancements de Notes et leur prise locale."""
+    """Vrais processus : la commande du vrai .desktop (ce que Fichiers lance : voir fichiers/src/etat/tests.rs), deux lancements
+    de Notes et leur prise locale."""
 
     def test_bout_en_bout(self):
-        fichiers = Path(os.environ.get("SMOKY_FICHIERS_LIB", str(LIB.parent / "smoky-fichiers")))
-        sys.path.insert(0, str(fichiers))
-        self.addCleanup(sys.path.remove, str(fichiers))
-        from smoky_fichiers import app as F
         bac = self.d / "bin"
         bac.mkdir()
         (self.d / "lanceur.py").write_text(LANCEUR)
         ui = next((str(d) for d in (os.environ.get("SMOKY_UI_DIR"), LIB.parent / "smoky-ui") if d and Path(d).is_dir()), "")
         (bac / "smoky-notes").write_text(f'#!/bin/sh\nPYTHONPATH="{LIB}:{ui}" exec "{sys.executable}" "{self.d}/lanceur.py" "$@"\n')
         (bac / "smoky-notes").chmod(0o755)
-        donnees = self.d / "donnees/applications"
-        donnees.mkdir(parents=True)
-        shutil.copy(LIB.parents[1] / "share/applications/smoky-notes.desktop", donnees)
+        desktop = (LIB.parents[1] / "share/applications/smoky-notes.desktop").read_text()
+        commande = next(l for l in desktop.splitlines() if l.startswith("Exec="))[5:].split()
         journal = self.d / "journal"
         tmp = self.d / "t"
         tmp.mkdir()
@@ -615,13 +611,11 @@ class DeFichiersANotes(Base):
         p.start()
         self.addCleanup(p.stop)
         os.environ.pop("SMOKY_MULTI_INSTANCE", None)
-        self.addCleanup(lambda: (Path(str(journal) + ".fin").touch(), time.sleep(1.0)))
+        lances = []
+        self.addCleanup(lambda: (Path(str(journal) + ".fin").touch(), [p.wait(20) for p in lances]))
         a = fab.fabriquer(self.cours / "L'été \"cité\" $(x) 100%.pdf", VARIEES)
         b = fab.fabriquer(self.cours / "autre.pdf", VARIEES[:2], moderne=True)
-        texte = self.cours / "notes.txt"
-        texte.write_text("rien")
-        files = F.Files(str(self.cours))
-        self.assertEqual([files.annotable(str(x)) for x in (a, b, texte, self.cours)], [True, True, False, False])
+        self.assertEqual((commande[0], len(commande), commande[-1][0]), ("smoky-notes", 2, "%"))
 
         def lignes(n):
             fin = time.monotonic() + 40
@@ -632,7 +626,7 @@ class DeFichiersANotes(Base):
                 QTest.qWait(50)
             self.fail(f"Notes n'a pas répondu : {l}")
         for n, f in enumerate((a, b, a), 1):                  # Notes fermé, puis déjà ouvert, puis PDF déjà annoté
-            files.ouvrirAvec(str(f), "smoky-notes.desktop")
+            lances.append(subprocess.Popen([commande[0], str(f)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL))
             vu = lignes(n)
         self.assertEqual(len({x[0] for x in vu}), 1, "une seule fenêtre")
         self.assertEqual({x[1] for x in vu}, {"True"})

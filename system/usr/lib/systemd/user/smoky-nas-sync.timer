@@ -6,7 +6,7 @@ OnStartupSec=3min
 OnUnitActiveSec=15min
 RandomizedDelaySec=60
 # Autonomie : systemd peut décaler le passage de 5 min au plus pour le grouper avec d'autres réveils
-# (1 min par défaut) ; sans effet sur une synchro toutes les 15 min (2 h sur batterie, voir smoky_nas.core).
+# (1 min par défaut) ; sans effet sur une synchro toutes les 15 min (2 h sur batterie, voir nas/src/coeur.rs).
 AccuracySec=5min
 
 [Install]

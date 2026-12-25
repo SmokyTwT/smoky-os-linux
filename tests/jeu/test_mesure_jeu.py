@@ -99,6 +99,26 @@ class Mesure(Base):
         self.assertEqual(m["verdict"]["limite"], "carte")
         self.assertIn("limite de puissance 100 % du temps", m["verdict"]["phrase"])
 
+    def test_memoire_relue(self):
+        # v1.28 : ce que la partie a relu, pas le total depuis le démarrage ; sans /proc/vmstat, rien d'inventé
+        self.assertIsNone(self.mesure()["relu"])
+        lu = "nr_free_pages 9\npswpin {}\nworkingset_refault_file {}\nallocstall_dma32 1\nallocstall_normal {}\n"
+        self.ecrire("proc/vmstat", lu.format(1000, 1000, 5))
+        neuf = lu.format(501000, 251000, 12).replace("\n", "\\n")
+        self.faux("nvidia-smi", f"printf '{neuf}' > '{self.t}/proc/vmstat'\ncat '{self.t}/smi.xml'")
+        self.ecrire("proc/sys/vm/swappiness", 100)
+        self.assertEqual(self.mesure()["relu"], {"zram_mo": 2048, "fichiers_mo": 1024, "directes": 7})
+        t = self.lancer("--dernier")
+        self.assertIn("2048 Mo du zram (applis), 1024 Mo du disque (fichiers évincés trop tôt) · 7 récupérations directes", t)
+        self.assertIn("swappiness 100", t)
+
+    def test_mesure_d_une_ancienne_version(self):
+        self.mesure()
+        f = next((self.t / "etat/smoky/jeu").iterdir()); m = json.loads(f.read_text())
+        del m["relu"], m["systeme"]["swappiness"], m["systeme"]["gouverneur"]
+        f.write_text(json.dumps(m))
+        self.assertIn("limite : carte", self.lancer("--historique"))
+
     def test_anciens_noms_du_pilote(self):
         self.smi(xml(freins="clocks_throttle_reasons", actifs=("sw_thermal_slowdown",)).replace("instant_power_draw", "power_draw"))
         m = self.mesure()

@@ -186,11 +186,10 @@ pub fn dire_retour_arriere() {
     }
 }
 
-/// Ouvre la fenêtre SMOKY « XG Mobile détecté » (Qt, à la demande). true si elle s'est affichée : elle gère tout elle-même.
+/// Ouvre la fenêtre SMOKY « XG Mobile détecté » (helper/src/xg.rs). true si elle s'est affichée : elle gère tout elle-même.
 pub fn fenetre_beast() -> bool {
-    let f = std::env::var("SMOKY_XG_FENETRE").unwrap_or_else(|_| "/usr/libexec/smoky-helper/smoky_xg.py".into());
-    std::path::Path::new(&f).is_file()
-        && commande::lancer(commande::commande(&["/usr/bin/python3", &f]), 3600.0).is_ok_and(|s| s.ok)
+    let f = std::env::var("SMOKY_XG_FENETRE").unwrap_or_else(|_| "/usr/bin/smoky-helper".into());
+    commande::lancer(commande::commande(&[&f, "--xg"]), 3600.0).is_ok_and(|s| s.ok)
 }
 
 pub fn proposer_beast() {

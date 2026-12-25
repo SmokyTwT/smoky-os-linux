@@ -1,4 +1,4 @@
-//! La vraie commande `--session`, avec de faux systemctl et startplasma-wayland : deux échecs mènent à Plasma, une déconnexion voulue non.
+//! La vraie commande `--session`, avec de faux systemctl et startplasma-wayland : un échec ramène à la connexion, deux de suite ouvrent Plasma.
 
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
@@ -30,19 +30,19 @@ fn compter(o: &[String], quoi: &str) -> usize {
 }
 
 #[test]
-fn deux_echecs_puis_plasma() {
-    let (ok, o, reste) = lancer("echecs", "exit 1", None);
-    assert!(ok && !reste);
-    assert_eq!((compter(&o, "--wait start smoky-leger.target"), compter(&o, "startplasma-wayland")), (2, 1));
-    assert!(o.last().unwrap().ends_with("startplasma-wayland  leger="), "Plasma ne doit rien voir de la session légère : {:?}", o.last());
-    assert_eq!(compter(&o, "unset-environment SMOKY_LEGER"), 2);
-    assert_eq!(compter(&o, "notify-send"), 1);
+fn un_echec_ramene_a_la_connexion() {
+    let (ok, o, reste) = lancer("echec", "exit 1", None);
+    assert!(!ok && reste);
+    assert_eq!((compter(&o, "--wait start smoky-leger.target"), compter(&o, "startplasma-wayland")), (1, 0));
+    assert!(o.last().unwrap().contains("unset-environment") && o.last().unwrap().contains(" SMOKY_LEGER "), "{:?}", o.last());
 }
 
 #[test]
-fn machine_figee_pendant_l_essai_precedent() {
-    let (_, o, _) = lancer("figee", "exit 1", Some("1"));
-    assert_eq!((compter(&o, "start smoky-leger.target"), compter(&o, "startplasma-wayland")), (1, 1));
+fn apres_deux_echecs_plasma() {
+    let (ok, o, reste) = lancer("echecs", "exit 1", Some("2"));
+    assert!(ok && !reste, "la fois suivante, la session légère est retentée");
+    assert_eq!((compter(&o, "start smoky-leger.target"), compter(&o, "notify-send")), (0, 1));
+    assert!(o.last().unwrap().ends_with("startplasma-wayland  leger="), "Plasma ne voit rien de la session légère : {:?}", o.last());
 }
 
 #[test]

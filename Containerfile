@@ -16,8 +16,8 @@ COPY smokyd/ /src/
 WORKDIR /src
 RUN cargo test --release && cargo build --release
 
-# Applis Rust à fenêtre (Musique, Jeux, Moniteur, Budget) : une seule compilation, versions figées par Cargo.lock (librespot à un commit précis) ;
-# leurs tests passent dans la CI, job « applis-rust ». smokyd n'est ici qu'une bibliothèque pour Jeux et Moniteur.
+# Applis Rust à fenêtre (Musique, Jeux, Moniteur, Budget, Fichiers, NAS, Visionneuse, Planner) : une seule compilation, versions figées par Cargo.lock (librespot à un commit précis) ;
+# leurs tests passent dans la CI, job « applis-rust ». smokyd n'est ici qu'une bibliothèque pour Jeux, Moniteur et Planner.
 # libpulse, xkbcommon et fontconfig servent à la compilation ici, et à l'exécution dans l'image (vérifiées par tests/verifier-image.sh).
 FROM docker.io/library/rust:1-bookworm AS applis
 RUN apt-get update -q && apt-get install -y -q --no-install-recommends libpulse-dev libxkbcommon-dev libfontconfig-dev pkg-config
@@ -28,8 +28,13 @@ COPY musique/ /src/musique/
 COPY jeux/ /src/jeux/
 COPY session/ /src/session/
 COPY moniteur/ /src/moniteur/
+COPY helper/ /src/helper/
 COPY budget/ /src/budget/
 COPY bureau/ /src/bureau/
+COPY planner/ /src/planner/
+COPY fichiers/ /src/fichiers/
+COPY nas/ /src/nas/
+COPY visionneuse/ /src/visionneuse/
 COPY system/usr/share/icons/hicolor/scalable/apps/smoky-*.svg /src/system/usr/share/icons/hicolor/scalable/apps/
 WORKDIR /src
 RUN cargo build --release --locked
@@ -47,7 +52,7 @@ FROM ${BASE_MAISON}
 ARG SMOKY_VERSION="locale"
 
 COPY --from=smokyd /src/target/release/smokyd /src/target/release/smokyctl /src/target/release/smoky-jeu /src/target/release/smoky-lanceur /usr/bin/
-COPY --from=applis /src/target/release/smoky-musique /src/target/release/smoky-jeux /src/target/release/smoky-moniteur /src/target/release/smoky-budget /src/target/release/smoky-session /src/target/release/smoky-bureau /usr/bin/
+COPY --from=applis /src/target/release/smoky-musique /src/target/release/smoky-jeux /src/target/release/smoky-moniteur /src/target/release/smoky-budget /src/target/release/smoky-fichiers /src/target/release/smoky-nas /src/target/release/smoky-visionneuse /src/target/release/smoky-planner /src/target/release/smoky-helper /src/target/release/smoky-session /src/target/release/smoky-bureau /usr/bin/
 COPY --from=coins /out/ /
 COPY system/ /
 COPY --from=outils /out/sbverify /tmp/

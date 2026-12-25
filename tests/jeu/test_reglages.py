@@ -6,6 +6,7 @@ from pathlib import Path
 
 _R = Path(__file__).resolve().parents[2] / "system/usr"
 USR = Path(os.environ.get("SMOKY_USR") or (_R if _R.exists() else "/usr"))
+ETC = Path(os.environ.get("SMOKY_ETC") or (_R.parent / "etc" if _R.exists() else "/etc"))
 GENERATEUR = Path("/usr/lib/systemd/user-environment-generators/30-systemd-environment-d-generator")
 
 
@@ -37,6 +38,31 @@ class Reglages(unittest.TestCase):
         for u in ("smoky-maj-auto.service", "smoky-maj.service", "smoky-applis.service", "flatpak-system-update.service.d/10-smoky.conf"):
             l = lignes(f"lib/systemd/system/{u}")
             self.assertGreater(l.index("Slice=smokyfond.slice"), l.index("[Service]"), u)
+
+    def test_taches_de_fond_de_la_session(self):
+        # v1.28 : une synchro commencée avant le jeu ne lui dispute plus un cœur à égalité (app.slice : 100, background.slice : 30)
+        for u in ("smoky-nas-sync.service", "smoky-sauvegarde.service", "smoky-planner-actualiser.service",
+                  "smoky-campus-echeances.service", "flatpak-user-update.service.d/20-smoky-fond.conf"):
+            l = lignes(f"lib/systemd/user/{u}")
+            self.assertGreater(l.index("Slice=background.slice"), l.index("[Service]"), u)
+
+    def test_memoire(self):
+        # v1.28 : dans /etc, sinon tuned remet son 10 en « performance » ; une seule valeur, sans « - » (tuned ne le comprend pas)
+        l = [x for x in (ETC / "sysctl.d/60-smoky-memoire.conf").read_text().splitlines() if x and x[0] not in "#;"]
+        self.assertEqual(l, ["vm.swappiness = 100"])
+        self.assertFalse((USR / "lib/sysctl.d/60-smoky-memoire.conf").exists())
+
+    def test_attente_de_tuned(self):
+        # la vraie ligne sed de build.sh sur le fichier de tuned 2.26 ; dans l'image, verifier-image.sh lit le résultat
+        build = Path(__file__).resolve().parents[2] / "build/build.sh"
+        if not build.exists():
+            self.skipTest("dans l'image")
+        sed = next(x.strip() for x in build.read_text().splitlines() if x.strip().startswith("sed") and "tuned-main.conf" in x)
+        with tempfile.TemporaryDirectory() as t:
+            f = Path(t, "tuned-main.conf")
+            f.write_text("dynamic_tuning = 0\n# must be multiply of the sleep_interval.\nsleep_interval = 1\nupdate_interval = 10\n")
+            subprocess.run(["bash", "-c", sed.replace("/etc/tuned/tuned-main.conf", str(f))], check=True)
+            self.assertEqual(f.read_text(), "dynamic_tuning = 0\n# must be multiply of the sleep_interval.\nsleep_interval = 60\nupdate_interval = 60\n")
 
     def test_noyau_jamais_affaibli(self):
         # Easy Anti-Cheat vérifie le noyau ; split_lock_mitigate reste au choix du noyau tant qu'aucun jeu n'en souffre

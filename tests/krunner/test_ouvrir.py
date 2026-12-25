@@ -137,7 +137,7 @@ def tous(it):
         yield from tous(x)
 def jouer(*_):
     global fen, nom, NOM
-    NOM = "smoky-helper" if module == "smoky_helper" else module.split(".")[0].replace("_", "-")
+    NOM = module.split(".")[0].replace("_", "-")
     QTest.qWait(600)
     fen = (QApplication.topLevelWidgets() if module.startswith("smoky_notes") else QGuiApplication.topLevelWindows())
     fen = next(f for f in fen if f.isVisible())
@@ -163,7 +163,6 @@ class Applis(unittest.TestCase):
 
     def jouer(self, module, scenario, premier="", **env):
         libs = ":".join(str(c.LIB / x) for x in ("smoky-ui", "smoky-notes", "smoky-planner", "smoky-campus"))
-        libs += f":{c.RACINE / 'libexec/smoky-helper'}"
         e = {k: v for k, v in os.environ.items() if k not in ("SMOKY_MULTI_INSTANCE", "XDG_DATA_HOME", "XDG_CONFIG_HOME", "XDG_STATE_HOME",
                                                             "XDG_ACTIVATION_TOKEN")}
         e.update(self.d.env, TMPDIR=str(self.tmp), QT_QPA_PLATFORM="offscreen", PYTHONDONTWRITEBYTECODE="1", LANG="C.UTF-8",
@@ -242,59 +241,6 @@ fen.close()
                              "trait": [nom, 2, occupe, 1], "dialogue": [nom, 2, True], "show": [nom, 2], "ancien": 1, "trop_long": 0})
         self.assertEqual({k: v for k, v in lus().items() if k in avant}, avant)     # aucun cahier, aucune page modifiés
 
-    # ------------------------------------------------------------ Planner
-    def test_planner(self):
-        avant = self.photo(self.d.planner)
-        s = self.jouer("smoky_planner.app", r"""
-p = ctx("planner")
-def fiches():
-    r = {}
-    for x in fen.findChildren(QObject):
-        if x.inherits("QQuickPopup") and x.property("visible"):
-            if x.property("ev") is not None:
-                e = x.property("ev"); e = e.toVariant() if hasattr(e, "toVariant") else e
-                r["cours"] = [e["title"], e["date"]]
-            elif x.property("hid") is not None:
-                r["devoir"] = x.property("hid")
-            else:
-                r["autre"] = True
-    return r
-def ou(): return [fiches(), p.message]
-s["premier"] = ou()
-encore("devoir:h1"); s["devoir"] = ou()
-encore("seance:s4"); s["saisie"] = ou()
-next(x for x in fen.findChildren(QObject) if x.objectName() == "editeurDevoir").close(); QTest.qWait(300)
-p.say("")
-encore("seance:s1"); s["cours"] = ou()
-encore("seance:s2"); s["cours_apres_cours"] = ou()
-encore("seance:s3"); s["termine"] = ou()
-for x in fen.findChildren(QObject):
-    if x.property("ev") is not None and hasattr(x, "close"): x.close()
-QTest.qWait(300)
-encore("seance:zzz"); s["inconnu"] = ou()
-encore("devoir:zzz"); s["inconnu2"] = ou()
-encore("cahier:s1"); s["autre_genre"] = ou()
-fen.setProperty("panelOpen", True)
-champ = next(x for x in tous(fen.contentItem()) if x.property("placeholderText") == "Nouveau devoir…")
-champ.setProperty("text", "Lire le chap")
-encore("seance:s4"); s["champ"] = ou() + [champ.property("text")]
-champ.setProperty("text", ""); p.say("")
-b = next(x for x in tous(fen.contentItem()) if x.objectName() == "supprimerDevoir")
-b.setProperty("armed", True)
-encore("devoir:h1"); s["arme"] = ou()
-""", premier="seance:s4")
-        occupe = "Saisie en cours : rien d'autre n'a été ouvert"
-        self.assertEqual(s, {
-            "premier": [{"cours": ["Mécanique", "2026-12-22"]}, ""], "devoir": [{"devoir": "h1"}, ""],
-            "saisie": [{"devoir": "h1"}, occupe],
-            "cours": [{"cours": ["Thermodynamique", "2026-12-29"]}, ""],           # le 22 est exclu (exdates)
-            "cours_apres_cours": [{"cours": ["Thermodynamique", "2026-12-23"]}, ""],
-            "termine": [{"cours": ["Histoire des sciences", "2026-11-02"]}, ""],
-            "inconnu": [{}, "Ce cours n'existe plus"], "inconnu2": [{}, "Ce devoir n'existe plus"],
-            "autre_genre": [{}, "Ce devoir n'existe plus"], "champ": [{}, occupe, "Lire le chap"], "arme": [{}, occupe]})
-        self.assertEqual({k: v for k, v in self.photo(self.d.planner).items() if k in avant and v[1] is not None},
-                         {k: v for k, v in avant.items() if v[1] is not None})
-
     # ------------------------------------------------------------ Campus
     def test_campus(self):
         f = self.d.campus / "cache.json"
@@ -335,47 +281,6 @@ champ.setProperty("text", "abc")
 encore("cours:7"); s["ou"] = [p.page, champ.property("text"), p.message]
 """)
         self.assertEqual(s, {"ou": ["login", "abc", ""]})
-
-    # ------------------------------------------------------------ Helper
-    def test_helper(self):
-        """Chaque carte que la recherche propose est à l'écran, entourée, et rien n'est envoyé à smokyd."""
-        from smoky_recherche.reglages import REGLAGES
-        run = self.d.base / "run"
-        etat = {"mode": "SECTEUR", "on_ac": True, "battery": {"percent": 60, "watts": 0.0, "minutes_left": None},
-                "cpu_temp_c": 50, "cpu_mhz": 2000, "egpu_connected": False, "hint": "none",
-                "helper": {"profile": "auto", "gpu_current": "eco", "gpu_target": None, "gpu_pending_reboot": False,
-                           "gpu_supported": ["eco", "standard"], "charge_limit": 60, "fans": "auto", "fan_curves": True,
-                           "attributes": "asus-armoury", "kbd_backlight": {"level": 1, "max": 3}}}
-        c.ecrire(run / "state.json", etat)
-        cles = [cle for cle, _t, _m in REGLAGES if cle not in ("ecran", "nouveautes", "essais", "ventilateurs")]
-        s = self.jouer("smoky_helper", r"""
-import smoky_helper as h
-envois = []
-h.Helper.send = lambda self, m: envois.append(m) or "ok"
-def ou():
-    v = fen.property("visee")
-    if v is None: return None
-    if v.property("cle") is None: v = v.parentItem()
-    y = v.mapToItem(fen.contentItem(), 0, 0).y()
-    return [v.property("cle"), 0 <= y < fen.height() - 60]
-s["premier"] = ou()
-for cle in %r:
-    encore(cle); s[cle] = ou()
-QTest.qWait(2600); s["eteint"] = ou()
-encore("zzz"); s["inconnue"] = [ou(), [t.property("text") for t in fen.findChildren(QObject) if t.property("duree") == 3500 and t.property("text")]]
-encore("ecran"); s["cachee"] = ou()
-encore("mode"); QTest.qWait(2600)
-page = next(x for x in tous(fen.contentItem()) if x.inherits("QQuickFlickable"))
-y = page.property("contentY")
-b = next(x for x in tous(fen.contentItem()) if x.property("confirmText"))
-b.setProperty("armed", True)
-encore("systeme"); s["arme"] = [ou(), page.property("contentY") == y, b.property("armed")]
-s["envois"] = envois
-""" % cles, premier="ventilateurs", SMOKY_RUN_DIR=str(run))
-        attendu = {cle: [cle, True] for cle in cles}
-        self.assertEqual(s, {**attendu, "premier": ["ventilateurs", True], "eteint": None, "cachee": None,
-                             "inconnue": [None, ["Cette carte n'est pas affichée en ce moment"]],
-                             "arme": [None, True, True], "envois": []})
 
 
 if __name__ == "__main__":

@@ -1,5 +1,5 @@
-//! Ouverture de la session « SMOKY (léger) » depuis l'écran de connexion. Plasma prend la place, dans la même connexion, après deux
-//! échecs de suite : jamais d'écran noir sans issue.
+//! Ouverture de la session « SMOKY (léger) » depuis l'écran de connexion. Un échec ramène à l'écran de connexion ; après deux échecs
+//! de suite, elle ouvre Plasma à sa place. Rien n'est écrit dans les réglages de Plasma, seulement ~/.local/state/smoky/leger-echecs.
 
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
@@ -48,31 +48,38 @@ fn environnement(maison: &str, config: &str, existe: impl Fn(&str) -> bool) -> V
 
 pub fn ouvrir() -> ExitCode {
     let f = compteur();
+    let n = echecs(&f) + 1;
+    if n > ESSAIS {
+        return plasma();
+    }
+    if smoky_socle::fichiers::ecrire(&f, n.to_string().as_bytes()).is_err() {
+        eprintln!("SMOKY : compteur d'échecs impossible à écrire, session Plasma");
+        return plasma();
+    }
     let var = |n: &str| std::env::var(n).unwrap_or_default();
     let env = environnement(&var("HOME"), &var("XDG_CONFIG_DIRS"), |p| Path::new(p).exists());
-    let mut noms: Vec<&str> = env.iter().map(|e| e.0).collect();
+    let propres: Vec<&str> = env.iter().map(|e| e.0).collect();
+    let mut noms = propres.clone();
     noms.extend(["PATH", "LANG", "XDG_SESSION_ID", "XDG_SEAT", "XDG_VTNR", "XDG_SESSION_CLASS", "XDG_DATA_DIRS", "XDG_RUNTIME_DIR"].into_iter().filter(|n| std::env::var_os(n).is_some()));
-    while echecs(&f) < ESSAIS {
-        let n = echecs(&f) + 1;
-        if smoky_socle::fichiers::ecrire(&f, n.to_string().as_bytes()).is_err() {
-            eprintln!("SMOKY : compteur d'échecs impossible à écrire, session Plasma");
-            break;
-        }
-        systemctl(&["reset-failed"]);
-        let pret = Command::new("dbus-update-activation-environment").arg("--systemd").args(&noms).envs(env.iter().map(|(a, b)| (a, b))).status().is_ok_and(|s| s.success());
-        // --wait : rend la main quand la session se termine
-        if pret {
-            systemctl(&["--wait", "start", CIBLE]);
-        }
-        systemctl(&["stop", "graphical-session.target"]);
-        systemctl(&["unset-environment", "SMOKY_LEGER", "WAYLAND_DISPLAY", "DISPLAY", "XAUTHORITY"]);
-        if !f.exists() {
-            return ExitCode::SUCCESS;
-        }
-        eprintln!("SMOKY : session légère arrêtée trop tôt (échec {n} sur {ESSAIS})");
+    systemctl(&["reset-failed"]);
+    let pret = Command::new("dbus-update-activation-environment").arg("--systemd").args(&noms).envs(env.iter().map(|(a, b)| (a, b))).status().is_ok_and(|s| s.success());
+    // --wait : rend la main quand la session se termine
+    if pret {
+        systemctl(&["--wait", "start", CIBLE]);
     }
+    systemctl(&["stop", "graphical-session.target"]);
+    // le gestionnaire de l'utilisateur peut survivre quelques secondes : Plasma n'y retrouve rien d'ici
+    systemctl(&[&["unset-environment", "WAYLAND_DISPLAY", "DISPLAY", "XAUTHORITY"][..], &propres].concat());
+    if !f.exists() {
+        return ExitCode::SUCCESS;
+    }
+    eprintln!("SMOKY : session légère arrêtée trop tôt (échec {n} sur {ESSAIS}), retour à l'écran de connexion");
+    ExitCode::FAILURE
+}
+
+/// Deux échecs de suite : la troisième ouverture donne Plasma, et le dit. La session légère est retentée la fois d'après.
+fn plasma() -> ExitCode {
     finie();
-    // dit une fois Plasma ouvert ; la session légère reste proposée à la prochaine connexion
     let _ = Command::new("systemd-run").args(["--user", "--quiet", "--collect", "--on-active=20", "notify-send", "--app-name=SMOKY",
         "Session Plasma ouverte", "SMOKY (léger) s'est arrêté deux fois de suite. Crée un rapport dans SMOKY Helper, page Système."]).status();
     let e = Command::new("startplasma-wayland").env_remove("SMOKY_LEGER").exec();
@@ -80,7 +87,7 @@ pub fn ouvrir() -> ExitCode {
     ExitCode::FAILURE
 }
 
-/// La barre ne tient pas : les fenêtres sont priées de se fermer, puis `ouvrir` passe à Plasma.
+/// La barre ne tient pas : les fenêtres sont priées de se fermer, puis on revient à l'écran de connexion.
 pub fn abandonner() -> ExitCode {
     let _ = smoky_socle::fichiers::ecrire(&compteur(), ESSAIS.to_string().as_bytes());
     if let Ok(rt) = tokio::runtime::Builder::new_current_thread().enable_all().build() {

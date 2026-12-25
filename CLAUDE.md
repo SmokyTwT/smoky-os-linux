@@ -341,7 +341,7 @@ Source de vérité : `system/usr/lib/smoky-ui/qml/Smoky/Theme.qml` (Notes la rel
   (copie **non chiffrée** de Documents / Images / Bureau, dossier « Mes dossiers », format des archives inchangé), `smoky-scrub`
   (détecte sans réparer : données en un exemplaire), `smokyctl centre` (`centre.rs`, `json.rs`). Le jeton de Campus est lu dans un
   fil : `online` n'attend jamais, `token` attend. **À mesurer** : `thermald` / `intel_lpmd` et limites MMIO (rubrique Énergie du diag).
-- v1.26 (pas encore vue sur le Z13) : espace de travail Rust à la racine (`socle/`, `musique/`, `jeux/`, Slint 1.19 en rendu logiciel ;
+- v1.26 (**vue sur le Z13 le 24 déc.**) : espace de travail Rust à la racine (`socle/`, `musique/`, `jeux/`, Slint 1.19 en rendu logiciel ;
   `AboutSlint` obligatoire par sa licence ; `cargo test --workspace --locked`, job CI `applis-rust`) ; smokyd reste à part, sans
   dépendance. `smoky-lanceur` : le nom d'appel choisit le lanceur (`/usr/bin/smoky-epic`… sont des liens) ; sans argument il
   affiche versions et empreintes. **À vérifier** : `smoky-jeux --liste` (format d'Epic déduit de projets tiers), Fortnite par le lien
@@ -356,6 +356,20 @@ Source de vérité : `system/usr/lib/smoky-ui/qml/Smoky/Theme.qml` (Notes la rel
     côté l'est de l'autre (`budget/tests/croise.rs`). Panneau Claude, `--ouvrir`, instance unique : dans `socle/`.
   - Relecture de la v1.26 : 13 défauts corrigés (Musique, Jeux, Steam, « Mes documents »). **À vérifier** : `steam://uninstall`, lien
     Epic, `installations.jsonl` d'Epic (aucune source publique trouvée).
+- **Vu sur le Z13 (v1.26, diag du 24 déc. 17 h 33, SECTEUR, Standard, écran externe par un hub USB-C)** : santé ok, aucun service en
+  échec, jeux visibles dans SMOKY Jeux (dit par Smoky). Veille : 99 % de S0ix en SECTEUR (deux fois), **8 % en BEAST**. Régulateur
+  déclenché 3 fois en 15 min pour 16,7-23 W (un cœur à 4,9 GHz, 94 °C) : limite de 28 W sans effet. RTX éveillée 97 % du temps, cause
+  inconnue (écran du hub ?). **SMOKY Helper (Python) ouvert : 618 réveils/s, 7,3 % d'un cœur** (la piste des 554/s du 23 déc.).
+  Relevé ASUS : ≈ 5 ms par fichier. plasmashell 256 Mo propres, kwin 243 Mo. Signature d'image pas exigée.
+- v1.28 (pas encore vue sur le Z13) :
+  - `planner/`, `fichiers/`, `nas/`, `visionneuse/` en Rust. Restent en Python : Notes, Campus, Helper, et des modèles sans fenêtre
+    (`smoky_budget`, `smoky_planner`, `smoky_fichiers/core.py`, celui-ci seulement référence des tests). **Toute appli portée dont les
+    données sont sauvegardées s'ajoute à `PROGRAMMES` de `sources.py`** (oublié pour Budget en v1.27 : restauration possible par-dessus).
+  - **Fichiers** : tout ce qui écrit passe par `fichiers/src/appels.rs` (pannes provoquées avant chaque geste dans les tests).
+    PDF : hayro, poppler en secours (surligneurs) ; `qt6-qtpdf` reste pour Notes. Slint 1.19 exagère le pincement (×8), winit garde
+    un écran débranché : contournés dans `visionneuse/`.
+  - **Veille en BEAST** : `smoky-veille-calme.service` → `smokyctl veille avant|apres` ; `veille_calme=0` pour comparer. **À mesurer** :
+    20 min de veille en BEAST, `journalctl -t smoky-veille` (≥ 90 %, « balanced/powersave »). Autres mesures : `docs/autonomie-et-jeu.md`.
 - **Noyau et pilote figés (audit du 24 déc.)** : 7.2.15 n'est plus maintenu. Remplaçant possible : `ghcr.io/ublue-os/akmods` et
   `akmods-nvidia-open` (`main-44`, 7.3.x, même clé publique que `build/cles/`). Refuser un noyau ≥ 7.3 avec un pilote < 620.85.02
   (veille profonde de la RTX perdue). Image de test d'abord, accord de Smoky obligatoire.

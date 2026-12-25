@@ -183,6 +183,15 @@ def attentes():
     return out
 
 
+def pages():
+    """Compteurs du noyau : Mo relus du zram (applis) et du disque (fichiers évincés trop tôt), récupérations directes."""
+    d = {l.split()[0]: int(l.split()[1]) for l in lire(PROC / "vmstat").splitlines() if l.split()[1:2] and l.split()[1].isdigit()}
+    if "workingset_refault_file" not in d:
+        return None
+    return {"zram_mo": d.get("pswpin", 0) * 4096 / 1e6, "fichiers_mo": d["workingset_refault_file"] * 4096 / 1e6,
+            "directes": sum(x for k, x in d.items() if k.startswith("allocstall_"))}
+
+
 def temps_bride():
     return thermique.lire("/sys/devices/system/cpu/cpu0/thermal_throttle/package_throttle_total_time_ms", int)
 
@@ -231,6 +240,7 @@ def systeme():
         "cgroup_racine": thermique.lire("/sys/fs/cgroup/cgroup.subtree_control"),
         "fond_idle": thermique.lire("/sys/fs/cgroup/smokyfond.slice/cpu.idle"), "disque": disque,
         "cache_shaders_mo": round(taille / 1e6), "cache_shaders_max": os.environ.get("__GL_SHADER_DISK_CACHE_SIZE"),
+        "swappiness": s("vm/swappiness"), "gouverneur": thermique.lire("/sys/devices/system/cpu/cpu0/cpufreq/scaling_governor"),
         "preference_energie": thermique.lire("/sys/devices/system/cpu/cpu0/cpufreq/energy_performance_preference"),
         "profil": thermique.lire("/sys/firmware/acpi/platform_profile"),
     }
@@ -241,13 +251,13 @@ def texte_systeme(s):
     maxi = s["cache_shaders_max"]
     maxi = f"{int(maxi) / 2 ** 30:g} Gio" if maxi and maxi.isdigit() else "réglage du pilote"
     return "\n".join([
-        f"ntsync : {'prêt' if s['ntsync'] else 'absent'} · vm.max_map_count {v(s['max_map_count'])} · "
+        f"ntsync : {'prêt' if s['ntsync'] else 'absent'} · vm.max_map_count {v(s['max_map_count'])} · swappiness {v(s.get('swappiness'))} · "
         f"fichiers ouverts au plus {s['fichiers_max']}",
         f"split_lock_mitigate {v(s['split_lock_mitigate'])} · programmes ralentis par lui depuis le démarrage : {v(s['split_locks'])}",
         f"cache de shaders NVIDIA : {s['cache_shaders_mo']} Mo (maximum : {maxi})",
         f"pages de 2 Mo : {v(s['hugepages'])} · sched_ext : {v(s['sched_ext'])} · disque : "
         + (", ".join(f"{k} {x}" for k, x in s["disque"].items()) or "?"),
-        f"préférence d'énergie {v(s['preference_energie'])} · profil {v(s['profil'])} · tâches de fond du système "
+        f"gouverneur {v(s.get('gouverneur'))} · préférence d'énergie {v(s['preference_energie'])} · profil {v(s['profil'])} · tâches de fond du système "
         + {"1": "derrière les jeux", None: "aucune depuis le démarrage"}.get(s["fond_idle"], "priorité normale")
         + f" (groupes : {v(s['cgroup_racine'])})"])
 
@@ -255,7 +265,7 @@ def texte_systeme(s):
 # ---------------------------------------------------------------- mesure
 def mesurer(duree):
     core, asus = thermique.hwmon("coretemp"), thermique.hwmon("asus")
-    debut = {"cpu": cpu_total(), "att": attentes(), "bride": temps_bride(), "t": time.monotonic()}
+    debut = {"cpu": cpu_total(), "att": attentes(), "pages": pages(), "bride": temps_bride(), "t": time.monotonic()}
     avant, pid, fil = programmes(), None, {}
     ech, gpu, charge_fil, dort, n = [], [], [], 0, 0
     fin = debut["t"] + duree
@@ -281,7 +291,7 @@ def mesurer(duree):
         time.sleep(min(PAS, reste))
     t = time.monotonic() - debut["t"]
     occupe, tout = (b - a for a, b in zip(debut["cpu"], cpu_total()))
-    att, bride = attentes(), temps_bride()
+    att, bride, pg = attentes(), temps_bride(), pages()
     d, f, st = ech[0], ech[-1], etat()
     # part du temps bridé : compteur du noyau en ms ; sinon part des relevés où le compteur de bridages a bougé
     if None not in (bride, debut["bride"]):
@@ -309,6 +319,7 @@ def mesurer(duree):
             "bridages": f["bride_p"] - d["bride_p"] if None not in (f["bride_p"], d["bride_p"]) else None},
         "ventilateurs": vent, "carte": resume_carte(gpu), "cartes_nvidia": cartes_nvidia()[1],
         "carte_dort_pct": round(100 * dort / len(gpu)), "memoire": memoire(),
+        "relu": {k: round(x - debut["pages"][k]) for k, x in pg.items()} if pg and debut["pages"] else None,
         "attentes_pct": {k: round((x - debut["att"][k]) / 1e4 / t, 1) for k, x in att.items() if k in debut["att"]} if t else {},
         "systeme": systeme()}
     m["verdict"] = verdict(m)
@@ -395,6 +406,10 @@ def texte(m):
     if mem:
         l.append(f"mémoire : {mem['libre_go']:g} Go libres sur {mem['totale_go']:g} · {mem['echange_go']:g} Go mis de côté (zram)"
                  + (" · presque pleine : ferme des applis" if mem["libre_go"] < 1 else ""))
+    if m.get("relu"):                                            # absent des mesures d'avant la v1.28
+        r = m["relu"]
+        l.append(f"relu pendant la mesure : {r['zram_mo']} Mo du zram (applis), {r['fichiers_mo']} Mo du disque (fichiers évincés trop tôt)"
+                 f" · {r['directes']} récupérations directes (à-coups possibles)")
     if a:
         l.append(f"attentes : processeur {v(a.get('cpu'), ' %')} du temps, mémoire {v(a.get('memory'), ' %')}, disque {v(a.get('io'), ' %')}")
     l.append("ventilateurs (au plus) : " + (", ".join(f"{k} {x} tr/min" for k, x in m["ventilateurs"].items()) or "?"))

@@ -1,0 +1,85 @@
+import { Theme, BarreTitre, Puce, Toast } from "@smoky";
+import { Pont, Jour, Seance, Autre, Detail, Edition, Partiel, EnMemeTemps, Prochain, Devoir, EditionDevoir, Agenda, Genre } from "pont.slint";
+import { Grille } from "grille.slint";
+import { Volet } from "volet.slint";
+import { Fiches } from "fiches.slint";
+
+export { Pont, Theme, Jour, Seance, Autre, Detail, Edition, Partiel, EnMemeTemps, Prochain, Devoir, EditionDevoir, Agenda, Genre }
+
+export component Fenetre inherits Window {
+    title: "SMOKY Planner";
+    icon: @image-url("../../system/usr/share/icons/hicolor/scalable/apps/smoky-planner.svg");
+    background: Theme.bg;
+    default-font-family: Theme.text;
+    default-font-size: Theme.sizeBody;
+    preferred-width: 1180px;
+    preferred-height: 820px;
+    min-width: 760px;
+    min-height: 420px;
+    // demi-écran : la semaine prend toute la largeur, la colonne de droite vient à sa place avec « Devoirs »
+    property <bool> etroit: self.width < 980px;
+    property <bool> grille-la: !etroit || !Pont.devoirs-montres;
+    property <bool> volet-la: !etroit || Pont.devoirs-montres;
+    property <length> marge: etroit ? 12px : 16px;
+    property <bool> au-clavier;
+    property <string> fiche: Pont.fiche;
+    property <string> venue;                 // d'où la fiche a été ouverte au clavier
+    changed fiche => {
+        if (fiche == "devoir") { root.venue = "devoirs"; }
+        if (fiche == "") {
+            if (root.au-clavier && root.venue == "grille" && root.grille-la) { grille.revenir(); }
+            else if (root.venue == "devoirs" && root.volet-la && volet.au-clavier) { volet.revenir(); }
+            else { clavier.focus(); }
+            root.venue = "";
+            root.au-clavier = false;
+        }
+    }
+    forward-focus: clavier;
+
+    clavier := FocusScope {
+        focus-on-tab-navigation: false;
+        focus-on-click: false;
+        VerticalLayout {
+            x: 0; y: 0;
+            width: root.width;
+            height: root.height;
+            BarreTitre {
+                property <length> m: root.etroit ? 9px : 16px;
+                titre: "Planner";
+                contexte: (Pont.demo ? "Démonstration" + (root.etroit ? "" : " · ") : "")
+                    + (root.etroit ? "" : (Pont.vue-jour && Pont.jour < Pont.jours.length ? Pont.jours[Pont.jour].nom + " · " : "") + Pont.semaine);
+                claude: true;
+                demander => { Pont.demander(); }
+                Puce { texte: "‹"; nom: "Précédent"; width: Theme.touch; clique => { Pont.decaler(-1); } }
+                Puce { texte: "›"; nom: "Suivant"; width: Theme.touch; clique => { Pont.decaler(1); } }
+                Puce { texte: "Aujourd'hui"; marge: parent.m; clique => { Pont.revenir(); } }
+                Puce { texte: "Semaine"; marge: parent.m; choix: true; active: root.grille-la && !Pont.vue-jour; clique => { Pont.devoirs-montres = false; Pont.voir(false); } }
+                Puce { texte: "Jour"; marge: parent.m; choix: true; active: root.grille-la && Pont.vue-jour; clique => { Pont.devoirs-montres = false; Pont.voir(true); } }
+                if root.etroit : Puce { texte: "Devoirs"; marge: parent.m; choix: true; active: Pont.devoirs-montres; clique => { Pont.devoirs-montres = !Pont.devoirs-montres; } }
+                Puce { texte: "+ Cours"; nom: "Ajouter un cours"; marge: parent.m; active: true; clique => { Pont.nouveau-cours(max(0, Pont.aujourdhui), 480); } }
+                Puce { texte: "Importer"; nom: "Importer un emploi du temps"; marge: parent.m; clique => { Pont.fiche = "import"; } }
+            }
+            Rectangle {
+                vertical-stretch: 1;
+                grille := Grille {
+                    visible: root.grille-la;
+                    x: root.marge; y: root.marge;
+                    width: root.width - 2 * root.marge - (root.etroit ? 0px : 320px + 16px);
+                    height: parent.height - 2 * root.marge;
+                    etroit: root.etroit;
+                    nouveau(j, m) => { Pont.nouveau-cours(j, m); }
+                    ouvrir(id, iso, c) => { root.au-clavier = c; root.venue = "grille"; Pont.ouvrir-seance(id, iso); }
+                }
+                volet := Volet {
+                    visible: root.volet-la;
+                    x: root.width - self.width - root.marge + 8px;
+                    y: root.marge - 8px;
+                    width: (root.etroit ? root.width - 2 * root.marge : 320px) + 16px;
+                    height: parent.height - 2 * root.marge + 16px;
+                }
+            }
+        }
+    }
+    Fiches { x: 0; y: 0; width: root.width; height: root.height; clavier: root.au-clavier || (Pont.fiche == "devoir" && volet.au-clavier); }
+    Toast { texte: Pont.message; largeur-fenetre: root.width; y: root.height - self.height - Theme.space6; }
+}

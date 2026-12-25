@@ -66,7 +66,7 @@ fn chemin(image: &str) -> &str {
     image.strip_prefix("file://").unwrap_or(image).trim_end_matches('/')
 }
 
-/// Session « SMOKY (léger) » : smoky-bureau change lui-même son fond, et plasmashell n'est pas là pour répondre.
+/// Session « SMOKY (léger) » : smoky-bureau change lui-même son fond, et les réglages de Plasma restent tels quels.
 fn session_legere() -> bool {
     var("SMOKY_LEGER").is_some()
 }
@@ -89,6 +89,9 @@ pub fn fond(mode: &str) -> bool {
 
 /// Écran de verrouillage assorti au bureau (même paire de fonds) ; un fond choisi par l'utilisateur est laissé.
 pub fn verrouillage(mode: &str) -> Option<&'static str> {
+    if session_legere() {
+        return None; // réglage partagé avec Plasma
+    }
     let image = lire_kde(&ecrit::config().join("kscreenlockerrc"), |g| g == "[Greeter][Wallpaper][org.kde.image][General]", "Image")
         .into_iter().next().filter(|i| !i.is_empty());
     let nom = image.map_or_else(|| LIQUIDE[0].to_string(), |i| chemin(&i).rsplit('/').next().unwrap_or_default().to_string());

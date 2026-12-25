@@ -130,6 +130,10 @@ impl Osd {
 trait Raccourcis {
     #[zbus(name = "doRegister")]
     fn inscrire(&self, action: &[&str]) -> zbus::Result<()>;
+    #[zbus(name = "allActionsForComponent")]
+    fn actions(&self, action: &[&str]) -> zbus::Result<Vec<Vec<String>>>;
+    #[zbus(name = "shortcutKeys")]
+    fn lire(&self, action: &[&str]) -> zbus::Result<Vec<(Vec<i32>,)>>;
     #[zbus(name = "setShortcutKeys")]
     fn touches(&self, action: &[&str], touches: &[(Vec<i32>,)], drapeaux: u32) -> zbus::Result<Vec<(Vec<i32>,)>>;
 }
@@ -140,27 +144,31 @@ trait Composant {
     fn presse(&self, composant: String, action: String, quand: i64) -> zbus::Result<()>;
 }
 
-/// Le raccourci « ouvrir le lanceur » de Plasma, avec son identifiant : celui choisi par l'utilisateur est repris tel quel, et rien ne
-/// change pour lui dans la session Plasma.
-const LANCEUR: [&str; 4] = ["plasmashell", "activate application launcher", "Plasma", "Ouvrir le lanceur"];
-const WINDOWS: i32 = 0x1000_0000;
-const ALT_F1: i32 = 0x0800_0000 | 0x0100_0030;
+/// Le raccourci « ouvrir le lanceur » de Plasma. L'entrée déjà enregistrée est reprise telle quelle, noms et touches compris : le
+/// fichier de réglages des raccourcis ne change pas. Compte sans cette entrée (jamais ouvert dans Plasma) : pas de touche, le logo ouvre.
+const COMPOSANT: &str = "plasmashell";
+const LANCEUR: &str = "activate application launcher";
+/// « présent », sans toucher aux touches enregistrées
 const PRESENT: u32 = 2;
-const D_ORIGINE: u32 = 8;
 
 pub async fn servir(bus: &zbus::Connection, dire: &Sender<Nouvelle>) -> zbus::Result<()> {
     bus.object_server().at("/org/kde/osdService", Osd(dire.clone())).await?;
     bus.request_name("org.kde.plasmashell").await?;
     let r = RaccourcisProxy::new(bus).await?;
-    r.inscrire(&LANCEUR).await?;
-    let touches = [(vec![WINDOWS, 0, 0, 0],), (vec![ALT_F1, 0, 0, 0],)];
-    r.touches(&LANCEUR, &touches, PRESENT | D_ORIGINE).await?;
-    r.touches(&LANCEUR, &touches, PRESENT).await?;
+    let connues = r.actions(&[COMPOSANT, "", "", ""]).await?;
+    let Some(action) = connues.iter().find(|a| a.len() == 4 && a[1] == LANCEUR) else {
+        eprintln!("SMOKY bureau : touche Windows non enregistrée par Plasma, laissée libre");
+        return Ok(());
+    };
+    let action: Vec<&str> = action.iter().map(String::as_str).collect();
+    let touches = r.lire(&action).await?;
+    r.inscrire(&action).await?;
+    r.touches(&action, &touches, PRESENT).await?;
     let mut appuis = ComposantProxy::new(bus).await?.receive_presse().await?;
     let dire = dire.clone();
     tokio::spawn(async move {
         while let Some(a) = appuis.next().await {
-            if a.args().is_ok_and(|a| a.action == LANCEUR[1]) {
+            if a.args().is_ok_and(|a| a.action == LANCEUR) {
                 let _ = dire.send(Nouvelle::Menu);
             }
         }

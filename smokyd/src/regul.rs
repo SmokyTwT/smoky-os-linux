@@ -45,6 +45,13 @@ impl Regulateur {
         // moyenne de deux lectures : une pointe isolée d'un seul cœur ne vaut pas une limite pour tous
         let Some(avant) = self.temp_prec.replace(t) else { return self.limite };
         let t = (t + avant) / 2.0;
+        // v1.28 : le plus bas que ce module pose (28 W) est encore au-dessus de ce que le processeur consomme : la chaleur vient
+        // d'un cœur ou deux en turbo, pas de la puissance totale, et la limite ne refroidit rien. Mesuré le 24 déc. en
+        // navigation : 16,7 à 23 W, un cœur à 4,9 GHz et 94 °C, trois limites à 28 W en 15 min, sans effet.
+        if watts.is_some_and(|w| w < PLANCHER_W - 2.0) {
+            self.limite = self.limite.map(|l| l + 1.0).filter(|l| *l < LIBRE_W);
+            return self.limite;
+        }
         // La limite part de ce que le processeur consomme vraiment : baisser une limite qu'il n'atteint pas est sans effet
         let depart = match (self.limite, watts) {
             (Some(l), Some(w)) => l.min(w + 2.0),
@@ -305,9 +312,22 @@ mod tests {
     fn jamais_sous_le_plancher() {
         let mut r = Regulateur::default();
         for _ in 0..100 {
-            r.pas(Some(100.0), Some(20.0), 90.0);
+            r.pas(Some(100.0), Some(27.0), 90.0);
         }
         assert_eq!(r.limite(), Some(PLANCHER_W));
+    }
+
+    #[test]
+    fn un_coeur_en_turbo_ne_vaut_pas_une_limite_de_puissance() {
+        // 24 déc., navigation : 90 à 94 °C pour 16,7 à 23,2 W
+        let mut r = Regulateur::default();
+        for w in [16.7, 23.2, 19.0, 21.0].into_iter().cycle().take(60) {
+            assert_eq!(r.pas(Some(93.0), Some(w), 90.0), None);
+        }
+        // une vraie charge arrive : limitée tout de suite ; elle s'arrête : l'usine est rendue
+        assert!(r.pas(Some(95.0), Some(55.0), 90.0).is_some());
+        let n = (0..200).take_while(|_| r.pas(Some(93.0), Some(20.0), 90.0).is_some()).count();
+        assert!(n < 45, "{} s", n);
     }
 
     #[test]

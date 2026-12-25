@@ -47,7 +47,7 @@ fn hm(q: Quand) -> String {
 }
 
 /// Le corps d'une notification est balisé (norme freedesktop) : titres et salles viennent de l'emploi du temps en ligne.
-fn message(titre: String, corps: &str, urgence: &'static str) -> Message {
+pub fn message(titre: String, corps: &str, urgence: &'static str) -> Message {
     let corps = corps.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;");
     Message { planner: true, ..Message::new(titre, corps) }.urgence(urgence)
 }

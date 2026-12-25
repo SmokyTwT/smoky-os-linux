@@ -20,7 +20,7 @@ dnf5 -y install python3-pyside6 plymouth-plugin-script
 dnf5 -y install python3-gobject-base
 # Pas de maliit-keyboard : KWin lance plasma-keyboard (kwinrc, InputMethod), SDDM Qt Virtual Keyboard ; il amenait
 # environ 85 autres paquets Qt5/KF5 (≈ 186 Mio) dans la couche SMOKY, téléchargés à chaque version pour rien.
-dnf5 -y install --skip-unavailable powertop grub2-tools-extra efibootmgr usbutils pciutils qt6-qtvirtualkeyboard poppler-utils qt6-qtpdf
+dnf5 -y install --skip-unavailable powertop grub2-tools-extra efibootmgr usbutils pciutils qt6-qtvirtualkeyboard poppler-utils qt6-qtpdf libheif-tools
 # v1.01 : dictionnaire français du clavier tactile de Plasma (plasma-keyboard : « Hunspell dictionary is missing
 # for fr_FR » mesuré sur le Z13 le 20 déc.) → suggestions de mots en français en mode tablette
 dnf5 -y install --skip-unavailable hunspell-fr
@@ -113,7 +113,7 @@ chmod 0755 /usr/libexec/smoky/grub-sync /usr/libexec/smoky/animations /usr/libex
 
 # 2. Droits : la fenêtre et le lanceur sont exécutables
 chmod 0755 /usr/bin/smoky-eduroam /usr/bin/smoky-sauvegarde /usr/libexec/smoky/recherche
-chmod 0755 /usr/bin/smoky-visionneuse /usr/bin/smoky-fichiers /usr/bin/smoky-campus /usr/bin/smoky-planner /usr/bin/smoky-notes /usr/bin/smoky-nas /usr/bin/smoky-helper /usr/libexec/smoky-helper/smoky_helper.py
+chmod 0755 /usr/bin/smoky-campus /usr/bin/smoky-notes
 gtk-update-icon-cache -f /usr/share/icons/hicolor 2>/dev/null || true
 gtk-update-icon-cache -f /usr/share/icons/Smoky 2>/dev/null || true
 fc-cache -f /usr/share/fonts/smoky   # typo SMOKY : Inter + Unbounded (maquette), Nunito (classique), OFL
@@ -124,7 +124,7 @@ update-desktop-database /usr/share/applications 2>/dev/null || true
 update-mime-database /usr/share/mime 2>/dev/null || true      # v1.20 : fichiers .eap-config (Wi-Fi eduroam)
 
 # 3. Services : smoky-boot (mode graphique au démarrage) et smokyd (moteur de SMOKY Helper)
-systemctl enable smoky-boot.service smokyd.service smoky-grub.service
+systemctl enable smoky-boot.service smokyd.service smoky-grub.service smoky-veille-calme.service
 # Mises à jour : SMOKY télécharge et prépare (smoky-maj-auto.timer), mais ne redémarre jamais tout seul.
 # bootc-fetch-apply-updates redémarre le PC sans prévenir : désactivé.
 systemctl enable smoky-maj-auto.timer
@@ -140,11 +140,18 @@ systemctl enable smoky-applis.timer      # lance smoky-applis.service 2 min apr�
 # un choix de Smoky (firewall-cmd --set-default-zone=…) et n'applique cette valeur que si le fichier n'a jamais été changé.
 sed -i 's/^DefaultZone=.*/DefaultZone=Smoky/' /etc/firewalld/firewalld.conf
 
+# v1.28 : tuned (profils d'énergie) garde une boucle qui se réveille chaque seconde pour rien. Son fichier de réglages le dit : « higher number means
+# lower overhead but longer response time ». Cette attente ne sert qu'aux réglages dynamiques, coupés par défaut
+# (dynamic_tuning = 0) : un changement de profil l'interrompt tout de suite. Dans /etc : un choix de Smoky y est gardé.
+if [[ -f /etc/tuned/tuned-main.conf ]]; then
+  sed -i -E 's/^(sleep_interval|update_interval)[[:space:]]*=.*/\1 = 60/' /etc/tuned/tuned-main.conf
+fi
+
 # 4. Nom du système : le menu de démarrage et « À propos » afficheront SMOKY OS.
 #    ID=fedora est gardé exprès : les outils de Fedora en dépendent.
 sed -i \
   -e 's/^NAME=.*/NAME="SMOKY OS"/' \
-  -e "s/^PRETTY_NAME=.*/PRETTY_NAME=\"SMOKY OS 1.27 (Fedora ${FEDORA})\"/" \
+  -e "s/^PRETTY_NAME=.*/PRETTY_NAME=\"SMOKY OS 1.28 (Fedora ${FEDORA})\"/" \
   -e '/^VARIANT=/d' -e '/^VARIANT_ID=/d' \
   /usr/lib/os-release
 {
