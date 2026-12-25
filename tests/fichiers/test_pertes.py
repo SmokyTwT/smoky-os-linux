@@ -314,32 +314,6 @@ class CorbeilleCle(Bac):
         with mock.patch.object(Path, "lstat", lstat):
             return core.move_to_trash(str(p))
 
-    def fenetre(self):
-        from PySide6.QtCore import QCoreApplication
-        from smoky_fichiers.app import Files
-        QCoreApplication.instance() or QCoreApplication([])
-        disque = [{"dev": "/dev/sdb1", "disk": "/dev/sdb", "label": "COURS", "mountpoint": str(self.cle), "removable": True}]
-        with mock.patch.object(Files, "_scan_drives", lambda _s: disque):
-            return Files(str(self.cle / "TP"))
-
-    def test_retrouver_restaurer_et_vider_sur_la_cle(self):
-        """Supprimé sur la clé, un fichier restait sur la clé sans qu'aucune « Corbeille » ne le montre ni ne le vide."""
-        ici = core.move_to_trash(str(self.src / "a.pdf"))          # dans la corbeille du compte
-        t = self.jeter(self.cle / "TP/tp1.pdf")
-        self.assertEqual(Path(t), self.cle / CORBEILLE / "files/tp1.pdf")
-        f = self.fenetre()
-        lieu = next(p for p in f.places if p["name"] == "Corbeille de COURS")
-        f.go(lieu["path"])
-        self.assertTrue(f.inTrash)
-        self.assertEqual((f.title, [e["name"] for e in f.entries]), ("Corbeille", ["tp1.pdf"]))
-        f.restore([f.entries[0]["path"]])
-        self.assertEqual((self.cle / "TP/tp1.pdf").read_bytes(), b"tp")
-        self.assertNotIn("Corbeille de COURS", [p["name"] for p in f.places])
-        self.jeter(self.cle / "TP/tp1.pdf")
-        f.go(lieu["path"])
-        f.emptyTrash()
-        self.assertEqual(self.lire(self.cle), {})
-        self.assertTrue(Path(ici).exists())                        # celle du compte n'a pas été touchée
 
     def test_corbeille_piegee(self):
         """Clé d'un autre : sa corbeille ne doit ni recevoir mes fichiers ailleurs, ni déposer un fichier hors de la clé."""
@@ -424,23 +398,6 @@ class Corbeille(Bac):
         self.assertEqual((self.src / "a.pdf").read_bytes(), b"recree")
         self.assertEqual((self.src.with_name("Cours (2)") / "a.pdf").read_bytes(), b"modifie dans la corbeille")
 
-    def test_vider_garde_la_fiche_de_ce_qui_resiste(self):
-        a, b = (core.move_to_trash(str(self.src / n)) for n in ("a.pdf", "b.pdf"))
-        vrai = Path.unlink
-
-        def unlink(p, **k):
-            if str(p) == a:
-                raise PermissionError(errno.EACCES, "refusé")
-            return vrai(p, **k)
-        from smoky_fichiers.app import Files
-        from PySide6.QtCore import QCoreApplication
-        QCoreApplication.instance() or QCoreApplication([])
-        f = Files(str(self.src))
-        with mock.patch.object(Path, "unlink", unlink):
-            f.emptyTrash()
-        self.assertFalse(Path(b).exists())
-        self.assertEqual(core.restore(a), str(self.src / "a.pdf"))
-        self.assertIn("1 impossible", f.message)
 
     def test_vider_un_dossier_en_lecture_seule(self):
         os.chmod(self.src / "TD", 0o555)
@@ -473,97 +430,6 @@ class Ejecter(Bac):
         ok, msg = core.eject(self.CLE, run=lent)
         self.assertFalse(ok)
         self.assertIn("ne le retire pas", msg)
-
-
-class Appli(Bac):
-    def fenetre(self, dossier):
-        from PySide6.QtCore import QCoreApplication
-        from smoky_fichiers.app import Files
-        self.qapp = QCoreApplication.instance() or QCoreApplication([])
-        return Files(str(dossier))
-
-    def attendre(self, f):
-        fin = time.monotonic() + 20
-        while f.busy and time.monotonic() < fin:
-            self.qapp.processEvents()
-        self.assertFalse(f.busy, "resté « en cours »")
-
-    def test_deplacement_arrete_en_route(self):
-        """Le 2e élément est refusé : le 1er est déplacé, « Déplacer ici » reprend avec ce qui reste (avant : bloqué sur le 1er)."""
-        a, b, c = (self.src / n for n in ("a.pdf", "b.pdf", "TD"))
-        f = self.fenetre(self.cle)
-        f.cut([str(a), str(b), str(c)])
-        vrai = shutil.copyfile
-
-        def copyfile(s, d, **k):
-            if os.path.basename(s) == "b.pdf":
-                raise OSError(errno.EIO, "")
-            return vrai(s, d, **k)
-        with self.autre_disque():
-            with mock.patch.object(shutil, "copyfile", copyfile):
-                f.paste()
-                self.attendre(f)
-            self.assertIn("1 sur 3 déplacés avant", f.message)
-            self.assertEqual(f.clipboardCount, 2)
-            f.paste()
-            self.attendre(f)
-        self.assertEqual(self.lire(self.cle), {"a.pdf": b"contenu a.pdf", "b.pdf": b"contenu b.pdf", "TD/c.pdf": b"contenu TD/c.pdf"})
-        self.assertEqual(f.clipboardCount, 0)
-
-    def test_erreur_imprevue_ne_bloque_pas(self):
-        f = self.fenetre(self.cle)
-        f.copy([str(self.src)])
-        with mock.patch.object(core, "transfer", side_effect=ValueError("imprévu")):
-            f.paste()
-            self.attendre(f)
-        self.assertIn("imprévu", f.message)
-
-    def test_fenetre_fermee_pendant_une_copie(self):
-        """Fermer la fenêtre coupait la copie, sans un mot : elle va maintenant au bout et le dit."""
-        notes = self.d / "notes"
-        bin_ = self.d / "bin"
-        bin_.mkdir()
-        (bin_ / "notify-send").write_text(f"#!/bin/sh\nfor m; do :; done\necho \"$m\" > '{notes}'\n")
-        (bin_ / "notify-send").chmod(0o755)
-        code = f"""
-import shutil, sys, time
-sys.path.insert(0, {LIB!r})
-from PySide6.QtCore import QTimer
-from PySide6.QtGui import QGuiApplication
-from smoky_fichiers import app
-vrai = shutil.copyfile
-def lent(s, d, **k):
-    time.sleep(.4)
-    return vrai(s, d, **k)
-shutil.copyfile = lent
-class F(app.Files):
-    def __init__(self, *a):
-        super().__init__(*a)
-        def agir():
-            self.copy([{str(self.src)!r}])
-            self.paste()
-            QTimer.singleShot(50, QGuiApplication.instance().quit)
-        QTimer.singleShot(50, agir)
-app.Files = F
-sys.argv = ["f", {str(self.cle)!r}]
-sys.exit(app.main())
-"""
-        r = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=90,
-                           env={**os.environ, "SMOKY_MULTI_INSTANCE": "1", "PATH": f"{bin_}:{os.environ['PATH']}"})
-        self.assertEqual(r.returncode, 0, r.stderr[-800:])
-        self.assertEqual(len(self.lire(self.cle)), 3, r.stderr[-800:])
-        self.assertEqual(notes.read_text().strip(), "1 élément collé")
-
-    def test_dossier_de_20000_fichiers(self):
-        gros = self.d / "gros"
-        gros.mkdir()
-        for i in range(20000):
-            os.close(os.open(gros / f"f{i}", os.O_CREAT | os.O_WRONLY))
-        f = self.fenetre(self.cle)
-        t = time.process_time()                                    # temps de calcul : la machine de test est partagée
-        f.go(str(gros))
-        self.assertEqual(f.count, 20000)
-        self.assertLess(time.process_time() - t, 3)
 
 
 if __name__ == "__main__":

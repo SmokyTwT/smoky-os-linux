@@ -28,9 +28,9 @@ class Aide(unittest.TestCase):
 
     def test_une_appli_charge_la_copie_choisie(self):
         """Vraie appli, deux copies des composants : c'est bien le dossier posé qui est chargé, trace de Qt à l'appui."""
-        depot = composants.RACINE / "system/usr/lib/smoky-visionneuse"
-        appli = ["-m", "smoky_visionneuse.app"]
-        lib = str(depot if depot.is_dir() else "/usr/lib/smoky-visionneuse")
+        depot = composants.RACINE / "system/usr/lib/smoky-campus"
+        appli = ["-m", "smoky_campus.app"]
+        lib = str(depot if depot.is_dir() else "/usr/lib/smoky-campus")
         for nom in ("une", "autre"):
             copie = self.d / nom / "qml"
             shutil.copytree(composants.ATTENDU, copie)
@@ -38,7 +38,7 @@ class Aide(unittest.TestCase):
             env.pop("SMOKY_QML_DIR", None)
             composants.poser(copie, env)
             with self.subTest(copie=nom):
-                lu = composants.charge("VISIONNEUSE", appli, env, PYTHONPATH=lib)
+                lu = composants.charge("CAMPUS", appli, env, PYTHONPATH=lib)
                 if lu is None:
                     self.skipTest("ce Qt ne donne pas la trace des imports")
                 self.assertEqual(lu, copie.resolve())

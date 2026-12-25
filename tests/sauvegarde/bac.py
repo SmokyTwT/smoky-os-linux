@@ -7,7 +7,7 @@ from unittest import mock
 ROOT = Path(__file__).resolve().parents[2]
 SYSTEME = ROOT / "system" if (ROOT / "system/usr/lib/smoky-ui").is_dir() else Path("/")     # dépôt, ou image
 LIBS = SYSTEME / "usr/lib"
-for _a in ("sauvegarde", "notes", "budget", "planner", "campus", "nas"):
+for _a in ("sauvegarde", "notes", "budget", "planner", "campus"):
     sys.path.insert(0, str(LIBS / f"smoky-{_a}"))
 sys.path.insert(0, str(SYSTEME / "usr/libexec/smoky-helper"))
 
@@ -70,7 +70,6 @@ class Bac(unittest.TestCase):
         import essais
         from smoky_budget import model as budget
         from smoky_campus import echeances, store
-        from smoky_nas import core as nas
         from smoky_notes import model as notes
         from smoky_planner import model as planner
         # Notes : deux cahiers (traits, formule, page infinie, PDF importé) et un dossier
@@ -120,8 +119,10 @@ class Bac(unittest.TestCase):
         (store.files_dir() / "Analyse").mkdir(parents=True)
         (store.files_dir() / "Analyse/TD1.pdf").write_bytes(PDF)
         # Réglages : NAS (avec un mot de passe en clair d'une très vieille version), essais, écran, favoris de Fichiers
-        nas._write(nas.config_path(), {"adresse": "192.168.1.20", "utilisateur": "moi", "paires": [],
-                                       "mot_de_passe": "MOTDEPASSENAS"})
+        nas = self.home / ".config/smoky/nas.json"
+        nas.parent.mkdir(parents=True, exist_ok=True)
+        nas.write_text(json.dumps({"adresse": "192.168.1.20", "utilisateur": "moi", "paires": [], "mot_de_passe": "MOTDEPASSENAS"}, indent=2))
+        nas.chmod(0o600)
         essais.CATALOGUE = SYSTEME / "usr/share/smoky/essais.json"
         essais.marquer("beast", "ok", "SMOKY OS 1.16")
         cfg = self.home / ".config"

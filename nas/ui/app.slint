@@ -1,0 +1,248 @@
+import { Theme, Texte, Paragraphe, Legende, Verre, Bouton, Puce, Champ, BoutonConfirme, Defilante, BarreTitre, Toast } from "@smoky";
+import { Pont, Synchro } from "pont.slint";
+
+export { Pont, Synchro, Theme }
+
+component Carte inherits Verre {
+    in property <string> titre;
+    preferred-height: corps.preferred-height;
+    min-height: corps.preferred-height;
+    vertical-stretch: 0;
+    corps := VerticalLayout {
+        padding: Theme.space5;
+        spacing: Theme.space3;
+        Legende { text: root.titre; }
+        @children
+    }
+}
+
+component Connexion inherits Carte {
+    titre: Pont.connecte ? "MON NAS" : "SE CONNECTER AU NAS";
+    function connecter() {
+        if (Pont.occupe) { return; }
+        Pont.se-connecter(adresse.texte, utilisateur.texte, secret.texte);
+        secret.texte = "";
+    }
+    if !Pont.connecte : Paragraphe {
+        text: "Adresse du NAS sur ton réseau (ex. 192.168.1.50) et ton compte UGOS. Le partage SMB doit être activé dans UGOS Pro.";
+    }
+    adresse := Champ { nom: "Adresse du NAS"; exemple: "Adresse (IP ou nom)"; texte: Pont.adresse; valide => { utilisateur.prendre-focus(); } }
+    utilisateur := Champ { nom: "Utilisateur du NAS"; exemple: "Utilisateur"; texte: Pont.utilisateur; valide => { secret.prendre-focus(); } }
+    secret := Champ {
+        nom: "Mot de passe du NAS";
+        exemple: Pont.connecte ? "Mot de passe (enregistré)" : "Mot de passe";
+        secret: true;
+        valide => { root.connecter(); }
+    }
+    Bouton {
+        texte: Pont.connecte ? "Reconnecter" : "Se connecter";
+        principal: !Pont.connecte;
+        actif: !Pont.occupe;
+        clique => { root.connecter(); }
+    }
+    // « Oublier ce NAS » vide aussi les champs
+    property <string> connu: Pont.adresse + "\n" + Pont.utilisateur;
+    changed connu => { adresse.texte = Pont.adresse; utilisateur.texte = Pont.utilisateur; }
+    if Pont.erreur != "" : Paragraphe { text: Pont.erreur; color: Theme.emberSoft; accessible-role: text; }
+    Paragraphe {
+        text: "Le mot de passe est gardé dans le trousseau chiffré du système, jamais dans un fichier.";
+        color: Theme.faint;
+        font-size: Theme.sizeCaption;
+    }
+    if Pont.connecte : Rectangle { height: 1px; background: Theme.stroke; }
+    if Pont.connecte : Legende { text: "PARTAGES"; }
+    if Pont.connecte : FlexboxLayout {
+        spacing: Theme.space2;
+        for p in Pont.partages : Puce {
+            texte: p;
+            nom: "Partage " + p;
+            choix: true;
+            max-width: root.width - 2 * Theme.space5;
+            active: Pont.partage == p;
+            clique => { Pont.partage = p; }
+        }
+        Puce { texte: "Actualiser"; nom: "Actualiser les partages"; actif: !Pont.occupe; clique => { Pont.rafraichir(); } }
+    }
+    Rectangle { vertical-stretch: 1; }
+    if Pont.connecte : HorizontalLayout {
+        spacing: Theme.space2;
+        Puce { texte: "Parcourir"; nom: "Parcourir le NAS dans Fichiers"; horizontal-stretch: 1; clique => { Pont.parcourir(); } }
+        Puce { texte: "UGOS web"; nom: "Ouvrir UGOS dans le navigateur"; horizontal-stretch: 1; clique => { Pont.ouvrir-web(); } }
+    }
+    if Pont.connecte : BoutonConfirme { texte: "Oublier ce NAS"; confirme => { Pont.oublier(); } }
+}
+
+component Proposition inherits Carte {
+    titre: "SAUVEGARDER TES DONNÉES SMOKY";
+    Paragraphe {
+        text: Pont.proposition + " : copiés sur le NAS, dans « SMOKY OS », toutes les 15 min sur secteur. Sens unique : rien n'est jamais supprimé sur le PC.";
+    }
+    HorizontalLayout {
+        spacing: Theme.space3;
+        Paragraphe {
+            horizontal-stretch: 1;
+            vertical-alignment: center;
+            color: Theme.faint;
+            text: Pont.partage != "" ? "Vers le partage « " + Pont.partage + " »" : "Choisis d'abord un partage du NAS";
+        }
+        VerticalLayout {
+            alignment: center;
+            Bouton { texte: "Sauvegarder"; principal: true; actif: Pont.partage != "" && !Pont.occupe; clique => { Pont.sauvegarder(); } }
+        }
+    }
+}
+
+component Nouvelle inherits Carte {
+    in property <bool> etroite;
+    titre: "NOUVELLE SYNCHRO";
+    property <bool> prete: Pont.local != "" && Pont.partage != "" && !Pont.occupe;
+    property <string> sous-dossier;
+    function ajouter() { if (root.prete && Pont.ajouter(root.sous-dossier)) { root.sous-dossier = ""; } }
+    // sur deux lignes en fenêtre étroite
+    if !root.etroite : HorizontalLayout {
+        spacing: Theme.space2;
+        Puce { texte: Pont.local != "" ? "PC : " + Pont.local : "Choisir un dossier du PC…"; nom: self.texte; horizontal-stretch: 1; clique => { Pont.choisir-dossier(); } }
+        Texte { text: Pont.deux-sens ? "⇄" : "→"; color: Theme.dim; font-size: 20px; accessible-role: none; }
+        Champ { nom: "Dossier sur le NAS"; exemple: (Pont.partage != "" ? Pont.partage : "partage") + " / dossier"; texte <=> root.sous-dossier; width: 240px; valide => { root.ajouter(); } }
+    }
+    if root.etroite : VerticalLayout {
+        spacing: Theme.space2;
+        Puce { texte: Pont.local != "" ? "PC : " + Pont.local : "Choisir un dossier du PC…"; nom: self.texte; clique => { Pont.choisir-dossier(); } }
+        Champ { nom: "Dossier sur le NAS"; exemple: (Pont.partage != "" ? Pont.partage : "partage") + " / dossier"; texte <=> root.sous-dossier; valide => { root.ajouter(); } }
+    }
+    FlexboxLayout {
+        spacing: Theme.space2;
+        Puce { texte: "Sauvegarde vers le NAS"; choix: true; active: !Pont.deux-sens; clique => { Pont.deux-sens = false; } }
+        Puce { texte: "Deux sens"; choix: true; active: Pont.deux-sens; clique => { Pont.deux-sens = true; } }
+    }
+    HorizontalLayout {
+        spacing: Theme.space3;
+        Paragraphe {
+            horizontal-stretch: 1;
+            vertical-alignment: center;
+            text: Pont.deux-sens ? "Deux sens : les ajouts, modifications et suppressions vont dans les deux sens."
+                : "Sauvegarde : copie le PC vers le NAS, sans jamais rien supprimer sur le NAS.";
+        }
+        VerticalLayout {
+            alignment: center;
+            Bouton { texte: "Ajouter"; principal: true; actif: root.prete; clique => { root.ajouter(); } }
+        }
+    }
+}
+
+component Ligne inherits Verre {
+    in property <Synchro> s;
+    preferred-height: max(76px, corps.preferred-height);
+    min-height: max(76px, corps.preferred-height);
+    vertical-stretch: 0;
+    corps := HorizontalLayout {
+        padding: Theme.space3; padding-left: Theme.space4; padding-right: Theme.space4;
+        spacing: Theme.space3;
+        VerticalLayout {
+            alignment: center;
+            Rectangle { width: 10px; height: 10px; border-radius: 5px; background: root.s.jamais ? Theme.faint : root.s.reussie ? Theme.mint : Theme.ember; }
+        }
+        VerticalLayout {
+            horizontal-stretch: 1;
+            alignment: center;
+            spacing: 2px;
+            Texte { text: root.s.nom; font-size: 16px; min-width: 0px; }
+            Texte { text: root.s.vers; font-size: 13px; color: Theme.silver; min-width: 0px; }
+            Paragraphe { text: root.s.etat; color: root.s.alerte ? Theme.emberSoft : Theme.dim; }
+            if root.s.message != "" : Paragraphe { text: root.s.message; color: root.s.reussie || root.s.jamais ? Theme.dim : Theme.emberSoft; }
+        }
+        VerticalLayout {
+            alignment: center;
+            BoutonConfirme { texte: "Retirer"; confirmation: "Confirmer"; nom: "Retirer la synchro " + root.s.nom + " " + root.s.vers; confirme => { Pont.retirer(root.s.id); } }
+        }
+    }
+}
+
+component Synchros inherits VerticalLayout {
+    spacing: Theme.space3;
+    vertical-stretch: 0;
+    HorizontalLayout {
+        padding-left: Theme.space1;
+        Legende { text: "MES SYNCHROS"; horizontal-stretch: 1; }
+        Texte { text: "toutes les 15 min si le NAS répond"; color: Theme.dim; font-size: 13px; overflow: clip; }
+    }
+    for s in Pont.synchros : Ligne { s: s; }
+    if Pont.synchros.length == 0 : Verre {
+        height: 96px;
+        Texte {
+            width: parent.width - 32px;
+            horizontal-alignment: center;
+            wrap: word-wrap;
+            overflow: clip;
+            color: Theme.dim;
+            text: Pont.connecte ? "Aucune synchro : choisis un dossier du PC et un partage." : "Connecte-toi à ton NAS pour commencer.";
+        }
+    }
+}
+
+export component Fenetre inherits Window {
+    title: "SMOKY NAS";
+    icon: @image-url("../../system/usr/share/icons/hicolor/scalable/apps/smoky-nas.svg");
+    background: Theme.bg;
+    default-font-family: Theme.text;
+    default-font-size: Theme.sizeBody;
+    preferred-width: 1100px;
+    preferred-height: 720px;
+    min-width: 400px;
+    min-height: 420px;
+    property <bool> etroit: self.width < 720px;
+    property <bool> serre: self.width < 1000px;
+    property <length> ecart: serre ? Theme.space3 : Theme.space4;
+    forward-focus: clavier;
+
+    clavier := FocusScope {
+        focus-on-tab-navigation: false;
+        key-pressed(e) => {
+            if (e.text == Key.PageDown) { page.avancer(page.height * 0.8); return accept; }
+            if (e.text == Key.PageUp) { page.avancer(-page.height * 0.8); return accept; }
+            return reject;
+        }
+        VerticalLayout {
+            x: 0; y: 0;
+            width: root.width;
+            height: root.height;
+            BarreTitre {
+                titre: "NAS";
+                contexte: Pont.demo ? "Démonstration" : Pont.etat;
+                claude: true;
+                demander => { Pont.demander(); }
+                Puce {
+                    texte: root.etroit ? "Synchroniser" : "Synchroniser maintenant";
+                    nom: "Synchroniser maintenant";
+                    active: true;
+                    actif: Pont.connecte && Pont.synchros.length > 0 && !Pont.occupe;
+                    clique => { Pont.synchroniser(); }
+                }
+            }
+            page := Defilante {
+                vertical-stretch: 1;
+                marge: root.ecart + 4px;
+                ecart: root.ecart;
+                function avancer(d: length) { self.position = (self.position - d).clamp(min(0px, self.height - self.contenu-hauteur), 0px); }
+                if !root.etroit : HorizontalLayout {
+                    spacing: root.ecart;
+                    Connexion { width: root.serre ? 300px : 340px; vertical-stretch: 1; }
+                    VerticalLayout {
+                        horizontal-stretch: 1;
+                        spacing: root.ecart;
+                        if Pont.connecte && Pont.proposition != "" : Proposition { }
+                        if Pont.connecte : Nouvelle { etroite: root.serre; }
+                        Synchros { }
+                        Rectangle { vertical-stretch: 1; }
+                    }
+                }
+                if root.etroit : Connexion { }
+                if root.etroit && Pont.connecte && Pont.proposition != "" : Proposition { }
+                if root.etroit && Pont.connecte : Nouvelle { etroite: true; }
+                if root.etroit : Synchros { }
+                Rectangle { vertical-stretch: 1; }
+            }
+        }
+    }
+    Toast { texte: Pont.message; largeur-fenetre: root.width; y: root.height - self.height - Theme.space6; }
+}

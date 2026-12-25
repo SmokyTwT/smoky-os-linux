@@ -77,9 +77,15 @@ esac
         (b / "rpm").write_text("#!/bin/sh\n[ \"$1\" = -qa ] && printf '2000000 petit.noarch\\n491000000 cuda.x86_64\\n'\n")
         for n in ("systemctl", "rpm"):
             (b / n).chmod(0o755)
+        (b / "journalctl").write_text("#!/bin/sh\ncase \"$*\" in *systemd-oomd*) echo 'Killed /user.slice/app-x@1.service due to memory pressure';; "
+                                      "*'Out of memory'*) echo '-- No entries --';; esac\n"); (b / "journalctl").chmod(0o755)
+        zr = self.home / "block/zram0"; zr.mkdir(parents=True); (zr / "disksize").write_text("8589934592\n")
+        (zr / "mm_stat").write_text("4000000000 1200000000 1300000000 0 2500000000 10 0 0 0\n")
+        (self.home / "tuned").mkdir(); (self.home / "tuned/tuned-main.conf").write_text("sleep_interval = 60\n")
         proc = self.home / "proc"; (proc / "pressure").mkdir(parents=True); (proc / "sys/vm").mkdir(parents=True)
         (proc / "vmstat").write_text("nr_free_pages 9\npswpin 3\npswpout 42\noom_kill 0\n"
-                                     "workingset_refault_anon 1000\nworkingset_refault_file 500000\n")
+                                     "workingset_refault_anon 1000\nworkingset_refault_file 500000\n"
+                                     "allocstall_dma32 2\nallocstall_normal 5\npgscan_kswapd 750\npgscan_direct 250\nkswapd_low_wmark_hit_quickly 9\n")
         cg = self.home / "cg/system.slice/gros.service"; cg.mkdir(parents=True)
         (cg / "memory.stat").write_text("anon 12500000\nfile 77000000\nanon_thp 0\n")
         tu = self.home / "tuned"; (tu / "profiles/rapide").mkdir(parents=True); (tu / "profiles/base-rapide").mkdir()
@@ -88,12 +94,16 @@ esac
         (tu / "profiles/base-rapide/tuned.conf").write_text("[sysctl]\nvm.swappiness=10\n")
         (proc / "pressure/memory").write_text("some avg10=0.10 avg60=0.00 avg300=0.00 total=7\nfull avg10=0\n")
         (proc / "sys/vm/swappiness").write_text("60\n"); (proc / "sys/vm/page-cluster").write_text("3\n")
-        out = subprocess.run(["bash", SCRIPT, "-"], env=dict(self.env, SMOKY_PROC=str(proc), SMOKY_CGROUP=str(self.home / 'cg'), SMOKY_TUNED=str(tu)), capture_output=True, text=True,
+        out = subprocess.run(["bash", SCRIPT, "-"], env=dict(self.env, SMOKY_PROC=str(proc), SMOKY_CGROUP=str(self.home / 'cg'), SMOKY_TUNED=str(tu), SMOKY_BLOCK=str(self.home / 'block')), capture_output=True, text=True,
                              timeout=120).stdout
         p = out.split("== Poids du système", 1)[1].split("\n== ", 1)[0]
         self.assertIn("pswpin=3 pswpout=42 oom_kill=0", p)
         self.assertIn("relu trop tôt : fichiers 2048 Mo, applis (zram) 4 Mo", p)
         self.assertIn("total=7 full avg10=0 (µs", p)
+        self.assertIn("zram : 4000 Mo rangés sur 8590 possibles, tenant dans 1300 Mo de mémoire (au plus 2500 Mo)\n", p)
+        self.assertIn("récupération directe : 7 fois, 25.0 % des pages examinées · kswapd rendormi trop tôt : 9 fois\n", p)
+        self.assertIn("applis fermées faute de mémoire (7 jours) : systemd-oomd 1, noyau 0\n", p)
+        self.assertIn("tuned, boucle toutes les 60 s", out)
         self.assertIn("swappiness=60 page-cluster=3 · profil tuned : rapide, qui pose swappiness=10\n", p)
         self.assertRegex(p, r"(?s)90\.0 Mo +12\.5 Mo +0\.0 s  gros\.service\n +5\.0 Mo +\? Mo +1\.5 s  petit\.service")
         self.assertRegex(p, r"\? Mo +2\.0 s  app-x@autostart\.service")

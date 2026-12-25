@@ -147,7 +147,11 @@ class MemesRegles(Base):
             self.assertEqual(ix.normaliser(t), recherche.normaliser(t))
 
     def test_seances_comme_planner(self):
-        from smoky_planner import model
+        import importlib.util                                     # l'ancien Planner complet, figé : la règle à égaler
+        f = Path(__file__).resolve().parents[1] / "planner/ancien/smoky_planner/model.py"
+        spec = importlib.util.spec_from_file_location("ancien_modele_planner", f)
+        model = sys.modules[spec.name] = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(model)
         alea, base = random.Random(4), datetime(2026, 12, 22, 10)
         for i in range(400):
             b = base + timedelta(hours=alea.randint(-2000, 1500))

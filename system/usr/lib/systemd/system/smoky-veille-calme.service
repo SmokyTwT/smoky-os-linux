@@ -1,0 +1,18 @@
+[Unit]
+Description=SMOKY OS : réglages de SECTEUR pendant une veille en BEAST, rendus au réveil
+Documentation=man:systemd.special(7)
+# Démarrée avant la veille (sleep.target), arrêtée au réveil. Unité plutôt que crochet system-sleep : les crochets partent tous en
+# même temps, et smoky-veille doit noter les réglages déjà changés. Un échec n'empêche jamais la veille.
+Before=sleep.target
+StopWhenUnneeded=yes
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=-/usr/bin/smokyctl veille avant
+ExecStop=-/usr/bin/smokyctl veille apres
+TimeoutStartSec=8
+TimeoutStopSec=8
+
+[Install]
+WantedBy=sleep.target

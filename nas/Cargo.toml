@@ -1,0 +1,19 @@
+# SMOKY NAS : synchroniser des dossiers avec un NAS UGREEN (SMB, par rclone). Mêmes fichiers que l'ancienne appli en Python, dans les deux sens.
+[package]
+name = "smoky-nas"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.95"
+description = "SMOKY OS : synchronisation avec le NAS"
+license = "MIT"
+publish = false
+
+[dependencies]
+smoky-socle = { path = "../socle", default-features = false }
+slint = { version = "=1.19.1", default-features = false, features = ["std", "compat-1-18"] }
+# preserve_order, float_roundtrip : les fichiers gardent leur ordre, les clés inconnues et leurs dates exactes, comme avec Python
+serde_json = { version = "1", features = ["preserve_order", "float_roundtrip"] }
+rustix = { version = "1", features = ["fs", "rand", "system"] }
+
+[build-dependencies]
+slint-build = "=1.19.1"

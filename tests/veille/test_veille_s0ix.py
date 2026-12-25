@@ -38,6 +38,20 @@ class Veille(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stderr)
         return r.stdout.strip()
 
+    def test_reglages_au_coucher(self):
+        # v1.28 : la preuve que BEAST a bien rendu ses réglages avant de dormir
+        for rel, v in (("firmware/acpi/platform_profile", "balanced"), ("devices/system/cpu/cpu0/cpufreq/scaling_governor", "powersave")):
+            f = self.t / "sys" / rel; f.parent.mkdir(parents=True); f.write_text(v + "\n")
+        ligne = self.veille("BEAST", True, 3600, 3500 * 10**6)
+        self.assertTrue(ligne.endswith("mode BEAST, sur secteur : 97 % en veille matérielle (S0ix, 3500 s) · réglages au coucher : balanced/powersave"), ligne)
+
+    def test_unite_avant_la_veille(self):
+        d = next(p for p in (ROOT / "system/usr/lib/systemd/system", Path("/usr/lib/systemd/system")) if (p / "smoky-veille-calme.service").is_file())
+        l = (d / "smoky-veille-calme.service").read_text().splitlines()
+        for x in ("Before=sleep.target", "WantedBy=sleep.target", "StopWhenUnneeded=yes", "RemainAfterExit=yes",
+                  "ExecStart=-/usr/bin/smokyctl veille avant", "ExecStop=-/usr/bin/smokyctl veille apres"):
+            self.assertIn(x, l)
+
     def test_beast_de_la_nuit_signale_faible(self):
         ligne = self.veille("BEAST", False, 37772, 2551636954)
         self.assertIn("mode BEAST, sur batterie", ligne)

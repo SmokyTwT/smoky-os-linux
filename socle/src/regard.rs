@@ -62,6 +62,11 @@ pub fn texte(w: &Window) -> String {
     lignes.join("\n")
 }
 
+/// Un élément a-t-il le focus ? Non quand celui qui l'avait vient de disparaître : le clavier ne répondrait plus.
+pub fn a_le_focus(w: &Window) -> bool {
+    WindowInner::from_pub(w).focus_item.borrow().upgrade().is_some()
+}
+
 /// Pour les tests : le nom que le lecteur d'écran dit pour l'élément qui a le focus, vide s'il n'en a pas.
 pub fn nom_du_focus(w: &Window) -> String {
     let mut i = WindowInner::from_pub(w).focus_item.borrow().upgrade();

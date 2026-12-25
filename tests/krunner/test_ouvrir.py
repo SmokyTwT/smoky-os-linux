@@ -242,59 +242,6 @@ fen.close()
                              "trait": [nom, 2, occupe, 1], "dialogue": [nom, 2, True], "show": [nom, 2], "ancien": 1, "trop_long": 0})
         self.assertEqual({k: v for k, v in lus().items() if k in avant}, avant)     # aucun cahier, aucune page modifiés
 
-    # ------------------------------------------------------------ Planner
-    def test_planner(self):
-        avant = self.photo(self.d.planner)
-        s = self.jouer("smoky_planner.app", r"""
-p = ctx("planner")
-def fiches():
-    r = {}
-    for x in fen.findChildren(QObject):
-        if x.inherits("QQuickPopup") and x.property("visible"):
-            if x.property("ev") is not None:
-                e = x.property("ev"); e = e.toVariant() if hasattr(e, "toVariant") else e
-                r["cours"] = [e["title"], e["date"]]
-            elif x.property("hid") is not None:
-                r["devoir"] = x.property("hid")
-            else:
-                r["autre"] = True
-    return r
-def ou(): return [fiches(), p.message]
-s["premier"] = ou()
-encore("devoir:h1"); s["devoir"] = ou()
-encore("seance:s4"); s["saisie"] = ou()
-next(x for x in fen.findChildren(QObject) if x.objectName() == "editeurDevoir").close(); QTest.qWait(300)
-p.say("")
-encore("seance:s1"); s["cours"] = ou()
-encore("seance:s2"); s["cours_apres_cours"] = ou()
-encore("seance:s3"); s["termine"] = ou()
-for x in fen.findChildren(QObject):
-    if x.property("ev") is not None and hasattr(x, "close"): x.close()
-QTest.qWait(300)
-encore("seance:zzz"); s["inconnu"] = ou()
-encore("devoir:zzz"); s["inconnu2"] = ou()
-encore("cahier:s1"); s["autre_genre"] = ou()
-fen.setProperty("panelOpen", True)
-champ = next(x for x in tous(fen.contentItem()) if x.property("placeholderText") == "Nouveau devoir…")
-champ.setProperty("text", "Lire le chap")
-encore("seance:s4"); s["champ"] = ou() + [champ.property("text")]
-champ.setProperty("text", ""); p.say("")
-b = next(x for x in tous(fen.contentItem()) if x.objectName() == "supprimerDevoir")
-b.setProperty("armed", True)
-encore("devoir:h1"); s["arme"] = ou()
-""", premier="seance:s4")
-        occupe = "Saisie en cours : rien d'autre n'a été ouvert"
-        self.assertEqual(s, {
-            "premier": [{"cours": ["Mécanique", "2026-12-22"]}, ""], "devoir": [{"devoir": "h1"}, ""],
-            "saisie": [{"devoir": "h1"}, occupe],
-            "cours": [{"cours": ["Thermodynamique", "2026-12-29"]}, ""],           # le 22 est exclu (exdates)
-            "cours_apres_cours": [{"cours": ["Thermodynamique", "2026-12-23"]}, ""],
-            "termine": [{"cours": ["Histoire des sciences", "2026-11-02"]}, ""],
-            "inconnu": [{}, "Ce cours n'existe plus"], "inconnu2": [{}, "Ce devoir n'existe plus"],
-            "autre_genre": [{}, "Ce devoir n'existe plus"], "champ": [{}, occupe, "Lire le chap"], "arme": [{}, occupe]})
-        self.assertEqual({k: v for k, v in self.photo(self.d.planner).items() if k in avant and v[1] is not None},
-                         {k: v for k, v in avant.items() if v[1] is not None})
-
     # ------------------------------------------------------------ Campus
     def test_campus(self):
         f = self.d.campus / "cache.json"

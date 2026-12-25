@@ -1,0 +1,104 @@
+// Ce que la fenêtre montre et ce qu'elle demande : tout est calculé par src/interface.rs.
+
+export struct Jour { nom: string, long: string, aujourdhui: bool }
+
+// Une séance de la semaine ; `long` : son plus long mot ; `mots` : un mot par ligne ; heures en minutes depuis minuit. `couloir` : sa colonne quand plusieurs cours se chevauchent.
+export struct Seance {
+    id: string, iso: string, titre: string, horaire: string, salle: string, prof: string,
+    teinte: color, jour: int, debut: int, fin: int, couloir: int, couloirs: int, conflit: bool, dit: string,
+    long: string, mots: string,
+}
+
+export struct Autre { id: string, iso: string, horaire: string, titre: string }
+
+export struct Detail {
+    id: string, iso: string, titre: string, genre: string, encre: color, quand: string, salle: string, prof: string, notes: string,
+    repetee: bool, importee: bool, autres: [Autre],
+}
+
+export struct Edition {
+    id: string, titre: string, genre: string, jour: int, debut: int, fin: int, salle: string, prof: string, semaines: int,
+}
+
+export struct Partiel { la: bool, compte: string, proche: bool, titre: string, quand: string }
+export struct EnMemeTemps { nombre: int, iso: string, quand: string, titres: string }
+export struct Prochain { la: bool, titre: string, quand: string, encre: color }
+export struct Devoir { id: string, titre: string, cours: string, pour: string, fait: bool, retard: bool }
+export struct EditionDevoir { id: string, titre: string, cours: string, pour: string }
+export struct Agenda { nom: string, etat: string }
+export struct Genre { nom: string, teinte: color }
+
+export global Pont {
+    in property <bool> demo;
+    in property <string> message;
+
+    in property <bool> vue-jour;
+    in property <string> semaine;            // « 7 – 13 déc. 2026 »
+    in property <string> mois;               // « déc. », pour le coin de la grille en fenêtre étroite
+    in property <string> annee;
+    in property <[Jour]> jours;
+    in property <int> jour;                  // montré en vue Jour
+    in property <int> aujourdhui;            // rang dans la semaine montrée, -1 si elle n'y est pas
+    in property <int> maintenant;            // minutes
+    in property <[Seance]> seances;
+    in property <int> premiere-heure: 8;
+    in property <int> heures: 12;
+    in property <int> defilement;            // minute en haut de la grille à l'ouverture
+
+    in property <Partiel> partiel;
+    in property <EnMemeTemps> en-meme-temps;
+    in property <Prochain> prochain;
+    in property <[Devoir]> devoirs;
+    in property <[string]> cours;            // proposés pour un devoir
+    in property <int> rappel;
+    in property <[int]> rappels;
+    in property <[Agenda]> agendas;
+    in property <bool> en-ligne;
+    in property <string> campus;
+    in property <[Genre]> genres;
+
+    // "" (fermée), « seance », « cours », « devoir », « rappel » ou « import »
+    in-out property <string> fiche;
+    in-out property <bool> choix-cours;      // par-dessus : le cours d'un devoir
+    in property <Detail> detail;
+    in property <Edition> edition;
+    in property <EditionDevoir> devoir;
+    in-out property <string> cours-devoir;   // choisi pour le devoir en modification
+    // Colonne de droite : devoir en cours de saisie, suppression à confirmer. La recherche n'ouvre alors rien d'autre.
+    in-out property <string> nouveau;
+    in-out property <string> cours-nouveau;
+    in-out property <string> arme;
+    in-out property <bool> devoirs-montres;  // fenêtre étroite : la colonne de droite à la place de la semaine
+
+    callback demander();
+    callback decaler(int);
+    callback revenir();                      // à aujourd'hui
+    callback voir(bool);                     // vue Jour ?
+    callback choisir-jour(int);
+    callback aller(string);
+    callback ouvrir-seance(string, string);
+    callback nouveau-cours(int, int);
+    callback modifier();
+    callback enregistrer(Edition) -> bool;
+    callback supprimer(bool);                // ce jour seulement ?
+    callback ouvrir-devoir(string);
+    callback cocher(string);
+    callback effacer-devoir(string);
+    callback ajouter-devoir(string, string, int) -> bool;
+    callback corriger-devoir(string, string, string) -> bool;
+    callback choisir-rappel(int);
+    callback importer-lien(string, string);
+    callback importer-fichier();
+    callback tout-relire();
+    callback fermer();
+
+    pure callback heure(int) -> string;
+    pure callback pour-dans(int) -> string;
+    pure callback pour-le(string) -> string;
+    pure callback decaler-jour(string, int) -> string;
+    pure callback jusqu-au(string, int, int) -> string;
+    // cours cachés faute de place derrière celui-ci, quand la colonne n'a que tant de couloirs
+    pure callback caches(string, string, int) -> int;
+    // rang de la séance suivante au clavier : (rang, jours, séances, couloirs montrés)
+    pure callback voisine(int, int, int, int) -> int;
+}

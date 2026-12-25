@@ -49,14 +49,14 @@ jobs:
       - name: Qt sans écran
         run: |
           sudo apt-get update -q
-          sudo apt-get install -y -q --no-install-recommends libegl1 libgl1 libxkbcommon0 libfontconfig1 \
-            libdbus-1-3 fonts-dejavu-core gcc libva2 libva-drm2 libva-x11-2 libpulse0 libsndfile1 libx11-xcb1
+          sudo apt-get install -y -q --no-install-recommends libegl1 libgl1 libxkbcommon0 libfontconfig1 libfontconfig-dev pkg-config \
+            libdbus-1-3 fonts-dejavu-core gcc libva2 libva-drm2 libva-x11-2 libpulse0 libsndfile1 libx11-xcb1 poppler-utils
           pip install -q PySide6 pillow
 
-      - name: Service de session (Rust), que les tests lancent pour de vrai
+      - name: Service de session, synchro du NAS et Visionneuse (Rust), que les tests lancent pour de vrai
         run: |
           rustup toolchain install stable --profile minimal --no-self-update && rustup default stable
-          cargo build -p smoky-session --locked
+          cargo build -p smoky-session -p smoky-nas -p smoky-visionneuse --locked
 
       - name: Tests des applis
         env:
@@ -86,6 +86,12 @@ jobs:
         with:
           persist-credentials: false
 
+      # Comme la tâche « tests » : les applis Rust sont comparées aux anciennes, et strptime de Python 3.12 est plus strict
+      # (« T 80000 » refusé) que celui de l'image.
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065  # v5 (commit vu dans la CI le 20 déc. 2026)
+        with:
+          python-version: '3.13'
+
       - name: Bibliothèques et polices
         run: |
           sudo apt-get update -q
@@ -95,7 +101,7 @@ jobs:
       - name: Tests de SMOKY Musique, de SMOKY Jeux et du service de session
         run: |
           rustup toolchain install stable --profile minimal --no-self-update && rustup default stable
-          cargo test --workspace --locked
+          cargo test --workspace --locked --no-fail-fast
 
   build:
     needs: [tests, applis-rust]

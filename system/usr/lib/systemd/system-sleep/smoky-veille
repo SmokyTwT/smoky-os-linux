@@ -29,12 +29,15 @@ case "$1" in
       *) prise=? ;;
     esac
     mkdir -p "$(dirname "$NOTE")" 2>/dev/null
-    echo "$(maintenant) $(compteur) ${mode:-?} $prise" > "$NOTE" 2>/dev/null
+    # v1.28 : réglages réels au moment de dormir (smoky-veille-calme.service vient de rendre ceux de BEAST)
+    profil=$(cat "$SYS/firmware/acpi/platform_profile" 2>/dev/null)
+    gouv=$(cat "$SYS/devices/system/cpu/cpu0/cpufreq/scaling_governor" 2>/dev/null)
+    echo "$(maintenant) $(compteur) ${mode:-?} $prise ${profil:-?}/${gouv:-?}" > "$NOTE" 2>/dev/null
     ;;
   post)
     # v1.21 : un crochet muet ne se distinguait pas d'un crochet jamais lancé (rapport du 23 déc.)
     [ -r "$NOTE" ] || { log "veille non mesurée : la note d'avant la veille manque ($NOTE)"; exit 0; }
-    read -r t0 h0 mode prise < "$NOTE"
+    read -r t0 h0 mode prise reglages < "$NOTE"
     rm -f "$NOTE"
     t1=$(maintenant); h1=$(compteur)
     nombre "$t0" && nombre "$t1" || exit 0
@@ -51,6 +54,7 @@ case "$1" in
     else
       ligne="veille de $((duree / 60)) min ($duree s), mode $mode, sur $prise : veille matérielle illisible"
     fi
+    case "${reglages:-?/?}" in "?/?") ;; *) ligne="$ligne · réglages au coucher : $reglages" ;; esac
     log "$ligne"
     ;;
 esac

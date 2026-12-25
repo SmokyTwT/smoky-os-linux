@@ -1,0 +1,207 @@
+import { Theme, Texte, Paragraphe, Legende, Puce, Actionnable, BoutonConfirme, Defilante } from "@smoky";
+import { Pont, Edition } from "pont.slint";
+import { Cadre, Saisie, Pas } from "briques.slint";
+
+component LigneChoix inherits Actionnable {
+    in property <string> avant;
+    in property <string> texte;
+    in property <bool> choisi;
+    in property <bool> suite;                // ouvre autre chose
+    in property <color> encre: Theme.ink;
+    rayon: Theme.radiusSm;
+    height: Theme.touch;
+    background: choisi ? Theme.glacier.with-alpha(0.16) : self.survol ? Theme.hover : Theme.raised;
+    border-width: 1px;
+    border-color: choisi ? Theme.glacier : Theme.stroke;
+    HorizontalLayout {
+        padding-left: 14px; padding-right: 12px;
+        spacing: 10px;
+        if root.avant != "" : Texte { text: root.avant; color: Theme.dim; font-size: 13px; overflow: clip; horizontal-stretch: 0; accessible-role: none; }
+        Texte { text: root.texte; color: root.encre; min-width: 0px; horizontal-stretch: 1; accessible-role: none; }
+        if root.suite : Texte { text: "›"; color: Theme.dim; font-size: 18px; overflow: clip; horizontal-stretch: 0; accessible-role: none; }
+    }
+}
+
+component FicheSeance inherits Cadre {
+    property <string> montre: Pont.detail.id + Pont.detail.iso;
+    changed montre => { root.prendre(); }    // un cours en même temps a pris la place : la ligne choisie n'existe plus
+    titre: Pont.detail.titre;
+    action: "Modifier";
+    ferme => { Pont.fermer(); }
+    valide => { Pont.modifier(); }
+    HorizontalLayout {
+        spacing: 10px;
+        VerticalLayout { alignment: center; Rectangle { width: 10px; height: 10px; border-radius: 5px; background: Pont.detail.encre; } }
+        Texte { text: Pont.detail.genre + (Pont.detail.importee ? " · importé" : ""); color: Pont.detail.encre; font-size: 13px; font-weight: 600; horizontal-stretch: 1; }
+    }
+    Paragraphe { text: Pont.detail.quand; color: Theme.ink; font-size: 15px; }
+    if Pont.detail.salle != "" : Paragraphe { text: "Salle : " + Pont.detail.salle; font-size: 14px; }
+    if Pont.detail.prof != "" : Paragraphe { text: "Enseignant : " + Pont.detail.prof; font-size: 14px; }
+    if Pont.detail.repetee : Paragraphe { text: "Toutes les semaines"; }
+    // texte brut de l'emploi du temps : rien n'est interprété, un lien reste du texte ; un long texte défile dans son cadre
+    if Pont.detail.notes != "" : Legende { text: "NOTES"; }
+    if Pont.detail.notes != "" : Defilante {
+        marge: 0px;
+        height: min(200px, notes.preferred-height);
+        notes := Paragraphe { text: Pont.detail.notes; color: Theme.ink; font-size: 14px; width: parent.width - 14px; }
+    }
+    if Pont.detail.autres.length > 0 : Legende { text: "EN MÊME TEMPS"; color: Theme.emberSoft; }
+    for a in Pont.detail.autres : LigneChoix {
+        nom: "Voir " + a.titre + ", " + a.horaire;
+        avant: a.horaire;
+        texte: a.titre;
+        suite: true;
+        clique => { Pont.ouvrir-seance(a.id, a.iso); }
+    }
+    FlexboxLayout {
+        spacing: Theme.space2;
+        BoutonConfirme { texte: Pont.detail.repetee ? "Supprimer ce jour" : "Supprimer"; confirmation: "Toucher encore pour supprimer"; confirme => { Pont.supprimer(true); } }
+        if Pont.detail.repetee : BoutonConfirme { texte: "Supprimer toutes les semaines"; confirmation: "Toucher encore pour tout supprimer"; confirme => { Pont.supprimer(false); } }
+    }
+    if Pont.detail.importee : Paragraphe {
+        text: "Cours importé : une modification sera remplacée à la prochaine mise à jour de l'emploi du temps.";
+        color: Theme.faint;
+        font-size: Theme.sizeCaption;
+    }
+}
+
+component FicheCours inherits Cadre {
+    property <Edition> e: Pont.edition;
+    largeur: 560px;
+    champ: Pont.edition.id == "";
+    titre: Pont.edition.id == "" ? "Nouveau cours" : "Modifier le cours";
+    action: "Enregistrer";
+    ferme => { Pont.fermer(); }
+    valide => { if (Pont.enregistrer(root.e)) { Pont.fermer(); } }
+    // un nouveau cours commence par son nom ; en modifier un n'ouvre pas le clavier tactile
+    init => { root.e = Pont.edition; if (Pont.edition.id == "") { nom.prendre-focus(); } }
+    nom := Saisie { exemple: "Nom du cours (ex. TD Allemand)"; nom: "Nom du cours"; texte <=> root.e.titre; valide => { root.valide(); } }
+    FlexboxLayout {
+        spacing: Theme.space2;
+        for g in Pont.genres : Puce { texte: g.nom; choix: true; teinte: g.teinte; active: root.e.genre == g.nom; clique => { root.e.genre = g.nom; } }
+    }
+    FlexboxLayout {
+        spacing: Theme.space2;
+        for j[i] in ["Lun", "Mar", "Mer", "Jeu", "Ven", "Sam", "Dim"] : Puce { texte: j; choix: true; marge: 12px; active: root.e.jour == i; clique => { root.e.jour = i; } }
+    }
+    FlexboxLayout {
+        spacing: Theme.space3;
+        HorizontalLayout {
+            Texte { text: "Début"; color: Theme.dim; font-size: 13px; width: 52px; overflow: clip; }
+            Pas { nom: "Début"; valeur: Pont.heure(root.e.debut); bouge(n) => { root.e.debut = max(0, min(23 * 60 + 45, root.e.debut + n * 15)); } }
+        }
+        HorizontalLayout {
+            Texte { text: "Fin"; color: Theme.dim; font-size: 13px; width: 52px; overflow: clip; }
+            Pas { nom: "Fin"; valeur: Pont.heure(root.e.fin); bouge(n) => { root.e.fin = max(0, min(23 * 60 + 45, root.e.fin + n * 15)); } }
+        }
+    }
+    HorizontalLayout {
+        spacing: Theme.space2;
+        Saisie { exemple: "Salle"; texte <=> root.e.salle; valide => { root.valide(); } }
+        Saisie { exemple: "Enseignant"; texte <=> root.e.prof; valide => { root.valide(); } }
+    }
+    HorizontalLayout {
+        alignment: start;
+        Texte { text: "Répéter"; color: Theme.dim; font-size: 13px; width: 60px; overflow: clip; }
+        Pas {
+            nom: "Répéter";
+            largeur: 280px;
+            taille: 14px;
+            valeur: root.e.semaines == 0 ? "une seule fois" : "chaque semaine jusqu'au " + Pont.jusqu-au(root.e.id, root.e.jour, root.e.semaines);
+            bouge(n) => { root.e.semaines = max(0, root.e.semaines + n); }
+        }
+    }
+}
+
+component FicheDevoir inherits Cadre {
+    property <string> titre-devoir;
+    property <string> pour;
+    titre: "Modifier le devoir";
+    action: "Enregistrer";
+    devant: !Pont.choix-cours;
+    ferme => { Pont.fermer(); }
+    valide => { if (Pont.corriger-devoir(root.titre-devoir, Pont.cours-devoir, root.pour)) { Pont.fermer(); } }
+    init => { root.titre-devoir = Pont.devoir.titre; root.pour = Pont.devoir.pour; }
+    Saisie { exemple: "Devoir"; texte <=> root.titre-devoir; valide => { root.valide(); } }
+    Puce {
+        texte: Pont.cours-devoir == "" ? "Cours : aucun (facultatif)" : Pont.cours-devoir;
+        nom: "Cours du devoir : " + (Pont.cours-devoir == "" ? "aucun" : Pont.cours-devoir);
+        active: Pont.cours-devoir != "";
+        min-width: 0px;
+        clique => { Pont.choix-cours = true; }
+    }
+    Texte { text: (root.pour == "" ? "" : "pour ") + Pont.pour-le(root.pour); font-size: 15px; font-weight: 600; horizontal-alignment: center; }
+    FlexboxLayout {
+        spacing: 6px;
+        Puce { texte: "−7 j"; nom: "Une semaine plus tôt"; marge: 12px; clique => { root.pour = Pont.decaler-jour(root.pour, -7); } }
+        Puce { texte: "−1 j"; nom: "Un jour plus tôt"; marge: 12px; clique => { root.pour = Pont.decaler-jour(root.pour, -1); } }
+        Puce { texte: "+1 j"; nom: "Un jour plus tard"; marge: 12px; clique => { root.pour = Pont.decaler-jour(root.pour, 1); } }
+        Puce { texte: "+7 j"; nom: "Une semaine plus tard"; marge: 12px; clique => { root.pour = Pont.decaler-jour(root.pour, 7); } }
+        Puce { texte: "Sans date"; choix: true; marge: 12px; active: root.pour == ""; clique => { root.pour = ""; } }
+    }
+}
+
+component FicheRappel inherits Cadre {
+    largeur: 400px;
+    titre: "Rappel avant un cours";
+    ferme => { Pont.fermer(); }
+    FlexboxLayout {
+        spacing: Theme.space2;
+        for m in Pont.rappels : Puce { texte: m == 0 ? "Aucun" : m + " min"; width: 108px; choix: true; active: Pont.rappel == m; clique => { Pont.choisir-rappel(m); Pont.fermer(); } }
+    }
+    Paragraphe { text: "Le compte à rebours des partiels et les devoirs du lendemain restent annoncés."; }
+}
+
+component FicheImport inherits Cadre {
+    property <string> lien;
+    property <string> nom;
+    function importer() { Pont.importer-lien(root.lien, root.nom); Pont.fermer(); }
+    largeur: 620px;
+    titre: "Importer un emploi du temps";
+    ferme => { Pont.fermer(); }
+    Paragraphe { text: "Colle l'adresse .ics de ton emploi du temps (ADE : « Exporter l'agenda », Google Agenda : « Adresse secrète au format iCal »). Elle est relue à l'ouverture et toutes les 12 h ; un changement de salle ou d'horaire est signalé."; }
+    Saisie { nom: "Adresse de l'emploi du temps"; exemple: "https://…/calendar.ics"; texte <=> root.lien; valide => { root.importer(); } }
+    Saisie { nom: "Nom"; exemple: "Nom (ex. Emploi du temps L1)"; texte <=> root.nom; valide => { root.importer(); } }
+    FlexboxLayout {
+        spacing: Theme.space2;
+        Puce { texte: "Importer le lien"; active: true; actif: root.lien != ""; clique => { root.importer(); } }
+        Puce { texte: "Choisir un fichier .ics…"; clique => { Pont.importer-fichier(); Pont.fermer(); } }
+        if Pont.en-ligne : Puce { texte: "Tout mettre à jour"; nom: "Tout mettre à jour maintenant"; clique => { Pont.tout-relire(); } }
+    }
+    for a in Pont.agendas : HorizontalLayout {
+        spacing: Theme.space3;
+        Texte { text: a.nom; min-width: 0px; horizontal-stretch: 1; }
+        Texte { text: a.etat; color: Theme.dim; font-size: Theme.sizeCaption; overflow: clip; horizontal-stretch: 0; }
+    }
+    if Pont.campus != "" : HorizontalLayout {
+        spacing: Theme.space3;
+        Texte { text: "Devoirs de SMOKY CAMPUS"; min-width: 0px; horizontal-stretch: 1; }
+        Texte { text: "mis à jour le " + Pont.campus; color: Theme.dim; font-size: Theme.sizeCaption; overflow: clip; horizontal-stretch: 0; }
+    }
+}
+
+export component ChoixCours inherits Cadre {
+    property <string> courant: Pont.fiche == "devoir" ? Pont.cours-devoir : Pont.cours-nouveau;
+    function choisir(c: string) {
+        if (Pont.fiche == "devoir") { Pont.cours-devoir = c; } else { Pont.cours-nouveau = c; }
+        Pont.choix-cours = false;
+    }
+    titre: "Cours du devoir";
+    ferme => { Pont.choix-cours = false; }
+    Paragraphe { text: Pont.cours.length > 0 ? "Les cours des 30 prochains jours d'abord." : "Aucun cours dans l'emploi du temps : ajoute ou importe tes cours."; }
+    VerticalLayout {
+        spacing: 6px;
+        LigneChoix { nom: "Aucun cours"; texte: "Aucun cours"; encre: Theme.dim; choisi: root.courant == ""; clique => { root.choisir(""); } }
+        for c in Pont.cours : LigneChoix { nom: c; texte: c; choisi: root.courant == c; clique => { root.choisir(c); } }
+    }
+}
+
+export component Fiches inherits Rectangle {
+    in property <bool> clavier;
+    if Pont.fiche == "seance" : FicheSeance { width: root.width; height: root.height; clavier: root.clavier; }
+    if Pont.fiche == "cours" : FicheCours { width: root.width; height: root.height; clavier: root.clavier; }
+    if Pont.fiche == "devoir" : FicheDevoir { width: root.width; height: root.height; clavier: root.clavier; }
+    if Pont.fiche == "rappel" : FicheRappel { width: root.width; height: root.height; clavier: root.clavier; }
+    if Pont.fiche == "import" : FicheImport { width: root.width; height: root.height; clavier: root.clavier; }
+    if Pont.choix-cours : ChoixCours { width: root.width; height: root.height; clavier: root.clavier; }
+}

@@ -11,7 +11,7 @@ const JOUR_MIN: i64 = -719_162;
 const JOUR_MAX: i64 = 2_932_896;
 
 /// Date et heure murales, en microsecondes depuis le 1er janvier 1970 (heure locale, sans fuseau).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct Quand(pub i64);
 
 /// Jours depuis le 1er janvier 1970 (calendrier grégorien, algorithme « days_from_civil » de Howard Hinnant).
@@ -187,6 +187,11 @@ fn decomposer(unix: i64) -> (Quand, i64, String) {
     }
 }
 
+/// Heure locale d'un instant (secondes depuis 1970), changement d'heure compris.
+pub fn locale_de(unix: i64) -> Quand {
+    decomposer(unix).0
+}
+
 fn horloge(laquelle: libc::clockid_t) -> f64 {
     let mut t = libc::timespec { tv_sec: 0, tv_nsec: 0 };
     // SAFETY : t est une structure valide, écrite par l'appel.
@@ -226,7 +231,7 @@ pub fn jour_local(iso: &str) -> Option<i64> {
     })
 }
 
-/// Fuseau du PC sans l'heure d'été, écrit comme smoky_planner.changements.fuseau : « -3600 CET/CEST » (toute l'année).
+/// Fuseau du PC sans l'heure d'été, tel qu'il est gardé dans semaine.json : « -3600 CET/CEST » (toute l'année).
 pub fn fuseau() -> String {
     const AN: i64 = (365 * 24 + 6) * 3600;
     let t = (unix() as i64) / AN * AN;

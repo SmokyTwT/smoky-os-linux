@@ -1,0 +1,235 @@
+import { Theme, Texte, Actionnable, Verre } from "@smoky";
+import { Pont, Seance } from "pont.slint";
+
+export global Mesures {
+    out property <length> marge: 56px;       // colonne des heures
+    out property <length> heure: 64px;       // au moins : une fenêtre haute l'étire
+    out property <length> couloir: 64px;     // le plus étroit : une cible au doigt, quelques lettres
+}
+
+// Un cours : un bouton pour le lecteur d'écran. Couloir étroit : le titre, puis la salle s'il reste au moins quatre lignes.
+component Cours inherits Rectangle {
+    in property <Seance> s;
+    in property <int> caches;
+    in property <bool> anneau;
+    callback touche();
+    property <bool> serre: self.width < 96px;
+    property <length> ligne: (serre || police < 13px ? 15px : 17px) + (Theme.classique ? 2px : 0px);
+    border-radius: Theme.radiusSm;
+    background: s.teinte.with-alpha(zone.has-hover ? 0.24 : 0.14);
+    border-width: 1px;
+    border-color: s.teinte.with-alpha(0.65);
+    accessible-role: button;
+    accessible-label: s.dit;
+    accessible-action-default => { root.touche(); }
+    zone := TouchArea { mouse-cursor: pointer; clicked => { root.touche(); } }
+    if !root.serre : Rectangle { x: 6px; y: 8px; width: 4px; height: root.height - 16px; border-radius: 2px; background: s.teinte; }
+    property <length> place: root.width - (root.serre ? 10px : 22px);
+    property <length> police: (root.serre ? 12px : 13px) - (mot.preferred-width > place ? 1.5px : 0px);
+    property <bool> trop-long: mot.preferred-width * (police / mot.font-size) > place;
+    property <length> large: place - (s.conflit && !serre ? 12px : 0px);
+    property <int> au-plus: root.height > 100px ? 3 : root.height > 70px ? 2 : 1;
+    property <int> lignes: max(1, min(au-plus, ceil(entier.preferred-width * 1.15 / large)));
+    property <length> reste: root.height - 28px - lignes * ligne;  // sous l'horaire
+    property <bool> salle-serree: root.serre && s.salle != "" && root.height >= 10px + 4 * root.ligne;
+    property <bool> salle-a-cote: mesure.preferred-width <= place;
+    VerticalLayout {
+        x: root.serre ? 6px : 16px;
+        y: 5px;
+        width: root.place;
+        height: root.height - 9px;
+        alignment: start;
+        spacing: 2px;
+        titre := Texte {
+            // la pastille braise, en haut à droite, garde sa place
+            width: root.large;
+            // jamais coupé au milieu d'un mot : un mot plus large que la colonne a sa ligne et finit par « … »
+            text: root.trop-long ? s.mots : s.titre;
+            font-size: root.police;
+            font-weight: 600;
+            wrap: root.trop-long ? no-wrap : word-wrap;
+            vertical-alignment: top;
+            min-height: root.ligne;
+            max-height: root.ligne * (root.serre ? max(1, floor((root.height - 10px) / root.ligne) - (root.salle-serree ? 1 : 0)) : root.au-plus);
+            accessible-role: none;
+        }
+        // l'horaire n'est jamais coupé : s'il ne tient pas, il est dans la fiche
+        if root.height > 44px && !root.serre && horaire.preferred-width <= root.place : Texte {
+            text: s.horaire + (s.salle != "" && root.salle-a-cote ? " · " + s.salle : "");
+            color: Theme.dim; font-size: Theme.sizeCaption; overflow: clip; accessible-role: none;
+        }
+        if root.salle-serree : Texte { text: s.salle; color: Theme.dim; font-size: Theme.sizeCaption; min-width: 0px; accessible-role: none; }
+        // la salle à côté si elle tient, sinon sur sa ligne
+        if root.reste > 14px && !root.serre && s.salle != "" && !root.salle-a-cote : Texte { text: s.salle; color: Theme.dim; font-size: Theme.sizeCaption; min-width: 0px; accessible-role: none; }
+        if root.reste > (root.salle-a-cote || s.salle == "" ? 14px : 32px) + (root.caches > 0 ? 18px : 0px) && !root.serre && s.prof != "" : Texte { text: s.prof; color: Theme.dim; font-size: Theme.sizeCaption; min-width: 0px; accessible-role: none; }
+    }
+    mot := Text { visible: false; text: s.long; font-family: Theme.text; font-weight: 600; font-size: root.serre ? 12px : 13px; accessible-role: none; }
+    entier := Text { visible: false; text: s.titre; font-family: Theme.text; font-weight: 600; font-size: root.police; accessible-role: none; }
+    horaire := Text { visible: false; text: s.horaire; font-family: Theme.text; font-size: Theme.sizeCaption; accessible-role: none; }
+    mesure := Text { visible: false; text: s.horaire + " · " + s.salle; font-family: Theme.text; font-size: Theme.sizeCaption; accessible-role: none; }
+    // en même temps qu'un autre : la fiche dit lequel
+    if s.conflit : Rectangle {
+        x: root.width - (root.serre ? 7px : 14px);
+        y: root.serre ? -1px : 8px;
+        width: 8px; height: 8px;
+        border-radius: 4px;
+        background: Theme.ember;
+        border-width: root.serre ? 1px : 0px;
+        border-color: Theme.bg;
+    }
+    if root.caches > 0 : Rectangle {
+        x: root.width - self.width - 4px;
+        y: root.height - 24px;
+        width: plus.preferred-width + 12px;
+        height: 20px;
+        border-radius: 10px;
+        background: Theme.dangerFill;
+        border-width: 1px;
+        border-color: Theme.ember;
+        plus := Texte { text: "+" + root.caches; color: Theme.emberSoft; font-size: Theme.sizeCaption; font-weight: 600; overflow: clip; accessible-role: none; }
+    }
+    if root.anneau : Rectangle {
+        x: 2px; y: 2px;
+        width: root.width - 4px;
+        height: root.height - 4px;
+        border-radius: Theme.radiusSm - 2px;
+        border-width: 2px;
+        border-color: Theme.ink;
+    }
+}
+
+export component Grille inherits Verre {
+    in property <bool> etroit;
+    callback nouveau(int, int);
+    callback ouvrir(string, string, bool);
+    property <int> colonnes: Pont.vue-jour ? 1 : max(1, Pont.jours.length);
+    property <length> colonne: (root.width - Mesures.marge) / colonnes;
+    // couloirs qui tiennent dans une colonne ; les autres cours sont dans la fiche, « +N » les signale
+    property <int> place: max(1, floor((colonne - 4px) / Mesures.couloir));
+    property <int> choix;
+    property <bool> au-clavier;
+    property <length> heure: max(Mesures.heure, (root.height - 54px) / max(1, Pont.heures));
+    clip: true;
+
+    public function revenir() { clavier.focus(); root.au-clavier = true; }
+    function montrer(i: int) {
+        if (i >= 0 && i < Pont.seances.length) {
+            f.content-y = -max(0px, min(f.content-height - f.height, (Pont.seances[i].debut / 60 - Pont.premiere-heure) * root.heure - 20px));
+        }
+    }
+    function bouger(jours: int, seances: int) {
+        root.au-clavier = true;
+        root.choix = Pont.voisine(root.choix, jours, seances, root.place);
+        root.montrer(root.choix);
+    }
+
+    if root.etroit : VerticalLayout {
+        x: 0; y: 9px;
+        width: Mesures.marge; height: 34px;
+        Texte { text: Pont.mois; font-size: 13px; font-weight: 600; horizontal-alignment: center; overflow: clip; }
+        Texte { text: Pont.annee; color: Theme.dim; font-size: 11px; horizontal-alignment: center; overflow: clip; }
+    }
+    for j[i] in Pont.jours : Actionnable {
+        visible: !Pont.vue-jour || i == Pont.jour;
+        x: Mesures.marge + (Pont.vue-jour ? 0 : i) * root.colonne;
+        y: 4px;
+        width: root.colonne;
+        height: Theme.touch;
+        nom: Pont.vue-jour ? j.long : "Voir " + j.long;
+        actif: !Pont.vue-jour;
+        clique => { Pont.choisir-jour(i); }
+        Rectangle {
+            width: min(parent.width - 4px, nom-jour.preferred-width + 24px);
+            height: 32px;
+            border-radius: 16px;
+            background: j.aujourdhui ? Theme.glacier.with-alpha(0.16) : parent.survol ? Theme.hover : transparent;
+            border-width: 1px;
+            border-color: j.aujourdhui ? Theme.glacier : transparent;
+            nom-jour := Texte { text: j.nom; color: j.aujourdhui ? Theme.ink : Theme.dim; font-weight: 600; overflow: clip; accessible-role: none; }
+        }
+    }
+    Rectangle { x: 0; y: 52px; height: 1px; background: Theme.track; }
+
+    // Un seul arrêt de Tab : flèches d'un cours à l'autre, Entrée ouvre sa fiche
+    clavier := FocusScope {
+        x: 0; y: 53px;
+        width: root.width;
+        height: root.height - 54px;
+        enabled: Pont.seances.length > 0 && root.visible;
+        focus-on-click: false;
+        accessible-role: button;
+        accessible-label: root.choix < Pont.seances.length ? Pont.seances[root.choix].dit : "";
+        focus-gained(raison) => {
+            if (raison == FocusReason.tab-navigation) { root.au-clavier = true; root.choix = Pont.voisine(root.choix, 0, 0, root.place); root.montrer(root.choix); }
+        }
+        key-pressed(e) => {
+            if (e.text == Key.DownArrow) { root.bouger(0, 1); return accept; }
+            if (e.text == Key.UpArrow) { root.bouger(0, -1); return accept; }
+            if (e.text == Key.RightArrow) { root.bouger(1, 0); return accept; }
+            if (e.text == Key.LeftArrow) { root.bouger(-1, 0); return accept; }
+            if (e.text == Key.PageDown) { Pont.decaler(1); return accept; }
+            if (e.text == Key.PageUp) { Pont.decaler(-1); return accept; }
+            if (e.text == Key.Return || e.text == " ") {
+                if (!e.repeat && root.choix < Pont.seances.length) { root.ouvrir(Pont.seances[root.choix].id, Pont.seances[root.choix].iso, true); }
+                return accept;
+            }
+            return reject;
+        }
+        f := Flickable {
+            content-width: self.width;
+            content-height: Pont.heures * root.heure;
+            interactive: self.content-height > self.height;
+            // à l'heure qu'il est, jusqu'au premier défilement
+            content-y: -max(0px, min(self.content-height - self.height, (Pont.defilement / 60 - Pont.premiere-heure) * root.heure));
+            for h in Pont.heures : Rectangle {
+                x: 0; y: h * root.heure;
+                width: f.width; height: 1px;
+                Rectangle { x: Mesures.marge; width: f.width - Mesures.marge; background: Theme.track; }
+                if h > 0 : Texte { x: 10px; y: -8px; text: Pont.heure((Pont.premiere-heure + h) * 60); color: Theme.faint; font-size: Theme.sizeCaption; overflow: clip; accessible-role: none; }
+            }
+            for c in root.colonnes : Rectangle { x: Mesures.marge + c * root.colonne; y: 0; width: 1px; height: f.content-height; background: Theme.track; }
+            // une case vide : nouveau cours à cette heure, au quart d'heure le plus proche
+            TouchArea {
+                x: Mesures.marge; y: 0;
+                width: f.width - Mesures.marge;
+                height: f.content-height;
+                clicked => {
+                    root.au-clavier = false;
+                    root.nouveau(Pont.vue-jour ? Pont.jour : min(root.colonnes - 1, floor(self.mouse-x / root.colonne)),
+                        min(22 * 60, round((self.mouse-y / root.heure + Pont.premiere-heure) * 4) * 15));
+                }
+            }
+            for s[i] in Pont.seances : Cours {
+                property <int> colo: Pont.vue-jour ? (s.jour == Pont.jour ? 0 : -1) : s.jour;
+                property <int> couloirs: min(s.couloirs, root.place);
+                property <length> pas: (root.colonne - 4px) / couloirs;
+                visible: colo >= 0 && colo < root.colonnes && s.couloir < couloirs;
+                x: Mesures.marge + colo * root.colonne + 4px + s.couloir * pas;
+                y: (s.debut / 60 - Pont.premiere-heure) * root.heure + 2px;
+                width: pas - 4px;
+                height: max(26px, (s.fin - s.debut) / 60 * root.heure - 4px);
+                s: s;
+                caches: s.couloir == couloirs - 1 && s.couloirs > couloirs ? Pont.caches(s.id, s.iso, couloirs) : 0;
+                anneau: clavier.has-focus && root.au-clavier && root.choix == i;
+                touche => { root.au-clavier = false; root.choix = i; root.ouvrir(s.id, s.iso, false); }
+            }
+            // maintenant
+            if Pont.aujourdhui >= 0 && (!Pont.vue-jour || Pont.aujourdhui == Pont.jour) && Pont.aujourdhui < Pont.jours.length && Pont.maintenant >= Pont.premiere-heure * 60 : Rectangle {
+                x: Mesures.marge + (Pont.vue-jour ? 0 : Pont.aujourdhui) * root.colonne;
+                y: (Pont.maintenant / 60 - Pont.premiere-heure) * root.heure;
+                width: root.colonne;
+                height: 2px;
+                background: Theme.ember;
+                Rectangle { x: -5px; y: -4px; width: 10px; height: 10px; border-radius: 5px; background: Theme.ember; }
+            }
+        }
+        if f.content-height > f.height + 1px : Rectangle {
+            x: root.width - 5px;
+            y: 3px - f.content-y / f.content-height * (f.height - 6px);
+            width: 3px;
+            height: max(24px, f.height / f.content-height * (f.height - 6px));
+            border-radius: 1.5px;
+            background: Theme.faint.with-alpha(0.6);
+        }
+    }
+}

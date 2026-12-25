@@ -28,32 +28,16 @@ capturer() {  # nom, variable de capture, commande…
   rm -rf "$maison"
 }
 
-# Planner : une semaine d'exemple
-planner_dir=$(mktemp -d)
-SMOKY_PLANNER_NOW=2026-12-15T10:00 PYTHONPATH="$LIB/smoky-planner" SMOKY_PLANNER_DIR="$planner_dir" python3 - <<'EOF'
-from smoky_planner import model as m
-p = m.Planner()
-p.add_session(title="TD Allemand", start="2026-12-14T10:15", end="2026-12-14T12:15", room="B204", weekly_until="2027-01-19")
-p.add_session(title="CM Mécanique", start="2026-12-15T08:00", end="2026-12-15T10:00", room="Amphi B", weekly_until="2027-01-19")
-p.add_session(title="TP SolidWorks", start="2026-12-16T13:30", end="2026-12-16T16:30", room="Salle info 2")
-p.add_session(title="Partiel Allemand", start="2026-12-18T09:00", end="2026-12-18T11:00", room="Amphi A")
-p.add_homework("Exercices 3 à 7", "TD Maths", "2026-12-16")
-p.save()
-EOF
-
 capturer helper      SMOKY_HELPER_SCREENSHOT      python3 "$RACINE/system/usr/libexec/smoky-helper/smoky_helper.py"
 capturer xg-mobile   SMOKY_XG_SCREENSHOT          python3 "$RACINE/system/usr/libexec/smoky-helper/smoky_xg.py"
-capturer planner     SMOKY_PLANNER_SCREENSHOT     env PYTHONPATH="$LIB/smoky-planner" SMOKY_PLANNER_DIR="$planner_dir" \
-                                                      SMOKY_PLANNER_NO_SYNC=1 SMOKY_PLANNER_NOW=2026-12-15T09:30 python3 -m smoky_planner.app
-for a in campus fichiers nas visionneuse; do
+for a in campus; do
   capturer "$a" "SMOKY_${a^^}_SCREENSHOT" env PYTHONPATH="$LIB/smoky-$a" python3 -m "smoky_$a.app"
 done
 # Applis en Rust : leur écran de démonstration
-for a in budget jeux moniteur musique; do
+for a in budget fichiers jeux moniteur musique nas planner visionneuse; do
   nice cargo build -q --manifest-path "$RACINE/Cargo.toml" --locked -p "smoky-$a" && "$RACINE/target/debug/smoky-$a" --capture "$SORTIE/$a.png" && echo "ok    $a" || { echo "ÉCHEC $a"; echec=1; }
 done
 capturer notes       SMOKY_NOTES_SCREENSHOT       env PYTHONPATH="$LIB/smoky-notes" python3 -m smoky_notes.main
-rm -rf "$planner_dir"
 
 # Planche : toutes les captures réduites sur une seule image
 python3 - "$SORTIE" <<'EOF' || true
