@@ -379,6 +379,10 @@ Source de vérité : `system/usr/lib/smoky-ui/qml/Smoky/Theme.qml` (Notes la rel
   réglage va dans une page, pas à l'accueil. `page=tout` : tout à la suite, pour les tests seulement.
   **618 réveils/s : cause probable, pas prouvée** = souris sur la fenêtre (471/s aussi si le % de batterie bouge ; jauges de
   température sans animation). **À mesurer** : `sudo /usr/libexec/smoky/reveils 10`, Helper ouvert, sans puis avec la souris.
+- v1.30 (pas encore vue sur le Z13) : `bureau/` (`smoky-bureau`, session « SMOKY (léger) ») remplace plasmashell seul ; KWin, kded6,
+  powerdevil, polkit et le trousseau sont gardés. Plasma reste présélectionné (`RememberLastSession=false`) : ne pas changer avant l'accord de
+  Smoky. Tout ce qui est propre à KWin est dans `bureau/src/kwin.rs`. Vu seulement dans sway et KWin sans écran, jamais dans une vraie
+  session. **À mesurer** : diag « Coût du bureau » dans les deux sessions. Manques et chemin complet : `docs/bureau-leger.md`.
 - **Noyau et pilote figés (audit du 24 déc.)** : 7.2.15 n'est plus maintenu. Remplaçant possible : `ghcr.io/ublue-os/akmods` et
   `akmods-nvidia-open` (`main-44`, 7.3.x, même clé publique que `build/cles/`). Refuser un noyau ≥ 7.3 avec un pilote < 620.85.02
   (veille profonde de la RTX perdue). Image de test d'abord, accord de Smoky obligatoire.
