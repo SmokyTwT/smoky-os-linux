@@ -1,0 +1,192 @@
+import { ListView } from "std-widgets.slint";
+import { Theme, Texte, Titre, Icone } from "@smoky";
+import { Pont, Fiche, Signes } from "pont.slint";
+
+// Souris et doigt sur un élément : toucher ouvre (ou sélectionne, si une sélection est en cours), appui long et clic droit
+// sélectionnent. Un défilement qui commence reprend le doigt : l'appui n'est alors ni long ni court.
+component Doigt inherits TouchArea {
+    in property <int> rang;
+    property <bool> long;
+    property <bool> maj;
+    property <bool> ctrl;
+    pointer-event(e) => {
+        if (e.kind == PointerEventKind.down) {
+            Pont.au-clavier = false;
+            root.long = false;
+            root.maj = e.modifiers.shift;
+            root.ctrl = e.modifiers.control;
+        }
+        if (e.kind == PointerEventKind.up && e.button == PointerEventButton.right && self.has-hover) { Pont.cliquer(root.rang, false, false, true); }
+    }
+    clicked => { if (!root.long) { Pont.cliquer(root.rang, root.maj, root.ctrl, false); } }
+    Timer { interval: 450ms; running: root.pressed && !root.long; triggered => { root.long = true; Pont.maintenir(root.rang); } }
+}
+
+component Fond inherits Rectangle {
+    in property <bool> choisie;
+    in property <bool> survol;
+    in property <bool> anneau;
+    border-radius: Theme.radiusMd;
+    background: choisie ? Theme.glacier.with-alpha(0.16) : survol ? Theme.hover : transparent;
+    border-width: 1.5px;
+    border-color: choisie ? Theme.glacier : transparent;
+    if root.anneau : Rectangle {
+        x: 2px; y: 2px;
+        width: root.width - 4px; height: root.height - 4px;
+        border-radius: root.border-radius - 2px;
+        border-width: 2px;
+        border-color: Theme.ink;
+    }
+}
+
+// L'état choisi ne tient pas qu'à la couleur : une pastille, cochée ou non, dès qu'une sélection est en cours
+component Coche inherits Rectangle {
+    in property <bool> choisie;
+    width: 22px; height: 22px;
+    border-radius: 11px;
+    background: choisie ? Theme.glacier : Theme.bg.with-alpha(0.7);
+    border-width: 1px;
+    border-color: choisie ? Theme.glacier : Theme.ink.with-alpha(0.6);
+    if root.choisie : Icone { source: Signes.coche; width: 14px; height: 14px; teinte: Theme.bg; }
+}
+
+// Nom sur deux lignes : coupé aux mots s'il tient, sinon raccourci au milieu, l'extension toujours lisible
+component NomCourt inherits Rectangle {
+    in property <string> nom;
+    in property <color> encre;
+    property <bool> tient: sonde.preferred-height < 42px;
+    sonde := Texte { visible: false; width: root.width; text: root.nom; font-size: 13px; wrap: word-wrap; overflow: clip; accessible-role: none; }
+    // lettres plus larges que la moyenne du nom : un second essai, plus court
+    property <float> part: (2 * root.width - 30px) / max(1px, ligne.preferred-width);
+    property <string> essai: root.tient ? "" : Pont.court(root.nom, root.part);
+    verif := Texte { visible: false; width: root.width; text: root.essai; font-size: 13px; wrap: char-wrap; overflow: clip; accessible-role: none; }
+    ligne := Texte { visible: false; text: root.tient ? "" : root.nom; font-size: 13px; overflow: clip; accessible-role: none; }
+    Texte {
+        x: 0; y: 0;
+        width: root.width;
+        height: root.height;
+        text: root.tient ? root.nom : verif.preferred-height < 42px ? root.essai : Pont.court(root.nom, root.part * 0.82);
+        color: root.encre;
+        font-size: 13px;
+        horizontal-alignment: center;
+        vertical-alignment: top;
+        wrap: root.tient ? word-wrap : char-wrap;
+        accessible-role: none;
+    }
+}
+
+component Tuile inherits Rectangle {
+    in property <int> rang;
+    in property <Fiche> f;
+    in property <bool> anneau;
+    accessible-role: list-item;
+    accessible-label: f.nom;
+    accessible-description: f.dit;
+    accessible-item-selectable: true;
+    accessible-item-selected: f.choisie;
+    accessible-item-index: rang;
+    accessible-action-default => { Pont.cliquer(root.rang, false, false, false); }
+    doigt := Doigt { rang: root.rang; }
+    Fond { x: 4px; y: 4px; width: root.width - 8px; height: root.height - 8px; choisie: f.choisie; survol: doigt.has-hover; anneau: root.anneau; }
+    Image {
+        x: (root.width - self.width) / 2;
+        y: f.vignette ? 12px : 18px;
+        width: f.vignette ? 72px : 60px;
+        height: self.width;
+        source: f.image;
+        opacity: f.cache ? 0.6 : 1;
+        accessible-role: none;
+    }
+    if Pont.choisis > 0 : Coche { x: root.width / 2 + 18px; y: 8px; choisie: f.choisie; }
+    NomCourt { x: 10px; y: 90px; width: root.width - 20px; height: 40px; nom: f.nom; encre: f.cache ? Theme.dim : Theme.ink; }
+}
+
+// Une ligne, raccourcie au milieu
+component Milieu inherits Texte {
+    in property <string> nom;
+    mesure := Texte { visible: false; text: root.nom; font-size: root.font-size; font-weight: root.font-weight; overflow: clip; accessible-role: none; }
+    property <float> part: (self.width - 14px) / max(1px, mesure.preferred-width);
+    property <string> essai: Pont.court(nom, part);
+    verif := Texte { visible: false; text: root.essai; font-size: root.font-size; font-weight: root.font-weight; overflow: clip; accessible-role: none; }
+    text: mesure.preferred-width <= self.width ? nom : verif.preferred-width <= self.width ? essai : Pont.court(nom, part * 0.82);
+    accessible-role: none;
+}
+
+component Rangee inherits Rectangle {
+    in property <int> rang;
+    in property <Fiche> f;
+    in property <bool> anneau;
+    in property <bool> etroit;
+    accessible-role: list-item;
+    accessible-label: f.nom;
+    accessible-description: f.dit;
+    accessible-item-selectable: true;
+    accessible-item-selected: f.choisie;
+    accessible-item-index: rang;
+    accessible-action-default => { Pont.cliquer(root.rang, false, false, false); }
+    property <length> fin: root.width - 16px;
+    property <length> avant-date: etroit ? fin : fin - 130px - Theme.space3;
+    property <length> texte-l: avant-date - 80px - Theme.space3 - 56px;
+    doigt := Doigt { rang: root.rang; }
+    Fond { width: 100%; height: 52px; y: 0; choisie: f.choisie; survol: doigt.has-hover; anneau: root.anneau; }
+    Image { x: 12px; y: 10px; width: 32px; height: 32px; source: f.image; opacity: f.cache ? 0.6 : 1; accessible-role: none; }
+    if Pont.choisis > 0 : Coche { x: 30px; y: 4px; choisie: f.choisie; }
+    Milieu { x: 56px; y: 7px; width: root.texte-l; height: 20px; nom: f.nom; color: f.cache ? Theme.dim : Theme.ink; }
+    Milieu { x: 56px; y: 27px; width: root.texte-l; height: 17px; nom: f.ou != "" ? f.ou : f.genre; color: Theme.faint; font-size: Theme.sizeCaption; }
+    Texte { x: root.avant-date - 80px; width: 80px; height: 52px; text: f.taille; color: Theme.dim; font-size: 13px; horizontal-alignment: right; accessible-role: none; }
+    if !root.etroit : Texte { x: root.fin - 130px; width: 130px; height: 52px; text: f.date; color: Theme.dim; font-size: 13px; horizontal-alignment: right; accessible-role: none; }
+}
+
+// Les fichiers, en grille ou en liste. Un seul arrêt de Tab, même pour 10 000 fichiers : seules les rangées visibles existent.
+export component Vue inherits Rectangle {
+    in property <bool> etroit;
+    out property <bool> focalisee: portee.has-focus;
+    property <int> colonnes: Pont.liste ? 1 : max(1, floor((self.width - 8px) / 128px));
+    property <length> pas-x: (self.width - 8px) / colonnes;
+    property <length> pas-y: Pont.liste ? 54px : 138px;
+    property <bool> anneau: portee.has-focus && Pont.au-clavier;
+    out property <bool> designe: anneau && self.montre(Pont.courant);
+    pure function montre(i: int) -> bool {
+        let haut = floor(i / colonnes) * pas-y;
+        return haut + pas-y > -vue.content-y && haut < -vue.content-y + vue.visible-height;
+    }
+    public function montrer(i: int) {
+        let haut = floor(i / colonnes) * pas-y;
+        if (haut < -vue.content-y) { vue.content-y = -haut; }
+        if (haut + pas-y > -vue.content-y + vue.visible-height) { vue.content-y = min(0px, vue.visible-height - haut - pas-y); }
+    }
+    public function prendre() { portee.focus(); }
+    accessible-role: list;
+    accessible-label: Pont.titre;
+    accessible-item-count: Pont.nombre;
+    forward-focus: portee;
+    clip: true;
+    portee := FocusScope {
+        focus-on-click: false;
+        focus-gained(r) => { if (r == FocusReason.tab-navigation) { Pont.au-clavier = true; root.montrer(Pont.courant); } }
+        key-pressed(e) => {
+            return Pont.touche(e, root.colonnes, max(1, floor(vue.visible-height / root.pas-y)), root.designe) ? accept : reject;
+        }
+        vue := ListView {
+            for y in ceil(Pont.nombre / root.colonnes) : Rectangle {
+                height: root.pas-y;
+                if !Pont.liste : Rectangle {
+                    for x in root.colonnes : Rectangle {
+                        property <int> rang: y * root.colonnes + x;
+                        x: x * root.pas-x;
+                        width: root.pas-x;
+                        if rang < Pont.nombre : Tuile { rang: rang; f: Pont.fiches[rang]; anneau: root.anneau && rang == Pont.courant; }
+                    }
+                }
+                if Pont.liste : Rangee { x: 0; width: root.width - 8px; height: root.pas-y; rang: y; f: Pont.fiches[y]; anneau: root.anneau && y == Pont.courant; etroit: root.etroit; }
+            }
+        }
+    }
+    if Pont.nombre == 0 : VerticalLayout {
+        width: root.width; height: root.height;
+        alignment: center;
+        spacing: 6px;
+        Titre { text: Pont.vide; color: Theme.dim; font-size: 20px; horizontal-alignment: center; }
+        if Pont.conseil != "" : Texte { text: Pont.conseil; color: Theme.faint; font-size: 13px; horizontal-alignment: center; }
+    }
+}

@@ -1,0 +1,93 @@
+import { Theme, Texte, Legende, Icones, Icone, Actionnable, Verre, Defilante } from "@smoky";
+import { Pont, Lieu, Signes } from "pont.slint";
+
+component LigneLieu inherits Rectangle {
+    in property <Lieu> l;
+    in property <int> rang;
+    in property <int> vise;                  // la ligne qui doit prendre le focus
+    callback ouvrir();
+    callback bouton();
+    callback voisin(int);
+    callback vu();
+    property <bool> a-moi: vise == rang;
+    changed a-moi => { if (root.a-moi) { ligne.focus(); root.vu(); } }
+    min-height: max(Theme.touch, corps.preferred-height + 12px);
+    vertical-stretch: 0;
+    FocusScope {
+        focus-on-click: false;
+        focus-on-tab-navigation: false;
+        key-pressed(e) => {
+            if (e.text == Key.UpArrow) { root.voisin(-1); return accept; }
+            if (e.text == Key.DownArrow) { root.voisin(1); return accept; }
+            return reject;
+        }
+        ligne := Actionnable {
+            x: 0;
+            width: root.width - (l.bouton != "" ? 40px : 0px);
+            height: root.height;
+            nom: l.nom + (l.detail != "" ? ", " + l.detail : "") + (l.ici ? ", dossier ouvert" : "");
+            rayon: Theme.radiusSm;
+            background: l.ici ? Theme.ink.with-alpha(0.08) : self.survol ? Theme.ink.with-alpha(0.04) : transparent;
+            clique => { root.ouvrir(); }
+            if l.ici : Rectangle { x: 0; y: 8px; width: 3px; height: parent.height - 16px; border-radius: 1.5px; background: Theme.glacier; }
+            Image { x: 12px; width: 22px; height: 22px; source: l.image; accessible-role: none; }
+            corps := VerticalLayout {
+                x: 44px;
+                width: parent.width - 48px;
+                alignment: center;
+                Texte { text: l.nom; color: l.ici ? Theme.ink : Theme.silver; font-weight: l.ici ? 600 : 400; wrap: word-wrap; max-height: 40px; accessible-role: none; }
+                if l.detail != "" : Texte { text: l.detail; color: Theme.faint; font-size: Theme.sizeCaption; wrap: word-wrap; accessible-role: none; }
+            }
+        }
+        // retirer un favori, éjecter un disque : toujours là, 44 px sous le doigt
+        if l.bouton != "" : Actionnable {
+            x: root.width - Theme.touch;
+            y: (root.height - self.height) / 2;
+            width: Theme.touch; height: Theme.touch;
+            rayon: Theme.radiusSm;
+            nom: l.bouton;
+            // inactif, il garde le focus : la ligne ne saute pas pendant une éjection
+            accessible-enabled: l.actif;
+            background: self.survol && l.actif ? Theme.hover : transparent;
+            clique => { if (l.actif) { root.bouton(); } }
+            Icone { source: l.disque ? Signes.ejecter : Icones.croix; width: l.disque ? 20px : 14px; height: self.width; teinte: l.actif ? (l.disque ? Theme.silver : Theme.faint) : Theme.faint.with-alpha(0.6); }
+        }
+    }
+}
+
+export component Volet inherits Verre {
+    in-out property <int> vise: -1;
+    property <int> n: Pont.lieux.length;
+    property <int> total: n + Pont.disques.length;
+    function voisin(i: int, pas: int) { if (i + pas >= 0 && i + pas < total) { root.vise = i + pas; } }
+    accessible-role: groupbox;
+    accessible-label: "Emplacements";
+    d := Defilante {
+        x: 1px; y: 1px;
+        width: root.width - 2px;
+        height: root.height - 2px;
+        marge: Theme.space3;
+        ecart: Theme.space1;
+        VerticalLayout { padding-left: Theme.space2; padding-top: Theme.space2; padding-bottom: Theme.space1; Legende { text: "EMPLACEMENTS"; font-size: Theme.sizeCaption; color: Theme.dim; } }
+        for l[i] in Pont.lieux : LigneLieu {
+            l: l; rang: i; vise: root.vise;
+            ouvrir => { Pont.lieu(i); }
+            bouton => { Pont.retirer(i); }
+            voisin(p) => { root.voisin(i, p); }
+            vu => { root.vise = -1; root.suivre(self.y, self.height); }
+        }
+        if Pont.disques.length > 0 : VerticalLayout { padding-left: Theme.space2; padding-top: Theme.space3; padding-bottom: Theme.space1; Legende { text: "DISQUES"; font-size: Theme.sizeCaption; color: Theme.dim; } }
+        for l[i] in Pont.disques : LigneLieu {
+            l: l; rang: root.n + i; vise: root.vise;
+            ouvrir => { Pont.disque(i); }
+            bouton => { Pont.ejecter(i); }
+            voisin(p) => { root.voisin(root.n + i, p); }
+            vu => { root.vise = -1; root.suivre(self.y, self.height); }
+        }
+        Rectangle { vertical-stretch: 1; }
+    }
+    function suivre(y: length, h: length) {
+        if (y < -d.position) { d.position = -y; }
+        if (y + h > d.height - d.position) { d.position = d.height - y - h; }
+    }
+}

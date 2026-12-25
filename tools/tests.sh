@@ -27,7 +27,7 @@ export -f une
 suites=("$@")
 if [[ ${#suites[@]} -eq 0 ]]; then
   # Les plus longues d'abord, sinon la dernière lancée fait attendre toute seule
-  longues=(diag notify session helper notes campus fichiers plasma krunner)
+  longues=(diag notify session helper notes campus plasma krunner)
   mapfile -t toutes < <(for d in tests/*/; do compgen -G "${d}test_*.py" >/dev/null && basename "$d"; done)
   for l in "${longues[@]}"; do [[ -d tests/$l ]] && suites+=("$l"); done
   for t in "${toutes[@]}"; do [[ " ${longues[*]} " == *" $t "* ]] || suites+=("$t"); done

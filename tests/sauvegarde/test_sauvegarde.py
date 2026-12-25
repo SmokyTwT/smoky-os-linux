@@ -363,6 +363,17 @@ class Restaurer(Bac):
         self.assertEqual(sources.applis_ouvertes(voulus), ["Budget", "Planner"])
         self.assertEqual(sources.applis_ouvertes(voulus[:1]), ["Budget"])
 
+    def test_fichiers_en_rust_ouvert(self):
+        """SMOKY Fichiers garde ses favoris en mémoire ; il s'ouvre aussi sur un dossier."""
+        voulus = [("reglages", "smoky-fichiers.json")]
+        self.appli_ouverte("smoky-fichiers", "--capture", "/tmp/x.png", pid=1)
+        self.assertEqual(sources.applis_ouvertes(voulus), [])
+        for pid, args in enumerate(([], ["/home/x/Images"], ["file:///home/x"]), 2):
+            self.appli_ouverte("/usr/bin/smoky-fichiers", *args, pid=pid)
+            self.assertEqual(sources.applis_ouvertes(voulus), ["Fichiers"])
+            self.assertEqual(sources.applis_ouvertes([("budget", "budget.json")]), [])
+            (self.d / f"proc/{pid}/cmdline").write_bytes(b"autre\0")
+
     def test_appli_ouverte_pendant_le_remplacement(self):
         """Notes ouvert juste après le contrôle : il réécrirait ses anciennes pages. Tout est remis, et c'est dit."""
         self.modifier()

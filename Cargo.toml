@@ -2,7 +2,7 @@
 # smokyd reste à part : il est root et n'a aucune dépendance externe. SMOKY Jeux ne lui emprunte que sa bibliothèque.
 [workspace]
 resolver = "3"
-members = ["socle", "musique", "jeux", "moniteur", "budget", "session", "planner"]
+members = ["socle", "musique", "jeux", "moniteur", "budget", "fichiers", "session", "planner"]
 exclude = ["smokyd"]
 
 [profile.dev]

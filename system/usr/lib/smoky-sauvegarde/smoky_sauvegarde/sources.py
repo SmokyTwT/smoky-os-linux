@@ -246,9 +246,10 @@ def remettre_adresses(rel: str, contenu: bytes, actuel: bytes | None) -> tuple[b
 
 # ---------------------------------------------------------------- applis ouvertes
 
-# v1.28 : Budget et Planner sont des programmes (Rust) ; leurs modules restent reconnus, sans gêner
-PROGRAMMES = {"smoky-budget": "budget", "smoky-planner": "planner"}
-MODULES = {"notes": "smoky_notes", "budget": "smoky_budget", "planner": "smoky_planner", "campus": "smoky_campus"}
+# v1.28 : Budget, Planner et Fichiers sont des programmes (Rust) ; leurs modules restent reconnus, sans gêner
+PROGRAMMES = {"smoky-budget": "budget", "smoky-planner": "planner", "smoky-fichiers": "fichiers"}
+MODULES = {"notes": "smoky_notes", "budget": "smoky_budget", "planner": "smoky_planner", "campus": "smoky_campus",
+           "fichiers": "smoky_fichiers"}
 MODULES_REGLAGES = {"smoky/nas.json": ("smoky_nas", "NAS"), "smoky-fichiers.json": ("smoky_fichiers", "Fichiers")}
 
 
@@ -279,7 +280,8 @@ def applis_ouvertes(chemins) -> list[str]:
     fond = {"smoky_campus.auto"} if {"smoky_campus", "smoky_planner"} & set(voulus) else set()
     for argv in _commandes():
         appli = PROGRAMMES.get(os.path.basename(argv[0]))
-        if appli and MODULES[appli] in voulus and (len(argv) < 2 or argv[1] in ("", "--ouvrir")):
+        if appli and MODULES[appli] in voulus and (len(argv) < 2 or argv[1] in ("", "--ouvrir")
+                                                 or appli == "fichiers" and not argv[1].startswith("--")):     # son dossier
             trouves.add(voulus[MODULES[appli]])
         for avant, arg in zip(argv, argv[1:]):
             module, _, partie = arg.partition(".")

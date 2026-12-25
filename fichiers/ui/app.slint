@@ -1,0 +1,215 @@
+import { Theme, Texte, Titre, Icones, BoutonIcone, Champ, BarreTitre, Verre, Toast, Puce, BoutonConfirme } from "@smoky";
+import { Pont, Signes, Fiche, Lieu, Ligne, Appli, Entree, Lancement } from "pont.slint";
+import { Vue } from "vue.slint";
+import { Volet } from "volet.slint";
+import { BoiteNom, Proprietes, OuvrirAvec, Lancer, Menu } from "boites.slint";
+
+export { Pont, Fiche, Lieu, Ligne, Appli, Entree, Lancement, Theme }
+
+// Le chemin, morceau par morceau : chacun se touche, le dossier courant toujours en vue.
+component Fil inherits Rectangle {
+    horizontal-stretch: 100;
+    min-width: 80px;
+    preferred-width: 300px;
+    max-width: 10000px;
+    height: Theme.touch;
+    clip: true;
+    accessible-role: groupbox;
+    accessible-label: "Chemin";
+    f := Flickable {
+        x: 0; y: 0;
+        width: root.width;
+        height: root.height;
+        content-width: max(self.width, rang.preferred-width);
+        content-x: min(0px, self.width - self.content-width);
+        interactive: self.content-width > self.width;
+        property <length> fin: min(0px, self.width - self.content-width);
+        changed fin => { self.content-x = self.fin; }
+        rang := HorizontalLayout {
+            spacing: Theme.space1;
+            alignment: start;
+            for n[i] in Pont.fil : HorizontalLayout {
+                spacing: Theme.space1;
+                if i > 0 : Texte { text: "/"; color: Theme.faint; font-size: 15px; overflow: clip; accessible-role: none; }
+                // un nom plus large que le fil finit par « … » au lieu d'être coupé à gauche
+                p := Puce { texte: n; active: i == Pont.fil.length - 1; width: min(self.preferred-width, max(60px, root.width - (i > 0 ? 16px : 0px))); clique => { Pont.aller(i); } }
+            }
+        }
+    }
+}
+
+// « N éléments mis à la corbeille · Annuler », quelques secondes
+component Annulation inherits Rectangle {
+    in property <length> largeur-fenetre;
+    width: min(rang.preferred-width, largeur-fenetre - 48px);
+    height: Theme.touch + 2 * Theme.space2;
+    border-radius: Theme.radiusLg;
+    background: Theme.hover;
+    border-width: 1px;
+    border-color: Theme.strokeStrong;
+    accessible-role: text;
+    accessible-label: Pont.annulable + ". Ctrl+Z pour annuler.";
+    rang := HorizontalLayout {
+        padding: Theme.space2;
+        padding-left: Theme.space5;
+        spacing: Theme.space3;
+        Texte { text: Pont.annulable; font-size: 13px; min-width: 0px; accessible-role: none; }
+        Puce { texte: "Annuler"; nom: "Annuler la mise à la corbeille"; active: true; clique => { Pont.geste("annuler"); } }
+    }
+}
+
+component Actions inherits Rectangle {
+    in property <bool> etroit;
+    in property <length> largeur-fenetre;
+    out property <length> autres-x: rang.x + autres.x + autres.width;
+    width: min(rang.preferred-width, largeur-fenetre - 16px);
+    height: 64px;
+    border-radius: 26px;
+    background: Theme.raised;
+    border-width: 1px;
+    border-color: Theme.strokeStrong;
+    accessible-role: groupbox;
+    accessible-label: "Actions sur la sélection";
+    TouchArea { }                            // un toucher entre deux boutons ne va pas au fichier dessous
+    rang := HorizontalLayout {
+        padding: 10px;
+        padding-left: root.etroit ? 14px : 18px;
+        spacing: root.etroit ? 6px : Theme.space2;
+        Titre { text: Pont.choisis + (root.etroit ? "" : " sélectionné" + (Pont.choisis > 1 ? "s" : "")); accessible-label: Pont.choisis + " sélectionné" + (Pont.choisis > 1 ? "s" : ""); font-size: 15px; overflow: clip; }
+        Puce { texte: "Tout"; nom: "Tout sélectionner"; clique => { Pont.geste("tout"); } }
+        if Pont.corbeille : Puce { texte: "Restaurer"; clique => { Pont.geste("restaurer"); } }
+        if !Pont.corbeille : Puce { texte: "Copier"; clique => { Pont.geste("copier"); } }
+        if !Pont.corbeille : Puce { texte: "Couper"; clique => { Pont.geste("couper"); } }
+        if !Pont.corbeille && Pont.choisis == 1 : Puce { texte: "Renommer"; clique => { Pont.geste("renommer"); } }
+        if Pont.dossier-seul && !root.etroit : Puce { texte: "Favori"; nom: "Ajouter aux favoris"; clique => { Pont.geste("favori"); } }
+        if Pont.pdf-seul && !root.etroit : Puce { texte: "Annoter"; nom: "Annoter dans Notes"; clique => { Pont.geste("annoter"); } }
+        if !Pont.corbeille : Puce { texte: "Corbeille"; nom: "Mettre à la corbeille"; active: true; teinte: Theme.ember; clique => { Pont.geste("jeter"); } }
+        autres := BoutonIcone { nom: "Autres actions"; icone: Signes.plus; clique => { Pont.geste("autres"); } }
+        BoutonIcone { nom: "Annuler la sélection"; icone: Icones.croix; clique => { Pont.geste("deselectionner"); } }
+    }
+}
+
+export component Fenetre inherits Window {
+    title: Pont.titre-fenetre;
+    icon: @image-url("../../system/usr/share/icons/hicolor/scalable/apps/smoky-fichiers.svg");
+    background: Theme.bg;
+    default-font-family: Theme.text;
+    default-font-size: Theme.sizeBody;
+    preferred-width: 1200px;
+    preferred-height: 780px;
+    min-width: 720px;
+    min-height: 480px;
+    property <bool> etroit: self.width < 940px;
+    property <bool> volet: self.width > 760px;
+    in property <[Entree]> menu;
+    in property <[Entree]> autres;
+    property <string> boite: Pont.boite;
+    property <float> pixels: 1px / 1phx;
+    changed pixels => { Pont.echelle(root.pixels); }
+    init => { vue.prendre(); }
+    callback boite-fermee();
+    changed boite => { if (root.boite == "") { root.boite-fermee(); vue.prendre(); } }
+    forward-focus: vue;
+    public function montrer(i: int) { vue.montrer(i); }
+    public function prendre() { vue.prendre(); }
+    public function viser-lieu(i: int) { v.vise = i; }
+
+    clavier := FocusScope {
+        focus-on-tab-navigation: false;
+        focus-on-click: false;
+        capture-key-pressed(e) => {
+            if (e.text == Key.Tab || e.text == Key.Backtab) { Pont.au-clavier = true; }
+            // avant le champ, qui garderait la flèche pour lui
+            if (e.text == Key.DownArrow && cherche.focalise) { Pont.au-clavier = true; vue.prendre(); vue.montrer(Pont.courant); return accept; }
+            return reject;
+        }
+        // ce que ni un champ ni les fichiers n'ont pris
+        key-pressed(e) => {
+            if (e.modifiers.control && !e.modifiers.shift && !e.modifiers.alt && e.text == "f") { cherche.prendre-focus(); return accept; }
+            return Pont.raccourci(e, vue.designe) ? accept : reject;
+        }
+        VerticalLayout {
+            x: 0; y: 0;
+            width: root.width;
+            height: root.height;
+            BarreTitre {
+                titre: root.etroit ? "" : "Fichiers";
+                contexte: Pont.demo ? "Démonstration" : "";
+                claude: true;
+                demander => { Pont.demander(); }
+                HorizontalLayout {
+                    horizontal-stretch: 100;
+                    spacing: root.etroit ? 0px : Theme.space1;
+                    BoutonIcone { nom: "Précédent"; icone: Signes.precedent; actif: Pont.avant; clique => { Pont.geste("precedent"); } }
+                    BoutonIcone { nom: "Suivant"; icone: Signes.suivant; actif: Pont.apres; clique => { Pont.geste("suivant"); } }
+                    BoutonIcone { nom: "Dossier parent"; icone: Signes.haut; clique => { Pont.geste("haut"); } }
+                }
+                Fil { }
+                cherche := Champ {
+                    width: root.etroit ? 160px : 240px;
+                    nom: "Rechercher dans ce dossier";
+                    exemple: "Rechercher ici…";
+                    texte <=> Pont.recherche;
+                    valide(t) => { frappe.stop(); Pont.chercher(t); }
+                }
+                Puce { texte: Pont.liste ? "Grille" : "Liste"; nom: Pont.liste ? "Afficher en grille" : "Afficher en liste"; clique => { Pont.geste("vue"); } }
+                BoutonIcone { nom: "Plus d'options"; icone: Signes.plus; clique => { Pont.geste("menu"); } }
+            }
+            HorizontalLayout {
+                vertical-stretch: 1;
+                padding: Theme.space4;
+                spacing: Theme.space4;
+                v := Volet { visible: root.volet; width: root.volet ? (root.etroit ? 190px : 230px) : 0px; }
+                Verre {
+                    horizontal-stretch: 1;
+                    VerticalLayout {
+                        padding: 18px;
+                        padding-bottom: 8px;
+                        spacing: Theme.space3;
+                        HorizontalLayout {
+                            spacing: Theme.space3;
+                            vertical-stretch: 0;
+                            min-height: Theme.touch;
+                            Titre { text: Pont.titre; font-size: 24px; horizontal-stretch: 1; min-width: 0px; }
+                            Texte { text: Pont.nombre + " élément" + (Pont.nombre > 1 ? "s" : ""); color: Theme.dim; font-size: 13px; overflow: clip; }
+                            if Pont.coller != "" : Puce { texte: Pont.coller; active: true; actif: !Pont.occupe; clique => { Pont.geste("coller"); } }
+                            if Pont.corbeille && Pont.nombre > 0 : BoutonConfirme { texte: "Vider la corbeille"; confirmation: root.etroit ? "Supprimer définitivement ?" : "Toucher encore : supprimer définitivement"; confirme => { Pont.geste("vider"); } }
+                        }
+                        vue := Vue { etroit: root.etroit; }
+                    }
+                }
+            }
+        }
+        if Pont.choisis > 0 : Actions {
+            etroit: root.etroit;
+            largeur-fenetre: root.width;
+            x: (root.width - self.width) / 2;
+            y: root.height - self.height - Theme.space6;
+            init => { actions-droite = self.x + self.autres-x; }
+            changed autres-x => { actions-droite = self.x + self.autres-x; }
+            changed x => { actions-droite = self.x + self.autres-x; }
+        }
+        if Pont.annulable != "" && Pont.choisis == 0 : Annulation {
+            largeur-fenetre: root.width;
+            x: (root.width - self.width) / 2;
+            y: root.height - self.height - Theme.space6;
+        }
+    }
+    property <length> actions-droite;
+    // recherche pendant la frappe : chaque lettre arrête la recherche précédente
+    property <string> tape: Pont.recherche;
+    changed tape => { if (root.tape == "") { frappe.stop(); Pont.chercher(""); } else { frappe.stop(); frappe.start(); } }
+    frappe := Timer { interval: 350ms; running: false; triggered => { self.stop(); Pont.chercher(root.tape); } }
+
+    if boite == "menu" : Menu { width: root.width; height: root.height; entrees: root.menu; droite: root.width - 12px; }
+    if boite == "autres" : Menu { width: root.width; height: root.height; entrees: root.autres; bas: root.height - 64px - Theme.space6; droite: root.actions-droite; }
+    if boite == "nouveau" || boite == "renommer" : BoiteNom { width: root.width; height: root.height; }
+    if boite == "proprietes" : Proprietes { width: root.width; height: root.height; }
+    if boite == "avec" : OuvrirAvec { width: root.width; height: root.height; }
+    if boite == "lancer" : Lancer { width: root.width; height: root.height; }
+    Toast {
+        texte: Pont.annulable == "" || Pont.occupe ? Pont.message : "";
+        largeur-fenetre: root.width;
+        y: root.height - self.height - (Pont.choisis > 0 ? 100px : Theme.space6);
+    }
+}
