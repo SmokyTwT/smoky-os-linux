@@ -109,6 +109,19 @@ class Banc:
         shutil.rmtree(self.d, ignore_errors=True)
 
 
+def enfants(pid):
+    """Programmes encore en route lancés par `pid` (/proc/<n>/stat : état puis parent, après le nom entre parenthèses)."""
+    trouves = []
+    for n in filter(str.isdigit, os.listdir("/proc")):
+        try:
+            etat, parent = Path("/proc", n, "stat").read_text().rpartition(")")[2].split()[:2]
+        except (OSError, ValueError):
+            continue
+        if int(parent) == pid and etat != "Z":
+            trouves.append(int(n))
+    return trouves
+
+
 class Fenetre:
     def __init__(self, banc, ancienne=False, taille="460x9000", **env):
         self.banc = banc
@@ -136,6 +149,14 @@ class Fenetre:
             if time.monotonic() > fin:
                 raise AssertionError(f"délai dépassé : {self('textes')}")
             self("passer", ms=30)
+
+    def calme(self, ms=60):
+        """Laisse vivre la fenêtre jusqu'à la fin des programmes qu'elle a lancés (3 s au plus), puis `ms` de plus pour qu'elle les lise."""
+        fin = time.monotonic() + 3
+        while True:
+            self("passer", ms=ms)
+            if not enfants(self.p.pid) or time.monotonic() > fin:
+                return self("passer", ms=ms)
 
     def fermer(self):
         self.p.stdin.close(); self.p.stdout.close()

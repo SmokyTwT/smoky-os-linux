@@ -72,7 +72,7 @@ def derouler(ancienne, cas):
     journal = []
     with Fenetre(b, ancienne, SMOKY_ESSAIS=str(b.d / "essais.json")) as f:
         def note(quoi, resultat=None):
-            f("passer", ms=60)
+            f.calme()
             g = {n: v for n, v in f.gestes().items() if n not in NOUVEAUX}
             textes = sorted({l for t in f("textes") for l in t.split("\n")})
             journal.append((quoi, resultat, b.faits(), fichiers(b), sorted(g.items()), textes))
@@ -142,7 +142,7 @@ def sauvegarder(ancienne, plus, echoue=""):
     with Fenetre(b, ancienne) as f:
         f("passer", ms=400)
         def note(n, r):
-            f("passer", ms=80)
+            f.calme(80)
             textes = {l.replace(str(b.d), "…") for t in f("textes") for l in t.split("\n")}
             journal.append((n, r, b.faits(), sorted((k, v) for k, v in f.gestes().items() if k not in NOUVEAUX), sorted(textes - {GESTES[17][1]})))      # le mot tapé n'est pas un texte
         note("ouverture", None)
