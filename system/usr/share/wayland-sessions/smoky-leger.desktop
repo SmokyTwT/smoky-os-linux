@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=SMOKY (light)
+Name[fr]=SMOKY (léger)
+Comment=SMOKY desktop without plasmashell (trial)
+Comment[fr]=Bureau SMOKY sans plasmashell (essai)
+Exec=/usr/bin/smoky-bureau --session
+TryExec=/usr/bin/smoky-bureau
+DesktopNames=KDE

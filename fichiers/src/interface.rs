@@ -404,6 +404,7 @@ impl Interface {
             self.agir(|f| f.taper(t));
             return true;
         }
+        self.f.borrow_mut().oublier_frappe();
         if !designe {
             self.pont().set_au_clavier(true);
             self.fenetre.invoke_montrer(self.f.borrow().courant as i32);
@@ -456,6 +457,7 @@ impl Interface {
             },
             _ => return false,
         }
+        self.f.borrow_mut().oublier_frappe();
         true
     }
 

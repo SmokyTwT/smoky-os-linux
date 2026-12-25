@@ -150,6 +150,11 @@ class Fenetre:
                 raise AssertionError(f"délai dépassé : {self('textes')}")
             self("passer", ms=30)
 
+    def ouverte(self):
+        """La sauvegarde est lue 150 ms après l'affichage : attendue, sinon une machine lente la voit partir au premier appui."""
+        j = self.banc.d / "journal"
+        self.attendre(lambda: j.exists() and "smoky-sauvegarde etat" in j.read_text())
+
     def calme(self, ms=60):
         """Laisse vivre la fenêtre jusqu'à la fin des programmes qu'elle a lancés (3 s au plus), puis `ms` de plus pour qu'elle les lise."""
         fin = time.monotonic() + 3

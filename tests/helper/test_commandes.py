@@ -94,6 +94,7 @@ def derouler(ancienne, cas):
             textes = sorted({l for t in f("textes") for l in t.split("\n")})
             journal.append((quoi, resultat, b.faits(), fichiers(b), sorted(g.items()), comparables(textes, g)))
             return set(g)
+        f.ouverte()
         depart = note("ouverture")
         for n in sorted(depart):
             avant = set(f.gestes())
@@ -157,6 +158,7 @@ def sauvegarder(ancienne, plus, echoue=""):
     moteur(b, plus, echoue)
     journal = []
     with Fenetre(b, ancienne) as f:
+        f.ouverte()
         f("passer", ms=400)
         def note(n, r):
             f.calme(80)

@@ -1,0 +1,129 @@
+import { Theme, Texte, Titre, Icone, Actionnable, Icones } from "@smoky";
+
+export enum EtatReseau { inconnu, aucun, wifi, filaire }
+
+component Case inherits Actionnable {
+    in property <image> icone;
+    in property <brush> teinte: Theme.ink;
+    width: Theme.touch;
+    au-clavier: false;
+    rayon: 10px;
+    background: self.survol || self.appui ? Theme.ink.with-alpha(0.10) : transparent;
+    Icone { source: root.icone; width: 18px; height: 18px; teinte: root.teinte; }
+}
+
+// Barre du haut : 38 px, comme celle de Plasma. Rien ne bouge tout seul : elle n'est redessinée que si un texte change.
+export component Barre inherits Window {
+    in property <bool> classique <=> Theme.classique;
+    in property <string> mode: "SMOKY";
+    in property <bool> beast;
+    in property <string> avis;
+    in property <bool> avis-calme;
+    in property <string> mesure;
+    in property <string> batterie;
+    in property <bool> batterie-basse;
+    in property <string> heure;
+    in property <EtatReseau> reseau;
+    in property <string> son;                // vide : aucune sortie son
+    in property <bool> muet;
+    in property <int> avis-gardes;           // dans l’historique
+    callback menu();
+    callback historique();
+    callback helper();
+    callback couper-son();
+    callback reglages();
+    callback reglages-reseau();
+    property <color> accent: beast ? Theme.ember : Theme.glacier;
+    property <bool> large: root.width >= 900px;
+
+    title: "Barre SMOKY";
+    background: transparent;
+    Rectangle { background: Theme.bg.with-alpha(0.90); }
+    Rectangle { y: root.height - 1px; height: 1px; background: Theme.ink.with-alpha(0.10); }
+
+    HorizontalLayout {
+        x: 0; y: 0; width: root.width; height: root.height;
+        padding-left: 4px; padding-right: 8px;
+        Actionnable {
+            nom: "Ouvrir une appli, éteindre";
+            au-clavier: false;
+            rayon: 10px;
+            width: l.preferred-width;
+            background: self.survol || self.appui ? Theme.ink.with-alpha(0.10) : transparent;
+            clique => { root.menu(); }
+            l := HorizontalLayout {
+                x: 0; y: 0; height: parent.height;
+                padding-left: 12px; padding-right: 12px;
+                Titre { text: "smoky"; font-size: 15px; font-weight: 700; color: Theme.silver; overflow: clip; accessible-role: none; }
+            }
+        }
+        Rectangle { horizontal-stretch: 1; }
+
+        pastille := Actionnable {
+            nom: "Mode " + root.mode + (root.avis != "" ? " : " + root.avis : "") + ", ouvrir SMOKY Helper";
+            au-clavier: false;
+            width: r.preferred-width;
+            clique => { root.helper(); }
+            r := HorizontalLayout {
+                x: 0; y: 0; height: parent.height;
+                padding-left: 6px; padding-right: 8px;
+                spacing: 12px;
+                VerticalLayout {
+                    alignment: center;
+                    Rectangle {
+                        height: 24px;
+                        border-radius: 12px;
+                        border-width: 1px;
+                        border-color: root.accent.with-alpha(root.beast ? 0.55 : 0.35);
+                        background: root.accent.with-alpha(pastille.survol ? 0.22 : root.beast ? 0.14 : 0.08);
+                        HorizontalLayout {
+                            padding-left: 11px; padding-right: 12px;
+                            spacing: 8px;
+                            VerticalLayout { alignment: center; Rectangle { width: 7px; height: 7px; border-radius: 3.5px; background: root.accent; } }
+                            Titre { text: root.mode; font-size: 11px; letter-spacing: 1.3px; overflow: clip; accessible-role: none; }
+                        }
+                    }
+                }
+                if root.avis != "" : Texte { text: "• " + root.avis; font-size: 12px; font-weight: 500; overflow: clip; color: root.avis-calme ? Theme.glacier : Theme.emberSoft; }
+                if root.mesure != "" && root.large : Texte { text: root.mesure; font-size: 13px; color: Theme.silver; overflow: clip; }
+                if root.batterie != "" : Texte { text: root.batterie; font-size: 13px; overflow: clip; color: root.batterie-basse ? Theme.emberSoft : Theme.ink; }
+            }
+        }
+        if root.reseau != EtatReseau.inconnu : Case {
+            nom: root.reseau == EtatReseau.wifi ? "Wi-Fi connecté" : root.reseau == EtatReseau.filaire ? "Réseau par câble" : "Pas de réseau";
+            icone: root.reseau == EtatReseau.wifi ? @image-url("icones/wifi.svg") : root.reseau == EtatReseau.filaire ? @image-url("icones/filaire.svg") : @image-url("icones/hors-ligne.svg");
+            teinte: root.reseau == EtatReseau.aucun ? Theme.dim : Theme.ink;
+            clique => { root.reglages-reseau(); }
+        }
+        if root.son != "" : Actionnable {
+            nom: root.muet ? "Son coupé, le rendre" : "Son " + root.son + ", le couper";
+            au-clavier: false;
+            rayon: 10px;
+            width: max(Theme.touch, s.preferred-width);
+            background: self.survol || self.appui ? Theme.ink.with-alpha(0.10) : transparent;
+            clique => { root.couper-son(); }
+            s := HorizontalLayout {
+                padding-left: 10px; padding-right: 10px;
+                spacing: 6px;
+                VerticalLayout { alignment: center; Icone { source: root.muet ? Icones.muet : Icones.volume; width: 18px; height: 18px; teinte: root.muet ? Theme.dim : Theme.ink; } }
+                Texte { text: root.muet ? "coupé" : root.son; font-size: 13px; overflow: clip; color: root.muet ? Theme.dim : Theme.silver; accessible-role: none; }
+            }
+        }
+        Actionnable {
+            nom: root.heure + (root.avis-gardes > 0 ? ", " + root.avis-gardes + " avis" : ", aucun avis");
+            au-clavier: false;
+            rayon: 10px;
+            width: h.preferred-width;
+            background: self.survol || self.appui ? Theme.ink.with-alpha(0.10) : transparent;
+            clique => { root.historique(); }
+            h := HorizontalLayout {
+                x: 0; y: 0; height: parent.height;
+                padding-left: 10px; padding-right: 10px;
+                spacing: 8px;
+                Texte { text: root.heure; font-size: 13px; font-weight: 500; overflow: clip; accessible-role: none; }
+                if root.avis-gardes > 0 : VerticalLayout { alignment: center; Rectangle { width: 7px; height: 7px; border-radius: 3.5px; background: Theme.glacier; } }
+            }
+        }
+        Case { nom: "Paramètres"; icone: @image-url("icones/centre.svg"); clique => { root.reglages(); } }
+    }
+}

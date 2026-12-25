@@ -892,6 +892,25 @@ PY
       -g 'Failed to load (the fallback )?lockscreen QML|Greeter process exit unregular|Greeter in emergency mode' 2>/dev/null | grep -vc '^-- ')
   echo "écran de verrouillage en erreur (7 derniers jours) : $n fois"
 
+  rubrique "Coût du bureau (mêmes mesures dans les deux sessions, 10 s)"
+  # Mémoire propre et réveils : pour comparer Plasma et « SMOKY (léger) », bureau vide puis en usage normal
+  if pgrep -u "$(id -u)" -x smoky-bureau >/dev/null 2>&1; then echo "session : SMOKY (léger)"
+  elif pgrep -u "$(id -u)" -x plasmashell >/dev/null 2>&1; then echo "session : Plasma"
+  else echo "session : aucun bureau de ce compte"; fi
+  bureau_pids=$(pgrep -u "$(id -u)" '^(smoky-bureau|plasmashell|kwin_wayland|kded6|krunner|ksmserver|kactivitymanage|org_kde_powerde|baloo_file|xembedsniproxy|gmenudbusmenupr|kaccess)$' 2>/dev/null | head -20)
+  if [ -n "$bureau_pids" ]; then
+    eveils() { local p; for p in $bureau_pids; do echo "$p $(cat /proc/"$p"/task/*/status 2>/dev/null | awk '/^voluntary/ {n += $2} END {print n + 0}')"; done; }
+    avant=$(eveils); sleep 10
+    while read -r p n; do
+      [ -r "/proc/$p/comm" ] || continue
+      a=$(awk -v p="$p" '$1 == p {print $2}' <<<"$avant")
+      printf '%-16s %5s Mo propres, %5s réveils/s\n' "$(cat "/proc/$p/comm")" \
+        "$(awk '/^Private_/ {n += $2} END {printf "%.0f", n / 1024}' "/proc/$p/smaps_rollup" 2>/dev/null)" "$(( (n - ${a:-n}) / 10 ))"
+    done < <(eveils)
+  fi
+  echo "session légère, échecs de suite : $(cat "${XDG_STATE_HOME:-$HOME/.local/state}/smoky/leger-echecs" 2>/dev/null || echo 0)"
+  timeout 10 journalctl --user -b -u smoky-bureau.service -u smoky-leger-abandon.service --no-pager -o cat 2>/dev/null | tail -15 | cut -c1-300
+
   rubrique "Erreurs depuis le démarrage (30 dernières)"
   cmd 20 journalctl -b -p err --no-pager -o short-monotonic | tail -30 | cut -c1-400
 

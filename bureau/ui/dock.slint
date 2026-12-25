@@ -1,0 +1,40 @@
+import { Theme, Texte, Titre, Actionnable } from "@smoky";
+
+export struct LigneDock { nom: string, initiale: string, icone: image, avec-icone: bool, fenetres: int, active: bool }
+
+// Applis épinglées et ouvertes. Sous une fenêtre, il ne reste qu'un trait au bord de l'écran : le toucher rappelle le dock.
+export component Dock inherits Window {
+    in property <bool> classique <=> Theme.classique;
+    in property <[LigneDock]> applis;
+    in property <bool> cache;
+    out property <bool> survol: zone.has-hover;
+    callback toucher(int);
+    callback rappeler();
+    title: "Dock SMOKY";
+    background: transparent;
+    zone := TouchArea {
+        changed has-hover => { if (root.cache && self.has-hover) { root.rappeler(); } }
+        clicked => { if (root.cache) { root.rappeler(); } }
+        if root.cache : Rectangle { y: parent.height - 5px; x: (parent.width - 120px) / 2; width: 120px; height: 3px; border-radius: 1.5px; background: Theme.ink.with-alpha(0.35); }
+        if !root.cache : Rectangle {
+            border-radius: Theme.radiusLg;
+            border-width: 1px;
+            border-color: Theme.strokeStrong;
+            background: Theme.surface.with-alpha(0.92);
+            for a[i] in root.applis : Actionnable {
+                x: 8px + i * 56px; y: 6px; width: 56px; height: 56px;
+                nom: a.nom + (a.fenetres > 1 ? ", " + a.fenetres + " fenêtres" : a.fenetres == 1 ? ", ouverte" : "");
+                au-clavier: false;
+                background: a.active ? Theme.ink.with-alpha(0.12) : self.survol || self.appui ? Theme.ink.with-alpha(0.08) : transparent;
+                clique => { root.toucher(i); }
+                if a.avec-icone : Image { x: 8px; y: 5px; width: 40px; height: 40px; source: a.icone; image-fit: contain; }
+                if !a.avec-icone : Rectangle {
+                    x: 8px; y: 5px; width: 40px; height: 40px;
+                    border-radius: 12px; background: Theme.raised; border-width: 1px; border-color: Theme.stroke;
+                    Titre { text: a.initiale; font-size: 15px; color: Theme.silver; horizontal-alignment: center; }
+                }
+                if a.fenetres > 0 : Rectangle { x: (parent.width - self.width) / 2; y: 49px; width: a.fenetres > 1 ? 12px : 4px; height: 4px; border-radius: 2px; background: a.active ? Theme.ink : Theme.dim; }
+            }
+        }
+    }
+}

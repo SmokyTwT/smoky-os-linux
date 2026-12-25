@@ -1,0 +1,11 @@
+# SMOKY OS : session « SMOKY (léger) ». KWin, le bureau en Rust, et les démons de KDE encore utiles (docs/bureau-leger.md) ; pas de
+# plasmashell, krunner, baloo, ksmserver ni kactivitymanagerd. La session Plasma ne lit pas ce fichier.
+[Unit]
+Description=SMOKY OS : session légère
+Requires=plasma-kwin_wayland.service graphical-session.target
+BindsTo=plasma-kwin_wayland.service graphical-session.target
+After=plasma-kwin_wayland.service
+Before=graphical-session.target xdg-desktop-autostart.target
+Wants=graphical-session-pre.target smoky-bureau.service xdg-desktop-autostart.target
+# mots de passe Wi-Fi, touches de volume, zone de notification ; luminosité et veille ; mot de passe administrateur ; trousseau
+Wants=plasma-kcminit.service plasma-kded6.service plasma-powerdevil.service plasma-polkit-agent.service plasma-kwallet-pam.service

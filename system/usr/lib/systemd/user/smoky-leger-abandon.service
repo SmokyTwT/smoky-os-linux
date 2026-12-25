@@ -1,0 +1,8 @@
+[Unit]
+Description=SMOKY OS : la session légère ne tient pas, retour à l'écran de connexion
+ConditionEnvironment=SMOKY_LEGER=1
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/smoky-bureau --abandon
+TimeoutStartSec=150

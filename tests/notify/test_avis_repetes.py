@@ -308,7 +308,8 @@ exit 0""")
 
     def test_mille_changements_sans_fuite(self):
         """smokyd et /run/smoky disparaissent et reviennent, l'état change mille fois : mémoire et descripteurs stables."""
-        s = self.scene()
+        # le faux écran ne répond pas : le nouvel essai, toutes les 10 s (vérifié ci-dessus), tomberait au milieu sur une machine lente
+        s = self.scene(SMOKY_NOTIFY_ECRAN="3600")
         for i in range(5):
             s.etat()
         s.demarrer()
