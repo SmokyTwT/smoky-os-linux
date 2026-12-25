@@ -236,6 +236,7 @@ impl Interface {
             }};
         }
         sur!(on_choisir, |i, carte, cle| i.choisir(&carte, &cle));
+        sur!(on_aller, |i, page| i.aller(&page));
         sur!(on_agir, |i, quoi| i.agir(&quoi));
         sur!(on_marquer, |i, id, etat| i.marquer(&id, &etat));
         sur!(on_regler_auto, |i, cle, oui| i.regler_auto(&cle, oui));
@@ -602,6 +603,19 @@ impl Interface {
         }
     }
 
+    /// Accueil (« ») ou page. Les cartes quittées ne lisent plus rien et leurs confirmations tombent.
+    pub fn aller(self: &Rc<Self>, page: &str) {
+        let p = self.pont();
+        if p.get_page() == page {
+            return;
+        }
+        let mut d = self.d.borrow_mut();
+        d.vues.clear();
+        d.armes.clear();
+        drop(d);
+        p.set_page(page.into());
+    }
+
     /// `--ouvrir <carte>` : la page va jusqu'à elle et l'entoure quelques secondes ; aucun réglage n'est appliqué. Une confirmation en
     /// attente reste à l'écran telle quelle.
     pub fn ouvrir(self: &Rc<Self>, cle: &str) {
@@ -630,6 +644,15 @@ impl Interface {
             return self.annoncer("Cette carte n'est pas affichée en ce moment", 5);
         }
         let p = self.pont();
+        if p.get_page() != "tout" {
+            self.aller(match cle {
+                "automatique" | "jeux" => "jeux",
+                "ecran" | "clavier" | "police" | "animations" => "style",
+                "essais" | "systeme" => "systeme",
+                "sauvegarde" => "sauvegarde",
+                _ => "",
+            });
+        }
         p.set_visee(cle.into());
         // cartes tout juste créées ou agrandies : la page prend sa hauteur un peu après
         for ms in [0, 60, 250, 700] {
@@ -775,6 +798,7 @@ impl Interface {
             let a = texte(d.etat.0.get("helper").and_then(|h| h.get("attributes")));
             if !Self::en_ligne(&d) { String::new() } else { format!("Pilote ASUS : {}", if a.is_empty() { "?" } else { &a }) }
         };
+        self.pont().set_pied_message(!d.message.is_empty());
         self.pont().set_pied(if d.message.is_empty() { pilote() } else { d.message.clone() }.into());
     }
 

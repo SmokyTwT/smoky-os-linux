@@ -87,7 +87,12 @@ export global Pont {
 
     // ---- messages
     in property <string> pied;
+    in property <bool> pied-message;         // une réponse, pas le nom du pilote : montrée sur toutes les pages
     in property <string> toast;
+
+    // ---- accueil (« ») ou page : jeux, style, systeme, sauvegarde ; « tout » : tout à la suite, pour les tests
+    in-out property <string> page;
+    callback aller(string);
 
     // ---- page : carte demandée (--ouvrir), focus au clavier, cartes qui ne lisent qu'à l'écran
     in property <string> visee;

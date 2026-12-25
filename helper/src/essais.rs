@@ -30,6 +30,8 @@ pub fn servir(l: u32, h: u32) -> ExitCode {
     polices_du_depot();
     let e = sans_ecran(1.25);
     let i = Interface::nouvelle(Lectures::lancer()).expect("fenêtre");
+    // tout à la suite : chaque bouton est là ; « page » passe à la vraie disposition
+    i.pont().set_page("tout".into());
     i.fenetre.show().expect("fenêtre");
     e.taille(l, h); // d'ordinaire assez haute pour que tout soit à l'écran
     passer(&e, &i, 300);
@@ -79,6 +81,7 @@ pub fn servir(l: u32, h: u32) -> ExitCode {
                     "Entrée" => Key::Return,
                     "Espace" => Key::Space,
                     "Fin" => Key::End,
+                    "Échap" => Key::Escape,
                     _ => Key::Home,
                 };
                 w.dispatch_event(WindowEvent::WindowActiveChanged(true));
@@ -87,6 +90,15 @@ pub fn servir(l: u32, h: u32) -> ExitCode {
                 passer(&e, &i, 0);
                 t(regard::nom_du_focus(w))
             }
+            "page" => {
+                i.aller(&a);
+                for _ in 0..4 {
+                    regard::gestes(w);
+                    passer(&e, &i, 60);
+                }
+                Val::Nul
+            }
+            "ou" => t(i.pont().get_page()),
             "visee" => t(i.pont().get_visee()),
             "ecrire" => {
                 i.pont().set_mot(a.into());

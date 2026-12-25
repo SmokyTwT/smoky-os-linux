@@ -1,6 +1,6 @@
 import { Theme, Texte, Titre, Paragraphe, Legende, Jauge } from "@smoky";
 import { Pont, Mesure } from "pont.slint";
-import { Accent, Carte, Note, Alerte, Point, Geste, Commande, Confirme, Choix } from "briques.slint";
+import { Accent, Carte, Note, Alerte, Point, Geste, Commande, Confirme, Choix, Interrupteur } from "briques.slint";
 
 export component HorsLigne inherits Carte {
     Paragraphe { text: "Le service smokyd ne répond pas.\nVérifie dans un terminal : systemctl status smokyd"; color: Theme.ink; font-size: Theme.sizeBody; }
@@ -59,13 +59,13 @@ export component Direct inherits Carte {
 }
 
 export component Mode inherits Carte {
-    cle: "mode"; titre: "Mode";
+    cle: "mode";
     Choix { titre: "Mode"; carte: "mode"; options: Pont.o-mode; }
     if Pont.note-mode != "" : Note { text: Pont.note-mode; }
 }
 
 export component Graphique inherits Carte {
-    cle: "gpu"; titre: "Carte graphique";
+    cle: "gpu";
     Choix { titre: "Carte graphique"; carte: "gpu"; options: Pont.o-gpu; }
     if Pont.gpu-attente : HorizontalLayout {
         spacing: Theme.space3;
@@ -87,38 +87,18 @@ export component Graphique inherits Carte {
 }
 
 export component Ecran inherits Carte {
-    cle: "ecran"; titre: "Écran";
+    cle: "ecran";
     Choix { titre: "Écran"; carte: "ecran"; options: Pont.o-ecran; }
 }
 
 export component Clavier inherits Carte {
-    cle: "clavier"; titre: "Clavier";
+    cle: "clavier";
     Choix { titre: "Clavier"; carte: "clavier"; options: Pont.o-clavier; }
-    Note { text: "Rétroéclairage du clavier ASUS. Ton choix revient au démarrage."; }
 }
 
 export component Charge inherits Carte {
-    cle: "charge"; titre: "Limite de charge";
+    cle: "charge";
     Choix { titre: "Limite de charge"; carte: "charge"; options: Pont.o-charge; }
-}
-
-// Un interrupteur et sa phrase, dite aussi par le lecteur d'écran
-component Interrupteur inherits VerticalLayout {
-    in property <string> cle;
-    in property <string> texte;
-    in property <string> dit;
-    in property <string> phrase;
-    in property <bool> oui;
-    spacing: 8px;
-    Geste {
-        texte: root.texte + " : " + (root.oui ? "oui" : "non");
-        dit: root.dit;
-        choix: true;
-        active: root.oui;
-        accessible-description: root.phrase;
-        clique => { Pont.regler-auto(root.cle, !root.oui); }
-    }
-    Note { text: root.phrase; }
 }
 
 // En jeu et en cours : ce que la session fait seule
@@ -131,46 +111,47 @@ export component Automatismes inherits Carte {
     }
     if Pont.automatique.erreur != "" : Alerte { text: Pont.automatique.erreur; }
     Interrupteur {
-        cle: "jeu"; texte: "En jeu"; dit: "Automatique en jeu"; oui: Pont.automatique.jeu;
-        phrase: "Notifications en silence ; sauvegarde, synchro et indexation attendent la fin. La batterie basse s'affiche toujours.";
+        texte: "En jeu"; dit: "Automatique en jeu"; oui: Pont.automatique.jeu;
+        phrase: "Notifications coupées, sauvegarde et synchro en pause";
+        clique => { Pont.regler-auto("jeu", !self.oui); }
     }
     Interrupteur {
-        cle: "cours"; texte: "En cours"; dit: "Automatique en cours"; oui: Pont.automatique.cours;
-        phrase: "Pendant les CM, TD, TP et examens de SMOKY Planner : notifications en silence, sauf le rappel du cours suivant. Sur batterie, sauvegarde et synchro attendent.";
+        texte: "En cours"; dit: "Automatique en cours"; oui: Pont.automatique.cours;
+        phrase: "Notifications coupées, sauf le prochain cours";
+        clique => { Pont.regler-auto("cours", !self.oui); }
     }
     if Pont.automatique.cours : Interrupteur {
-        cle: "son"; texte: "Couper le son en cours"; dit: "Couper le son en cours"; oui: Pont.automatique.son;
-        phrase: "Coupé une fois, au début du cours. Si tu le remets, il reste ; à la fin, il revient comme avant.";
+        texte: "Couper le son en cours"; dit: "Couper le son en cours"; oui: Pont.automatique.son;
+        phrase: "Il revient à la fin du cours";
+        clique => { Pont.regler-auto("son", !self.oui); }
     }
     Interrupteur {
-        cle: "ecran"; texte: "Sur un vidéoprojecteur"; dit: "Silence sur un vidéoprojecteur ou un écran externe"; oui: Pont.automatique.ecran;
-        phrase: "Notifications en silence si elles s'affichaient sur l'écran externe (seul ou principal), hors mode BEAST. Remises pendant ce temps, elles le restent pour cet écran.";
+        texte: "Sur un vidéoprojecteur"; dit: "Silence sur un vidéoprojecteur ou un écran externe"; oui: Pont.automatique.ecran;
+        phrase: "Notifications coupées sur l'écran externe";
+        clique => { Pont.regler-auto("ecran", !self.oui); }
     }
-    Note { text: "Puissance : sur secteur et en mode Auto, un jeu passe le processeur en profil performances, quel que soit « En jeu ». Un mode ou un profil d'énergie choisi par toi est gardé. Sur batterie, rien n'est augmenté."; }
 }
 
 export component Jeux inherits Carte {
-    cle: "jeux"; titre: "Réglage des jeux";
+    cle: "jeux";
     Choix { titre: "Réglage des jeux"; carte: "jeux"; options: Pont.o-jeux; }
-    Note { text: "Pour les jeux Windows de Steam et d'Epic, au prochain lancement. Les jeux Unreal (Fortnite) changent aussi de niveau de détail. 60 et 120 sont des plafonds : un jeu lourd peut rester en dessous."; }
+    Note { text: "S'applique au prochain lancement d'un jeu Steam ou Epic."; }
 }
 
 export component Ventilateurs inherits Carte {
-    cle: "ventilateurs"; titre: "Ventilateurs";
+    cle: "ventilateurs";
     Choix { titre: "Ventilateurs"; carte: "ventilateurs"; options: Pont.o-ventilateurs; }
-    Note { text: "Auto : discrets sur batterie (arrêtés sous 55 °C), en route dès 50 °C branché, forts en BEAST pour les jeux. Usine revient à la courbe d'ASUS."; }
 }
 
 export component Police inherits Carte {
-    cle: "police"; titre: "Police du système";
+    cle: "police";
     Choix { titre: "Police du système"; carte: "police"; options: Pont.o-police; }
-    Note { text: "Menus, fenêtres, barre et applis. Le Terminal garde sa police à chasse fixe. Déconnecte-toi puis reconnecte-toi pour tout redessiner."; }
+    Note { text: "Reconnecte-toi pour tout redessiner."; }
 }
 
 export component Animations inherits Carte {
-    cle: "animations"; titre: "Animations";
+    cle: "animations";
     Choix { titre: "Animations"; carte: "animations"; options: Pont.o-animations; }
-    Note { text: "Fenêtres, bureau et applis. Utile si les mouvements te fatiguent les yeux ; économise aussi un peu de batterie."; }
 }
 
 // Parcours guidé : ce qu'il reste à essayer sur le PC, marqué OK ou problème
@@ -201,11 +182,11 @@ export component Parcours inherits Carte {
         }
         if e.etat == "" && e.comment != "" : HorizontalLayout { padding-left: Theme.space5; Note { text: e.comment; } }
     }
-    Note { text: "Tes réponses vont dans le rapport de diagnostic. Touche une seconde fois pour effacer."; color: Theme.faint; }
+    Note { text: "Une seconde touche efface la réponse."; color: Theme.faint; }
 }
 
 export component Systeme inherits Carte {
-    cle: "systeme"; titre: "Système";
+    cle: "systeme"; titre: Pont.page == "systeme" ? "" : "Système";
     Paragraphe { text: Pont.version; color: Theme.ink; font-size: Theme.sizeBody; }
     if Pont.maj != "" : Note { text: Pont.maj; color: Pont.maj-genre == 1 ? Theme.glacier : Pont.maj-genre == 2 ? Theme.emberSoft : Theme.dim; }
     // Contrôle du démarrage qui n'a pas pu conclure : dit, sans rien demander
