@@ -4,29 +4,37 @@
 mod applis;
 mod avis;
 mod bus;
+mod centre;
+mod copies;
 mod dock;
+#[cfg(test)]
+mod essais;
 mod etat;
 mod fond;
 mod horloge;
 mod kwin;
 mod panneau;
 mod reseau;
+mod saisie;
 mod session;
 mod son;
 mod toile;
+mod volets;
 mod wayland;
+mod wifi;
+mod zone;
 
 use reseau::Reseau;
 use rustix::fs::inotify;
 use sctk::reexports::calloop::channel::{Event, Sender, channel};
 use sctk::reexports::calloop::generic::Generic;
-use sctk::reexports::calloop::{EventLoop, Interest, Mode as Reveil, PostAction};
+use sctk::reexports::calloop::{EventLoop, Interest, LoopHandle, Mode as Reveil, PostAction};
 use sctk::reexports::calloop_wayland_source::WaylandSource;
 use sctk::reexports::client::globals::registry_queue_init;
 use sctk::reexports::client::protocol::wl_output::WlOutput;
 use sctk::reexports::client::{Connection, QueueHandle};
 use sctk::shell::wlr_layer::{Anchor, Layer};
-use slint::ComponentHandle;
+use slint::{ComponentHandle, ModelRc, VecModel};
 use smithay_client_toolkit as sctk;
 use smokyd::json::Val;
 use smoky_socle as socle;
@@ -55,6 +63,14 @@ pub enum Nouvelle {
     Silence(bool),
     /// touche Windows
     Menu,
+    /// raccourci du presse-papiers
+    MenuCopies,
+    Zone(zone::Dite),
+    Wifi(wifi::Dite),
+    /// état relu pour le centre de contrôle
+    Centre(Option<Val>),
+    /// réglage du centre fini ; phrase à montrer s'il a été refusé
+    Fait(String, Option<String>),
     Osd(String, Option<u32>),
     /// les fenêtres ont été priées de se fermer : toutes l'ont fait ?
     Fermees(Sortie, bool),
@@ -74,6 +90,10 @@ pub enum Geste {
     /// 0 : applis ; 1 : avis
     Panneau(i32),
     FermerPanneau,
+    OuvrirVolet(Page),
+    /// appli en fond touchée dans la barre ; 0 : toutes
+    OuvrirZone(u32),
+    Volet(volets::Toucher),
     Chercher(String),
     Ouvrir(usize),
     Sortir(String),
@@ -115,6 +135,17 @@ pub struct Bureau {
     fenetres: kwin::Fenetres,
     gestes: Gestes,
     envoi: UnboundedSender<Demande>,
+    vers_zone: UnboundedSender<zone::Ordre>,
+    vers_wifi: UnboundedSender<wifi::Ordre>,
+    poignee: LoopHandle<'static, Bureau>,
+    volet: Option<volets::UnVolet>,
+    voletier: volets::Etat,
+    /// applis en fond qui ont quelque chose à montrer
+    en_barre: Vec<LigneZone>,
+    copies: copies::Copies,
+    saisie: saisie::Saisie,
+    /// la recherche du lanceur a été touchée : le clavier tactile peut venir
+    recherche_touchee: bool,
     debut: Instant,
     registre: avis::Registre,
     silence: bool,
@@ -162,8 +193,12 @@ impl Bureau {
         let g = self.gestes.clone();
         ui.on_historique(move || g.faire(Geste::Panneau(1)));
         ui.on_helper(|| ouvrir("smoky-helper", &["smoky-helper"]));
-        ui.on_reglages(|| ouvrir("systemsettings", &["systemsettings"]));
-        ui.on_reglages_reseau(|| ouvrir("systemsettings", &["systemsettings", "kcm_networkmanagement"]));
+        let g = self.gestes.clone();
+        ui.on_centre(move || g.faire(Geste::OuvrirVolet(Page::Centre)));
+        let g = self.gestes.clone();
+        ui.on_wifi(move || g.faire(Geste::OuvrirVolet(Page::Wifi)));
+        let g = self.gestes.clone();
+        ui.on_zone(move |c| g.faire(Geste::OuvrirZone(c as u32)));
         let u = ui.as_weak();
         ui.on_couper_son(move || {
             let sens = if u.upgrade().is_some_and(|u| u.get_muet()) { "off" } else { "on" };
@@ -174,8 +209,17 @@ impl Bureau {
         if let Some(surface) = Surface::new(&self.etats, qh, Some(o), toile, place) {
             self.barres.push(UneBarre { ui, surface });
             self.accorder();
+            self.accorder_zone();
         }
         self.ajouter_dock(qh, o);
+    }
+
+    /// Icônes des applis en fond : seulement quand leur liste change.
+    fn accorder_zone(&self) {
+        for UneBarre { ui, .. } in &self.barres {
+            ui.set_applis(ModelRc::new(VecModel::from(self.en_barre.clone())));
+            ui.set_applis_en_tout(self.voletier.nombre());
+        }
     }
 
     /// Met les textes à jour ; une valeur identique ne redessine rien.
@@ -200,6 +244,7 @@ impl Bureau {
             ui.set_son(self.son.map_or_else(String::new, |(p, _)| format!("{p} %")).into());
             ui.set_muet(self.son.is_some_and(|s| s.1));
             ui.set_avis_gardes(self.registre.historique().count() as i32);
+            ui.set_silence(self.voletier.derange_pas);
         }
     }
 
@@ -227,6 +272,7 @@ impl Bureau {
             self.carte = None;
         }
         self.accorder();
+        self.accorder_volet();
     }
 
     fn apprendre(&mut self, n: Nouvelle) {
@@ -237,6 +283,7 @@ impl Bureau {
             autre => return self.apprendre_bus(autre),
         }
         self.accorder();
+        self.accorder_volet();
     }
 }
 
@@ -244,7 +291,7 @@ fn lancer() -> Result<(), Box<dyn std::error::Error>> {
     let conn = Connection::connect_to_env()?;
     let (globaux, file) = registry_queue_init::<Bureau>(&conn)?;
     let qh = file.handle();
-    let mut boucle = EventLoop::<Bureau>::try_new()?;
+    let mut boucle = EventLoop::<'static, Bureau>::try_new()?;
     let h = boucle.handle();
     WaylandSource::new(conn.clone(), file).insert(h.clone())?;
 
@@ -272,10 +319,13 @@ fn lancer() -> Result<(), Box<dyn std::error::Error>> {
     }).map_err(|e| e.error)?;
 
     let gestes = Gestes::default();
+    let envois = bus::ouvrir(dire.clone());
     let mut b = Bureau {
         etats: Etats::new(&globaux, &qh)?, barres: Vec::new(), dire: dire.clone(),
         reseau: Reseau::Inconnu, son: None, smokyd: None, carte: None, demande_carte: slint::Timer::default(),
-        beast: false, fonds: Vec::new(), docks: Vec::new(), fenetres: kwin::Fenetres::new(&globaux, &qh), gestes: gestes.clone(), envoi: bus::ouvrir(dire.clone()), debut: Instant::now(),
+        beast: false, fonds: Vec::new(), docks: Vec::new(), fenetres: kwin::Fenetres::new(&globaux, &qh), gestes: gestes.clone(), envoi: envois.demandes, vers_zone: envois.zone, vers_wifi: envois.wifi,
+        poignee: h.clone(), volet: None, voletier: Default::default(), en_barre: Vec::new(), copies: copies::Copies::new(&globaux, &qh),
+        saisie: saisie::Saisie::new(&globaux, &qh), recherche_touchee: false, debut: Instant::now(),
         registre: Default::default(), silence: false, affiches: None, osd: None, panneau: None, applis: Vec::new(), trouvees: Vec::new(),
         donnees: applis::donnees(), question: None, osd_voulu: None, session_tenue: false, fini: false,
     };
@@ -289,6 +339,11 @@ fn lancer() -> Result<(), Box<dyn std::error::Error>> {
             let Some(g) = g else { break };
             b.faire(g, &qh);
         }
+        if std::mem::take(&mut b.copies.change) {
+            b.accorder_volet();
+        }
+        let champ = b.champ();
+        b.saisie.accorder(champ);
         let attente = b.a_l_heure(&qh);
         for x in b.surfaces() {
             x.dessiner(&qh);
@@ -317,7 +372,7 @@ fn main() -> ExitCode {
         }
         ["--capture", fichier, ecran, taille] => return capture(fichier, ecran, taille),
         _ => {
-            println!("SMOKY OS : bureau léger\n\n  smoky-bureau --service    lancé par la session « SMOKY (léger) »\n  smoky-bureau --session    ouvre cette session ; Plasma prend la place après deux échecs\n  smoky-bureau --capture <fichier.png> <silent|beast|secours|applis|recus|avis|osd|dock> <largeurxhauteur>");
+            println!("SMOKY OS : bureau léger\n\n  smoky-bureau --service    lancé par la session « SMOKY (léger) »\n  smoky-bureau --session    ouvre cette session ; Plasma prend la place après deux échecs\n  smoky-bureau --capture <fichier.png> <silent|beast|secours|applis|recus|avis|osd|dock|centre|wifi|wifi-passe|zone|copies> <largeurxhauteur>");
             return if args.is_empty() { ExitCode::SUCCESS } else { ExitCode::from(64) };
         }
     }
@@ -338,7 +393,7 @@ fn capture(fichier: &str, ecran: &str, taille: &str) -> ExitCode {
     };
     socle::capture::polices_du_depot();
     let e = socle::capture::sans_ecran(1.25);
-    if matches!(ecran, "applis" | "recus" | "avis" | "osd" | "dock") {
+    if matches!(ecran, "applis" | "recus" | "avis" | "osd" | "dock" | "centre" | "wifi" | "wifi-passe" | "zone" | "copies") {
         return panneau::capture(Path::new(fichier), ecran, &e, (l, h));
     }
     let Ok(ui) = Barre::new() else { return ExitCode::FAILURE };
@@ -353,6 +408,9 @@ fn capture(fichier: &str, ecran: &str, taille: &str) -> ExitCode {
     ui.set_reseau(if ecran == "silent" { EtatReseau::Wifi } else { EtatReseau::Aucun });
     ui.set_son("45 %".into());
     ui.set_muet(ecran == "beast");
+    ui.set_silence(ecran == "beast");
+    ui.set_applis(volets::exemples_zone());
+    ui.set_applis_en_tout(if ecran == "beast" { 5 } else { 2 });
     let _ = ui.show();
     e.taille(l, h);
     if e.png(Path::new(fichier)).is_ok() { ExitCode::SUCCESS } else { ExitCode::FAILURE }

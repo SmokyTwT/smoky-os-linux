@@ -46,11 +46,37 @@ plus petite ; **à mesurer sur le Z13** (diag, « Coût du bureau », les mêmes
 
 ### Ce qui manque par rapport à Plasma
 
-Icônes de la zone de notification (Steam, Epic… restent ouverts sans icône) ; centre de contrôle (les boutons ouvrent Helper ou
-Paramètres) ; liste des Wi-Fi depuis la barre ; historique du presse-papiers ; clavier tactile dans la recherche du lanceur ; menu
-d'une appli dans la barre ; widgets et icônes sur le bureau ; recherche de fichiers et calcul dans le lanceur ; « Ne pas déranger »
-choisi à la main ; reprise des fenêtres à la connexion ; question « enregistrer ? » des applis X11 à la fermeture ; lecteur d'écran sur
-la barre et le dock ; vidéos et images dans les avis ; aperçu des fenêtres dans le dock.
+Menu d'une appli dans la barre ; widgets et icônes sur le bureau ; recherche de fichiers et calcul dans le lanceur ; reprise des
+fenêtres à la connexion ; question « enregistrer ? » des applis X11 à la fermeture ; lecteur d'écran sur la barre et le dock ; vidéos
+et images dans les avis ; aperçu des fenêtres dans le dock ; icônes des vieilles applis X11 et de Wine (XEmbed : xembedsniproxy n'est
+pas lancé) ; images dans l'historique du presse-papiers.
+
+### Volets de la barre (v1.31)
+
+- **Applis en fond** (`zone.rs`) : icônes et menus `StatusNotifierItem` / `dbusmenu`. kded6 garde la liste ; la barre s'y branche et
+  ne prend sa place que si personne ne l'a au bout de dix secondes. Une tâche par appli : celle qui ne répond pas n'arrête ni la barre
+  ni les autres. Icônes (512 px, 1 Mo), textes et menus (100 lignes) sont bornés, les images lues sans rien exécuter.
+- **Wi-Fi** (`wifi.rs`) : NetworkManager par le bus système, ouvert seulement avec le volet (recherche à l'ouverture puis toutes les
+  20 s). Le mot de passe ne va qu'à NetworkManager, sans être écrit dans le profil (`psk-flags=1`) : l'agent de kded6 le garde dans
+  KWallet, comme Plasma. eduroam ouvre `smoky-eduroam` ; les autres réseaux d'entreprise et le WEP, les Paramètres.
+- **Centre de contrôle** (`centre.rs`) : les mêmes réglages que celui de Plasma, par `smokyctl centre`, lus à l'ouverture et après
+  chaque action. « Ne pas déranger » dure jusqu'à la fin de la session ; les avis importants passent quand même.
+- **Presse-papiers** (`copies.rs`) : `ext-data-control-v1`, protocole standard que KWin 6.8.4 donne à tout programme. Vingt textes, 1 Mo
+  en tout, en mémoire seulement. Ce que son appli marque comme mot de passe (`x-kde-passwordManagerHint`) n'est pas lu. Meta+V, le
+  raccourci de klipper, est repris sans changer `kglobalshortcutsrc`.
+- **Clavier tactile** (`saisie.rs`) : `text-input-v3`. KWin montre le clavier quand la recherche est touchée (pas à l'ouverture du
+  lanceur : il cacherait les applis) et pour le mot de passe Wi-Fi.
+
+**Essayé dans le conteneur** : le vrai kded6 et une icône Qt (sway) ; un faux NetworkManager ; KWin 6.8.4 pour le presse-papiers,
+Meta+V et un faux clavier tactile. **Pas encore vu sur le Z13** : Steam, Epic, KWallet et le vrai clavier de Plasma.
+
+**Coût** (sway sans écran, 1920×1200 à 125 %, construction finale, barre immobile 60 s) :
+
+| | Mémoire propre | PSS | Réveils / 60 s |
+|---|---|---|---|
+| v1.30 | 12,0 Mo | 18,7 Mo | 7 |
+| v1.31 | 13,1 Mo | 19,3 Mo | 7 |
+| v1.31, une appli en fond, volets ouverts puis fermés | 17,2 Mo | 22,7 Mo | 7 |
 
 ## Inventaire
 
@@ -68,10 +94,10 @@ la barre et le dock ; vidéos et images dans les avis ; aperçu des fenêtres da
 | kwalletd6 / ksecretd | trousseau (jeton Campus, NAS, navigateur) | oui | gardé, lancé à la demande | fort si remplacé |
 | kscreen (module kded, `kscreen-doctor`) | disposition des écrans | oui | KWin retient les écrans lui-même ; `kscreen-doctor` gardé pour 60/120 Hz et la rotation | — |
 | krunner | recherche | oui | non résident ; lanceur SMOKY, le service `org.smoky.recherche` reste réutilisable | faible |
-| klipper (dans plasmashell) | historique du presse-papiers | un peu | absent : un texte copié disparaît avec l'appli qui l'a donné | moyen |
+| klipper (dans plasmashell) | historique du presse-papiers | un peu | **remplacé** (v1.31) : textes en mémoire, mots de passe ignorés ; pas d'images | faible |
 | kactivitymanagerd | activités, documents récents | non | non lancé | faible |
 | baloo_file | index des fichiers | peu | non lancé | faible : recherche de contenu absente |
-| xembedsniproxy | icônes de très vieilles applis X11 | peu | non lancé | faible |
+| xembedsniproxy | icônes de très vieilles applis X11 | peu | non lancé ; Wine et Proton s'en servent parfois | faible |
 | gmenudbusmenuproxy | menu global des applis GTK | non | non lancé | nul |
 | kaccess | touches rémanentes, lecteur d'écran | non | non lancé | nul ; à rendre si besoin d'accessibilité |
 | kdeconnectd | téléphone | peut-être | non lancé d'office | faible |

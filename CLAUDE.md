@@ -383,6 +383,10 @@ Source de vérité : `system/usr/lib/smoky-ui/qml/Smoky/Theme.qml` (Notes la rel
   powerdevil, polkit et le trousseau sont gardés. Plasma reste présélectionné (`RememberLastSession=false`) : ne pas changer avant l'accord de
   Smoky. Tout ce qui est propre à KWin est dans `bureau/src/kwin.rs`. Vu seulement dans sway et KWin sans écran, jamais dans une vraie
   session. **À mesurer** : diag « Coût du bureau » dans les deux sessions. Manques et chemin complet : `docs/bureau-leger.md`.
+- v1.31 (pas encore vue sur le Z13), dans `bureau/` : `zone.rs` (kded6 garde `org.kde.StatusNotifierWatcher`, la barre ne le prend que s'il
+  manque), `wifi.rs` (bus système ouvert seulement avec le volet, `psk-flags=1` → KWallet), `centre.rs` (`smokyctl centre`), `copies.rs`
+  (`ext-data-control`, mémoire seulement), `saisie.rs` (`text-input-v3`, au toucher). Les essais demandent `dbus-daemon`. **À vérifier** :
+  icônes réelles de Steam et d'Epic, volume, KWallet après redémarrage, clavier tactile par-dessus le volet. XEmbed (vieilles applis X11) absent.
 - **Noyau et pilote figés (audit du 24 déc.)** : 7.2.15 n'est plus maintenu. Remplaçant possible : `ghcr.io/ublue-os/akmods` et
   `akmods-nvidia-open` (`main-44`, 7.3.x, même clé publique que `build/cles/`). Refuser un noyau ≥ 7.3 avec un pilote < 620.85.02
   (veille profonde de la RTX perdue). Image de test d'abord, accord de Smoky obligatoire.

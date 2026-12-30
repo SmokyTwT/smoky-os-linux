@@ -13,6 +13,8 @@ use std::rc::Rc;
 use std::time::Duration;
 
 const LARGEUR_AVIS: u32 = 400;
+/// À gauche d'un volet ouvert (400 px et ses marges), sans le cacher.
+pub const A_COTE: i32 = 424;
 const OSD_MS: u64 = 1500;
 /// Session qui tient depuis une minute : le compteur d'échecs repart de zéro.
 const TENUE_MS: u64 = 60_000;
@@ -52,7 +54,7 @@ fn systeme(argv: &'static [&'static str]) {
 impl Bureau {
     pub fn surfaces(&mut self) -> impl Iterator<Item = &mut Surface> {
         self.barres.iter_mut().map(|b| &mut b.surface).chain(self.affiches.iter_mut().map(|x| &mut x.1)).chain(self.osd.iter_mut().map(|x| &mut x.1))
-            .chain(self.panneau.iter_mut().map(|x| &mut x.1)).chain(self.docks.iter_mut().map(|d| &mut d.surface))
+            .chain(self.panneau.iter_mut().map(|x| &mut x.1)).chain(self.volet.iter_mut().map(|v| &mut v.surface)).chain(self.docks.iter_mut().map(|d| &mut d.surface))
     }
 
     /// Le compositeur a retiré cette surface (écran débranché).
@@ -63,6 +65,9 @@ impl Bureau {
         self.affiches.take_if(|x| x.1.est(s));
         self.osd.take_if(|x| x.1.est(s));
         self.panneau.take_if(|x| x.1.est(s));
+        if self.volet.as_ref().is_some_and(|v| v.surface.est(s)) {
+            self.fermer_volet();
+        }
     }
 
     pub fn ms(&self) -> u64 {
@@ -89,7 +94,7 @@ impl Bureau {
         let ms = self.ms();
         match n {
             Nouvelle::Avis(a) => {
-                let o = self.registre.arriver(a, self.silence, ms);
+                let o = self.registre.arriver(a, self.silence || self.voletier.derange_pas, ms);
                 self.dire_avis(o);
             }
             Nouvelle::Fermer(id) => {
@@ -99,11 +104,16 @@ impl Bureau {
             Nouvelle::Silence(s) => {
                 self.silence = s;
                 if let Some((p, _)) = &self.panneau {
-                    p.set_silence(s);
+                    p.set_silence(s || self.voletier.derange_pas);
                 }
+                self.accorder_volet();
             }
             Nouvelle::Menu => self.gestes.faire(Geste::Panneau(0)),
+            Nouvelle::MenuCopies => self.gestes.faire(Geste::OuvrirVolet(crate::Page::Copies)),
             Nouvelle::Osd(texte, valeur) => {
+                if let (Some(v), true) = (valeur, texte == crate::kwin::LUMINOSITE) {
+                    self.luminosite_changee(v);
+                }
                 if self.osd.is_none() {
                     // posé par `a_l_heure`, qui sait créer une surface
                     self.osd_voulu = Some((texte, valeur));
@@ -122,11 +132,11 @@ impl Bureau {
             Nouvelle::Verrou(true) => {}
             Nouvelle::Verrou(false) => self.propre_avis(numero(), "Écran non verrouillé", "Le verrouillage n'a pas répondu.", &[]),
             Nouvelle::BusPerdu => self.fini = true,
-            Nouvelle::Reseau(_) | Nouvelle::Son(_) | Nouvelle::Carte(_) => {}
+            autre => self.apprendre_volet(autre),
         }
     }
 
-    fn propre_avis(&mut self, id: u32, titre: &str, texte: &str, actions: &[(&str, &str)]) {
+    pub fn propre_avis(&mut self, id: u32, titre: &str, texte: &str, actions: &[(&str, &str)]) {
         let a = Avis {
             id, appli: "SMOKY".into(), titre: titre.into(), texte: texte.into(), critique: true, delai: -1, heure: etat::heure_du_pc(),
             actions: actions.iter().map(|(c, t)| (c.to_string(), t.to_string())).collect(), ..Default::default()
@@ -145,6 +155,8 @@ impl Bureau {
     }
 
     fn ouvrir_panneau(&mut self, genre: i32, qh: &QueueHandle<Bureau>) {
+        self.fermer_volet();
+        self.recherche_touchee = false;
         let meme = self.panneau.take().is_some_and(|(p, _)| p.get_genre() == genre);
         if meme {
             return; // le même bouton ferme
@@ -153,7 +165,8 @@ impl Bureau {
         let _ = ui.show();
         ui.set_classique(socle::fenetre::police_classique());
         ui.set_genre(genre);
-        ui.set_silence(self.silence);
+        ui.set_silence(self.silence || self.voletier.derange_pas);
+        ui.set_voulu(self.voletier.derange_pas);
         ui.set_avis(lignes(self.registre.historique()));
         if genre == 0 {
             self.applis = applis::toutes(&self.donnees);
@@ -170,6 +183,9 @@ impl Bureau {
         match g {
             Geste::Panneau(genre) => self.ouvrir_panneau(genre, qh),
             Geste::FermerPanneau => self.panneau = None,
+            Geste::OuvrirVolet(p) => self.ouvrir_volet(p, qh),
+            Geste::OuvrirZone(cle) => self.ouvrir_zone(cle, qh),
+            Geste::Volet(t) => self.toucher(t, qh),
             Geste::Chercher(t) => {
                 self.trouvees = applis::chercher(&self.applis, &t);
                 if let Some((p, _)) = &self.panneau {
@@ -258,7 +274,7 @@ impl Bureau {
         ui.on_ecarter(move |id| g.faire(Geste::Ecarter(id as u32)));
         let place = Place { nom: "smoky-avis", couche: Layer::Overlay, ancres: Anchor::TOP | Anchor::RIGHT, reserve: 0,
                             taille: (LARGEUR_AVIS, ui.get_voulue().ceil().clamp(1.0, 2000.0) as u32), flou: false, clavier: false };
-        self.affiches = Surface::new(&self.etats, qh, None, toile, place).map(|s| { s.marge(12); (ui, s) });
+        self.affiches = Surface::new(&self.etats, qh, None, toile, place).map(|s| { s.marge(12, if self.volet.is_some() { A_COTE } else { 12 }); (ui, s) });
     }
 
     fn montrer_osd(&mut self, qh: &QueueHandle<Bureau>, texte: String, valeur: Option<u32>, fin: u64) {
@@ -268,7 +284,7 @@ impl Bureau {
         ui.set_texte(texte.into());
         ui.set_valeur(valeur.map_or(-1, |v| v as i32));
         let place = Place { nom: "smoky-reglage", couche: Layer::Overlay, ancres: Anchor::BOTTOM, reserve: 0, taille: (280, 72), flou: false, clavier: false };
-        self.osd = Surface::new(&self.etats, qh, None, toile, place).map(|s| { s.marge(64); s.traverser(&self.etats.compositeur); (ui, s, fin) });
+        self.osd = Surface::new(&self.etats, qh, None, toile, place).map(|s| { s.marge(64, 64); s.traverser(&self.etats.compositeur); (ui, s, fin) });
     }
 }
 
@@ -327,6 +343,12 @@ pub fn capture(fichier: &Path, ecran: &str, e: &socle::capture::SansEcran, (l, h
             let Ok(ui) = Osd::new() else { return ExitCode::FAILURE };
             ui.set_texte("Volume".into());
             ui.set_valeur(45);
+            montrer(&ui);
+            e.taille(l, h);
+            garde = Box::new(ui);
+        }
+        "centre" | "wifi" | "wifi-passe" | "zone" | "copies" => {
+            let Some(ui) = crate::volets::capture(ecran) else { return ExitCode::FAILURE };
             montrer(&ui);
             e.taille(l, h);
             garde = Box::new(ui);
