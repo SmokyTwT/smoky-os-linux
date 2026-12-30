@@ -1,5 +1,14 @@
 [
   {
+    "version": "1.32",
+    "points": [
+      "Campus est réécrit en Rust : il s'ouvre presque aussitôt et prend environ dix fois moins de mémoire.",
+      "Tes cours, tes fichiers téléchargés et ta connexion sont gardés : rien à refaire.",
+      "Campus s'ouvre même si le trousseau attend son mot de passe.",
+      "Si la copie hors ligne ne peut pas être enregistrée, Campus te le dit."
+    ]
+  },
+  {
     "version": "1.31",
     "points": [
       "Bureau léger : Steam, Epic et les autres applis en fond ont leur icône dans la barre, avec « Ouvrir » et leur menu.",

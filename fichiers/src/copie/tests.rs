@@ -326,7 +326,7 @@ fn provisoire_d_une_copie_en_cours_jamais_nettoye() {
     rustix::fs::flock(&fd, FlockOperation::NonBlockingLockShared).unwrap();
     transferer(&[l.src.join("a.pdf")], &l.cle, false);
     assert_eq!(arbre(&l.cle).len(), 5);
-    drop(fd);
+    drop(Reserve(fd));
     transferer(&[l.src.join("b.pdf")], &l.cle, false);
     let noms: Vec<_> = arbre(&l.cle).into_keys().collect();
     assert_eq!(noms, [".smoky-copie-0123abcdef", ".smoky-copie-perso", "a.pdf", "b.pdf"]);

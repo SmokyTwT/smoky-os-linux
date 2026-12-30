@@ -263,9 +263,18 @@ fn est_provisoire(nom: &OsStr) -> bool {
     r.len() >= 8 && r[..8].iter().all(|o| matches!(o, b'0'..=b'9' | b'a'..=b'f')) && matches!(r.get(8), None | Some(b'-'))
 }
 
+/// Verrou rendu exprès : un programme lancé au même instant hérite du dossier ouvert, et le garderait pris après sa fermeture ici.
+struct Reserve(OwnedFd);
+
+impl Drop for Reserve {
+    fn drop(&mut self) {
+        let _ = rustix::fs::flock(&self.0, FlockOperation::Unlock);
+    }
+}
+
 /// Ouvre `dest` pour la durée d'une copie. Si aucune autre copie n'y est en cours (verrou), retire les copies provisoires
 /// qu'une coupure y a laissées : jamais renommées, elles n'ont jamais remplacé un original.
-fn reserver(dest: &Path) -> io::Result<OwnedFd> {
+fn reserver(dest: &Path) -> io::Result<Reserve> {
     let fd = ouvrir_lieu(dest)?;
     if rustix::fs::flock(&fd, FlockOperation::NonBlockingLockExclusive).is_ok() {
         for e in std::fs::read_dir(dest).into_iter().flatten().flatten() {
@@ -281,7 +290,7 @@ fn reserver(dest: &Path) -> io::Result<OwnedFd> {
             _ => break, // pris, ou partage réseau sans verrou : rien n'y sera nettoyé
         }
     }
-    Ok(fd)
+    Ok(Reserve(fd))
 }
 
 #[derive(Default)]
@@ -432,10 +441,10 @@ fn copier_sous(src: &Path, dest: &Path, nom: &OsStr, deplace: bool) -> io::Resul
     let tmp = dest.join(provisoire);
     let mut suivi = Suivi::default();
     let r = (|| {
-        let durable = deplace || rustix::fs::lstat(src)?.st_dev != rustix::fs::fstat(&fd)?.st_dev;
+        let durable = deplace || rustix::fs::lstat(src)?.st_dev != rustix::fs::fstat(&fd.0)?.st_dev;
         copier_element(src, &tmp, &mut suivi)?;
         if durable {
-            a::tout_ecrire(&fd, dest)?;
+            a::tout_ecrire(&fd.0, dest)?;
         }
         if deplace && suivi.rates.is_empty() {
             for (s, d) in &suivi.fichiers {
@@ -454,7 +463,7 @@ fn copier_sous(src: &Path, dest: &Path, nom: &OsStr, deplace: bool) -> io::Resul
         }
         Ok((chemin, durable)) => {
             if durable {
-                a::tout_ecrire(&fd, dest)?;
+                a::tout_ecrire(&fd.0, dest)?;
             }
             Ok(Copie { chemin, suivi })
         }
