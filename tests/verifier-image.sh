@@ -639,7 +639,7 @@ check "v1.22 : préréglage de jeu enregistré et donné au jeu" bash -c 'export
 if [[ -e /usr/share/applications/steam.desktop ]]; then
   check "v1.22 : Steam s'ouvre par smoky-jeu" bash -c 'grep -q "^Exec=/usr/bin/smoky-jeu steam" /usr/share/applications/steam.desktop && ! grep -qE "^Exec=(/usr/bin/)?steam( |$)" /usr/share/applications/steam.desktop'
 fi
-check "v1.22 : Claude dans chaque appli" bash -c 'for a in campus; do grep -q "_smoky_ui(\"assistant\").brancher" /usr/lib/smoky-$a/smoky_$a/app.py || exit 1; done; grep -q "ouvrir_claude" /usr/lib/smoky-notes/smoky_notes/main.py && test -s /usr/lib/smoky-ui/qml/Smoky/PanneauClaude.qml'
+check "v1.22 : Claude dans chaque appli" bash -c 'grep -aq "Demander à Claude" /usr/bin/smoky-campus && grep -q "ouvrir_claude" /usr/lib/smoky-notes/smoky_notes/main.py && test -s /usr/lib/smoky-ui/qml/Smoky/PanneauClaude.qml'
 if [[ -d /tests/assistant ]]; then
   if (cd /tmp && SMOKY_UI_DIR=/usr/lib/smoky-ui SMOKY_LIB=/usr/lib QT_QPA_PLATFORM=offscreen PYTHONDONTWRITEBYTECODE=1 timeout 180 \
         python3 /tests/lancer.py discover -s /tests/assistant) >/tmp/assistant.log 2>&1; then

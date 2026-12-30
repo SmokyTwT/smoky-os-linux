@@ -29,7 +29,8 @@ class Aide(unittest.TestCase):
     def test_une_appli_charge_la_copie_choisie(self):
         """Vraie appli, deux copies des composants : c'est bien le dossier posé qui est chargé, trace de Qt à l'appui."""
         # plus aucune appli en QML dans le système : l'ancien Campus, gardé avec ses tests
-        lib = str(composants.RACINE / "tests/campus/anciens")
+        ici = Path(__file__).resolve().parents[1]
+        lib = f'{ici / "campus/anciens"}:{composants.ATTENDU.resolve().parent}'      # et smoky_ui, à côté des composants
         appli = ["-m", "smoky_campus.app"]
         for nom in ("une", "autre"):
             copie = self.d / nom / "qml"

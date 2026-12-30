@@ -583,7 +583,7 @@ fn telechargements(e: &SansEcran, py: &mut Python) {
     // annulé : compté, et la suite reste possible
     noms().iter().for_each(|f| fs::remove_file(f).unwrap());
     i.peindre();
-    py.poser(json!({"lenteur": i.fichiers().iter().map(|f| (distant(f), json!(0.3))).collect::<serde_json::Map<_, _>>()}));
+    py.poser(json!({"lenteur": i.fichiers().iter().map(|f| (distant(f), json!(3600))).collect::<serde_json::Map<_, _>>()}));
     i.tout_telecharger();
     d.bouton("Annuler le téléchargement du cours");
     d.attendre_calme();
@@ -598,7 +598,7 @@ fn telechargements(e: &SansEcran, py: &mut Python) {
     let l = i.fichiers();
     noms().iter().for_each(|f| fs::remove_file(f).unwrap());
     i.peindre();
-    py.poser(json!({"lenteur": l.iter().map(|f| (distant(f), json!(0.3))).collect::<serde_json::Map<_, _>>()}));
+    py.poser(json!({"lenteur": l.iter().map(|f| (distant(f), json!(3600))).collect::<serde_json::Map<_, _>>()}));
     i.tout_telecharger();
     d.bouton(&format!("Télécharger : {}", l[0].nom));
     d.dit("Ce fichier arrive avec le téléchargement du cours en cours");
