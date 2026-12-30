@@ -18,6 +18,9 @@ impl Platform for Plateforme {
         DERNIERE.with(|d| *d.borrow_mut() = Some(t.clone()));
         Ok(t)
     }
+    fn clipboard_text(&self, c: slint::platform::Clipboard) -> Option<String> {
+        matches!(c, slint::platform::Clipboard::DefaultClipboard).then(crate::copies::dernier)?
+    }
     fn duration_since_start(&self) -> Duration {
         self.0.elapsed()
     }

@@ -768,6 +768,10 @@ check "v1.30 : session légère complète (cible, services de KDE gardés, secou
 check "v1.30 : KWin donne la liste des fenêtres au bureau léger" bash -c 'grep -qx "Exec=/usr/bin/smoky-bureau --service" /usr/share/applications/smoky-bureau.desktop && grep -q "^X-KDE-Wayland-Interfaces=.*org_kde_plasma_window_management" /usr/share/applications/smoky-bureau.desktop'
 check "v1.30 : la session Plasma reste la première proposée" bash -c 'cd /usr/share/wayland-sessions && test "$(ls *.desktop | head -1)" = plasma.desktop && test -e smoky-leger.desktop && grep -qx "RememberLastSession=false" /etc/sddm.conf.d/zz-smoky.conf && ! grep -rqs "Session=smoky-leger" /etc/sddm.conf /etc/sddm.conf.d /usr/lib/sddm/sddm.conf.d'
 
+check "v1.31 : volets du bureau léger (centre, Wi-Fi, applis en fond, presse-papiers), dessinés en paysage et en portrait" bash -c 'd=$(mktemp -d) && for e in centre wifi wifi-passe zone copies; do for t in 1536x922 960x1498; do HOME=$d timeout 60 smoky-bureau --capture $d/x.png $e $t && test $(stat -c %s $d/x.png) -gt 9000 || exit 1; done; done; rm -rf $d'
+check "v1.31 : kded6 garde les icônes des applis en fond et les mots de passe Wi-Fi, pour le bureau léger aussi" bash -c 'd=$(ls -d /usr/lib64/qt6/plugins/kf6/kded /usr/lib/qt6/plugins/kf6/kded 2>/dev/null | head -1) && test -e $d/statusnotifierwatcher.so && test -e $d/networkmanagement.so'
+check "v1.31 : outils du centre de contrôle et eduroam présents" bash -c 'for p in smokyctl nmcli wpctl bluetoothctl kscreen-doctor busctl smoky-eduroam systemsettings; do command -v $p >/dev/null || { echo "$p absent"; exit 1; }; done'
+
 # Informations (ne bloquent pas) : l'unité de bootupd existe-t-elle dans la base, et qui signe le shim de l'image ?
 echo "  info  bootloader-update.service dans la base : $([ -e /usr/lib/systemd/system/bootloader-update.service ] && echo oui || echo 'non (drop-in sans effet)')"
 SMOKY_EFIVARS=/nulle-part /usr/libexec/smoky/unites-connues etat 2>/dev/null | grep "^shim de l'image" | sed 's/^/  info  /'

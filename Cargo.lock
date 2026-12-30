@@ -5906,6 +5906,7 @@ dependencies = [
  "futures-util",
  "libpulse-binding",
  "rustix 1.1.7",
+ "serde",
  "slint",
  "slint-build",
  "smithay-client-toolkit 0.20.0",
