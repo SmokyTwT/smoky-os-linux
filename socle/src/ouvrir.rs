@@ -22,6 +22,13 @@ pub fn lire(texte: &str) -> Option<(&str, &str, u32)> {
     (mot(genre, 12) && (1..=800).contains(&id.len()) && id.bytes().all(sur)).then_some((genre, id, page))
 }
 
+/// Même règle que `etiquette` de `smoky_ui/ouvrir.py`, dont se sert la recherche du système : un identifiant quelconque, écrit sans
+/// caractère particulier.
+pub fn etiquette(id: &str) -> String {
+    let sur = |o: u8| o.is_ascii_alphanumeric() || b"._~-".contains(&o);
+    id.bytes().map(|o| if sur(o) { (o as char).to_string() } else { format!("={o:02X}") }).collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

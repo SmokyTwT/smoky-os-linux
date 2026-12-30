@@ -162,11 +162,11 @@ class Applis(unittest.TestCase):
         self.tmp.mkdir()
 
     def jouer(self, module, scenario, premier="", **env):
-        libs = ":".join(str(c.LIB / x) for x in ("smoky-ui", "smoky-notes", "smoky-planner", "smoky-campus"))
+        libs = ":".join(str(c.LIB / x) for x in ("smoky-ui", "smoky-notes", "smoky-planner"))
         e = {k: v for k, v in os.environ.items() if k not in ("SMOKY_MULTI_INSTANCE", "XDG_DATA_HOME", "XDG_CONFIG_HOME", "XDG_STATE_HOME",
                                                             "XDG_ACTIVATION_TOKEN")}
         e.update(self.d.env, TMPDIR=str(self.tmp), QT_QPA_PLATFORM="offscreen", PYTHONDONTWRITEBYTECODE="1", LANG="C.UTF-8",
-                 SMOKY_PLANNER_NOW=c.MAINTENANT, SMOKY_PLANNER_NO_SYNC="1", SMOKY_CAMPUS_NO_SYNC="1", **env)
+                 SMOKY_PLANNER_NOW=c.MAINTENANT, SMOKY_PLANNER_NO_SYNC="1", **env)
         r = subprocess.run([sys.executable, "-c", PILOTE, module, premier, libs, scenario], env=e, capture_output=True, text=True, timeout=150)
         ligne = next((x for x in r.stdout.splitlines() if x.startswith("RESULTAT ")), None)
         self.assertIsNotNone(ligne, r.stdout[-500:] + r.stderr[-3000:])
@@ -240,47 +240,6 @@ fen.close()
                              "trop": [nom, 2, "Ce cahier n'a plus de page 40"], "piege": [nom, 2, "Ce cahier n'existe plus"],
                              "trait": [nom, 2, occupe, 1], "dialogue": [nom, 2, True], "show": [nom, 2], "ancien": 1, "trop_long": 0})
         self.assertEqual({k: v for k, v in lus().items() if k in avant}, avant)     # aucun cahier, aucune page modifiés
-
-    # ------------------------------------------------------------ Campus
-    def test_campus(self):
-        f = self.d.campus / "cache.json"
-        d = json.loads(f.read_text())
-        d["courses"] += [{"id": 100 + i, "fullname": f"Cours {i}", "shortname": f"C{i}"} for i in range(30)]
-        d["assignments"] += [{"id": 200 + i, "name": f"TP {i}", "course": "Cours", "due": 0} for i in range(30)]
-        c.ecrire(f, d)
-        avant = self.photo(self.d.campus)
-        s = self.jouer("smoky_campus.app", r"""
-p = ctx("campus")
-liste = next(x for x in tous(fen.contentItem()) if x.objectName() == "listeEcheances")
-cours = next(x for x in tous(fen.contentItem()) if x.objectName() == "listeCours")
-def ou(): return [p.course, liste.property("visee"), fen.property("asgOpen"), p.message]
-s["premier"] = ou() + [cours.property("contentY") > 0]
-encore("echeance:215"); s["echeance"] = ou() + [liste.property("contentY") > 0]
-encore("activite:5"); s["activite"] = ou()
-encore("cours:7"); s["cours"] = [p.course, fen.property("asgOpen"), p.message]
-encore("cours:999"); s["cours_parti"] = [p.course, p.message]
-encore("echeance:999"); s["echeance_partie"] = [p.course, p.message]
-QTest.qWait(2600); s["eteint"] = liste.property("visee")
-s["ancien"] = encore(brut=b"show")
-s["retour"] = encore(brut=b"smokycampus://token=abc"); s["message"] = p.message
-""", premier="cours:125")
-        self.assertEqual(s, {"premier": [125, "", False, "", True], "echeance": [125, "devoir 215", True, "", True],
-                             "activite": [125, "activite 5", True, ""], "cours": [7, False, ""],
-                             "cours_parti": [7, "Ce cours n'est plus dans ta liste"],
-                             "echeance_partie": [7, "Cette échéance n'est plus dans la liste"], "eteint": "",
-                             "ancien": 1, "retour": 1, "message": "Aucune connexion en attente"})
-        self.assertEqual({k: v for k, v in self.photo(self.d.campus).items() if v[1] is not None},
-                         {k: v for k, v in avant.items() if v[1] is not None})
-
-    def test_campus_connexion_en_cours(self):
-        (self.d.campus / "cache.json").unlink()
-        s = self.jouer("smoky_campus.app", r"""
-p = ctx("campus")
-champ = next(x for x in tous(fen.contentItem()) if (x.property("placeholderText") or "") == "Mot de passe")
-champ.setProperty("text", "abc")
-encore("cours:7"); s["ou"] = [p.page, champ.property("text"), p.message]
-""")
-        self.assertEqual(s, {"ou": ["login", "abc", ""]})
 
 
 if __name__ == "__main__":

@@ -387,6 +387,11 @@ Source de vérité : `system/usr/lib/smoky-ui/qml/Smoky/Theme.qml` (Notes la rel
   manque), `wifi.rs` (bus système ouvert seulement avec le volet, `psk-flags=1` → KWallet), `centre.rs` (`smokyctl centre`), `copies.rs`
   (`ext-data-control`, mémoire seulement), `saisie.rs` (`text-input-v3`, au toucher). Les essais demandent `dbus-daemon`. **À vérifier** :
   icônes réelles de Steam et d'Epic, volume, KWallet après redémarrage, clavier tactile par-dessus le volet. XEmbed (vieilles applis X11) absent.
+- v1.32 (pas encore vue sur le Z13) : SMOKY Campus en Rust (`campus/`), mêmes fichiers dans les deux sens ; ancien moteur figé dans
+  `tests/campus/anciens`, comparé par `campus/tests/croise.rs`. `smoky-campus --actualiser` remplace `smoky_campus.auto`. Reste en Python : Notes,
+  `smoky_notify`, la recherche et la sauvegarde. **Verrou `flock`** : un programme lancé au même instant (fork) en hérite et le garde après
+  `drop` : le rendre par `Unlock` (81 échecs sur 300 en le provoquant, 0 sur 1 000 ensuite). Compiler tout l'espace en débogage remplit le
+  disque du conteneur : `CARGO_PROFILE_DEV_DEBUG=0 CARGO_INCREMENTAL=0`.
 - **Noyau et pilote figés (audit du 24 déc.)** : 7.2.15 n'est plus maintenu. Remplaçant possible : `ghcr.io/ublue-os/akmods` et
   `akmods-nvidia-open` (`main-44`, 7.3.x, même clé publique que `build/cles/`). Refuser un noyau ≥ 7.3 avec un pilote < 620.85.02
   (veille profonde de la RTX perdue). Image de test d'abord, accord de Smoky obligatoire.

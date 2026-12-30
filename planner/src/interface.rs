@@ -24,6 +24,7 @@ mod genere {
     #![allow(clippy::all)]
     slint::include_modules!();
 }
+pub use smoky_socle::ouvrir::etiquette;
 pub use genere::{
     Agenda, Autre as AutreVu, Detail, Devoir as DevoirVu, Edition, EditionDevoir, EnMemeTemps, Fenetre, Genre as GenreVu, Jour as JourVu,
     Partiel, Pont, Prochain, Seance as SeanceVue, Theme,
@@ -1044,12 +1045,6 @@ fn panne(e: &std::io::Error) -> String {
         std::io::ErrorKind::NotFound => "il n'existe plus".into(),
         _ => e.to_string(),
     }
-}
-
-/// Même règle que `etiquette` de `smoky_ui/ouvrir.py`, dont se sert la recherche du système.
-pub fn etiquette(id: &str) -> String {
-    let sur = |o: u8| o.is_ascii_alphanumeric() || b"._~-".contains(&o);
-    id.bytes().map(|o| if sur(o) { (o as char).to_string() } else { format!("={o:02X}") }).collect()
 }
 
 /// La boîte de Plasma, dans un fil : la fenêtre reste vivante.

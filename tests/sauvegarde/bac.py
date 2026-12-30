@@ -7,8 +7,10 @@ from unittest import mock
 ROOT = Path(__file__).resolve().parents[2]
 SYSTEME = ROOT / "system" if (ROOT / "system/usr/lib/smoky-ui").is_dir() else Path("/")     # dépôt, ou image
 LIBS = SYSTEME / "usr/lib"
-for _a in ("sauvegarde", "notes", "budget", "planner", "campus"):
+for _a in ("sauvegarde", "notes", "budget", "planner"):
     sys.path.insert(0, str(LIBS / f"smoky-{_a}"))
+# Campus (Rust) : l'ancien moteur écrit les mêmes fichiers (campus/tests/croise.rs)
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "campus/anciens"))
 sys.path.insert(0, str(SYSTEME / "usr/libexec/smoky-helper"))
 
 PDF = b"%PDF-1.4\n" + bytes(range(256)) * 900 + b"\n%%EOF\n"

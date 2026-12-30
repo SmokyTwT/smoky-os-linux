@@ -10,8 +10,10 @@ from pathlib import Path
 
 RACINE = Path(os.environ.get("SMOKY_USR") or Path(__file__).resolve().parents[2] / "system/usr")
 LIB = RACINE / "lib"
-for d in ("smoky-recherche", "smoky-notes", "smoky-planner", "smoky-campus", "smoky-ui"):
+for d in ("smoky-recherche", "smoky-notes", "smoky-planner", "smoky-ui"):
     sys.path.insert(0, str(LIB / d))
+# règles de Campus : l'ancien moteur, que campus/tests/croise.rs compare au nouveau
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "campus/anciens"))
 MAINTENANT = "2026-12-22T10:00"
 T = 1797933600                       # à peu près la même heure, pour les échéances de Campus
 

@@ -32,6 +32,7 @@ COPY helper/ /src/helper/
 COPY budget/ /src/budget/
 COPY bureau/ /src/bureau/
 COPY planner/ /src/planner/
+COPY campus/ /src/campus/
 COPY fichiers/ /src/fichiers/
 COPY nas/ /src/nas/
 COPY visionneuse/ /src/visionneuse/
@@ -52,7 +53,7 @@ FROM ${BASE_MAISON}
 ARG SMOKY_VERSION="locale"
 
 COPY --from=smokyd /src/target/release/smokyd /src/target/release/smokyctl /src/target/release/smoky-jeu /src/target/release/smoky-lanceur /usr/bin/
-COPY --from=applis /src/target/release/smoky-musique /src/target/release/smoky-jeux /src/target/release/smoky-moniteur /src/target/release/smoky-budget /src/target/release/smoky-fichiers /src/target/release/smoky-nas /src/target/release/smoky-visionneuse /src/target/release/smoky-planner /src/target/release/smoky-helper /src/target/release/smoky-session /src/target/release/smoky-bureau /usr/bin/
+COPY --from=applis /src/target/release/smoky-musique /src/target/release/smoky-jeux /src/target/release/smoky-moniteur /src/target/release/smoky-budget /src/target/release/smoky-fichiers /src/target/release/smoky-nas /src/target/release/smoky-visionneuse /src/target/release/smoky-planner /src/target/release/smoky-campus /src/target/release/smoky-helper /src/target/release/smoky-session /src/target/release/smoky-bureau /usr/bin/
 COPY --from=coins /out/ /
 COPY system/ /
 COPY --from=outils /out/sbverify /tmp/

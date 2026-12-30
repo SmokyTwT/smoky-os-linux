@@ -7,7 +7,7 @@ taille de police trompaient le lecteur. Trois familles de tests :
   - Dynamique : chaque appli est lancée hors écran avec des données piégées ; un petit serveur local note ce qui lui est
     demandé (un témoin vérifie d'abord que le piège marche) ;
   - Statique : tout `text:` qui n'est pas écrit par nous doit porter `textFormat: Text.PlainText` ;
-  - Notifications, Notes, ouvertures de Campus.
+  - Notifications, Notes.
     python3 -m unittest discover -s tests/securite
 """
 import html, http.server, json, os, re, subprocess, sys, tempfile, threading, time, unittest
@@ -20,7 +20,6 @@ ICI = Path(__file__).resolve().parent
 DEPOT = ICI.parents[1] / "system"
 SYSTEME = DEPOT if (DEPOT / "usr/lib/smoky-ui").is_dir() else Path("/")      # dépôt, ou fichiers installés (image)
 LIBS = SYSTEME / "usr/lib"
-APPLIS = ("campus",)
 sys.path.insert(0, str(ICI))
 from lecture_qml import blocs, expression, feuilles  # noqa: E402
 
@@ -54,7 +53,7 @@ def externes(expression):
 
 
 def fichiers_qml():
-    for d in [LIBS / "smoky-ui", *(LIBS / f"smoky-{a}" for a in APPLIS), *sorted(_PLASMOIDES.glob("org.smoky.*"))]:
+    for d in [*sorted(LIBS.glob("smoky-*")), *sorted(_PLASMOIDES.glob("org.smoky.*"))]:
         yield from sorted(d.rglob("*.qml"))
 
 
@@ -104,7 +103,7 @@ class Statique(unittest.TestCase):
                 vus += 1
                 if texte and "textFormat: Text.PlainText" not in proprietes and externes(texte):
                     fautes.append(f"{f.relative_to(SYSTEME)}:{ligne} : {', '.join(externes(texte))}")
-        self.assertGreater(vus, 50)                  # les QML ont bien été lus
+        self.assertGreater(vus, 40)                  # les QML ont bien été lus
         self.assertEqual(fautes, [], "\nAjoute « textFormat: Text.PlainText » (ou, si le texte est écrit par nous, "
                                      "ECRIT_PAR_NOUS) :\n" + "\n".join(fautes))
 
@@ -152,29 +151,12 @@ class Dynamique(unittest.TestCase):
         e.update({c: str(v) for c, v in k.items()})
         return e
 
-    def lancer(self, appli, *args, **k):
-        """Ouvre l'appli en mode capture ; renvoie les adresses demandées au serveur."""
-        shot = self.d / "capture.png"
-        shot.unlink(missing_ok=True)
-        maj = appli.upper()
-        k = {f"SMOKY_{maj}_SCREENSHOT": shot, f"SMOKY_{maj}_WIDTH": 1180, "PYTHONPATH": LIBS / f"smoky-{appli}", **k}
-        r = subprocess.run([sys.executable, "-m", f"smoky_{appli}.app", *map(str, args)], env=self.env(**k),
-                           cwd=self.d, capture_output=True, text=True, timeout=90)
-        self.assertTrue(shot.is_file(), r.stderr[-1500:])
-        return sorted(set(self.s.demandes))
-
     def pilote(self, quoi, **k):
         r = subprocess.run([sys.executable, str(ICI / "pilote_texte.py"), quoi, self.s.adresse], env=self.env(**k),
                            cwd=self.d, capture_output=True, text=True, timeout=90)
         self.assertEqual(r.returncode, 0, r.stderr[-1500:])
         self.assertTrue(r.stdout.strip(), r.stderr[-1500:])
         return r.stdout
-
-    def ecrire(self, chemin, donnees):
-        f = self.d / chemin
-        f.parent.mkdir(parents=True, exist_ok=True)
-        f.write_text(donnees if isinstance(donnees, str) else json.dumps(donnees))
-        return f
 
     def test_temoin_le_piege_marche(self):
         """Sans PlainText, Qt va bien chercher l'image : sinon les autres tests ne prouveraient rien."""
@@ -190,29 +172,9 @@ class Dynamique(unittest.TestCase):
         self.pilote("widgets", SMOKY_PLASMOIDS=_PLASMOIDES)
         self.assertEqual(sorted(set(self.s.demandes)), [])
 
-    def test_campus_contenu_moodle(self):
-        p, now, site = self.p, int(time.time()), "https://moodle.exemple.fr"
-        mod = {"id": 1, "name": p("campus-module"), "modname": "resource", "url": site,
-               "contents": [{"type": "file", "filename": p("campus-fichier"), "filesize": 9, "fileurl": site + "/f"}]}
-        self.ecrire("campus/cache.json", {
-            "site": site, "fetched": now, "user": p("campus-nom"), "userid": 7, "sitename": "Moodle",
-            "courses": [{"id": 11, "fullname": p("campus-cours"), "shortname": p("campus-court")}],
-            "contents": {"11": [{"name": p("campus-section"), "summary": "", "modules": [mod]}]},
-            "grades": {"11": [{"gradeitems": [{"itemname": p("campus-note"), "gradeformatted": p("campus-valeur"),
-                                               "grademax": 20, "itemtype": "mod"}]}]},
-            "assignments": [{"id": 1, "course": p("campus-matiere"), "courseid": 11, "name": p("campus-devoir"),
-                             "due": now + 90000, "cmid": 3}]})
-        self.ecrire("campus/echeances.json", {
-            "version": 1, "site": site, "fetched": now, "autres": [{"id": 9, "nom": p("campus-activite"), "module": "quiz",
-                                                                    "cours": "", "coursid": 11, "date": now + 9000, "url": ""}],
-            "etats": {"1": {"etat": "rendu", "note": p("campus-retour"), "prolongation": 0, "modifiable": False, "quand": now}}})
-        self.assertEqual(self.lancer("campus", SMOKY_CAMPUS_NO_SYNC="1", SMOKY_SECRET_TOOL="/nonexistent",
-                                     SMOKY_CAMPUS_FILES=self.d / "docs", SMOKY_CAMPUS_DIR=self.d / "campus",
-                                     SMOKY_PLANNER_DIR=self.d / "pl"), [])
-
 
 class HorsQml(unittest.TestCase):
-    """Notifications, Notes (Qt Widgets), liens et fichiers de Campus."""
+    """Notifications et Notes (Qt Widgets)."""
     PIEGE = '<b>B204</b> <a href="http://exemple.fr">ici</a> & <img src="http://exemple.fr/x">'
 
     def python(self, code, *args, libs=(), **k):
@@ -249,56 +211,12 @@ class HorsQml(unittest.TestCase):
         self.assertGreaterEqual(r["avec_nom"], 2)
         self.assertEqual(r["bulles"], [r["nom"]] * 3)            # titre, dossier, cahier
 
-    CAMPUS = """import sys, json, os
-from pathlib import Path
-from PySide6.QtCore import QCoreApplication
-q = QCoreApplication([])
-from smoky_campus import app, store
-ouverts = []
-class Faux:
-    @staticmethod
-    def openUrl(u): ouverts.append(u.toString()); return True
-app.QDesktopServices = Faux
-"""
+    # Campus (Rust) : liens, noms de fichiers et notes venus de la Moodle sont essayés dans campus/tests (reseau.rs, ecrans.rs)
 
-    def test_campus_n_ouvre_que_des_pages_web(self):
-        """Audit v1.15 : un « lien » de cours file:///… ou d'un autre type était ouvert par l'appli associée."""
-        liens = ["file:///usr/share/applications/org.kde.konsole.desktop", "smb://exemple.fr/x", "javascript:alert(1)",
-                 "/etc/passwd", "https://exemple.fr/cours", "HTTP://exemple.fr/"]
-        r = self.python(self.CAMPUS + "b = app.Backend()\nfor l in json.loads(sys.argv[1]): b.openLink(l)\n"
-                        "print(json.dumps(ouverts))", json.dumps(liens), libs=["smoky-campus"], SMOKY_SECRET_TOOL="/nonexistent")
-        self.assertEqual(r, ["https://exemple.fr/cours", "http://exemple.fr/"])
-
-    def test_campus_fichier_reste_dans_son_dossier(self):
-        s = Serveur()
-        self.addCleanup(s.server_close)
-        self.addCleanup(s.shutdown)
-        noms = ["../../.bashrc", "/etc/passwd", "..", "a/../../b.pdf", "cours\u202efdp.desktop", "x\0.pdf", ""]
-        r = self.python(self.CAMPUS + """
-from smoky_campus import horsligne
-from smoky_campus.moodle import Moodle
-out = []
-for n in json.loads(sys.argv[2]):
-    url = sys.argv[1] + "/f"
-    dest = horsligne.Emplacements().fichiers("../" + n, [{"type": "file", "filename": n, "fileurl": url}])[0]["dest"]
-    f = Moodle(sys.argv[1], "jeton").download(url, dest)
-    out.append([str(f.resolve().relative_to(store.files_dir().resolve())), f.stat().st_mode & 0o111])
-print(json.dumps(out))""", s.adresse, json.dumps(noms), libs=["smoky-campus"])
-        self.assertEqual([len(Path(chemin).parts) for chemin, _ in r], [2] * len(noms))       # dossier du cours / fichier
-        self.assertEqual({x for _, x in r}, {0})                                              # jamais exécutable
-        self.assertEqual(Path(r[4][0]).name, "coursfdp.desktop")          # l'extension se lit telle qu'elle est
-
-    def test_campus_nom_affiche_et_note(self):
-        """Nom sans retournement de lecture ; note de Moodle débarrassée de l'icône HTML qu'il y met parfois."""
-        cache = {"site": "https://m.fr", "courses": [{"id": 1, "fullname": "C"}], "contents": {"1": [{"name": "S", "modules": [
-            {"id": 1, "name": "M", "modname": "resource", "contents": [
-                {"type": "file", "filename": "cours\u202efdp.desktop", "fileurl": "https://m.fr/f"}]}]}]},
-            "grades": {"1": [{"gradeitems": [{"itemname": "DM", "gradeformatted": '<i class="icon fa fa-check"></i>15,50',
-                                              "grademax": 20}]}]}}
-        r = self.python(self.CAMPUS + "store.data_dir().mkdir(parents=True)\n(store.data_dir() / 'cache.json').write_text(sys.argv[1])\n"
-                        "b = app.Backend(); print(json.dumps([b.sections[0]['items'][0]['files'][0]['name'], b.grades[0]['grade']]))",
-                        json.dumps(cache), libs=["smoky-campus"], SMOKY_SECRET_TOOL="/nonexistent", SMOKY_CAMPUS_NO_SYNC="1")
-        self.assertEqual(r, ["coursfdp.desktop", "15,50"])
+    def test_applis_rust_en_texte_brut(self):
+        """Slint montre un Text tel quel ; seul StyledText lirait des balises. (Dans l'image, il n'y a pas de source à lire.)"""
+        for f in ICI.parents[1].glob("*/ui/*.slint"):
+            self.assertNotRegex(f.read_text(), r"\bStyledText\b|@markdown", str(f))
 
 
 if __name__ == "__main__":

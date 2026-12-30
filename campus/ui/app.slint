@@ -1,0 +1,92 @@
+import { Theme, BarreTitre, Texte, Puce, Toast } from "@smoky";
+import { Pont, Cours, Ligne, Echeance, Note } from "pont.slint";
+import { Connexion } from "connexion.slint";
+import { ListeCours, Contenu } from "cours.slint";
+import { Echeances } from "echeances.slint";
+
+export { Pont, Theme, Cours, Ligne, Echeance, Note }
+
+// Jamais serré par ce que la barre annonce : c'est ce texte-là qui finit par « … »
+component PuceBarre inherits Puce { min-width: self.preferred-width; }
+
+component Pastille inherits Rectangle {
+    width: t.preferred-width + 37px;
+    height: 30px;
+    border-radius: 15px;
+    background: Pont.en-ligne ? Theme.mint.with-alpha(0.10) : Theme.ember.with-alpha(0.12);
+    border-width: 1px;
+    border-color: Pont.en-ligne ? Theme.mint.with-alpha(0.5) : Theme.ember;
+    Rectangle { x: 12px; width: 6px; height: 6px; border-radius: 3px; background: Pont.en-ligne ? Theme.mint : Theme.ember; }
+    t := Texte { x: 25px; width: self.preferred-width; text: Pont.en-ligne ? "En ligne" : "Hors ligne"; font-size: Theme.sizeCaption; overflow: clip; }
+}
+
+export component Fenetre inherits Window {
+    title: "SMOKY Campus";
+    icon: @image-url("../../system/usr/share/icons/hicolor/scalable/apps/smoky-campus.svg");
+    background: Theme.bg;
+    default-font-family: Theme.text;
+    default-font-size: Theme.sizeBody;
+    preferred-width: 1180px;
+    preferred-height: 820px;
+    min-width: 760px;
+    min-height: 420px;
+    // demi-écran : trois colonnes ne tiennent pas, les échéances prennent la place du cours avec « À rendre »
+    property <bool> etroit: self.width < 1100px;
+    public function montrer-cours(i: int) { liste.montrer(i); }
+    public function au-debut() { clavier.focus(); }      // la liste qui avait le focus vient de se vider
+    forward-focus: clavier;
+
+    clavier := FocusScope {
+        focus-on-tab-navigation: false;
+        focus-on-click: false;
+        VerticalLayout {
+            x: 0; y: 0;
+            width: root.width;
+            height: root.height;
+            BarreTitre {
+                property <length> m: root.etroit ? 12px : 16px;
+                titre: "Campus";
+                contexte: !Pont.connecte ? (Pont.demo ? "Démonstration" : "") : Pont.occupe != "" ? Pont.occupe : Pont.demo ? "Démonstration" : root.etroit ? "" : Pont.maj;
+                claude: true;
+                demander => { Pont.demander(); }
+                Rectangle { horizontal-stretch: 1; }
+                // étroite et occupée : la place va à ce qui se passe
+                if Pont.connecte && !(root.etroit && Pont.occupe != "") : VerticalLayout { alignment: center; Pastille { } }
+                if Pont.connecte && !root.etroit : Texte { text: Pont.utilisateur; color: Theme.dim; font-size: 13px; max-width: 220px; }
+                if Pont.connecte && root.etroit : PuceBarre {
+                    texte: Pont.a-faire > 0 ? "À rendre · " + Pont.a-faire : "À rendre";
+                    marge: parent.m;
+                    choix: true;
+                    active: Pont.a-rendre-ouvert;
+                    clique => { Pont.a-rendre-ouvert = !Pont.a-rendre-ouvert; }
+                }
+                if Pont.connecte : PuceBarre { texte: "Mettre à jour"; marge: parent.m; clique => { Pont.mettre-a-jour(); } }
+                if Pont.connecte : PuceBarre { texte: "Se déconnecter"; marge: parent.m; clique => { Pont.se-deconnecter(); } }
+            }
+            page := Rectangle {
+                vertical-stretch: 1;
+                if !Pont.connecte : Connexion { width: 100%; height: 100%; }
+                liste := ListeCours {
+                    visible: Pont.connecte;
+                    x: 16px; y: 16px;
+                    width: 250px;
+                    height: page.height - 32px;
+                }
+                Contenu {
+                    visible: Pont.connecte && (!root.etroit || !Pont.a-rendre-ouvert);
+                    x: 280px; y: 16px;
+                    width: page.width - 296px - (root.etroit ? 0px : 314px);
+                    height: page.height - 32px;
+                }
+                Echeances {
+                    visible: Pont.connecte && (!root.etroit || Pont.a-rendre-ouvert);
+                    x: root.etroit ? 280px : page.width - self.width - 16px;
+                    y: 16px;
+                    width: root.etroit ? page.width - 296px : 300px;
+                    height: page.height - 32px;
+                }
+            }
+        }
+    }
+    Toast { texte: Pont.message; largeur-fenetre: root.width; y: root.height - self.height - Theme.space6; }
+}

@@ -27,7 +27,7 @@ PAR_SORTE = 5                       # résultats au plus par sorte (cahiers, for
 TAILLE_MAXI = 64 << 20              # un JSON plus gros n'est pas un fichier d'une appli SMOKY
 FORMULE_MAXI = 2000                 # caractères lus d'une formule
 JOUR = 86400
-# mêmes règles que smoky_campus.echeances (un test compare les deux listes)
+# mêmes règles que campus/src/echeances.rs (un test compare les deux listes)
 GARDE_RETARD, GARDE_MODIFIABLE = 7 * JOUR, 60 * JOUR
 ETATS = {"brouillon": "brouillon non envoyé", "a_rendre": "à rendre", "sans_depot": "dépôt hors Moodle"}
 
@@ -457,7 +457,7 @@ class Campus:
         for a in dicts(e, "autres"):
             self._ajouter("activite", a.get("id"), a.get("nom"), a.get("cours"), entier(a.get("date")), "à faire", GARDE_RETARD)
 
-        # échéance reportée dans Planner (smoky_campus/versplanner.py) : « devoir-501 » → identifiant du devoir
+        # échéance reportée dans Planner (campus/src/versplanner.rs) : « devoir-501 » → identifiant du devoir
         p = lire_json(self.reports)
         for cle, lien in dico(p, "liens").items() if p and p.get("site") == d.get("site", "") else ():
             genre, _, ident = cle.partition("-")

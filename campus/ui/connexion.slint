@@ -1,0 +1,63 @@
+import { Theme, Titre, Paragraphe, Verre, Puce, Champ, Defilante } from "@smoky";
+import { Pont } from "pont.slint";
+
+export component Connexion inherits Defilante {
+    marge: 20px;
+    property <string> verifiee;
+    function verifier() {
+        if (Pont.adresse != "" && Pont.adresse != root.verifiee) { root.verifiee = Pont.adresse; Pont.verifier(Pont.adresse); }
+    }
+    property <bool> libre: Pont.occupe == "";
+    VerticalLayout {
+        alignment: center;
+        HorizontalLayout {
+            alignment: center;
+            Verre {
+                width: min(480px, root.width - 40px);
+                height: corps.preferred-height;
+                corps := VerticalLayout {
+                    padding: 28px;
+                    spacing: Theme.space3;
+                    Titre { text: "Campus"; font-size: 30px; }
+                    Paragraphe { text: "Connecte-toi à la Moodle de ton université. Ton mot de passe n'est jamais enregistré : seul le jeton donné par Moodle est gardé, dans le trousseau chiffré du système."; }
+                    Champ {
+                        nom: "Adresse de la Moodle";
+                        exemple: "Adresse de la Moodle (ex. moodle.mon-universite.fr)";
+                        texte <=> Pont.adresse;
+                        valide => { root.verifiee = ""; root.verifier(); }
+                        changed focalise => { if (!self.focalise) { root.verifier(); } }
+                    }
+                    if !Pont.par-universite : Champ {
+                        nom: "Identifiant universitaire";
+                        exemple: self.nom;
+                        texte <=> Pont.identifiant;
+                        valide => { if (root.libre) { Pont.se-connecter(); } }
+                    }
+                    if !Pont.par-universite : Champ {
+                        nom: "Mot de passe";
+                        exemple: self.nom;
+                        secret: true;
+                        texte <=> Pont.mot-de-passe;
+                        valide => { if (root.libre) { Pont.se-connecter(); } }
+                    }
+                    if !Pont.par-universite : Puce {
+                        texte: "Se connecter";
+                        active: true;
+                        actif: root.libre;
+                        height: 48px;
+                        clique => { Pont.se-connecter(); }
+                    }
+                    Puce {
+                        texte: "Se connecter avec la page de l'université";
+                        active: Pont.par-universite;
+                        actif: root.libre;
+                        height: 48px;
+                        clique => { Pont.page-universite(); }
+                    }
+                    if Pont.occupe != "" : Paragraphe { text: Pont.occupe; color: Theme.glacier; }
+                    if !Pont.trousseau : Paragraphe { text: "Trousseau indisponible : la connexion ne sera pas gardée après la fermeture."; color: Theme.emberSoft; font-size: Theme.sizeCaption; }
+                }
+            }
+        }
+    }
+}

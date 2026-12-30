@@ -1,0 +1,129 @@
+import { Theme, Texte, Paragraphe, Legende, Verre } from "@smoky";
+import { Pont, Echeance } from "pont.slint";
+import { Lignes, PuceListe, ArretListe, Glissiere } from "briques.slint";
+
+// Pastille d'état et date : sur une ligne si la place suffit
+component EtatEtDate inherits Rectangle {
+    in property <Echeance> e;
+    property <bool> tient: pastille.width + 8px + quand.preferred-width <= root.width;
+    height: tient ? 26px : 48px;
+    min-width: 0px;
+    pastille := Rectangle {
+        x: 0; y: 0;
+        width: t.preferred-width + 30px;
+        height: 26px;
+        border-radius: 13px;
+        background: e.teinte.with-alpha(0.12);
+        border-width: 1px;
+        border-color: e.teinte.with-alpha(0.55);
+        Rectangle { x: 9px; width: 6px; height: 6px; border-radius: 3px; background: e.teinte; }
+        t := Texte { x: 21px; width: self.preferred-width; text: e.etat; font-size: Theme.sizeCaption; overflow: clip; }
+    }
+    quand := Texte {
+        x: tient ? pastille.width + 8px : 0px;
+        y: tient ? 0px : 28px;
+        width: min(self.preferred-width, root.width);
+        height: tient ? 26px : 20px;
+        text: e.quand;
+        color: e.encre;
+        font-size: Theme.sizeCaption;
+    }
+}
+
+component Boutons inherits HorizontalLayout {
+    in property <Echeance> e;
+    in property <int> choisi: -1;
+    callback touche(int);
+    alignment: end;
+    spacing: Theme.space2;
+    if e.lien != "" : PuceListe { texte: "Ouvrir"; nom: "Ouvrir dans Moodle : " + e.nom; anneau: root.choisi == 0; clique => { root.touche(0); } }
+    if e.planner != "" : PuceListe { texte: e.planner; nom: e.dit-planner; active: !e.prevu; actif: !e.prevu; anneau: root.choisi == 1; clique => { root.touche(1); } }
+}
+
+component Carte inherits VerticalLayout {
+    in property <Echeance> e;
+    in property <int> choisi: -1;
+    callback touche(int);
+    property <bool> large: self.width >= 484px;
+    property <bool> boutons: e.lien != "" || e.planner != "";
+    spacing: 6px;
+    if e.groupe != "" : Legende { text: e.groupe; color: e.groupe-retard ? Theme.emberSoft : Theme.dim; vertical-stretch: 0; }
+    Rectangle {
+        vertical-stretch: 0;
+        background: Theme.raised;
+        border-radius: Theme.radiusMd;
+        border-width: e.visee ? 2px : 1px;
+        border-color: e.visee ? Theme.glacier : e.bord;
+        VerticalLayout {
+            padding: 12px;
+            padding-top: 10px;
+            padding-bottom: 10px;
+            spacing: 6px;
+            Lignes { texte: e.nom; au-plus: 4; }
+            if e.cours != "" : Texte { text: e.cours; color: Theme.dim; font-size: Theme.sizeCaption; min-width: 0px; vertical-stretch: 0; }
+            if root.large : HorizontalLayout {
+                spacing: Theme.space3;
+                VerticalLayout {
+                    alignment: center;
+                    horizontal-stretch: 1;
+                    spacing: 4px;
+                    EtatEtDate { e: e; }
+                    if e.note != "" : Paragraphe { text: e.note; color: Theme.ink; font-weight: 600; }
+                }
+                if root.boutons : Boutons { e: e; choisi: root.choisi; touche(b) => { root.touche(b); } }
+            }
+            if !root.large : EtatEtDate { e: e; vertical-stretch: 0; }
+            if !root.large && e.note != "" : Paragraphe { text: e.note; color: Theme.ink; font-weight: 600; vertical-stretch: 0; }
+            if !root.large && root.boutons : Boutons { e: e; choisi: root.choisi; touche(b) => { root.touche(b); } }
+        }
+    }
+}
+
+export component Echeances inherits Verre {
+    function borner(y: length) -> length { return max(y, f.height - f.content-height).min(0px); }
+    VerticalLayout {
+        padding: 16px;
+        spacing: Theme.space2;
+        Legende { text: "ÉCHÉANCES"; vertical-stretch: 0; }
+        portee := ArretListe {
+            vertical-stretch: 1;
+            enabled: Pont.rang[1] >= 0 && root.visible;
+            accessible-role: button;
+            accessible-label: Pont.dit[1];
+            accessible-description: "Flèches pour passer d'un bouton à l'autre";
+            focus-gained => { Pont.entrer(1, true); }
+            focus-lost => { Pont.entrer(1, false); }
+            bouger(n) => { Pont.bouger(1, n); }
+            agir => { Pont.agir(1); }
+            f := Flickable {
+                x: 0; y: 0;
+                width: parent.width;
+                height: parent.height;
+                content-width: self.width;
+                content-height: max(self.height, corps.preferred-height);
+                interactive: self.content-height > self.height;
+                changed content-height => { self.content-y = root.borner(self.content-y); }
+                changed height => { self.content-y = root.borner(self.content-y); }
+                corps := VerticalLayout {
+                    x: 0; y: 0;
+                    width: f.width - 10px;
+                    height: self.preferred-height;
+                    spacing: 6px;
+                    for e[i] in Pont.echeances : c := Carte {
+                        property <int> appel: Pont.appel;
+                        property <bool> visee: e.visee;
+                        // la carte dont un bouton est désigné, ou que la recherche demande, revient à l'écran
+                        function montrer() { f.content-y = root.borner(max(min(f.content-y, -c.y), f.height - c.y - c.height)); }
+                        changed appel => { if (portee.has-focus && Pont.rang[1] == i) { self.montrer(); } }
+                        changed visee => { if (self.visee) { f.content-y = root.borner((f.height - c.height) / 2 - c.y); } }
+                        e: e;
+                        choisi: portee.has-focus && Pont.rang[1] == i ? Pont.bouton[1] : -1;
+                        touche(b) => { Pont.toucher(1, i, b); }
+                    }
+                }
+            }
+            if Pont.echeances.length == 0 : Paragraphe { x: 12px; y: 0; width: parent.width - 24px; height: parent.height; text: "Aucune échéance : rien à rendre pour le moment"; horizontal-alignment: center; vertical-alignment: center; }
+            Glissiere { x: parent.width - 3px; y: 0; height: parent.height; position: f.content-y; contenu: f.content-height; }
+        }
+    }
+}
