@@ -462,4 +462,19 @@ fn noms_distants() {
         assert!(!s.contains('/') && !s.starts_with('.') && !s.is_empty() && s.len() < 256, "{n:?} → {s:?}");
         assert!(!bon || s == n);
     }
+    // le cours et le fichier portent des noms piégés : un dossier, un fichier, jamais exécutable
+    let b = Banc::nouveau();
+    sans_relais();
+    let (site, _) = serveur(|_, c| envoyer(c, "200 OK", "#!/bin/sh"));
+    let m = Moodle::nouvelle(&site, JETON).unwrap();
+    for n in ["../../.bashrc", "/etc/passwd", "..", "a/../../b.pdf", "cours\u{202e}fdp.desktop", "x\0.pdf", ""] {
+        let contenu = [json!({"type": "file", "filename": n, "fileurl": format!("{site}/f")})];
+        let f = Emplacements::ouvrir(&b.lieux).fichiers(&format!("../{n}"), contenu.iter()).remove(0);
+        m.telecharger(&f.url, &f.dest, None, None).unwrap();
+        let vrai = fs::canonicalize(&f.dest).unwrap();
+        assert_eq!(vrai.strip_prefix(fs::canonicalize(&b.lieux.fichiers).unwrap()).unwrap().components().count(), 2, "{n:?}");
+        assert_eq!(fs::metadata(&vrai).unwrap().permissions().mode() & 0o111, 0, "{n:?}");
+        // l'extension se lit telle qu'elle est
+        assert!(!n.contains("fdp") || vrai.file_name().unwrap() == "coursfdp.desktop");
+    }
 }

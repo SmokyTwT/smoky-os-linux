@@ -97,9 +97,11 @@ impl Doigts<'_> {
 
 /// Une copie hors ligne écrite à la main
 fn copie(b: &Banc, modules: Value, devoirs: Value) {
+    // Moodle glisse parfois une icône HTML dans une note
+    let notes = json!([{"gradeitems": [{"itemname": "DM <i>1</i>", "gradeformatted": "<i class=\"icon fa\"></i>15,50", "grademax": 20.0}]}]);
     let c = json!({"site": "https://moodle.exemple.fr", "fetched": HEURE - 600, "user": "Camille", "userid": 7, "sitename": "Moodle",
         "courses": [{"id": 1, "fullname": "Analyse", "shortname": "A"}, {"id": 2, "fullname": "Chimie", "shortname": "C"}, {"id": 3, "fullname": "Droit", "shortname": "D"}],
-        "contents": {"1": [{"id": 5, "name": "Semaine 1", "summary": "", "modules": modules}]}, "grades": {}, "assignments": devoirs});
+        "contents": {"1": [{"id": 5, "name": "Semaine 1", "summary": "", "modules": modules}]}, "grades": {"1": notes}, "assignments": devoirs});
     fs::write(b.lieux.donnees.join("cache.json"), c.to_string()).unwrap();
 }
 
@@ -366,6 +368,7 @@ fn hors_ligne(e: &SansEcran) {
     let i = ouvrir(&b, Trousseau::absent(), e);
     let d = Doigts(&i, e);
     assert!(d.voit("Hors ligne") && d.voit("mis à jour le 9 déc. à 10:10") && d.voit("Camille"));
+    assert!(d.voit("evil") && !d.voit("\u{202e}") && d.voit("DM <i>1</i>\n15,50 / 20"), "textes de la Moodle, tels quels");
     d.bouton("Mettre à jour");
     d.dit("Hors ligne : reconnecte-toi pour mettre à jour");
     d.bouton("Télécharger tous les fichiers");
@@ -475,6 +478,19 @@ fn connexion(e: &SansEcran, py: &mut Python) {
     assert!(!i.pont().get_connecte() && !b.lieux.donnees.join("cache.json").exists() && !b.lieux.donnees.join("echeances.json").exists());
     aucun_secret(&b);
 
+    // un programme du trousseau abîmé vaut un trousseau vide
+    let casse = b.d.join("casse");
+    fs::write(&casse, "pas un programme").unwrap();
+    let vrai = std::env::var_os("SMOKY_SECRET_TOOL").unwrap();
+    for droits in [0o644, 0o755] {
+        fs::set_permissions(&casse, fs::Permissions::from_mode(droits)).unwrap();
+        regler("SMOKY_SECRET_TOOL", &casse);
+        let t = Trousseau::nouveau();
+        assert!(t.lire(&py.url).is_none() && !t.ranger(&py.url, "jeton"), "{droits:o}");
+        t.oublier(&py.url);
+    }
+    regler("SMOKY_SECRET_TOOL", vrai);
+
     // trousseau absent : connecté quand même, et on le dit
     let i = ouvrir(&b, Trousseau::absent(), e);
     let (d, p) = (Doigts(&i, e), i.pont());
@@ -577,6 +593,37 @@ fn telechargements(e: &SansEcran, py: &mut Python) {
     i.tout_telecharger();
     d.attendre_calme();
     assert!(noms().iter().all(|f| f.exists()));
+
+    // déconnexion : le téléchargement s'arrête, sans reste
+    let l = i.fichiers();
+    noms().iter().for_each(|f| fs::remove_file(f).unwrap());
+    i.peindre();
+    py.poser(json!({"lenteur": l.iter().map(|f| (distant(f), json!(0.3))).collect::<serde_json::Map<_, _>>()}));
+    i.tout_telecharger();
+    d.bouton(&format!("Télécharger : {}", l[0].nom));
+    d.dit("Ce fichier arrive avec le téléchargement du cours en cours");
+    i.se_deconnecter();
+    d.attendre_calme();
+    i.arreter();
+    py.poser(json!({"lenteur": {}}));
+    assert!(noms().is_empty() && !l[2].dest.exists());
+    assert!(!b.tout().iter().any(|(f, _)| f.file_name().unwrap().to_string_lossy().contains(".part")));
+    aucun_secret(&b);
+
+    // rangés là avant toute liste : le complet est gardé sans être redemandé, l'interrompu (taille fausse) est repris
+    let (_b, i) = branche(e, py);
+    i.libre.set(|_| 1 << 40);
+    let l = i.fichiers();
+    fs::create_dir_all(l[0].dest.parent().unwrap()).unwrap();
+    fs::write(&l[0].dest, [b'x'; 5022]).unwrap();
+    fs::write(&l[1].dest, "%PDF interrompu").unwrap();
+    let avant = py.lire("telecharges").as_array().unwrap().len();
+    i.tout_telecharger();
+    Doigts(&i, e).attendre_calme();
+    let mut demandes = py.lire("telecharges").as_array().unwrap()[avant..].iter().map(|x| x.as_str().unwrap().to_string()).collect::<Vec<_>>();
+    demandes.sort();
+    assert_eq!(demandes, [distant(&l[1]), distant(&l[2])]);
+    assert!(l.iter().all(|f| fs::metadata(&f.dest).unwrap().len() == 5022));
 }
 
 /// Rien de ce que la personne a écrit n'est perdu.

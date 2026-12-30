@@ -249,56 +249,7 @@ class HorsQml(unittest.TestCase):
         self.assertGreaterEqual(r["avec_nom"], 2)
         self.assertEqual(r["bulles"], [r["nom"]] * 3)            # titre, dossier, cahier
 
-    CAMPUS = """import sys, json, os
-from pathlib import Path
-from PySide6.QtCore import QCoreApplication
-q = QCoreApplication([])
-from smoky_campus import app, store
-ouverts = []
-class Faux:
-    @staticmethod
-    def openUrl(u): ouverts.append(u.toString()); return True
-app.QDesktopServices = Faux
-"""
-
-    def test_campus_n_ouvre_que_des_pages_web(self):
-        """Audit v1.15 : un « lien » de cours file:///… ou d'un autre type était ouvert par l'appli associée."""
-        liens = ["file:///usr/share/applications/org.kde.konsole.desktop", "smb://exemple.fr/x", "javascript:alert(1)",
-                 "/etc/passwd", "https://exemple.fr/cours", "HTTP://exemple.fr/"]
-        r = self.python(self.CAMPUS + "b = app.Backend()\nfor l in json.loads(sys.argv[1]): b.openLink(l)\n"
-                        "print(json.dumps(ouverts))", json.dumps(liens), libs=["smoky-campus"], SMOKY_SECRET_TOOL="/nonexistent")
-        self.assertEqual(r, ["https://exemple.fr/cours", "http://exemple.fr/"])
-
-    def test_campus_fichier_reste_dans_son_dossier(self):
-        s = Serveur()
-        self.addCleanup(s.server_close)
-        self.addCleanup(s.shutdown)
-        noms = ["../../.bashrc", "/etc/passwd", "..", "a/../../b.pdf", "cours\u202efdp.desktop", "x\0.pdf", ""]
-        r = self.python(self.CAMPUS + """
-from smoky_campus import horsligne
-from smoky_campus.moodle import Moodle
-out = []
-for n in json.loads(sys.argv[2]):
-    url = sys.argv[1] + "/f"
-    dest = horsligne.Emplacements().fichiers("../" + n, [{"type": "file", "filename": n, "fileurl": url}])[0]["dest"]
-    f = Moodle(sys.argv[1], "jeton").download(url, dest)
-    out.append([str(f.resolve().relative_to(store.files_dir().resolve())), f.stat().st_mode & 0o111])
-print(json.dumps(out))""", s.adresse, json.dumps(noms), libs=["smoky-campus"])
-        self.assertEqual([len(Path(chemin).parts) for chemin, _ in r], [2] * len(noms))       # dossier du cours / fichier
-        self.assertEqual({x for _, x in r}, {0})                                              # jamais exécutable
-        self.assertEqual(Path(r[4][0]).name, "coursfdp.desktop")          # l'extension se lit telle qu'elle est
-
-    def test_campus_nom_affiche_et_note(self):
-        """Nom sans retournement de lecture ; note de Moodle débarrassée de l'icône HTML qu'il y met parfois."""
-        cache = {"site": "https://m.fr", "courses": [{"id": 1, "fullname": "C"}], "contents": {"1": [{"name": "S", "modules": [
-            {"id": 1, "name": "M", "modname": "resource", "contents": [
-                {"type": "file", "filename": "cours\u202efdp.desktop", "fileurl": "https://m.fr/f"}]}]}]},
-            "grades": {"1": [{"gradeitems": [{"itemname": "DM", "gradeformatted": '<i class="icon fa fa-check"></i>15,50',
-                                              "grademax": 20}]}]}}
-        r = self.python(self.CAMPUS + "store.data_dir().mkdir(parents=True)\n(store.data_dir() / 'cache.json').write_text(sys.argv[1])\n"
-                        "b = app.Backend(); print(json.dumps([b.sections[0]['items'][0]['files'][0]['name'], b.grades[0]['grade']]))",
-                        json.dumps(cache), libs=["smoky-campus"], SMOKY_SECRET_TOOL="/nonexistent", SMOKY_CAMPUS_NO_SYNC="1")
-        self.assertEqual(r, ["coursfdp.desktop", "15,50"])
+    # Campus (Rust) : liens, noms de fichiers et notes venus de la Moodle sont essayés dans campus/tests (reseau.rs, ecrans.rs)
 
 
 if __name__ == "__main__":

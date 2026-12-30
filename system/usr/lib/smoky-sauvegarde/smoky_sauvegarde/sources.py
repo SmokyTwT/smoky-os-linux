@@ -246,8 +246,9 @@ def remettre_adresses(rel: str, contenu: bytes, actuel: bytes | None) -> tuple[b
 
 # ---------------------------------------------------------------- applis ouvertes
 
-# v1.28 : Budget, Planner, Fichiers et NAS sont des programmes (Rust) ; leurs modules restent reconnus, sans gêner
-PROGRAMMES = {"smoky-budget": "budget", "smoky-planner": "planner", "smoky-fichiers": "fichiers", "smoky-nas": "nas"}
+# v1.28 : Budget, Planner, Fichiers et NAS (v1.32 : Campus) sont des programmes (Rust) ; leurs modules restent reconnus, sans gêner
+PROGRAMMES = {"smoky-budget": "budget", "smoky-planner": "planner", "smoky-fichiers": "fichiers", "smoky-nas": "nas",
+              "smoky-campus": "campus"}
 MODULES = {"notes": "smoky_notes", "budget": "smoky_budget", "planner": "smoky_planner", "campus": "smoky_campus",
            "fichiers": "smoky_fichiers"}
 MODULES_REGLAGES = {"smoky/nas.json": ("smoky_nas", "NAS"), "smoky-fichiers.json": ("smoky_fichiers", "Fichiers")}
@@ -276,19 +277,20 @@ def applis_ouvertes(chemins) -> list[str]:
             module, nom = MODULES_REGLAGES[rel]
             voulus[module] = nom
     trouves = set()
-    # v1.21 : lancées sans fenêtre par le service de session (smoky_campus.auto), elles écrivent les fichiers de Campus et de Planner
-    fond = {"smoky_campus.auto"} if {"smoky_campus", "smoky_planner"} & set(voulus) else set()
+    # v1.21 : lancées sans fenêtre par le service de session, elles écrivent les fichiers de Campus et de Planner
+    fond = bool({"smoky_campus", "smoky_planner"} & set(voulus))
     for argv in _commandes():
         appli = PROGRAMMES.get(os.path.basename(argv[0]))
         if appli and f"smoky_{appli}" in voulus and (len(argv) < 2 or argv[1] in ("", "--ouvrir")
-                                                     or appli == "fichiers" and not argv[1].startswith("--")):     # son dossier
+                                                     or appli == "fichiers" and not argv[1].startswith("--")      # son dossier
+                                                     or argv[1].startswith("smokycampus:")):               # retour de l'université
             trouves.add(voulus[f"smoky_{appli}"])
+        if fond and (appli == "campus" and argv[1:2] == ["--actualiser"] or ("-m", "smoky_campus.auto") in zip(argv, argv[1:])):
+            trouves.add("la mise à jour des échéances (une minute)")
         if appli == "nas" and argv[1:2] == ["sync"]:         # la synchro de fond copie les fichiers en cours de remplacement
             trouves.add("la synchro du NAS")
         for avant, arg in zip(argv, argv[1:]):
             module, _, partie = arg.partition(".")
-            if avant == "-m" and arg in fond:
-                trouves.add("la mise à jour des échéances (une minute)")
             if avant != "-m" or partie not in ("app", "main"):
                 continue
             if module in voulus:

@@ -16,7 +16,7 @@ LANCEURS = [f for f in sorted((SYSTEME / "usr/bin").glob("smoky-*"))
 
 class Lanceurs(unittest.TestCase):
     def test_tous_vus(self):
-        self.assertGreaterEqual(len(LANCEURS), 3, LANCEURS)      # campus, notes, sauvegarde
+        self.assertGreaterEqual(len(LANCEURS), 2, LANCEURS)      # notes, sauvegarde
 
     def test_dossier_courant_piege(self):
         for f in LANCEURS:
@@ -34,14 +34,12 @@ class Lanceurs(unittest.TestCase):
                 self.assertEqual(r.stdout, "VRAI un fichier.pdf\n", r.stderr)
 
     def test_services_de_la_session(self):
-        """Lancés depuis le dossier personnel, sauf s'ils choisissent un dossier de l'image."""
-        vus = 0
+        """Lancés depuis le dossier personnel, sauf s'ils choisissent un dossier de l'image. Aucun depuis que Campus est en Rust ;
+        le prochain sera vu ici."""
         for f in sorted((SYSTEME / "usr/lib/systemd/user").glob("smoky-*.service")):
             texte = f.read_text()
             for ligne in re.findall(r"(?m)^ExecStart=(/usr/bin/python3 .*-m .*)$", texte):
-                vus += 1
                 self.assertTrue(" -P " in ligne or re.search(r"(?m)^WorkingDirectory=/usr/", texte), f"{f.name} : {ligne}")
-        self.assertGreater(vus, 0)
 
 
 if __name__ == "__main__":

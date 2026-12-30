@@ -60,6 +60,34 @@ def donnees(r, ids, now):
     return r.choice(({}, {"etats": "abîmé", "autres": {"x": 1}}) + ({"etats": e, "autres": autres},) * 8)
 
 
+def depot(r):
+    """Réponse de mod_assign_get_submission_status, parfois abîmée"""
+    essai = lambda: r.choice((None, [], {"status": r.choice(("submitted", "draft", "new", "reopened", "x", None, 3)), "timemodified": r.choice((5, 0, None, "7", "x"))}))
+    la = {k: v() for k, v in (("submission", essai), ("teamsubmission", essai), ("submissionsenabled", lambda: r.choice((True, False, None))),
+          ("canedit", lambda: r.choice((True, False, None))), ("graded", lambda: r.choice((True, False))), ("gradingstatus", lambda: r.choice(("graded", "notgraded", None))),
+          ("extensionduedate", lambda: r.choice((None, 0, 1234, "x", 10 ** 30)))) if r.random() < .7}
+    note = r.choice(("<b>15,50</b>&nbsp;/&nbsp;20,00", "-", "", None, 12, "<script>x</script>A+"))
+    return r.choice(({}, {"lastattempt": None}, *({"lastattempt": la, "feedback": r.choice(({"gradefordisplay": note}, {}, None, []))},) * 6))
+
+
+def evenement(r):
+    return {"id": r.choice((1, None, "3")), "name": r.choice(NOMS), "activityname": r.choice((None, "", *NOMS)), "modulename": r.choice(("quiz", "assign", None)),
+            "timesort": r.choice((0, 5, None, 10 ** 30, "9")), "course": r.choice((None, [], {"id": 7, "fullname": r.choice(NOMS)}, {"id": "7"})),
+            "action": r.choice((None, {}, {"url": "https://m.example/x"}, {"url": 3})), "url": r.choice(("https://m.example/y", None, 5))}
+
+
+def activite(x):
+    a = echeances.activite(x)
+    return dict(a, url=str(a["url"]))                                    # un nombre à la place d'une adresse : du texte, puis refusé (autre site)
+
+
+def lu(f, x):
+    try:
+        return f(x)
+    except Exception:                                                    # une réponse abîmée arrêtait l'ancienne relecture
+        return "panne"
+
+
 def url(r):
     chemin = r.choice(("/pluginfile.php/14/mod_folder/content/3/td1.pdf", "/webservice/pluginfile.php/14/mod_resource/content/12/a%20b%2Fc.pdf",
                        "/tokenpluginfile.php/abc/14/mod_book/chapter/3/x.png", "/pluginfile.php", "/x/pluginfile.php", "/pluginfile.php/", "/a/mod_x/content/1/mod_y/content/2/z",
@@ -220,6 +248,9 @@ def repondre(q):
             l = ["".join(r.choice(("a", "<", ">", "/", " ", ".", "&amp;", "&nbsp;", "é", "\n", ":", "\u202e", "<b>", "%", "+", "-", "\x00", "&#39;", "😀", "\u2003", "&amp;lt;")) for _ in range(r.randint(0, 40)))
                  for _ in range(100)]
             return [[t, store.safe_name(t), echeances._texte(t), moodle.urllib.parse.quote_plus(t)] for t in l]
+        case "reponses":
+            r = random.Random(q["graine"])
+            return [[[x, lu(echeances.etat_du_depot, x)] for x in (depot(r) for _ in range(100))], [[x, lu(activite, x)] for x in (evenement(r) for _ in range(50))]]
         case "sites":
             return [normaliser(t) for t in q["textes"]]
         case "liste":

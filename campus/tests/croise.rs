@@ -59,6 +59,22 @@ fn adresses_noms_et_textes() {
     }
 }
 
+/// Les mêmes états et activités lus dans les réponses de la Moodle, même abîmées
+#[test]
+fn reponses_des_depots() {
+    paris();
+    let mut py = Python::nouveau();
+    for graine in 0..tours() {
+        let r = py.demander(json!({"quoi": "reponses", "graine": graine}));
+        for (l, f) in r.as_array().unwrap().iter().zip([echeances::etat_du_depot as fn(&Value) -> Value, echeances::activite]) {
+            for x in l.as_array().unwrap() {
+                let neuf = f(&x[0]); // jamais d'arrêt
+                assert!(x[1] == "panne" || neuf == x[1], "{} : {neuf}, {} avant", x[0], x[1]);
+            }
+        }
+    }
+}
+
 fn comme_python(e: &Element) -> Value {
     json!({"id": e.id, "genre": e.genre, "name": e.nom, "course": e.cours, "due": e.quand, "ts": e.ts, "groupe": e.groupe, "etat": e.etat, "etatTexte": e.etat_texte, "note": e.note,
         "planned": e.prevu, "url": e.url, "premier": e.premier, "nbGroupe": e.nb_groupe, "late": e.en_retard(), "soon": e.bientot()})

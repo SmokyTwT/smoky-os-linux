@@ -339,7 +339,7 @@ class Restaurer(Bac):
         self.modifier()
         avant = self.photo()
         self.appli_ouverte("/usr/bin/smoky-planner", "--actualiser", pid=1)       # relit le fichier : ne gêne pas
-        self.appli_ouverte("/usr/bin/python3", "-m", "smoky_campus.app", "smokycampus://token=x", pid=2)
+        self.appli_ouverte("smoky-campus", "smokycampus://token=x", pid=2)
         self.appli_ouverte("/usr/bin/python3", "-m", "smoky_nas.app", "sync", pid=3)
         self.appli_ouverte("/usr/bin/python3", "-m", "smoky_notes.main", pid=4)
         self.assertEqual(restauration.apercu(self.a)["ouvertes"], ["Notes", "la synchro du NAS"])
@@ -705,13 +705,6 @@ class Restaurer(Bac):
         restauration.restaurer(self.d / "medias/copie" / r["nom"])
         self.assertEqual({k: n for k, (n, _) in noms().items() if "drive" not in k}, {k: n for k, (n, _) in avant.items() if "drive" not in k})
         self.assertEqual({e for _, e in noms().values()}, {"absent"})
-        # la vraie fenêtre de Campus ne prétend pas les avoir
-        p = subprocess.run([sys.executable, "-c", (
-            "from PySide6.QtGui import QGuiApplication; g = QGuiApplication([])\nfrom smoky_campus.app import Backend\n"
-            "b = Backend(); print(b.offlineTotal, b.offlineLocal, dict(b.locaux), dict(b.nouvelles))")], capture_output=True, text=True,
-            env={**os.environ, "PYTHONPATH": f"{LIBS / 'smoky-campus'}:{LIBS / 'smoky-ui'}", "QT_QPA_PLATFORM": "offscreen",
-                 "SMOKY_CAMPUS_NO_SYNC": "1"})
-        self.assertEqual(p.stdout.strip(), "4 0 {} {}", p.stderr[-1500:])
 
     def test_meme_pc_ne_demande_pas_de_se_reconnecter(self):
         """Fausse manœuvre sur le même PC : comptes et adresses sont toujours là, rien n'est à redonner."""
@@ -742,7 +735,7 @@ class Restaurer(Bac):
         self.modifier()
         for f in (".local/share/smoky-campus/cache.json", ".local/share/smoky-planner/planner.json"):
             (self.home / f).unlink()
-        self.appli_ouverte("/usr/bin/python3", "-P", "-m", "smoky_campus.auto")
+        self.appli_ouverte("/usr/bin/smoky-campus", "--actualiser")
         avant = self.photo()
         for appli in ("campus", "planner"):
             with self.assertRaisesRegex(Erreur, "mise à jour des échéances"):

@@ -3,8 +3,7 @@ Description=SMOKY CAMPUS : échéances relues sans fenêtre (lancé par le servi
 
 [Service]
 Type=oneshot
-Environment=PYTHONPATH=/usr/lib/smoky-campus SMOKY_PLANNER_LIB=/usr/lib/smoky-planner
-ExecStart=/usr/bin/python3 -P -m smoky_campus.auto
+ExecStart=/usr/bin/smoky-campus --actualiser
 # 1 réseau ou Moodle, 3 pas connecté, 4 trousseau fermé : attendus, le service de session en déduit quand réessayer
 SuccessExitStatus=1 3 4
 # reste chargée une fois finie : sinon systemd l'oublie aussitôt et le code rendu se lit toujours 0
